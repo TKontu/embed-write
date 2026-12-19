@@ -1,8 +1,10 @@
 """The draft of MV-43's input from an invented result that ``candidate_test.read`` itself wrote: what goes on the page,
 what stays off it, where the examples come from. No corpus, no real candidate, no request."""
+from collections import Counter
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 from pathlib import Path
 import re
@@ -864,6 +866,180 @@ class PublicAmendment3Tests(Rougher):
             for p in s['paragraphs']:
                 for x in p['sentences']:
                     self.assertNotIn(x['text'], held)
+
+
+class ShortWorld(Rougher):
+    """The rough pool with more arXiv documents, so that a set of several documents can be taken."""
+    DOCS = (*PublicWorld.DOCS, ('ax3', 'arxiv'), ('ax4', 'arxiv'))
+    STEPS = ((180, 260), (0, 180), (0, 100))
+
+    def short(self, name='run', **changes):
+        what = dict(seed=7, steps=self.STEPS) | changes
+        with self.pinned():
+            got = si.short_freeze(self.out/name, **what, source=self.pool)
+        path = self.out/name/'freeze.json'
+        return got, json.loads(path.read_bytes()) if path.exists() else None
+
+
+class PlainSentenceTests(unittest.TestCase):
+    """The 17 plain sentences beside the full wording. No data."""
+
+    def test_every_label_has_one_plain_sentence_of_at_most_25_words(self):
+        wording = si.public_wording()
+        names = [x['name'] for x in wording['roles'] + wording['marks'] + wording['dropped']]
+        self.assertEqual(list(si.PLAIN), names)
+        self.assertEqual(len(names), 17)
+        for name, text in si.PLAIN.items():
+            with self.subTest(name):
+                self.assertLessEqual(len(text.split()), 25)
+                self.assertEqual(rs._plain(text, name), text)
+                self.assertNotRegex(text, r'_|\b(boosted|epistemic)\b')
+
+    def test_the_note_on_the_reworded_mark_names_both_older_definitions(self):
+        note = si.SHORT_CERTAINTY_NOTE
+        for words in ('6,037', '4,836', '1,201', '5 of the 53', 'neither is the wording shown here', 'agreed least'):
+            self.assertIn(words, note)
+        self.assertNotIn('newer definition', note)  # audit finding m5: read as the wording shown
+
+
+class BestSetTests(unittest.TestCase):
+    """The choice of the sections, against a plain enumeration on invented counts. No data."""
+
+    def brute(self, rows, least, most):
+        best = None
+        for size in range(1, len(rows) + 1):
+            for its in itertools.combinations(range(len(rows)), size):
+                words = sum(rows[k][1] for k in its)
+                if len({rows[k][0] for k in its}) < size or not least <= words <= most:
+                    continue
+                have = Counter()
+                for k in its:
+                    have.update(rows[k][2])
+                score = (sum(n >= 1 for n in have.values()), sum(n >= 2 for n in have.values()), -words,
+                         [k in its for k in range(len(rows))])  # a tie: the earliest section in which they differ
+                best = max(best, (score, its)) if best else (score, its)
+        return list(best[1]) if best else None
+
+    def test_it_is_the_set_that_a_plain_enumeration_finds(self):
+        rng = np.random.default_rng(3)
+        for _ in range(60):
+            rows = [(f'd{rng.integers(5)}', int(rng.integers(2, 9)) * 10,
+                     {x: int(n) for x, n in zip('abcdef', rng.integers(0, 3, 6)) if n}) for _ in range(9)]
+            for least, most in ((100, 140), (0, 90), (150, 160)):
+                self.assertEqual(si.best_set(rows, least, most), self.brute(rows, least, most))
+
+    def test_labels_then_second_examples_then_fewer_words_then_the_order(self):
+        rows = [('a', 50, {'x': 1}), ('b', 50, {'x': 1}), ('c', 60, {'x': 2}), ('d', 90, {'x': 1, 'y': 1})]
+        self.assertEqual(si.best_set(rows, 0, 90), [3])
+        self.assertEqual(si.best_set(rows, 0, 60), [2])
+        self.assertEqual(si.best_set(rows, 0, 50), [0])
+        self.assertIsNone(si.best_set(rows, 0, 40))
+        self.assertIsNone(si.best_set([('a', 50, {'x': 1}), ('a', 50, {'y': 1})], 100, 100))  # one document
+
+
+class ShortFreezeTests(ShortWorld):
+    def examples(self, data, name):
+        return [self.number(x['text']) for s in data['sections'] for p in s['paragraphs'] for x in p['sentences']
+                if name in (x.get('role'), *x.get('marks', []))]
+
+    def test_whole_arxiv_sections_of_different_documents_within_the_words(self):
+        got, data = self.short()
+        documents = [s['document'] for s in data['sections']]
+        self.assertTrue(all(d.startswith('ax') for d in documents))
+        self.assertEqual(len(set(documents)), len(documents))
+        self.assertTrue(180 <= got['text_words'] <= 260)
+        for s in data['sections']:
+            self.assertEqual([len(p['sentences']) for p in s['paragraphs']], [4, 4])
+            self.assertNotIn('gap', s['heading'])
+            self.assertIn('source', s)
+        self.assertEqual((data['short'], data['public_text'], data['not_shown']), (True, True, []))
+
+    def test_at_most_two_examples_a_label_and_one_question_each(self):
+        got, data = self.short()
+        for c in data['candidates']:
+            its = self.examples(data, c['name'])
+            self.assertLessEqual(len(its), 2)
+            self.assertEqual(not its, c.get('definition_only', False))
+            self.assertEqual((c['plain'], c['question']), (si.PLAIN[c['name']], si.SHORT_QUESTION))
+            for i in its:
+                self.assertNotIn(i % 16, self.BAD)
+        self.assertEqual(self.examples(data, 'epistemic_certainty'), [])
+        certain = next(c for c in data['candidates'] if c['name'] == 'epistemic_certainty')
+        self.assertEqual(certain['note'], si.SHORT_CERTAINTY_NOTE)
+        self.assertEqual(got['questions'], 17)
+        _, shows = rs.page_data(data)
+        self.assertEqual(len(shows), 17)
+        self.assertEqual(len(set(shows.values())), 17)
+
+    def test_the_first_screen_holds_the_three_things_and_the_sentence_on_the_summary(self):
+        _, data = self.short()
+        view, _ = rs.page_data(data)
+        meta = view['meta']
+        self.assertEqual(next(iter(meta.values())), CAVEAT)
+        self.assertRegex(meta['Time'], r'^about \d+ minutes$')
+        self.assertIn('rough as converted', view['subtitle'])
+        self.assertIn('17 labels', view['subtitle'])
+        self.assertIn('summary', meta['Definitions'])
+        self.assertIn('trained', meta['Definitions'])
+
+    def test_the_record_holds_the_rule_the_steps_and_the_estimate_and_no_text(self):
+        got, data = self.short()
+        frozen = data['frozen']
+        self.assertEqual((frozen['rule'], frozen['amendment_2'], frozen['amendment_3'], frozen['short_rule']),
+                         (si.PUBLIC_RULE, si.AMENDMENT_2, si.AMENDMENT_3, si.SHORT_RULE))
+        self.assertEqual(frozen['parameters'], dict(seed=7, examples=2, steps=[list(x) for x in self.STEPS]))
+        self.assertEqual(frozen['estimate'], rs.estimate(data))
+        self.assertEqual(frozen['estimate'], got['estimate'])
+        self.assertEqual(len(frozen['steps_tried']), 1)
+        self.assertEqual(frozen['steps_tried'][0]['seconds'], got['estimate']['seconds'])
+        held = json.dumps(frozen)
+        for s in data['sections']:
+            self.assertNotIn(s['heading'], held)
+            for p in s['paragraphs']:
+                for x in p['sentences']:
+                    self.assertNotIn(x['text'], held)
+
+    def test_above_the_limit_the_next_step_is_taken_and_below_the_last_it_refuses(self):
+        first, _ = self.short()
+        with mock.patch.object(rs, 'SHORT_LIMIT', first['estimate']['seconds'] - 0.1):
+            got, data = self.short('next')
+            self.assertEqual(len(data['frozen']['steps_tried']), 2)
+            self.assertLessEqual(got['text_words'], 180)
+            self.assertLess(got['estimate']['seconds'], first['estimate']['seconds'])
+        with mock.patch.object(rs, 'SHORT_LIMIT', 60), self.assertRaisesRegex(Refusal, 'minutes'):
+            self.short('never')
+        with self.assertRaisesRegex(Refusal, 'no set'):
+            self.short('none', steps=((5000, 6000),))
+        self.assertFalse((self.out/'never').exists() or (self.out/'none').exists())
+
+    def test_the_seed_gives_the_bytes_and_a_count_writes_nothing(self):
+        got, _ = self.short()
+        self.short('again')
+        raw = lambda name: (self.out/name/'freeze.json').read_bytes()
+        self.assertEqual(raw('run'), raw('again'))
+        counted, data = self.short('count', count_only=True)
+        self.assertEqual((counted, data), (got, None))
+        self.assertFalse((self.out/'count').exists())
+        with self.assertRaisesRegex(Refusal, 'exists'):
+            self.short()
+
+    def test_the_command_takes_the_seed_alone(self):
+        args = ['--out', str(self.out/'run'), '--seed', '7', '--short']
+        for wrong in (args, [*args, '--public', '--examples', '3'], [*args[:2], *args[4:], '--public']):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                si.main(wrong)
+        for more, written in ((['--count-only'], False), ([], True)):
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed), self.pinned(), mock.patch.object(si, 'PUBLIC', self.pool), \
+                    mock.patch.object(si, 'SHORT_STEPS', self.STEPS):
+                si.main([*args, '--public', *more])
+            self.assertEqual(json.loads(printed.getvalue())['questions'], 17)
+            self.assertEqual((self.out/'run'/'freeze.json').exists(), written)
+
+    def test_the_steps_and_the_seed_are_those_of_the_packet(self):
+        self.assertEqual(si.SHORT_STEPS, ((1000, 1200), (0, 1000), (0, 800), (0, 600)))
+        self.assertEqual(si.SHORT_EXAMPLES, 2)
+        self.assertIn('124015', si.SHORT_RULE)
 
 
 if __name__ == '__main__':
