@@ -2,15 +2,16 @@
 
 - **Status:** frozen, waiting for its D-034 audit. No reader model was asked, no GPU was used, nothing was trained, `$0.00`.
 - **What it is:** everything Step 2 needs: three wordings of the eight roles, the sentences, the guards, the bars and the one rule that says which wording is frozen. LLM-built and provisional. No expert and no operator judged a label or a sentence.
-- **Still to come on this branch:** D-134 adds a candidate wording for two marks, `cites_source` and `comparative_or_contrastive`. It is planned as an amendment after this result and is **not** in this freeze.
-- **Row, rulings:** MV-127; D-132, D-133, D-034. **Code:** `experiments/d132_definition_round.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d132_definition_round.py`. **Record:** `experiments/preregistration/d132_definition_round.json`, sha256 `226dd1b563af26161c0ccca8e45208a8b4a251de8c8b9ba11a5bb1385f10b562`. **Advice:** `docs/discovery/mv127-wording-advice-r313.md`.
+- **Frozen twice, both times before any reading.** The first freeze is commit `3edc286b`. Planner Amendment 1 (D-134) then added one candidate wording for two marks, `cites_source` and `comparative_or_contrastive`: their prompts, a check, a rule and the jobs. It drew nothing again. All six private files of the first freeze are byte-identical; `freeze` refuses otherwise.
+- **Row, rulings:** MV-127; D-132, D-133, D-134, D-034. **Code:** `experiments/d132_definition_round.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d132_definition_round.py`. **Record:** `experiments/preregistration/d132_definition_round.json`, sha256 `472b04ef99199b31db63b415121fcc7767b0a1b35911466259e5a7a9a696ba76`. **Advice:** `docs/discovery/mv127-wording-advice-r313.md`.
 - `test_half` was not opened. The guard compares document ids only: 29 locked documents checked, 0 in the sample.
 
 ## 1. What was measured differently from the packet and the advice
 
-1. **Unread private text is much smaller than stated.** The advice expects about 900 sentences a round from at most 9 documents. MV-78's own exclusions leave 4,620 sentences in 3 documents once whole sections are counted, and other stored files name more of those sections (they were read in the zone rows or stand in another slice). What nothing stored has read: **3,173 sentences in 313 sections of 3 documents** (1,691, 1,449, 33). With at most 110 sentences a document, a round gets about 229. So the private figure of Step 2 rests on 3 documents and its interval is close to worthless; it is reported, and no bar uses it alone.
+1. **Unread private text is much smaller than stated.** The advice expects about 900 sentences a round from at most 9 documents. MV-78's own exclusions leave 4,620 sentences in 3 documents once whole sections are counted, and other stored files name more of those sections (they were read in the zone rows or stand in another slice). What nothing stored has read: **3,173 sentences in 313 sections of 3 documents** (1,691, 1,449, 33). With at most 110 sentences a document, a round gets about 229. So the private figure of Step 2 rests on 3 documents and its interval is close to worthless. It is reported, and no bar for the roles uses it alone. The rule for the two mark candidates does use its point (D-134, section 6).
 2. **MV-73 read four marks with another prompt, not one.** See section 6.
 3. **Section B of the advice contradicts itself in places.** 15 corrections, each with its reason, in section 3.
+4. **The seven marks are not all strong** (D-134). See section 6.
 
 ## 2. The three arms
 
@@ -248,7 +249,73 @@ Eight roles, same names, same order, in every arm. `orient` is a derived label (
 
 ## 6. The marks
 
-**The seven marks of the ruling** are read with v3's text, byte for byte (sha256 `fcfb819944f56d8a972e34e34d0b670be69629fd91a1b017d1327d532290a9f3`, compared by a test). They are not equally firm: between the two readers, `cites_source` read 0.520 and `comparative_or_contrastive` 0.592 in MV-78 (Cohen's kappa).
+**The seven marks are not equally firm.** The figures `0.76` to `0.93` that made them look strong are the trained model against labels on which both readers already agreed. They are not reader against reader. Reader against reader (Cohen's kappa, two local models, present wording; no person judged a label):
+
+| Mark | MV-67 | MV-73 | MV-78 | OOD-01 (public) | In this round |
+| --- | --- | --- | --- | --- | --- |
+| `hedged` | 0.751 | 0.694 | 0.794 | 0.742 | not read |
+| `quantified` | 0.801 | 0.867 | 0.868 | 0.852 | not read |
+| `evaluative` | 0.626 | 0.596 | 0.648 | 0.597 | not read |
+| `causal_or_explanatory` | 0.722 | 0.696 | 0.714 | 0.644 | not read |
+| `signposting_or_metadiscourse` | 0.778 | 0.755 | 0.768 | 0.790 | P, for `orient` |
+| `cites_source` | 0.694 | 0.617 | 0.520 | 0.887 | **P and N** |
+| `comparative_or_contrastive` | 0.631 | 0.475 | 0.592 | 0.598 | **P and N** |
+
+`evaluative` read 0.626, 0.648 and 0.597 on public text. Its wording stays: tightening it cost `-0.072` in MV-71. MV-73 read four of the marks with a prompt that differs (table below), so its column is not quite the present wording for them.
+
+**The present wording (P) of all seven is v3's text, byte for byte** (sha256 `fcfb819944f56d8a972e34e34d0b670be69629fd91a1b017d1327d532290a9f3`, compared by a test). Five of them have no candidate.
+
+### The two candidates (D-134)
+
+N is P plus one rule, in the question and in the no text, and two near misses that show it. A test proves that nothing else differs. The lines of the prompt that change:
+
+```diff
+--- cites_source P
++++ cites_source N
+@@ -3 +3 @@
+-Question: Does the sentence explicitly cite or attribute information to an external publication, author, standard, or named prior study?
++Question: Does the sentence explicitly cite or attribute information to an external publication, author, standard, or named prior study? Answer yes only if this sentence itself names the source as the origin of what it states.
+@@ -5 +5 @@
+-no: Do NOT mark yes for internal self-references ("Table 2", "Section 4", "our previous experiment") or unnamed vague phrases ("some people say").
++no: Do NOT mark yes for internal self-references ("Table 2", "Section 4", "our previous experiment") or unnamed vague phrases ("some people say"). Also do NOT mark yes for a name that is only the subject of the sentence, or for a fact whose source is not named in this sentence.
+@@ -16,0 +17,2 @@
++- Harwell Pumps has run the station on the east bank since 2009. [The company is only the subject; nothing is stated on its word -> no.]
++- Cast iron mains of this age have usually lost a third of their wall. [A fact without its source -> no.]
+```
+
+```diff
+--- comparative_or_contrastive P
++++ comparative_or_contrastive N
+@@ -3 +3 @@
+-Question: Does the sentence explicitly compare or contrast at least TWO named entities, conditions, periods, groups, or baselines using explicit comparative/contrastive language ("higher than", "compared with", "whereas", "in contrast to", "differs from", "unlike", "exceeds")?
++Question: Does the sentence explicitly compare or contrast at least TWO named entities, conditions, periods, groups, or baselines using explicit comparative/contrastive language ("higher than", "compared with", "whereas", "in contrast to", "differs from", "unlike", "exceeds")? Both sides must stand in this sentence.
+@@ -5 +5 @@
+-no: Do NOT mark yes for standalone measurements, single-entity trends over time without two explicitly named comparators ("temperature rose during the test"), simple lists or enumerations ("the rig includes a pump, valve, and sensor"), or bare superlatives without an explicit comparison set.
++no: Do NOT mark yes for standalone measurements, single-entity trends over time without two explicitly named comparators ("temperature rose during the test"), simple lists or enumerations ("the rig includes a pump, valve, and sensor"), or bare superlatives without an explicit comparison set. Also do NOT mark yes if only one side stands in this sentence, or for "however", "but", or "although" alone.
+@@ -19,0 +20,2 @@
++- The new strainer, however, clogs less often. [The other side is not in this sentence, and "however" alone is not enough -> no.]
++- The gasket is old but still seals well. ["But" without two sides that are compared -> no.]
+```
+
+- **What is read:** round 1's own sentences and chunks, public and private, by both readers, in P and N. The order of P and N is drawn by seed, half of the chunks each way for each mark. The same tenth of the chunks as for the roles is read twice.
+- **Check:** 16 invented sentences for each mark, half yes and half no. The no half shows the causes D-134 names: a fact without its source, a name that is only the subject, "however" without two sides, "but" or "although" without two sides, one side is not in the sentence. None stands in a prompt (a test checks it). Both wordings are judged at 85 % for each reader, so two errors in sixteen pass and three fail.
+- **N replaces P only if all of this holds** (`decide_mark`, one pure function, a test for each branch; anything missing or undefined ends in P):
+
+| Condition | Bar |
+| --- | --- |
+| Kappa under N, pooled | at least 0.60, lower end at least 0.50 |
+| N minus P, pooled | lower end above 0 |
+| N minus P, private sentences | above 0 (the point, not the interval) |
+| N minus P, public sentences | lower end above -0.02 |
+| Agreed yes under N, pooled | at least 0.75 of those under P |
+| The mark's check under N | both readers at least 85 % right |
+| Valid reading of this mark | at least 95 % of sentences answered by both readers in P and N; each reader repeats at least 90 % |
+
+- **Two readings of mine, for the audit.** D-134 does not name the last row; it is the packet's O4 applied to the marks, and it can only keep P. The check under P is reported but cannot block N, because P does not state the rule that is checked.
+- **Otherwise P stays** word for word, and the result states its kappa and whether it passes, is weak or fails. The two marks are decided apart. There is no second round: round 2 reads no mark candidate.
+- **Reported beside, deciding nothing:** for each mark and wording the counts both / only Gemma / only Qwen, with pooled, public and private apart, and the stored figures above.
+- **If N wins for a mark,** that mark is read again on all training and evaluation rows, with the role re-read, after the operator has seen the wording.
+- **Weakest point:** the private part is 229 sentences in 3 documents. At MV-78's rates that is about 20 agreed yes for `cites_source` and 9 for `comparative_or_contrastive`, so a few sentences decide the private condition.
 
 **Which prompts read the 6,037 training rows.** Compared as finished prompts, by code:
 
@@ -312,15 +379,15 @@ Documents / sentences:
 
 ## 10. Step 2
 
-Nothing in the code changes between this freeze and Step 2. Jobs for each reader in round 1: 3,282; in round 2: 2,181. At MV-78's mean seconds a job this is about 136 minutes for Qwen and 67 for Gemma in round 1, 92 and 46 in round 2. The fixed text of a prompt is 23,856 bytes in P, 25,873 in M and 21,972 in C, so times will differ a little; the leases ask for 30 % more and ten minutes.
+Nothing in the code changes between this freeze and Step 2. The two mark candidates and their check are part of `read --round 1` and `score --round 1`; they add 1,908 short jobs for each reader. Jobs for each reader in round 1: 5,190; in round 2: 2,181. At MV-78's mean seconds a job this is about 185 minutes for Qwen and 80 for Gemma in round 1, 92 and 46 in round 2. The fixed text of a prompt is 23,856 bytes in P, 25,873 in M and 21,972 in C, so times will differ a little; the leases ask for 30 % more and ten minutes.
 
 ```bash
 # verify
 /work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n "embed-write MV-127 verify" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round verify-freeze
 # read_gemma_round_1
-/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 97m -n "embed-write MV-127 read gemma round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 1 --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 114m -n "embed-write MV-127 read gemma round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 1 --model "$GQ_MODEL"'
 # read_qwen_round_1
-/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 186m -n "embed-write MV-127 read qwen round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 1 --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 250m -n "embed-write MV-127 read qwen round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 1 --model "$GQ_MODEL"'
 # score_round_1
 /work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-127 score 1" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round score --round 1
 # read_gemma_round_2
@@ -355,11 +422,11 @@ Each status was checked against its source, not copied from the advice. [71] `d1
 | D-114 | Pointer rule: a table cited with a result is a finding | open, adopted in M and C | before only inside the split of [71], [73] |
 | D-114 | `boosted` becomes `epistemic_certainty`, without "must" | name applied; wording only in MV-73's rows | [122]: 80.1 % of the rows carry the old wording. Now: word list unless three conditions hold |
 | D-114 | Split `scope_bounded` and `flags_limitation` | tested, rejected | [71] 0.443 and 0.576, [73] 0.272 and 0.597; parent mark dropped in [122] |
-| D-114 | Tighter `evaluative` | tested, rejected | [71]: -0.072; but MV-73's prompt differs in cross-reference names |
+| D-114 | Tighter `evaluative` | tested, rejected; the present wording stays | [71]: -0.072; but MV-73's prompt differs in cross-reference names |
 | D-114 | New `hedged` text | tested, rejected | [71]: -0.058; MV-73's prompt differs in cross-reference names |
 | D-114 | New `quantified` text | stands in MV-73's rows only | [71] 0.846, [73] 0.867, and the v3 text 0.868 in [78]. Not needed |
-| D-114 | New `cites_source` text | tested, no gain | [71]: -0.019. A new candidate comes by D-134, after this freeze |
-| D-114 | Rename `comparative`, `causal`, `signposting` | tested, no clear difference | [71]: -0.011, +0.016, +0.013. A new `comparative` candidate comes by D-134 |
+| D-114 | New `cites_source` text | tested, no gain | [71]: -0.019. Another candidate, N, is open (D-134, section 6) |
+| D-114 | Rename `comparative`, `causal`, `signposting` | tested, no clear difference | [71]: -0.011, +0.016, +0.013. Another candidate for `comparative_or_contrastive`, N, is open (D-134, section 6); the other two keep the v3 text |
 | D-117 1(a) | Drop `scope_or_limitation` | applied | [122]; the check in [O2] was an `invalid_run` |
 | D-117 1(a) | Or replace it with `flags_limitation` | not taken | [71] 0.576, [73] 0.597 |
 | D-117 1(b) | Name `epistemic_certainty` | applied | [122] |
@@ -369,7 +436,7 @@ Each status was checked against its source, not copied from the advice. [71] `d1
 | D-117 1(c) | Pair 1, 2 and 3 tie-breakers | open, adopted in M (close to the original) and C (shorter) | before only in the cloud prompts of OOD-02 and OOD-05 |
 | D-117 1(c) | Nine synthetic edge cases | open, adopted as the rule check | before only the smoke test of [O2] |
 | D-117 | Keep the role names; leave roles 1 to 4 alone | names kept; C adds sentences to roles 1 to 4 | M leaves roles 1 to 4 byte for byte |
-| D-117 | Keep the seven marks word for word | kept here; in MV-73 four marks differ | section 6 |
+| D-117 | Keep the seven marks word for word | holds for five; two have a candidate beside the present wording (D-134); in MV-73 four marks differ | section 6. The advisory's reason, "strong" marks, rests on the trained model against agreed labels |
 | D-117 | Half weight or soft labels for borderline sentences | open | proposed for a training set of 6,000 cloud labels; MV-122's code has no such weight. A matter for the training row |
 | D-117 | 120 fresh public documents for the top-up | not applied | [O5f]: the pool of OOD-01 was used |
 | D-117 | No mark loss on public rows | applied in effect | [O5]: the set holds no usable mark label |
@@ -380,17 +447,23 @@ Each status was checked against its source, not copied from the advice. [71] `d1
 2. "This work argues it" against "taken as known" needs judgment; C's rule for it is the least mechanical one.
 3. C changes many sentences at once. If it loses, the result cannot say which sentence did it.
 4. The private part is 3 documents.
-5. The rule-check sentences and the wording of C were written by the same model family, so a blind spot can be in both.
+5. The rule-check sentences and the wording of C were written by the same model family, so a blind spot can be in both. The same holds for the two mark candidates and their check.
+6. N was written from word counts on the readers' one-sided answers, not from judged sentences. If N wins, the two readers agree more; that does not show that the new labels are right.
 
 ## 13. Evidence
 
 | Check | Result | Lease |
 | --- | --- | --- |
-| Premises: mark prompts, private text | sections 1 and 6 | `b34fddcd90`, `d06dd76b56`, `ad7b7ee820`, `cd16659038` |
-| Tests before the code commit `38c18dc5` | 68 OK, 0 skipped | `8f05ca81d0` |
-| One public fetch, after that commit | 80 documents; generic client name, 3 s pauses, only OOD-01's hosts | `e23682126c` |
-| Freeze, second freeze, `verify-freeze` | 7 files byte-identical; ok | `161cc2485b` |
-| Dry run of Step 2 on the frozen files with a fake reader and the network blocked: all 5,463 jobs of both rounds for both readers, `score`, `amend` | runs to the end; largest prompt 45,499 bytes. The fake gave too many lines for short chunks, which the parser refused, so this run ended as an invalid run; a second one with complete answers is reported in the pull request | `127a5b5561` |
+| First freeze: premises: mark prompts, private text | sections 1 and 6 | `b34fddcd90`, `d06dd76b56`, `ad7b7ee820`, `cd16659038` |
+| First freeze: tests before the code commit `38c18dc5` | 68 OK, 0 skipped | `8f05ca81d0` |
+| First freeze: one public fetch, after that commit | 80 documents; generic client name, 3 s pauses, only OOD-01's hosts | `e23682126c` |
+| First freeze: freeze, second freeze, `verify-freeze` | 7 files byte-identical; ok | `161cc2485b` |
+| First freeze: dry run of Step 2 on the frozen files with a fake reader and the network blocked: all 5,463 jobs of both rounds for both readers, `score`, `amend` | runs to the end; largest prompt 45,499 bytes. The fake gave too many lines for short chunks, which the parser refused, so this run ended as an invalid run; a second one with complete answers is reported in the pull request | `127a5b5561` |
+| Amendment 1: new tests at commit `cfc76896`, without the code | 24 of 89 fail, as intended; job lists of the first freeze taken | `f7d54765cf` |
+| Amendment 1: job lists of all seven earlier stages, before and after the code | identical | `f7d54765cf`, `b842894d35` |
+| Amendment 1: tests before the code commit `19b75b6e` | 88 of 89 OK; the one left needs the new freeze | `43cb29ef4a` |
+| Amendment 1: freeze, second freeze, `verify-freeze` | 9 files byte-identical; ok; the six files of the first freeze unchanged | `270889502d` |
+| Amendment 1: tests at the final head, full gate and a new dry run of Step 2 | in the pull request | there |
 
 Files of the freeze (sha256), in `output/moves/mv127-r313/`:
 
@@ -401,6 +474,8 @@ fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84  round-1.jsonl
 4936697fe20ef3ba7535324cc88d1654e00f52a75997cd570c83a7944e6e9e27  round-2.jsonl
 f98e5197fe7a6de2f5b9397d39ec9bd2a72f1e898db5d750be1215ccec79b579  csabstruct.jsonl
 fc3af6d63bf4872046e197c9b51b86339aa7481d2c918fea4644d77cb95b801c  cues.jsonl
+b3270bf5d2d98c36a0a6333730fa1be0c5276f5a22a9f6950345e9c29cf734f5  marks.json
+272bf95dd70f72bf4c37481af8d32bf357efe147974ea0cb22d001c4bdd40ea1  markcheck.jsonl
 6f7b9b43cc35cacc61f431e9481eacb254426433d7a48f66c391c0d8fd33a7af  public-mv127/manifest.json
 5964ea1f8cedc596fe09f47ac0bd610e39979a32f813c22f91749eeb329450a3  public-mv127/sections.jsonl
 ```

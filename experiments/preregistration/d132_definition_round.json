@@ -2,6 +2,7 @@
   "status": "frozen",
   "row": "MV-127",
   "decision": "D-132",
+  "amendment": "D-134",
   "gate": "d132_definition_round",
   "provisional": true,
   "not_a_gate_pass": true,
@@ -15,6 +16,36 @@
     "P": "v3, byte for byte",
     "M": "v3 without the contradicting clauses, with the 1(c) tie-breakers",
     "C": "section B of the advice, corrected"
+  },
+  "mark_candidates": {
+    "cites_source": "P: v3, byte for byte. N: P with one added rule in the question and in the no text, and two near misses",
+    "comparative_or_contrastive": "P: v3, byte for byte. N: P with one added rule in the question and in the no text, and two near misses"
+  },
+  "stored_mark_figures": {
+    "evaluative": {
+      "reader_against_reader": {
+        "MV-67": 0.626,
+        "MV-78": 0.648,
+        "OOD-01 (public)": 0.597
+      },
+      "note": "Its wording stays: tightening it cost -0.072 in MV-71."
+    },
+    "cites_source": {
+      "reader_against_reader": {
+        "MV-67": 0.694,
+        "MV-73": 0.617,
+        "MV-78": 0.52,
+        "OOD-01 (public)": 0.887
+      }
+    },
+    "comparative_or_contrastive": {
+      "reader_against_reader": {
+        "MV-67": 0.631,
+        "MV-73": 0.475,
+        "MV-78": 0.592,
+        "OOD-01 (public)": 0.598
+      }
+    }
   },
   "readers": {
     "gemma": "gemma-26b",
@@ -33,7 +64,8 @@
     "cues": 127004,
     "order": 127005,
     "again": 127006,
-    "bootstrap": 127007
+    "bootstrap": 127007,
+    "mark_order": 127008
   },
   "bootstrap_draws": 2000,
   "bars": {
@@ -63,6 +95,15 @@
       "low": 0.5,
       "both_yes": 30,
       "list_agreement_below": 0.8
+    },
+    "mark": {
+      "kappa": 0.6,
+      "low": 0.5,
+      "low_of_difference_above": 0.0,
+      "private_difference_above": 0.0,
+      "public_low_of_difference_above": -0.02,
+      "agreed_yes_of_P_least": 0.75,
+      "check_least": 0.85
     }
   },
   "public_text": {
@@ -178,6 +219,10 @@
       "sentences": 2026
     },
     "rule_check": 84,
+    "mark_check": {
+      "cites_source": 16,
+      "comparative_or_contrastive": 16
+    },
     "cues": {
       "hits": 43,
       "others": 300
@@ -187,9 +232,15 @@
     "rulecheck": {
       "role": 252
     },
+    "markcheck": {
+      "mark": 64
+    },
     "round1": {
       "role": 1383,
       "mark": 419
+    },
+    "marks": {
+      "mark": 1844
     },
     "csabstruct": {
       "role": 885
@@ -220,18 +271,18 @@
   },
   "estimated_minutes": {
     "gemma": {
-      "round_1": 67,
+      "round_1": 80,
       "round_2": 46
     },
     "qwen": {
-      "round_1": 136,
+      "round_1": 185,
       "round_2": 92
     }
   },
   "step2_commands": {
     "verify": "/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n \"embed-write MV-127 verify\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round verify-freeze",
-    "read_gemma_round_1": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 97m -n \"embed-write MV-127 read gemma round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 1 --model \"$GQ_MODEL\"'",
-    "read_qwen_round_1": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 186m -n \"embed-write MV-127 read qwen round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 1 --model \"$GQ_MODEL\"'",
+    "read_gemma_round_1": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 114m -n \"embed-write MV-127 read gemma round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 1 --model \"$GQ_MODEL\"'",
+    "read_qwen_round_1": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 250m -n \"embed-write MV-127 read qwen round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 1 --model \"$GQ_MODEL\"'",
     "score_round_1": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-127 score 1\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round score --round 1",
     "read_gemma_round_2": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 69m -n \"embed-write MV-127 read gemma round 2\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 2 --model \"$GQ_MODEL\"'",
     "read_qwen_round_2": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 129m -n \"embed-write MV-127 read qwen round 2\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 2 --model \"$GQ_MODEL\"'",
@@ -245,7 +296,9 @@
     "round-1.jsonl": "fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84",
     "round-2.jsonl": "4936697fe20ef3ba7535324cc88d1654e00f52a75997cd570c83a7944e6e9e27",
     "csabstruct.jsonl": "f98e5197fe7a6de2f5b9397d39ec9bd2a72f1e898db5d750be1215ccec79b579",
-    "cues.jsonl": "fc3af6d63bf4872046e197c9b51b86339aa7481d2c918fea4644d77cb95b801c"
+    "cues.jsonl": "fc3af6d63bf4872046e197c9b51b86339aa7481d2c918fea4644d77cb95b801c",
+    "marks.json": "b3270bf5d2d98c36a0a6333730fa1be0c5276f5a22a9f6950345e9c29cf734f5",
+    "markcheck.jsonl": "272bf95dd70f72bf4c37481af8d32bf357efe147974ea0cb22d001c4bdd40ea1"
   },
   "public_sha256": {
     "manifest.json": "6f7b9b43cc35cacc61f431e9481eacb254426433d7a48f66c391c0d8fd33a7af",
@@ -263,6 +316,9 @@
     "mark causal_or_explanatory": "ab57a8c745d9a12e121ff5bdbb396c53d6ebc0ddf7d0afe49c4c41cf63354a4c",
     "mark signposting_or_metadiscourse": "d39ee6c56feec6a0962c7cc764dbb0a3897c43146171be8ef01ce4ce66318205",
     "mark epistemic_certainty": "fe94c8499f9c04452482c37cbf1fadaafcf6abd0cd1d81be60e23179b38b41a1",
+    "mark cites_source N": "a192b2d7444037e90e6295fe5b5e302e8ee9597c847e347d0390493b8a33b794",
+    "mark comparative_or_contrastive N": "cba5a3776971c5694934c91d3f09265384ac0b7b117f16fbdc0ad1fab24361cb",
+    "mark check": "80134767b8b52d544370e08ccbee3d44cd787785ef86cae5708b9dd443c79bf2",
     "rule check": "de6296a6465823d4bea2c3815e869ad411f03ad15ac9826c32a348e1f21882fd",
     "pair table": "f0e1aa40de15e2b4ea711cc6be588cd6ca1775de422747c3272ee95a88dc617b",
     "corrections": "253a1bfd18d3cb6fbf467b0697b700e952b7f3abcec037672f2154452a41b8c0",
@@ -275,7 +331,7 @@
     "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
     "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
     "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
-    "experiments/d132_definition_round.py": "9dcdf1cf5a667525f8803f1c9e85589a189990c02d05da5635ad3ce81e7f89ec",
+    "experiments/d132_definition_round.py": "6f6a278bb7dfced628f3f1026052f19c20e9e8e2eca72a464cf5f16d3299d1a6",
     "experiments/moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
     "experiments/moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
     "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
