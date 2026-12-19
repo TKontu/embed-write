@@ -1,8 +1,9 @@
 """OOD-05 (D-117 Track (b) / D-119): self-consistency-filtered public training top-up set.
 
 Caller: CLI (`python -m experiments.d119_ood05_public_topup_self_consistency <subcommand>`);
-unwired by design. MV-122 may read `topup_dataset.jsonl` only when `results.json` says
-`topup_gate_verdict == "topup_gate_passed"` and the dataset hash matches.
+unwired by design. MV-122's `load_topup` reads `topup_dataset.jsonl` (one row per section) only when
+`results.json` says `topup_gate_verdict == "topup_gate_passed"` and the dataset hash matches.
+`topup_sentences.jsonl` is the per-sentence audit trail.
 
 Public open-license text only (invariant I9): every path must be the OOD-01 public pool or this
 row's own output directory. Sentences OOD-01 evaluates on are never candidates, and no local-teacher
@@ -32,7 +33,7 @@ from experiments import d117_ood02_deepseek_tiebreaker as tb
 
 ROW = "OOD-05"
 DECISION = "D-119"
-VERSION = "d119-ood05-public-topup-self-consistency-v1"
+VERSION = "d119-ood05-public-topup-self-consistency-v2"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OOD_DIR = Path("/work/embed-write/output/public-ood-eval")
@@ -65,14 +66,19 @@ CODE_FILES = (
 # Narrower than OOD-01's own allowlist: D-119 says CC BY, so share-alike documents are left out.
 TOPUP_LICENSES = ("CC BY 4.0", "CC-BY-4.0", "Public Domain (Project Gutenberg)", "PUBLIC-DOMAIN-GUTENBERG")
 SOURCE_HOSTS = ("arxiv.org", "export.arxiv.org", "gutenberg.org", "www.gutenberg.org")
+# MV-122's source names: a document has one only when its licence and its host belong together.
+TOPUP_SOURCES = {"arxiv_cc_by": (TOPUP_LICENSES[:2], SOURCE_HOSTS[:2]),
+                 "project_gutenberg": (TOPUP_LICENSES[2:], SOURCE_HOSTS[2:])}
 
 STEP2_FILES = ("adjudicate.lock", "adjudicate_summary.json", "batches_manifest.json", "journal.jsonl",
-               "results.json", "smoke_result.json", "spend_ledger.jsonl", "topup_dataset.jsonl")
+               "results.json", "smoke_result.json", "spend_ledger.jsonl", "topup_dataset.jsonl",
+               "topup_sentences.jsonl")
 
 # --- Heads, candidate strata and seeds ---------------------------------------------------------------
 
 ROLE_HEADS = tb.ROLE_CLASSES[:8]  # "other" is a valid answer but never a training label
 MARK_HEADS = ("epistemic_certainty", "boosted")  # scope_or_limitation is excluded (D-117 Option (i))
+DATASET_MARKS = ("epistemic_certainty",)  # `boosted` is no head of MV-122's schema; audit trail only
 
 DRAW_SEED = 119001
 MIN_WORDS, MAX_WORDS = 6, 80
@@ -121,6 +127,7 @@ MARK_STRATA = (
 )
 STRATA = {"role": ROLE_STRATA, "mark": MARK_STRATA}
 QUOTA_SCALES = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5)
+PLANNED_ROLE_CANDIDATES = sum(quota for _, _, quota in ROLE_STRATA)  # 1350
 
 # --- Judge, pricing and budget (D-094 / D-117) -------------------------------------------------------
 
@@ -140,13 +147,37 @@ RETRY_SLEEP_S = 2.0
 
 MIN_READ_COVERAGE = 0.95
 MIN_ROLE_ACCEPTANCE = 0.60
-MIN_ROLE_ACCEPTED = 500
-ROLE_HEAD_FLOOR = 40
+MIN_ROLE_ACCEPTED, MIN_ROLE_ACCEPTED_LOWER = 500, 250  # planned value, lower bound of the effective one
+ROLE_HEAD_FLOOR, ROLE_HEAD_FLOOR_LOWER = 40, 20
 MIN_ROLE_HEADS_AT_FLOOR = 6
 MIN_MARK_AGREEMENT = 0.95
 MARK_POSITIVE_FLOOR = 30
 MARK_POSITIVE_DOC_FLOOR = 10
 SMOKE_MIN_ROLE, SMOKE_MIN_MARK = 0.75, 0.80
+
+AMENDMENT_1 = {
+    "title": "Planner Amendment 1 (pre-run)",
+    "authority": "planner, supervised round 257; delegated (D-031) under D-123 item 5",
+    "what_changed": [
+        "min_role_accepted and role_head_floor follow the number of role candidates the pool yields",
+        "topup_dataset.jsonl holds one row per section in MV-122's row format; the per-sentence rows move "
+        "to topup_sentences.jsonl",
+        "results.json carries topup_gate_verdict and i9_violations at top level",
+    ],
+    "why": "The count floors assumed 1350 role candidates and the public pool yields 837, so the gate would "
+           "probably fail for a reason that says nothing about label quality; and MV-122's reader refused "
+           "the per-sentence output.",
+    "known_when_fixed": {
+        "basis": "input-side dry run of the D-034 audit of PR #1640, recomputed by the lane without printing "
+                 "or storing text",
+        "role_candidates": 837, "requests": 1016, "estimate_usd": 5.50,
+        "certainty_cue_candidates": 55, "certainty_cue_documents": 11, "judge_replies": 0,
+    },
+    "unchanged": "min_role_heads_at_floor, acceptance and coverage minima, mark and smoke floors, integrity "
+                 "rules, budget, prompts, seeds, quotas, strata and cue patterns",
+    "supersedes_version": "d119-ood05-public-topup-self-consistency-v1",
+    "supersedes_freeze_sha256": "6a2c374b59344a8e1a548058baa81bcb28802022afe0e8da717e7350dedc1481",
+}
 
 
 # --- Prompts: read 1 is OOD-02's, read 2 keeps every definition and changes framing and order --------
@@ -268,6 +299,18 @@ def accept_marks(first: dict | None, second: dict | None) -> dict[str, str | Non
     return {h: first[h] if first[h] == second[h] else None for h in MARK_HEADS}
 
 
+def role_floors(n: object) -> tuple[int, int] | None:
+    """Effective (min_role_accepted, role_head_floor) for `n` role candidates; None when `n` is no count.
+
+    Integer arithmetic: ceil(planned * min(1, n / P)) must not depend on float rounding.
+    """
+    if not _is_int(n) or n <= 0:
+        return None
+    n, plan = min(n, PLANNED_ROLE_CANDIDATES), PLANNED_ROLE_CANDIDATES
+    return (max(MIN_ROLE_ACCEPTED_LOWER, -(-MIN_ROLE_ACCEPTED * n // plan)),
+            max(ROLE_HEAD_FLOOR_LOWER, -(-ROLE_HEAD_FLOOR * n // plan)))
+
+
 # --- I9 path guard and Step 1 freeze -----------------------------------------------------------------
 
 def _assert_public_paths(ood_dir: Path, out_dir: Path) -> tuple[Path, Path]:
@@ -356,9 +399,22 @@ def _freeze_body(ood: Path, out: Path) -> dict:
             "est_tokens_per_byte": EST_TOKENS_PER_BYTE,
             "est_output_tokens_per_target": EST_OUTPUT_TOKENS_PER_TARGET,
         },
+        "planner_amendment_1": AMENDMENT_1,
+        "dataset": {
+            "file": "topup_dataset.jsonl", "sources": list(TOPUP_SOURCES), "marks": list(DATASET_MARKS),
+            "rows": "one per (doc, section) with at least one accepted label; `sentence` is the 0-based index "
+                    "over the section's frames in paragraph order; `area` is the pool's domain",
+            "row_format": {
+                "doc": "str", "section": "str", "area": "str", "source": "one of sources", "heading": "str|null",
+                "paragraphs": [{"text": "str", "frame": ["sentence"]}],
+                "labels": [{"sentence": "int", "role": "role class|null", "marks": {"mark": "yes|no"}}]},
+            "audit_file": "topup_sentences.jsonl",
+        },
         "thresholds": {
             "min_read_coverage": MIN_READ_COVERAGE, "min_role_acceptance": MIN_ROLE_ACCEPTANCE,
-            "min_role_accepted": MIN_ROLE_ACCEPTED, "role_head_floor": ROLE_HEAD_FLOOR,
+            "planned_role_candidates": PLANNED_ROLE_CANDIDATES,
+            "min_role_accepted": MIN_ROLE_ACCEPTED, "min_role_accepted_lower_bound": MIN_ROLE_ACCEPTED_LOWER,
+            "role_head_floor": ROLE_HEAD_FLOOR, "role_head_floor_lower_bound": ROLE_HEAD_FLOOR_LOWER,
             "min_role_heads_at_floor": MIN_ROLE_HEADS_AT_FLOOR, "min_mark_agreement": MIN_MARK_AGREEMENT,
             "mark_positive_floor": MARK_POSITIVE_FLOOR, "mark_positive_doc_floor": MARK_POSITIVE_DOC_FLOOR,
             "smoke_min_role": SMOKE_MIN_ROLE, "smoke_min_mark": SMOKE_MIN_MARK,
@@ -367,13 +423,17 @@ def _freeze_body(ood: Path, out: Path) -> dict:
             "run_integrity_verdict": "valid_run iff role and mark read coverage >= min_read_coverage, "
                                      "i9_violations == 0, eval_sentence_overlap == 0, spend <= run cap <= 10.00, "
                                      "smoke passed and the run was not halted by the budget; else invalid_run",
+            "role_floors": "n = counts.candidates.role of batches_manifest.json, P = planned_role_candidates, "
+                           "ratio = min(1, n / P); min_role_accepted_effective = max(250, ceil(500 * ratio)); "
+                           "role_head_floor_effective = max(20, ceil(40 * ratio)); a missing, zero, "
+                           "non-integer or bool n fails closed",
             "role_topup_verdict": "role_topup_sufficient iff acceptance >= min_role_acceptance, accepted >= "
-                                  "min_role_accepted and heads with >= role_head_floor accepted labels >= "
-                                  "min_role_heads_at_floor; else role_topup_insufficient",
+                                  "min_role_accepted_effective and heads with >= role_head_floor_effective "
+                                  "accepted labels >= min_role_heads_at_floor; else role_topup_insufficient",
             "mark_topup_verdict": "a head is ready iff agreement >= min_mark_agreement, positives >= "
                                   "mark_positive_floor and documents with a positive >= mark_positive_doc_floor; "
                                   "epistemic_certainty_ready | boosted_only_ready | rare_marks_masked. A head "
-                                  "that is not ready is null in every dataset row",
+                                  "that is not ready is left out of every dataset row and null in the audit file",
             "topup_gate_verdict": "topup_gate_passed iff valid_run and role_topup_sufficient; "
                                   "else topup_gate_failed",
             "fail_closed": "None, NaN, infinity, wrong types and bool-for-number never pass; invalid_run "
@@ -458,8 +518,17 @@ def _load_pool(ood: Path) -> tuple[dict[str, dict], dict[tuple[str, str], dict]]
             raise ValueError("I9 violation: a section belongs to no document in the manifest")
         sections[(row["doc"], row["section"])] = {
             "domain": row["domain"], "super_domain": row["super_domain"],
+            "heading": row.get("heading") or None,
+            "paragraphs": [{"text": p["text"], "frame": p["frame"]} for p in row["paragraphs"]],
             "sents": [s for p in row["paragraphs"] for s in p["frame"]]}
     return docs, sections
+
+
+def topup_source(doc: dict) -> str | None:
+    """MV-122's source name, or None when licence and host do not name the same public source."""
+    host = urlsplit(doc.get("source_url") or doc["url"]).hostname or ""
+    return next((name for name, (licenses, hosts) in TOPUP_SOURCES.items()
+                 if doc["license"] in licenses and host in hosts), None)
 
 
 def _eval_positions(ood: Path) -> set[tuple[str, str, int]]:
@@ -811,9 +880,10 @@ def evaluate_verdicts(metrics: dict) -> dict[str, str]:
     if not valid:
         return {"run_integrity_verdict": "invalid_run", "role_topup_verdict": "blocked_by_invalid_run",
                 "mark_topup_verdict": "blocked_by_invalid_run", "topup_gate_verdict": "topup_gate_failed"}
+    floors = role_floors(metrics.get("n_role_candidates"))
     accepted, heads_at_floor = count("n_role_accepted"), count("n_role_heads_at_floor")
     roles_ok = (tb._ge(metrics.get("role_acceptance_rate"), MIN_ROLE_ACCEPTANCE)
-                and accepted is not None and accepted >= MIN_ROLE_ACCEPTED
+                and floors is not None and accepted is not None and accepted >= floors[0]
                 and heads_at_floor is not None and heads_at_floor >= MIN_ROLE_HEADS_AT_FLOOR)
     if _mark_ready(metrics.get("mark_heads"), "epistemic_certainty"):
         marks = "epistemic_certainty_ready"
@@ -842,13 +912,33 @@ def _load_reads(journal: Path, batches: list[dict]) -> dict[tuple[str, int], dic
     return reads
 
 
+def _write_rows(path: Path, rows: list[dict]) -> str:
+    """Replace `path` with one JSON object per line; returns its SHA-256."""
+    tmp = path.with_suffix(".jsonl.tmp")
+    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    os.replace(tmp, path)
+    return tb._sha256_file(path)
+
+
+def _section_rows(rows: list[dict], docs: dict, sections: dict) -> list[dict]:
+    """MV-122's row format: whole sections from the pinned pool with their accepted labels."""
+    labels: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for r in sorted(rows, key=lambda r: (r["doc"], r["section"], r["index"])):
+        marks = {h: r["marks"][h] for h in DATASET_MARKS if r["marks"][h] is not None}
+        if r["role"] is not None or marks:
+            labels[(r["doc"], r["section"])].append({"sentence": r["index"], "role": r["role"], "marks": marks})
+    return [{"doc": doc, "section": sec, "area": sections[(doc, sec)]["domain"], "source": topup_source(docs[doc]),
+             "heading": sections[(doc, sec)]["heading"], "paragraphs": sections[(doc, sec)]["paragraphs"],
+             "labels": found} for (doc, sec), found in labels.items()]
+
+
 def _ratio(num: int, den: int) -> float | None:
     return num / den if den else None
 
 
 def evaluate(*, ood_dir: Path = DEFAULT_OOD_DIR, out_dir: Path = DEFAULT_OUT,
              record_path: Path = DEFAULT_RECORD) -> dict:
-    """Apply the filter, write topup_dataset.jsonl and results.json, and give the verdicts."""
+    """Apply the filter, write the section rows, the audit rows and results.json, and give the verdicts."""
     vf = verify_freeze(ood_dir=ood_dir, out_dir=out_dir, record_path=record_path, step1_only=False)
     ood, out = _assert_public_paths(ood_dir, out_dir)
     for name in ("batches_manifest.json", "adjudicate_summary.json"):
@@ -884,7 +974,7 @@ def evaluate(*, ood_dir: Path = DEFAULT_OOD_DIR, out_dir: Path = DEFAULT_OUT,
     for sid, c in sorted(candidates.items()):
         doc = docs.get(c["doc"])
         section = sections.get((c["doc"], c["section"]))
-        if doc is None or section is None or doc["license"] not in TOPUP_LICENSES \
+        if doc is None or section is None or topup_source(doc) is None \
                 or sid != tb._sent_id(c["doc"], c["section"], c["index"]):
             i9_violations += 1
             continue
@@ -904,11 +994,15 @@ def evaluate(*, ood_dir: Path = DEFAULT_OOD_DIR, out_dir: Path = DEFAULT_OUT,
                 reads[("role", r)][sid]["ambiguous_boundary"] for r in (1, 2)),
             "marks": row_marks, "role_stratum": c.get("role_stratum"), "mark_stratum": c.get("mark_stratum"),
         })
-    dataset = out / "topup_dataset.jsonl"
-    tmp = dataset.with_suffix(".jsonl.tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    os.replace(tmp, dataset)
+    section_rows = _section_rows(rows, docs, sections)
+    dataset_sha = _write_rows(out / "topup_dataset.jsonl", section_rows)
+    sentences_sha = _write_rows(out / "topup_sentences.jsonl", rows)
+    used = {(r["doc"], r["section"]) for r in section_rows}
 
+    n_candidates = manifest.get("counts", {}).get("candidates", {}).get("role")
+    if _is_int(n_candidates) and n_candidates != len(ids["role"]):
+        raise SystemExit("refused: counts.candidates.role differs from the candidates in the manifest")
+    floors = role_floors(n_candidates)
     metrics = {
         "role_read_coverage": _ratio(len(both["role"]), len(ids["role"])),
         "mark_read_coverage": _ratio(len(both["mark"]), len(ids["mark"])),
@@ -916,23 +1010,36 @@ def evaluate(*, ood_dir: Path = DEFAULT_OOD_DIR, out_dir: Path = DEFAULT_OUT,
         "role_kappa_between_reads": tb._cohen_kappa([a for a, _ in role_pairs], [b for _, b in role_pairs]),
         "n_role_agreed_other": sum(a == b == "other" for a, b in role_pairs),
         "n_role_accepted": sum(head_counts.values()), "role_head_counts": head_counts,
-        "n_role_heads_at_floor": sum(n >= ROLE_HEAD_FLOOR for n in head_counts.values()),
+        "n_role_candidates": n_candidates,
+        "n_role_heads_at_floor": None if floors is None else sum(n >= floors[1] for n in head_counts.values()),
         "mark_heads": mark_heads, "i9_violations": i9_violations, "eval_sentence_overlap": overlap,
         # The ledger, not the summary, is the spend record.
         "actual_spend_usd": round(SpendLedger(out / "spend_ledger.jsonl").spent, 6), "run_cap_usd": RUN_CAP_USD,
         "smoke_passed": summary["smoke_passed"], "budget_halted": summary["budget_halted"],
     }
+    verdicts = evaluate_verdicts(metrics)
     results = {
         "row": ROW, "decision": DECISION, "version": VERSION, "disclaimer": DISCLAIMER,
         "freeze_sha256": vf["freeze_sha256"], "batches_manifest_sha256": summary["batches_manifest_sha256"],
         "journal_sha256": tb._sha256_file(out / "journal.jsonl") if (out / "journal.jsonl").is_file() else None,
-        "topup_dataset_sha256": tb._sha256_file(dataset), "n_dataset_rows": len(rows),
-        "eligible_mark_heads": ready, "metrics": metrics, "verdicts": evaluate_verdicts(metrics),
+        "topup_dataset_sha256": dataset_sha, "n_dataset_rows": len(section_rows),
+        "topup_sentences_sha256": sentences_sha, "n_sentence_rows": len(rows),
+        # MV-122 reads these two at top level.
+        "topup_gate_verdict": verdicts["topup_gate_verdict"], "i9_violations": metrics["i9_violations"],
+        "role_floors": {
+            "n_role_candidates": n_candidates, "planned_role_candidates": PLANNED_ROLE_CANDIDATES,
+            "min_role_accepted": {"planned": MIN_ROLE_ACCEPTED, "effective": floors and floors[0]},
+            "role_head_floor": {"planned": ROLE_HEAD_FLOOR, "effective": floors and floors[1]},
+            "min_role_heads_at_floor": MIN_ROLE_HEADS_AT_FLOOR,
+        },
+        "eligible_mark_heads": ready, "metrics": metrics, "verdicts": verdicts,
         "use_limits": {
             "ood01_documents_in_topup": sorted({r["doc"] for r in rows}),
-            "note": "No OOD-01 eval sentence is in the set, but its documents are. A model trained on this set "
-                    "must not report OOD-01 as document-disjoint. Candidates are cue-enriched: never fit "
-                    "calibration or thresholds on them.",
+            "ood01_eval_sentences_as_unlabelled_context": sum((d, s) in used for d, s, _ in eval_pos),
+            "note": "No OOD-01 eval sentence carries a label here, but section rows hold whole sections, so eval "
+                    "sentences can stand in them as unlabelled context, and OOD-01's documents are in the set. A "
+                    "model trained on this set must not report OOD-01 as document-disjoint. Candidates are "
+                    "cue-enriched: never fit calibration or thresholds on them.",
         },
     }
     tb._atomic_json(out / "results.json", results)

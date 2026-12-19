@@ -513,12 +513,19 @@ class TestEndToEnd(Base):
             self.assertEqual(text[key[:2]][key[2]], r["text"])
             self.assertEqual(table[key]["role"]["A"], r["role"])
             self.assertEqual(table[key]["marks"]["epistemic_certainty"]["A"], r["marks"]["epistemic_certainty"])
-        # The trainer's own parsers take the rows as well.
-        files = {k: self.root / f"{k}.jsonl" for k in ("sections", "table")}
+        # The trainer's own parsers take the rows as well, beside one synthetic discovery document per fold.
+        main = [{"doc": f"disc-{f}", "section": "s", "area": "synthetic", "use": "main"}
+                for f in range(5)]
+        joined = {
+            "sections": [{**m, "heading": None, "paragraphs": [{"text": "x", "frame": ["x"]}]} for m in main],
+            "table": [{**got["table"][0], **m, "sentence": 0, "fold": int(m["doc"][-1]), "counts": True,
+                       "top_up": []} for m in main]}
+        files = {k: self.root / f"{k}.jsonl" for k in joined}
         for k, path in files.items():
-            _write_jsonl(path, got[k])
+            _write_jsonl(path, joined[k] + got[k])
         by_key, _ = mtm._read_sections(files["sections"])
-        self.assertEqual(len(mtm._read_table(files["table"], by_key, mv122.ROLE_CLASSES, mv122.MARKS)[0]), len(want))
+        read = mtm._read_table(files["table"], by_key, mv122.ROLE_CLASSES, mv122.MARKS)[0]
+        self.assertEqual(len(read), len(main) + len(want))
 
         with self.assertRaisesRegex(SystemExit, "private"):
             mv122.load_topup(self.out, {"pub_doc_0"})
