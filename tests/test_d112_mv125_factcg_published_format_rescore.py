@@ -2,6 +2,10 @@
 
 100 % synthetic and offline: no model weights, no tokenizer, no real data. ``torch`` and ``transformers``
 are stubs, so the file runs under the plain CPU interpreter with 0 skipped.
+
+The planner amendment before the D-034 audit (supervised round 257) is covered here: ``score`` refuses only
+above the authors' 2048 tokens, prompts longer than 512 tokens are counted and reported, and batches are
+formed under a fixed bound.
 """
 from __future__ import annotations
 
@@ -36,6 +40,30 @@ CLAIM_RE_PARTS = (
     r"(?::(?P<amt>\d+(?:\.\d+)?)(?P<unit>GB|gb|G)?)?$"
 )
 GQ_CORE = Path('/work/gpuqueue/gpuqueue/core.py')
+# The freeze this lane delivered first (head 993958ae); the amendment supersedes it and names it.
+SUPERSEDED_FREEZE_SHA256 = 'b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd'
+SUPERSEDED_HEAD = '993958ae28b278444fd9aad61d57c4a632bf16c0'
+# SHA-256 of the canonical JSON of the sections of the superseded freeze that the amendment leaves as they were.
+UNCHANGED_SECTION_SHA256 = {
+    'published_format': '18abbe9a52ad34f4c1b6fdcb652fc5f19d041b2e6a710828532b7412b187d045',
+    'control_check': '9a216eeb457f2ace09cf8beefbfd462583771f017a618ff6eeee55adb9be437c',
+    'reuse': '16890dac92d854ecf43a7df34446e88b93dd9a6f1cc1bf51e91eebd49dfec9d2',
+    'bootstrap_draws': '81a83544cf93c245178cbc1620030f1123f435af867c79d87135983c52ab39d9',
+    'seeds': 'c177b990ad74166b92fec6eb71651ec04beb746c7c9be0772965bd8748ef55f0',
+    'verdict_rules': 'be38db1e5d840ed80e2a6e5e50e7ad11c097200548e9676d82f3072443c323b5',
+    'upstream_verdict_rules': 'd1a16728c62356f12bcb55237963de87a918bf9657f5e1ee45b1a7e6abefef27',
+    'step2_preconditions': '7e6f684fae720afefe3a5f1f33bb9ca7285947dd2c55eae5fc84b0bfc229fc8d',
+    'disclaimer': '2712baa71478e67884f9a04ca8b94141d99dcb0db1605e8cd9186f138b4eddbb',
+    # evaluation_spec without the key the amendment adds (prompt_length_report)
+    'evaluation_spec': 'f56bd121570647b9654130b502a6f1a83163d35af0bdb921b511fa0a9327f807',
+    # scoring_spec without latency_spec and without the key the amendment adds (batching)
+    'scoring_spec': '09cdcea38f041621e6676b9d852180654a49f06ebcd6992d361baf6fea8b00d5',
+    # latency_spec without the key the amendment adds (batches)
+    'latency_spec': 'f17c3f60c515aede9e6f5f961bfa35cf439bf4e0c19fdde69dff9ba5ec696e6e',
+    'step2_commands': '8f14e57b692b5cd312b40f4e5dbc894aa033cf8cbe5894d9aeb720d92ff2e7ad',
+    'step2_outputs': 'f5be857e7a0f5c557930bac424ef961c4e79b26832af9d714f48fb2d120d608c',
+    'own_upstream_pins': '1fa02a00b53ac83c5fc270ca11210ed1d9c35c68ccaf6ad0a83362bba1f079f3',
+}
 
 
 def _mod():
@@ -45,6 +73,21 @@ def _mod():
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _canonical_sha(obj: object) -> str:
+    text = json.dumps(json.loads(json.dumps(obj)), sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _extra_tokens(text: str) -> int:
+    """Synthetic extra length for the stub tokenizer's count of a template prompt: none, 600 or 1,900 tokens."""
+    first = hashlib.sha256(text.encode('utf-8')).digest()[0]
+    if first < 16:
+        return 1900
+    if first < 64:
+        return 600
+    return 0
 
 
 def _write_opaque(path: Path, tag: str) -> str:
@@ -154,8 +197,14 @@ def _template_real_logits(sensitivity: bool, a: str, b: str) -> tuple[float, flo
     return (0.0, 6.0 * jac - 1.5 + bump)
 
 
-def _make_stubs(events: list, *, mode: str = 'good') -> tuple[types.ModuleType, types.ModuleType]:
-    """Stub torch and transformers. ``mode='broken_primary'`` makes the inference template fail the control."""
+def _make_stubs(
+    events: list, *, mode: str = 'good', extra_tokens=None,
+) -> tuple[types.ModuleType, types.ModuleType]:
+    """Stub torch and transformers. ``mode='broken_primary'`` makes the inference template fail the control.
+
+    ``extra_tokens`` (a function of the prompt text) lengthens the count the stub tokenizer gives for a
+    template prompt; the texts, and so the stub scores, stay as they are.
+    """
     mod = _mod()
     control_by_pair: dict[tuple[str, str], str] = {}
     control_by_prompt: dict[str, tuple[str, str]] = {}
@@ -229,11 +278,13 @@ def _make_stubs(events: list, *, mode: str = 'good') -> tuple[types.ModuleType, 
         def __call__(self, first, second=None, **kwargs):
             if kwargs.get('return_tensors') is None:
                 if second is None:
-                    return {'input_ids': [[0] * (len(t.split()) + 2) for t in first]}
+                    extra = extra_tokens or (lambda _t: 0)
+                    return {'input_ids': [[0] * (len(t.split()) + 2 + extra(t)) for t in first]}
                 return {'input_ids': [[0] * (len(p.split()) + len(h.split()) + 3) for p, h in zip(first, second)]}
             form = 'pair' if second is not None else 'single'
             events.append(('tokenize', form, self.pad_token, dict(kwargs)))
             items = list(zip(first, second)) if second is not None else list(first)
+            events.append(('batch', form, len(items)))
             return {
                 'input_ids': _Items(items),
                 'token_type_ids': _Items([0] * len(items)),
@@ -672,35 +723,205 @@ class TestVerdictsParityAndChecks(unittest.TestCase):
         with self.assertRaises(SystemExit):
             mod.check_results_parity({'y': float('inf')}, {'y': float('-inf')})
 
-    def test_unit_checks_refuse_a_long_prompt_or_a_premise_of_more_than_one_chunk(self) -> None:
+    def test_unit_checks_refuse_above_2048_tokens_count_above_512_and_keep_the_chunk_rule(self) -> None:
         mod = _mod()
-        premises = ['one two three', 'four five']
-        counts = {mod.PLAIN_CALL: [600, 20], mod.PRIMARY_CALL: [512, 40], mod.SENSITIVITY_CALL: [511, 39]}
-        res = mod.check_units(counts, premises)
+        self.assertEqual(
+            (mod.MAX_PROMPT_TOKENS, mod.REPORT_PROMPT_TOKENS, mod.MAX_PREMISE_WS_TOKENS), (2048, 512, 550),
+        )
+        premises = ['one two three', 'four five', 'six', 'seven eight']
+        offsets = [0, 2, 2, 4]  # three units: two pairs, no pair, two pairs
+        counts = {
+            mod.PLAIN_CALL: [600, 20, 30, 513],
+            mod.PRIMARY_CALL: [513, 40, 2048, 512],
+            mod.SENSITIVITY_CALL: [512, 39, 2047, 511],
+        }
+        # 513 tokens and 2,048 tokens are not refused: the bound is the authors' own.
+        res = mod.check_units(counts, premises, offsets)
         self.assertIs(res['ok'], True)
-        self.assertEqual(res['calls'][mod.PRIMARY_CALL], {'n_prompts': 2, 'max_tokens': 512, 'n_over_512': 0})
-        self.assertEqual(res['calls'][mod.PLAIN_CALL]['n_over_512'], 1)  # reported only: the audited call truncated
+        self.assertEqual(res['max_prompt_tokens_allowed'], 2048)
+        self.assertEqual(res['report_threshold_tokens'], 512)
+        self.assertEqual(res['n_units'], 3)
+        self.assertEqual(res['calls'][mod.PRIMARY_CALL], {
+            'n_prompts': 4,
+            'max_tokens': 2048,
+            'n_over_2048': 0,
+            'n_over_512': 2,
+            'share_over_512': 0.5,
+            'n_units_with_a_prompt_over_512': 2,
+            'share_of_units_with_a_prompt_over_512': 2.0 / 3.0,
+        })
+        self.assertEqual(res['calls'][mod.SENSITIVITY_CALL], {
+            'n_prompts': 4,
+            'max_tokens': 2047,
+            'n_over_2048': 0,
+            'n_over_512': 1,
+            'share_over_512': 0.25,
+            'n_units_with_a_prompt_over_512': 1,
+            'share_of_units_with_a_prompt_over_512': 1.0 / 3.0,
+        })
+        self.assertEqual(res['calls'][mod.PLAIN_CALL]['n_over_512'], 2)  # the audited call truncated these
+        self.assertEqual(res['calls'][mod.PLAIN_CALL]['n_units_with_a_prompt_over_512'], 2)
         self.assertEqual(res['max_premise_whitespace_tokens'], 3)
 
+        # 2,049 tokens in either template arm refuse the run.
         for call in mod.TEMPLATE_CALLS:
             over = copy.deepcopy(counts)
-            over[call][1] = 513
-            with self.assertRaises(SystemExit):
-                mod.check_units(over, premises)
-        with self.assertRaises(SystemExit):
-            mod.check_units(counts, [' '.join(['w'] * 551), 'four five'])
-        self.assertIs(mod.check_units(counts, [' '.join(['w'] * 550), 'four five'])['ok'], True)
-        for bad in (None, True, 3.0, 0, -1, float('nan')):
+            over[call][1] = 2049
+            with self.assertRaises(SystemExit) as ctx:
+                mod.check_units(over, premises, offsets)
+            self.assertIn('exceed 2048 tokens', str(ctx.exception))
+        # The plain-pair call truncates at 512 by its own frozen call; its length never refuses.
+        plain_long = copy.deepcopy(counts)
+        plain_long[mod.PLAIN_CALL][1] = 5000
+        self.assertEqual(mod.check_units(plain_long, premises, offsets)['calls'][mod.PLAIN_CALL]['n_over_2048'], 1)
+
+        # The chunk rule stays: every premise has at most 550 whitespace-separated tokens.
+        with self.assertRaises(SystemExit) as ctx:
+            mod.check_units(counts, [' '.join(['w'] * 551), 'four five', 'six', 'seven eight'], offsets)
+        self.assertIn('whitespace-separated tokens', str(ctx.exception))
+        self.assertIs(
+            mod.check_units(counts, [' '.join(['w'] * 550), 'four five', 'six', 'seven eight'], offsets)['ok'], True,
+        )
+
+        # Fail-closed inputs.
+        for bad in (None, True, 3.0, 0, -1, float('nan'), float('inf'), '7'):
             broken = copy.deepcopy(counts)
             broken[mod.PRIMARY_CALL][0] = bad
             with self.assertRaises(SystemExit, msg=repr(bad)):
-                mod.check_units(broken, premises)
+                mod.check_units(broken, premises, offsets)
         short = copy.deepcopy(counts)
         short[mod.SENSITIVITY_CALL] = [10]
         with self.assertRaises(SystemExit):
-            mod.check_units(short, premises)
+            mod.check_units(short, premises, offsets)
         with self.assertRaises(SystemExit):
-            mod.check_units({mod.PRIMARY_CALL: [10, 10]}, premises)
+            mod.check_units({mod.PRIMARY_CALL: [10, 10, 10, 10]}, premises, offsets)
+        for bad_offsets in (None, [], [0], [1, 4], [0, 3], [0, 3, 2, 4], [0, True, 4], [0, 2.0, 4], [0, None, 4]):
+            with self.assertRaises(SystemExit, msg=repr(bad_offsets)):
+                mod.check_units(counts, premises, bad_offsets)
+
+    def test_batches_are_formed_under_a_fixed_token_bound(self) -> None:
+        mod = _mod()
+        # The bound is the worst case of the frozen plain-pair call: 40 pairs of 512 tokens.
+        self.assertEqual(mod.BATCH_QUADRATIC_CAP, 40 * 512 * 512)
+        self.assertEqual(mod.BATCH_PADDED_TOKEN_CAP, 40 * 512)
+        self.assertEqual(mod.form_batches([], 40), [])
+        self.assertEqual(mod.form_batches([512] * 40, 40), [(0, 40)])  # as before the amendment
+        self.assertEqual(mod.form_batches([100] * 70, 32), [(0, 32), (32, 64), (64, 70)])  # as before
+        self.assertEqual(mod.form_batches([513] * 40, 40), [(0, 39), (39, 40)])
+        self.assertEqual(mod.form_batches([1024] * 25, 40), [(0, 10), (10, 20), (20, 25)])
+        self.assertEqual(mod.form_batches([2048] * 5, 40), [(0, 2), (2, 4), (4, 5)])  # 2 prompts of 2,048 tokens
+        self.assertEqual(mod.form_batches([100, 2048, 100], 40), [(0, 2), (2, 3)])  # pair order is kept
+
+        rng = np.random.default_rng(257)
+        for max_prompts in (32, 40):
+            for _ in range(40):
+                counts = [int(c) for c in rng.integers(1, 2049, size=int(rng.integers(1, 130)))]
+                batches = mod.form_batches(counts, max_prompts)
+                self.assertEqual([b for s, e in batches for b in range(s, e)], list(range(len(counts))))
+                for i, (s, e) in enumerate(batches):
+                    n, longest = e - s, max(counts[s:e])
+                    self.assertGreaterEqual(n, 1)
+                    self.assertLessEqual(n, max_prompts)
+                    self.assertLessEqual(n * longest * longest, mod.BATCH_QUADRATIC_CAP)
+                    self.assertLessEqual(n * longest, mod.BATCH_PADDED_TOKEN_CAP)
+                    if i + 1 < len(batches):  # greedy: the next prompt did not fit
+                        grown = max(longest, counts[e])
+                        self.assertTrue(n == max_prompts or (n + 1) * grown * grown > mod.BATCH_QUADRATIC_CAP)
+
+        for bad in (None, True, 3.0, 0, -1, float('nan'), '7', 3239):  # 3,239 ** 2 alone is over the bound
+            with self.assertRaises(SystemExit, msg=repr(bad)):
+                mod.form_batches([10, bad, 10], 40)
+        for bad_max in (None, True, 0, -1, 2.5):
+            with self.assertRaises(SystemExit, msg=repr(bad_max)):
+                mod.form_batches([10, 10], bad_max)
+
+        plan = mod.plan_batches([100, 100, 2048, 2048, 2048, 50], [0, 2, 2, 6], 40)
+        self.assertEqual(plan['units'], [[(0, 2)], [], [(2, 4), (4, 6)]])
+        self.assertEqual(plan['summary'], {
+            'max_prompts_per_batch': 40,
+            'n_batches': 3,
+            'n_batches_closed_by_token_bound': 1,
+            'n_units_with_a_batch_closed_by_token_bound': 1,
+            'max_prompts_in_a_batch': 2,
+            'max_padded_tokens_in_a_batch': 4096,
+            'max_prompts_times_longest_squared': 2 * 2048 * 2048,
+        })
+        fixed = mod.plan_batches([100] * 70, [0, 70], 32)['summary']  # fixed-size batches: nothing closed early
+        self.assertEqual((fixed['n_batches'], fixed['n_batches_closed_by_token_bound']), (3, 0))
+        with self.assertRaises(SystemExit):
+            mod.plan_batches([100, 100], [0, 3], 40)
+
+    def test_prompt_length_report_gives_counts_and_shares_and_fails_closed(self) -> None:
+        mod = _mod()
+        premises = ['one two three', 'four five', 'six', 'seven eight']
+        offsets = [0, 2, 2, 4]
+        counts = {
+            mod.PLAIN_CALL: [600, 20, 30, 513],
+            mod.PRIMARY_CALL: [513, 40, 2048, 512],
+            mod.SENSITIVITY_CALL: [512, 39, 2047, 511],
+        }
+        short = {call: [20, 21, 22, 23] for call in mod.CALLS}
+        checks = {
+            'MV-115': mod.check_units(counts, premises, offsets),
+            'MV-121': mod.check_units(short, premises, [0, 1, 2, 3, 4]),
+        }
+        checks = json.loads(json.dumps(checks))  # evaluate reads them from score_summary.json
+        rep = mod.prompt_length_report(checks)
+        self.assertEqual((rep['threshold_tokens'], rep['stop_bound_tokens']), (512, 2048))
+        self.assertIs(rep['read_by_a_verdict_rule'], False)
+        self.assertEqual(rep['rows']['MV-115']['unit'], 'query')
+        self.assertEqual(rep['rows']['MV-121']['unit'], 'candidate')
+        self.assertEqual(rep['rows']['MV-115']['calls'][mod.PRIMARY_CALL], {
+            'n_prompts': 4,
+            'max_tokens': 2048,
+            'n_prompts_over_512': 2,
+            'share_of_prompts_over_512': 0.5,
+            'n_units': 3,
+            'n_units_with_a_prompt_over_512': 2,
+            'share_of_units_with_a_prompt_over_512': 2.0 / 3.0,
+            'n_prompts_truncated_in_this_call': 0,
+        })
+        plain = rep['rows']['MV-115']['calls'][mod.PLAIN_CALL]
+        self.assertEqual((plain['n_prompts_over_512'], plain['n_prompts_truncated_in_this_call']), (2, 2))
+        for call in mod.CALLS:
+            cell = rep['rows']['MV-121']['calls'][call]
+            self.assertEqual(
+                (cell['n_prompts_over_512'], cell['share_of_prompts_over_512'], cell['n_units']), (0, 0.0, 4),
+            )
+            self.assertEqual(
+                (cell['n_units_with_a_prompt_over_512'], cell['share_of_units_with_a_prompt_over_512']), (0, 0.0),
+            )
+
+        def _refused(mutate) -> None:
+            bad = copy.deepcopy(checks)
+            mutate(bad)
+            with self.assertRaises(SystemExit):
+                mod.prompt_length_report(bad)
+
+        for not_a_report in (None, {}, [], 'x', {'MV-115': checks['MV-115']}):
+            with self.assertRaises(SystemExit, msg=repr(not_a_report)):
+                mod.prompt_length_report(not_a_report)
+        cell_of = lambda d: d['MV-115']['calls'][mod.PRIMARY_CALL]  # noqa: E731
+        for key in ('n_prompts', 'max_tokens', 'n_over_2048', 'n_over_512', 'n_units_with_a_prompt_over_512'):
+            for bad_val in (None, True, 1.0, float('nan'), float('inf'), -1, '1'):
+                _refused(lambda d, key=key, bad_val=bad_val: cell_of(d).__setitem__(key, bad_val))
+            _refused(lambda d, key=key: cell_of(d).pop(key))
+        for bad_val in (None, True, float('nan'), float('inf'), 0.25, 2):
+            _refused(lambda d, bad_val=bad_val: cell_of(d).__setitem__('share_over_512', bad_val))
+            _refused(lambda d, bad_val=bad_val: cell_of(d).__setitem__(
+                'share_of_units_with_a_prompt_over_512', bad_val))
+        _refused(lambda d: cell_of(d).__setitem__('n_over_512', 5))  # more than there are prompts
+        _refused(lambda d: cell_of(d).__setitem__('n_units_with_a_prompt_over_512', 3))  # more than prompts over
+        _refused(lambda d: cell_of(d).__setitem__('n_units_with_a_prompt_over_512', 0))  # prompts over, no unit
+        _refused(lambda d: cell_of(d).__setitem__('n_over_2048', 1))  # score must have refused this run
+        _refused(lambda d: cell_of(d).__setitem__('max_tokens', 2049))
+        _refused(lambda d: cell_of(d).__setitem__('max_tokens', 512))  # contradicts 2 prompts over 512
+        _refused(lambda d: d['MV-115']['calls'].pop(mod.SENSITIVITY_CALL))
+        _refused(lambda d: d['MV-115'].__setitem__('ok', False))
+        _refused(lambda d: d['MV-115'].__setitem__('n_units', True))
+        _refused(lambda d: d['MV-115'].__setitem__('max_prompt_tokens_allowed', 512))
+        _refused(lambda d: d['MV-115'].__setitem__('report_threshold_tokens', 2048))
+        _refused(lambda d: d['MV-121'].__setitem__('n_premises_over_550_whitespace_tokens', 1))
 
     def test_latency_summary_times_all_units_and_fails_closed(self) -> None:
         mod = _mod()
@@ -903,6 +1124,49 @@ class TestFreezeBlindAndFailClosed(unittest.TestCase):
             self.assertIn('control_stopped_run', frz['verdict_rules']['mv125_factcg_negatives_summary_verdict'])
             # The record names the pinned code files: this module and what the two audited evaluators pin.
             self.assertEqual(frz['code_files_pinned'], sorted(frz['code_sha256']))
+            # The planner amendment before the audit: the bound, the counts, the batches, the superseded freeze.
+            self.assertTrue(frz['version'].endswith('-v2'))
+            checks = frz['units']['unit_checks_in_score']
+            self.assertEqual(checks['stop_bound_tokens'], 2048)
+            self.assertEqual(checks['report_threshold_tokens'], 512)
+            self.assertEqual(checks['premise_whitespace_tokens_allowed'], 550)
+            batching = frz['scoring_spec']['batching']
+            self.assertEqual(batching['max_prompts_per_batch'], {'MV-115': 40, 'MV-121': 32})
+            self.assertEqual(batching['max_prompts_times_longest_squared'], 40 * 512 * 512)
+            self.assertEqual(batching['max_padded_tokens_per_batch'], 40 * 512)
+            self.assertEqual(batching['max_prompts_of_2048_tokens_in_a_batch'], 2)
+            self.assertEqual(frz['scoring_spec']['batch_size'], {'MV-115': 40, 'MV-121': 32})
+            self.assertIn('batches', frz['scoring_spec']['latency_spec'])
+            self.assertIs(frz['evaluation_spec']['prompt_length_report']['read_by_a_verdict_rule'], False)
+            amendment = frz['amendment']
+            self.assertEqual(amendment['supersedes']['freeze_sha256'], SUPERSEDED_FREEZE_SHA256)
+            self.assertEqual(amendment['supersedes']['head'], SUPERSEDED_HEAD)
+            self.assertEqual(amendment['decided_with'], {
+                'real_data_reads': 0, 'tokenizer_outputs_on_real_data': 0, 'model_weight_loads': 0, 'gpu_runs': 0,
+            })
+            self.assertEqual(len(amendment['changes']), 4)
+
+    def test_amendment_leaves_the_rest_of_the_freeze_as_it_was(self) -> None:
+        mod = _mod()
+        spec = json.loads(json.dumps(mod._static_spec()))
+        evaluation_spec = {k: v for k, v in spec['evaluation_spec'].items() if k != 'prompt_length_report'}
+        scoring_spec = {k: v for k, v in spec['scoring_spec'].items() if k not in ('batching', 'latency_spec')}
+        latency_spec = {k: v for k, v in spec['scoring_spec']['latency_spec'].items() if k != 'batches'}
+        now = {
+            **{k: spec[k] for k in (
+                'published_format', 'control_check', 'reuse', 'bootstrap_draws', 'seeds', 'verdict_rules',
+                'upstream_verdict_rules', 'step2_preconditions', 'disclaimer',
+            )},
+            'evaluation_spec': evaluation_spec,
+            'scoring_spec': scoring_spec,
+            'latency_spec': latency_spec,
+            'step2_commands': mod._step2_commands(mod.OUT, mod.RECORD),
+            'step2_outputs': list(mod.STEP2_ONLY_FILES),
+            'own_upstream_pins': mod.DEFAULT_EXPECTED_SHA256,
+        }
+        self.assertEqual(sorted(now), sorted(UNCHANGED_SECTION_SHA256))
+        for key, obj in now.items():
+            self.assertEqual(_canonical_sha(obj), UNCHANGED_SECTION_SHA256[key], key)
 
     def test_verify_freeze_refuses_changed_code_upstream_extra_file_and_record(self) -> None:
         mod = _mod()
@@ -998,6 +1262,14 @@ class TestFreezeBlindAndFailClosed(unittest.TestCase):
                 lambda d: d['reuse']['parity_lock'].__setitem__('atol', 1e-6),
                 lambda d: d['reuse']['replay_guard'].__setitem__('min_pearson', 0.5),
                 lambda d: d['scoring_spec']['batch_size'].__setitem__('MV-121', 8),
+                lambda d: d['units']['unit_checks_in_score'].__setitem__('stop_bound_tokens', 512),
+                lambda d: d['units']['unit_checks_in_score'].__setitem__('report_threshold_tokens', 2048),
+                lambda d: d['scoring_spec']['batching'].__setitem__('max_prompts_times_longest_squared', 10 ** 9),
+                lambda d: d['scoring_spec']['batching']['max_prompts_per_batch'].__setitem__('MV-115', 400),
+                lambda d: d['evaluation_spec']['prompt_length_report'].__setitem__('read_by_a_verdict_rule', True),
+                lambda d: d['amendment']['supersedes'].__setitem__('freeze_sha256', '0' * 64),
+                lambda d: d.pop('amendment'),
+                lambda d: d.__setitem__('version', 'd112-mv125-factcg-published-format-rescore-v1'),
                 lambda d: d['evaluation_spec'].__setitem__('comparisons', []),
                 lambda d: d['step2_commands'].__setitem__('score', 'echo changed'),
                 lambda d: d.__setitem__('step2_outputs', ['results.json']),
@@ -1162,14 +1434,20 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
         _mod().freeze(out=out, record_path=rec, **self.fx)
         return out, rec
 
-    def _score(self, out: Path, rec: Path, events: list, *, mode: str = 'good', lease: str = 'lease-125') -> dict:
+    def _score(
+        self, out: Path, rec: Path, events: list, *, mode: str = 'good', lease: str = 'lease-125',
+        extra_tokens=None, units_sink: list | None = None,
+    ) -> dict:
         mod = _mod()
-        stub_torch, stub_tf = _make_stubs(events, mode=mode)
+        stub_torch, stub_tf = _make_stubs(events, mode=mode, extra_tokens=extra_tokens)
         orig_load = mod._load_real_units
 
         def _tracked(*args, **kwargs):
             events.append(('load_real',))
-            return orig_load(*args, **kwargs)
+            units = orig_load(*args, **kwargs)
+            if units_sink is not None:
+                units_sink.append(units)
+            return units
 
         with mock.patch.dict(sys.modules, {'torch': stub_torch, 'transformers': stub_tf}), \
                 mock.patch.object(mod, '_load_real_units', side_effect=_tracked), \
@@ -1236,6 +1514,8 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
 
         lat = json.loads((out / 'latency_benchmark.json').read_text(encoding='utf-8'))
         self.assertEqual(lat['units'], {'MV-115': 'query', 'MV-121': 'candidate'})
+        frozen = json.loads((out / 'freeze.json').read_text(encoding='utf-8'))
+        self.assertEqual(lat['batching_rule'], frozen['scoring_spec']['batching'])  # how batches were formed
         for row in mod.ROWS:
             for call in mod.CALLS:
                 block = lat['rows'][row][call]
@@ -1243,6 +1523,11 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
                 self.assertEqual(block['n_pairs'], summary['n_pairs'][row])
                 self.assertGreater(block['median_ms'], 0.0)
                 self.assertGreater(block['ms_per_pair_total'], 0.0)
+                # No prompt of the synthetic rows is long, so the batches are the fixed-size ones.
+                self.assertEqual(block['batching']['max_prompts_per_batch'], mod.BATCH_SIZE[row])
+                self.assertEqual(block['batching']['n_batches_closed_by_token_bound'], 0)
+                self.assertLessEqual(block['batching']['max_prompts_in_a_batch'], mod.BATCH_SIZE[row])
+                self.assertGreaterEqual(block['batching']['n_batches'], summary['n_units'][row])
 
         # score runs once for a freeze.
         with self.assertRaises(SystemExit):
@@ -1251,7 +1536,20 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
         res = mod.evaluate(out=out, record_path=rec, **self.fx, bootstrap_draws=DRAWS)
         self.assertIs(res['stopped_by_control'], False)
         self.assertTrue((out / 'results.json').is_file())
-        self.assertEqual(json.loads((out / 'results.json').read_text(encoding='utf-8'))['verdicts'], res['verdicts'])
+        stored = json.loads((out / 'results.json').read_text(encoding='utf-8'))
+        self.assertEqual(stored['verdicts'], res['verdicts'])
+
+        # The counts of prompts longer than 512 tokens are reported (here 0), beside the verdicts.
+        report = res['prompt_length_report']
+        self.assertEqual(stored['prompt_length_report'], json.loads(json.dumps(report)))
+        self.assertIs(report['read_by_a_verdict_rule'], False)
+        for row in mod.ROWS:
+            for call in mod.CALLS:
+                cell = report['rows'][row]['calls'][call]
+                self.assertEqual(cell['n_prompts'], summary['n_pairs'][row])
+                self.assertEqual(cell['n_units'], summary['n_units'][row])
+                self.assertEqual((cell['n_prompts_over_512'], cell['share_of_prompts_over_512']), (0, 0.0))
+                self.assertEqual(cell['n_units_with_a_prompt_over_512'], 0)
 
         # Parity lock: the audited_inputs replay reproduces both synthetic audited results.json files.
         for row in mod.ROWS:
@@ -1419,6 +1717,7 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
         self.assertEqual(res['verdicts']['mv125_factcg_negatives_summary_verdict'], 'control_stopped_run')
         self.assertEqual(res['verdicts']['mv125_template_agreement_verdict'], 'not_evaluated_control_stopped_run')
         self.assertIsNone(res['verdicts']['row_axes_reread'])
+        self.assertIsNone(res['prompt_length_report'])  # no real data was opened, so nothing was counted
         self.assertFalse((out / 'replay').exists())
         self.assertFalse((out / 'factcg_rescore.npz').exists())
 
@@ -1426,12 +1725,11 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
         mod = _mod()
         out, rec = self._frozen('units')
         original_build = mod.build_mv115_pairs
-        # A hypothesis of 600 words gives prompts over 512 tokens with premises of one chunk. A premise of
-        # 551 words is more than one chunk and also over 512 tokens; the token check comes first (the chunk
-        # rule alone is covered by test_unit_checks_refuse_a_long_prompt_or_a_premise_of_more_than_one_chunk).
+        # A hypothesis of 2,100 words gives prompts over the authors' 2,048 tokens. A premise of 551 words is
+        # more than one chunk while its prompt stays under 2,048 tokens, so the chunk rule refuses it.
         for field, n_words, expected in (
-            ('hypotheses', 600, 'exceed 512 tokens'),
-            ('premises', 551, 'exceed 512 tokens'),
+            ('hypotheses', 2100, 'exceed 2048 tokens'),
+            ('premises', 551, 'whitespace-separated tokens'),
         ):
             def _long(queries, field=field, n_words=n_words):
                 pairs = original_build(queries)
@@ -1450,10 +1748,126 @@ class TestStep2PipelineOnSyntheticData(unittest.TestCase):
             self.assertFalse((out / 'score_summary.json').exists())
             self.assertFalse((out / 'factcg_rescore.npz').exists())
 
+    def test_prompts_of_513_to_2048_tokens_are_scored_counted_and_read_by_no_verdict(self) -> None:
+        mod = _mod()
+        # Run A: the synthetic rows as they are. Run B: the same texts, but the stub tokenizer counts 600 or
+        # 1,900 tokens more for some template prompts (513 to 2,048 tokens in all). Nothing refuses.
+        out_a, rec_a = self._frozen('len-a')
+        events_a: list = []
+        self._score(out_a, rec_a, events_a)
+        res_a = mod.evaluate(out=out_a, record_path=rec_a, **self.fx, bootstrap_draws=DRAWS)
+        out_b, rec_b = self._frozen('len-b')
+        events_b: list = []
+        sink: list = []
+        summary_b = self._score(out_b, rec_b, events_b, extra_tokens=_extra_tokens, units_sink=sink)
+        res_b = mod.evaluate(out=out_b, record_path=rec_b, **self.fx, bootstrap_draws=DRAWS)
+        self.assertIs(summary_b['stopped_by_control'], False)
+        units = sink[0]
+
+        # The counts and shares, recomputed here from the pairs of the run.
+        report = res_b['prompt_length_report']
+        some_1900 = False
+        for row in mod.ROWS:
+            pairs = units[row]
+            offs = pairs['offsets']
+            n_units = len(offs) - 1
+            for call in mod.TEMPLATE_CALLS:
+                prompts = [mod.build_prompt(p, h, call) for p, h in zip(pairs['premises'], pairs['hypotheses'])]
+                counts = [len(t.split()) + 2 + _extra_tokens(t) for t in prompts]
+                self.assertLessEqual(max(counts), 2048)
+                some_1900 = some_1900 or max(counts) > 1900
+                over = [c > 512 for c in counts]
+                touched = sum(1 for u in range(n_units) if any(over[offs[u]:offs[u + 1]]))
+                self.assertGreater(sum(over), 0)
+                self.assertLess(sum(over), len(over))
+                cell = report['rows'][row]['calls'][call]
+                self.assertEqual(cell['n_prompts'], len(counts))
+                self.assertEqual(cell['max_tokens'], max(counts))
+                self.assertEqual(cell['n_prompts_over_512'], sum(over))
+                self.assertEqual(cell['share_of_prompts_over_512'], sum(over) / len(over))
+                self.assertEqual(cell['n_units'], n_units)
+                self.assertEqual(cell['n_units_with_a_prompt_over_512'], touched)
+                self.assertEqual(cell['share_of_units_with_a_prompt_over_512'], touched / n_units)
+                self.assertEqual(cell['n_prompts_truncated_in_this_call'], 0)
+                self.assertEqual(summary_b['unit_checks'][row]['calls'][call]['n_over_2048'], 0)
+            self.assertEqual(report['rows'][row]['calls'][mod.PLAIN_CALL]['n_prompts_over_512'], 0)
+        self.assertTrue(some_1900)
+
+        # The same scores: a batch split by the bound changes no score.
+        with np.load(out_a / 'factcg_rescore.npz') as a, np.load(out_b / 'factcg_rescore.npz') as b:
+            self.assertEqual(sorted(a.files), sorted(b.files))
+            for key in a.files:
+                if key == 'freeze_sha256' or key.endswith('__unit_ms'):
+                    continue
+                self.assertTrue(np.array_equal(a[key], b[key]), key)
+
+        # No verdict rule reads the counts: every axis, replay and paired difference is the same in both runs.
+        dump = lambda obj: json.loads(json.dumps(obj))  # noqa: E731
+        self.assertEqual(dump(res_a['verdicts']), dump(res_b['verdicts']))
+        self.assertEqual(dump(res_a['paired_differences']), dump(res_b['paired_differences']))
+        for row in mod.ROWS:
+            for kind in mod.REPLAY_KINDS:
+                self.assertEqual(res_a['replays'][row][kind]['verdicts'], res_b['replays'][row][kind]['verdicts'])
+        self.assertNotEqual(dump(res_a['prompt_length_report']), dump(report))
+
+        # The batches: every one within the bound, some closed by it; the plain-pair call is batched as before.
+        lat_a = json.loads((out_a / 'latency_benchmark.json').read_text(encoding='utf-8'))
+        lat_b = json.loads((out_b / 'latency_benchmark.json').read_text(encoding='utf-8'))
+        closed = 0
+        for row in mod.ROWS:
+            self.assertEqual(
+                lat_a['rows'][row][mod.PLAIN_CALL]['batching'], lat_b['rows'][row][mod.PLAIN_CALL]['batching'],
+            )
+            for call in mod.TEMPLATE_CALLS:
+                batching = lat_b['rows'][row][call]['batching']
+                self.assertLessEqual(batching['max_prompts_times_longest_squared'], mod.BATCH_QUADRATIC_CAP)
+                self.assertLessEqual(batching['max_padded_tokens_in_a_batch'], mod.BATCH_PADDED_TOKEN_CAP)
+                self.assertLessEqual(batching['max_prompts_in_a_batch'], mod.BATCH_SIZE[row])
+                self.assertGreaterEqual(batching['n_batches'], lat_a['rows'][row][call]['batching']['n_batches'])
+                closed += batching['n_batches_closed_by_token_bound']
+        self.assertGreater(closed, 0)
+        n_single = lambda events: sum(1 for e in events if e[0] == 'batch' and e[1] == 'single')  # noqa: E731
+        n_pair = lambda events: sum(1 for e in events if e[0] == 'batch' and e[1] == 'pair')  # noqa: E731
+        self.assertGreater(n_single(events_b), n_single(events_a))
+        self.assertEqual(n_pair(events_b), n_pair(events_a))
+        # Every pair is still scored once in each call (warm-up passes aside).
+        for call in mod.CALLS:
+            self.assertEqual(
+                sum(1 for e in events_a if e == ('real', call)), sum(1 for e in events_b if e == ('real', call)),
+            )
+
+    def test_evaluate_refuses_a_score_summary_whose_length_counts_do_not_hold(self) -> None:
+        mod = _mod()
+        out, rec = self._frozen('len-tamper')
+        self._score(out, rec, [])
+        path = out / 'score_summary.json'
+        text = path.read_text(encoding='utf-8')
+        for mutate in (
+            lambda d: d['unit_checks']['MV-115']['calls'][mod.PRIMARY_CALL].__setitem__('n_over_512', None),
+            lambda d: d['unit_checks']['MV-115']['calls'][mod.PRIMARY_CALL].__setitem__('n_over_2048', 1),
+            lambda d: d['unit_checks']['MV-121']['calls'][mod.SENSITIVITY_CALL].__setitem__('share_over_512', 0.5),
+            lambda d: d['unit_checks'].pop('MV-121'),
+            lambda d: d.pop('unit_checks'),
+        ):
+            bad = json.loads(text)
+            mutate(bad)
+            path.write_text(json.dumps(bad), encoding='utf-8')
+            with self.assertRaises(SystemExit) as ctx:
+                mod.evaluate(out=out, record_path=rec, **self.fx, bootstrap_draws=DRAWS)
+            self.assertIn('prompt length', str(ctx.exception))
+            self.assertFalse((out / 'results.json').exists())
+            self.assertFalse((out / 'replay').exists())  # refused before any replay
+        path.write_text(text, encoding='utf-8')
+        res = mod.evaluate(out=out, record_path=rec, **self.fx, bootstrap_draws=DRAWS)
+        self.assertIs(res['prompt_length_report']['read_by_a_verdict_rule'], False)
+
     def test_score_refuses_when_a_frozen_limit_is_changed_in_code(self) -> None:
         mod = _mod()
         out, rec = self._frozen('limits')
-        for attr, value in (('MAX_PROMPT_TOKENS', 5), ('MAX_PREMISE_WS_TOKENS', 1), ('CONTROL_MARGIN', 0.1)):
+        for attr, value in (
+            ('MAX_PROMPT_TOKENS', 5), ('REPORT_PROMPT_TOKENS', 5), ('MAX_PREMISE_WS_TOKENS', 1),
+            ('BATCH_QUADRATIC_CAP', 5), ('CONTROL_MARGIN', 0.1),
+        ):
             events: list = []
             with mock.patch.object(mod, attr, value):
                 with self.assertRaises(SystemExit) as ctx:
