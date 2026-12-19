@@ -3,15 +3,25 @@
 
 Caller: command line (`python3 scripts/build_dev_log.py --out DIR`), unwired by design in
 product code. Reads ONLY tracked public project documentation (`docs/todo.md`,
-`docs/decisions.md`, `docs/discovery/*.md`, `experiments/results/*.md`) and emits a
+`docs/decisions.md`, `docs/discovery/*.md`, `experiments/results/*.md`, and of the subsystem
+files `docs/todo-*.md` only the checkbox and id of each MV-/OOD- row) and emits a
 self-contained static HTML page using `/work/reviewserver/templates/report/` (`report.css`
 and `report.js` copied verbatim), following D-113's concise TL;DR academic layout with
 strictly synthetic illustrative examples and collapsible Appendix provenance.
+
+Every build ends with one line, `dev-log built <UTC time> covers-through <row id>`, and writes
+the same two values to `build.json` beside `index.html` and into the page's meta row, so the
+state of the log can be read from the build itself.
+
+The page claims to cover every record of `_READING_CATALOG`. A build stops, naming the file and
+the line it wanted, when such a record is absent or, for the newest rows, when a verdict or
+figure line is; no placeholder and no remembered value is shown instead (D-122, D-123).
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import html
@@ -535,6 +545,46 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-112 G-07.3 zero-shot FactCG & DeBERTa-NLI unsupported-claim ablation rescue",
     },
     {
+        "item": "MV-117",
+        "path": "docs/discovery/d112-rd02-redundancy-vs-recap-discovery-results-r313.md",
+        "kind": "mv117_rd02_redundancy_recap",
+        "gate": "RD-02",
+        "lead": "Repetition versus intended recap, fast NLI",
+        "bar_reached": "clears_rd02_bar_cross_model",
+        "bar_below": "partial_signal_below_bar rd02_weak_or_null",
+        "scope": "D-112 RD-01/RD-02 cross-section redundancy vs intentional recap discovery (fast NLI vs cross-model local LLM & two-layer OOF)",
+    },
+    {
+        "item": "MV-118",
+        "path": "docs/discovery/d112-g07-sec-context-unsupported-rescue-results-r313.md",
+        "kind": "mv118_g07_sec_context_unsupported",
+        "gate": "G-07.3",
+        "lead": "Claims without evidence, a section-reading detector",
+        "bar_reached": "fast_sec_clears_ablation_and_len_ctrl_bar",
+        "bar_below": "fast_sec_clears_all_eligible_only fast_sec_ablation_weak_or_null",
+        "scope": "D-112 G-07.3 section-context & length-debiased MV-84-init ModernBERT-large unsupported-claim & evidence-ablation rescue",
+    },
+    {
+        "item": "MV-119",
+        "path": "docs/discovery/d112-g07-ctx40-support-rescue-results-r313.md",
+        "kind": "mv119_g07_ctx40_support",
+        "gate": "G-07.2",
+        "lead": "Finding the support for a claim, 40 candidates reranked by LLMs",
+        "bar_reached": "rescues_g07_2_bar",
+        "bar_below": "beats_mv110_and_mv112_below_bar no_gain_over_mv110_and_mv112",
+        "scope": "D-112 G-07.2 symmetric top-40 + section-heading listwise local-LLM support retrieval rescue",
+    },
+    {
+        "item": "MV-121",
+        "path": "docs/discovery/d112-g05-nli-relocation-placement-rescue-results-r313.md",
+        "kind": "mv121_g05_nli_relocation_placement",
+        "gate": "G-05",
+        "lead": "Misplaced sentences, NLI features added",
+        "bar_reached": "clears_g05_placement_bar",
+        "bar_below": "beats_mv108_and_mv111_below_bar no_gain_over_mv108_and_mv111",
+        "scope": "D-112 G-05 placement rescue with cross-paragraph discourse-NLI & FactCG relocation margins",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -894,9 +944,193 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
                 "date": date_str,
                 "title": _strip_md(title_clean),
                 "summary": summary,
+                "body": sanitize_text("\n".join(body_lines)),
             }
         )
     return decisions
+
+
+# Rows in progress are named on the page without any figure, and their state is parsed at every
+# build: the checkbox of the row in the tracked `docs/todo*.md` (`parse_row_states`) and the kind
+# of record `docs/discovery/` holds for it (`parse_record_index`). A row is in progress while its
+# checkbox is open and it has no results record; it reads "frozen" once its freeze record exists.
+# Three things stay typed, and nothing else: the first row of each family the line looks at,
+# rows that are open but held by a ruling, and the note of a row that has no record yet.
+_WATCH_FROM: dict[str, int] = {"MV": 119, "OOD": 4}
+_HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
+_NO_RECORD_NOTES: dict[str, str] = {
+    "OOD-05": "Step 1 audited, held for repair",
+    "MV-124": "started",
+    "MV-125": "new row",
+}
+
+# The course line: rulings in force that set what runs next, each shown only while
+# `docs/decisions.md` holds the decision. The clauses are typed; they carry no figure.
+_COURSE: tuple[tuple[str, str], ...] = (
+    ("D-122", "this log is rebuilt as results merge"),
+    (
+        "D-123",
+        "MV-122 trains without the public top-up, OOD-05 is repaired before any spend, "
+        "a freeze runs from the tree it pinned",
+    ),
+)
+# The TL;DR says in plain words what the newest strictly parsed results show; older ones keep
+# their table row only.
+_TLDR_NEWEST = 4
+# How many rows the in-progress line names before it counts the rest ("+2 more").
+_MAX_ROWS_NAMED = 6
+_MAX_MERGED_NAMED = 3
+
+_RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
+_ROW_RE = re.compile(r"^- \[([ xX])\] \*\*((?:MV|OOD)-\d+)\*\*", re.MULTILINE)
+_ROW_ID_RE = re.compile(r"(MV|OOD)-(\d+)")
+
+
+def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
+    """Map each MV-/OOD- row to the newest kind of record `main` holds for it.
+
+    Reads only the first line of every tracked `docs/discovery/*.md`: `results` when a record
+    headed with the row is a results record (heading or file name), else `freeze`.
+    """
+    index: dict[str, str] = {}
+    discovery = repo_root / "docs" / "discovery"
+    if not discovery.is_dir():
+        return index
+    for path in sorted(discovery.glob("*.md")):
+        with path.open(encoding="utf-8") as handle:
+            m = _RECORD_H1_RE.match(handle.readline())
+        if not m:
+            continue
+        is_results = "-results-" in path.name or re.search(r"\bresults\b", m.group(2), re.IGNORECASE)
+        if is_results or m.group(1) not in index:
+            index[m.group(1)] = "results" if is_results else "freeze"
+    return index
+
+
+def parse_row_states(repo_root: pathlib.Path) -> dict[str, bool]:
+    """Checkbox of every MV-/OOD- row in the tracked `docs/todo*.md`: True when it is ticked.
+
+    Only the checkbox and the row id are read; no text of a row reaches the page.
+    """
+    states: dict[str, bool] = {}
+    for path in sorted((repo_root / "docs").glob("todo*.md")):
+        for m in _ROW_RE.finditer(path.read_text(encoding="utf-8")):
+            states[m.group(2)] = m.group(1) != " "
+    return states
+
+
+def _row_key(item: str) -> tuple[str, int]:
+    m = _ROW_ID_RE.fullmatch(item)
+    return (m.group(1), int(m.group(2))) if m else (item, 0)
+
+
+def _watched(item: str) -> bool:
+    family, number = _row_key(item)
+    return family in _WATCH_FROM and number >= _WATCH_FROM[family]
+
+
+def in_progress_rows(
+    row_states: dict[str, bool] | None,
+    record_index: dict[str, str] | None,
+    covered: frozenset[str] | set[str] = frozenset(),
+) -> dict[str, list[tuple[str, str]]]:
+    """Sort the watched rows by what the tracked docs say about them, each as (item, note).
+
+    `frozen`: open row with a freeze record and no results record. `open`: open row without any
+    record (the only rows that carry a typed note). `uncovered`: a results record exists that
+    this page does not show yet. A row with a results record is never in progress.
+    """
+    states = row_states or {}
+    index = record_index or {}
+    out: dict[str, list[tuple[str, str]]] = {"frozen": [], "open": [], "uncovered": []}
+    for item in sorted(set(states) | set(index), key=_row_key):
+        if not _watched(item):
+            continue
+        kind = index.get(item, "")
+        if kind == "results":
+            if item not in covered:
+                out["uncovered"].append((item, ""))
+        elif item in states and not states[item] and item not in _HELD_ROWS:
+            if kind == "freeze":
+                out["frozen"].append((item, ""))
+            else:
+                out["open"].append((item, _NO_RECORD_NOTES.get(item, "")))
+    return out
+
+
+def _join_rows(rows: list[tuple[str, str]], limit: int) -> str:
+    """Join at most `limit` (item, note) rows, naming a shared note once: `A, B (note); C; +2 more`.
+
+    The limit bounds the line, so the page stays inside its caps however many rows are open.
+    """
+    groups: list[tuple[list[str], str]] = []
+    for item, note in rows[: max(0, limit)]:
+        if groups and groups[-1][1] == note:
+            groups[-1][0].append(item)
+        else:
+            groups.append(([item], note))
+    parts = [", ".join(items) + (f" ({note})" if note else "") for items, note in groups]
+    if len(rows) > max(0, limit):
+        parts.append(f"+{len(rows) - max(0, limit)} more")
+    return "; ".join(parts)
+
+
+def covers_through(readings: list[dict[str, str]]) -> str:
+    """Row id of the newest audited result among the parsed readings (catalog order)."""
+    rows = [r["item"] for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
+    return rows[-1] if rows else ""
+
+
+class _Record:
+    """One tracked results record the page claims to cover.
+
+    Every value is parsed from the record's text. A wanted line that is absent stops the build
+    with a message that names the file and the line; nothing is filled in by hand.
+    """
+
+    def __init__(self, rel_path: str, text: str) -> None:
+        self.rel_path = rel_path
+        self.text = text
+
+    def fig(self, pattern: str, group: int = 1, *, within: str | None = None) -> str:
+        m = re.search(pattern, self.text if within is None else within)
+        if not m:
+            raise SystemExit(
+                f"dev-log: {self.rel_path}: wanted a line matching {pattern!r}, found none. "
+                "The page claims to cover this record, so the build stops."
+            )
+        return m.group(group)
+
+    def verdict(self, axis: str) -> str:
+        m = re.search(r"\|\s*`%s`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?" % re.escape(axis), self.text)
+        if not m:
+            raise SystemExit(
+                f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ..., "
+                "found none. The page claims to cover this record, so the build stops."
+            )
+        return m.group(1)
+
+    def bar(self, axis: str, entry: dict[str, str]) -> tuple[str, str]:
+        """Verdict of the row's bar axis and what it means in plain words.
+
+        The outcome follows the parsed verdict and the pre-registered vocabulary of the axis
+        (catalog: `bar_reached`, `bar_below`); a verdict outside it stops the build.
+        """
+        verdict = self.verdict(axis)
+        if verdict == entry["bar_reached"]:
+            return verdict, "reached its bar"
+        if verdict in entry["bar_below"].split():
+            return verdict, "negative, below its bar"
+        raise SystemExit(
+            f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ... with one of "
+            f"{entry['bar_reached']} {entry['bar_below']}; found {verdict!r}. The build stops."
+        )
+
+
+def _fmt_fig(value: str, places: int, signed: bool = False) -> str:
+    """Round a parsed figure half-up to `places` decimals in exact decimal arithmetic."""
+    rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    return f"{rounded:+f}" if signed else f"{rounded:f}"
 
 
 def _extract_first_match(text: str, patterns: tuple[str, ...]) -> str:
@@ -3716,6 +3950,213 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "source": rel_path,
         }
 
+    if kind == "mv117_rd02_redundancy_recap":
+        rec = _Record(rel_path, text)
+        v_bar, outcome = rec.bar("rd02_repetition_bar_verdict", entry)
+        bar = rec.fig(r"`repetition_roc_auc = [0-9.]+ >= ([0-9.]+)`")
+        v_fs = rec.verdict("rd02_fast_vs_slow_verdict")
+        v_vol = rec.verdict("rd01_unperturbed_volume_verdict")
+        v_lat = rec.verdict("fast_rd_latency_viability_verdict")
+        tl_re = r"\|\s*`two_layer_rd_oof`\s*\|[^|]*\|\s*`([0-9.]+)`\s*\[`([0-9.]+)`,\s*`([0-9.]+)`\]"
+        two_layer = rec.fig(tl_re)
+        two_layer_ci = f"[{rec.fig(tl_re, 2)}, {rec.fig(tl_re, 3)}]"
+        fast = rec.fig(r"\|\s*`fast_rd_oof`\s*\|[^|]*\|\s*`([0-9.]+)`")
+        slow = rec.fig(r"\|\s*`slow_rd02_2m`\s*\|[^|]*\|\s*`([0-9.]+)`")
+        delta_re = r"\|\s*`fast_rd_oof`\s*vs\s*`slow_rd02_2m`\s*\|\s*`([+-][0-9.]+)`\s*\|\s*`(\[[^\]]+\])`"
+        delta = _fmt_fig(rec.fig(delta_re), 4, signed=True)
+        delta_ci = rec.fig(delta_re, 2)
+        pairs_per_doc = rec.fig(r"`rd01_ff_per_doc_at_085\s*=\s*([0-9.]+)`")
+        med_ms = _fmt_fig(rec.fig(r"`min_median_ms\s*=\s*([0-9.]+)\s*ms"), 2)
+        pairs_re = r"`(\d+)` scored pairs \(`(\d+)` valid Class A[^+]*\+\s*`(\d+)` Class B\s*\+\s*`(\d+)` Class C"
+        docs_re = r"\(`(\d+)` non-MV-33 documents,\s*`(\d+)` verbatim"
+        spend = rec.fig(r"\*\*Cloud spend:\*\*\s*\*\*`\$([0-9.]+)` USD")
+        n_pairs, n_docs = rec.fig(pairs_re), rec.fig(docs_re)
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_bar}, {v_fs}, {v_vol}, {v_lat} "
+                f"(two_layer_rd_oof repetition ROC-AUC {two_layer} {two_layer_ci}, fast_rd_oof {fast} vs slow_rd02_2m {slow} "
+                f"[{delta} {delta_ci}], {_fmt_fig(pairs_per_doc, 4)} non-recap pairs/doc after section_rule (rd01_ff_per_doc_at_085), "
+                f"{med_ms} ms/pair) (D-023 audited; not a G-04 pass)."
+            ),
+            "population": (
+                f"{n_pairs} pooled cross-model pairs ({rec.fig(pairs_re, 2)} planted paraphrases, "
+                f"{rec.fig(pairs_re, 3)} recap, {rec.fig(pairs_re, 4)} topical-overlap) across "
+                f"{n_docs} disjoint non-MV-33 docs / {rec.fig(docs_re, 2)} MV-84 folds ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited 5-fold doc-held-out fast NLI vs cross-model local LLM redundancy discovery; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_bar,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{two_layer} {two_layer_ci}",
+            "tldr": f"ROC-AUC {_fmt_fig(two_layer, 2)} (bar {bar}), {n_pairs} sentence pairs",
+            "docs": n_docs,
+            "outcome": outcome,
+        }
+
+    if kind == "mv118_g07_sec_context_unsupported":
+        rec = _Record(rel_path, text)
+        v_abl, outcome = rec.bar("g07_3_sec_ablation_verdict", entry)
+        bar = rec.fig(r"clear `ablation_roc_auc >= ([0-9.]+)`")
+        v_b1 = rec.verdict("g07_3_sec_b1_volume_verdict")
+        v_vs = rec.verdict("g07_3_sec_vs_mv103_and_mv114_verdict")
+        v_lat = rec.verdict("trained_latency_viability_verdict")
+        s1_text, _, rest_text = text.partition("## Slice 2:")
+        s2_text, _, rest_text = rest_text.partition("## Slice 3:")
+        s3_text, _, s4_text = rest_text.partition("## Slice 4:")
+        arm_re = r"\|\s*`mv118_sec_debiased_oof`\s*\|[^|]*\|\s*([0-9.]+)\s*`(\[[^\]]+\])`"
+        auc_all, auc_all_ci = rec.fig(arm_re, within=s1_text), rec.fig(arm_re, 2, within=s1_text)
+        auc_ge2 = rec.fig(arm_re, within=s2_text)
+        auc_b2 = rec.fig(arm_re, within=s3_text)
+        two_layer = rec.fig(r"\|\s*`two_layer_mv118_decoupled_qwen2m_oof`\s*\|[^|]*\|\s*([0-9.]+)\s*`\[", within=s3_text)
+        b1_re = r"\|\s*`mv118_sec_debiased_oof`\s*\|[^|]*\|[^|]*\|\s*(?:\*\*)?([0-9.]+)\s*`(\[[^\]]+\])`"
+        b1_ff, b1_ci = rec.fig(b1_re, within=s4_text), rec.fig(b1_re, 2, within=s4_text)
+        b1_mv114 = rec.fig(r"\|\s*`mv114_modernbert_large_oof`[^|]*\|[^|]*\|[^|]*\|\s*([0-9.]+)\s*\|", within=s4_text)
+        med_ms = _fmt_fig(rec.fig(r"`median_ms_per_section\s*=\s*([0-9.]+)\s*ms`"), 2)
+        docs_re = r"`(\d+)` non-MV-33 discovery documents across `(\d+)` verbatim"
+        spend = rec.fig(r"\*\*`\$([0-9.]+)` USD\*\* cloud spend")
+        n_all = rec.fig(r"`(\d+)` `all_eligible_250` grounded")
+        n_ge2 = rec.fig(r"`(\d+)` `len_ge2_both` length-controlled")
+        n_b2 = rec.fig(r"`(\d+)` `mv94_b2_74_slice` parity")
+        n_b1 = rec.fig(r"plus `(\d+)` unperturbed `B1`")
+        n_docs = rec.fig(docs_re)
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_abl}, {v_b1}, {v_vs}, {v_lat} "
+                f"(mv118_sec_debiased_oof ablation ROC-AUC {auc_all} {auc_all_ci} all_eligible_250 / {auc_ge2} len_ge2_both / "
+                f"{auc_b2} mv94_b2_74_slice, B1 {b1_ff} flags/doc {b1_ci} (b1_flags_per_doc) vs MV-114 {b1_mv114}, "
+                f"two_layer_mv118_decoupled_qwen2m_oof {two_layer}, {med_ms} ms/section) (D-023 audited; not a G-07 pass)."
+            ),
+            "population": (
+                f"{n_all} all_eligible_250 grounded paragraphs ({n_ge2} len_ge2_both; {n_b2} mv94_b2_74_slice) + "
+                f"{n_b1} B1 paragraphs across "
+                f"{n_docs} disjoint non-MV-33 docs / {rec.fig(docs_re, 2)} MV-84 folds ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited 5-fold doc-held-out MV-84-init ModernBERT-large full-section unsupported-claim detector; zero LLM calls, no expert judgment)",
+            "source": rel_path,
+            "verdict": v_abl,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{auc_all} {auc_all_ci} B1 {b1_mv114}→{b1_ff}FF",
+            "tldr": (
+                f"ROC-AUC {_fmt_fig(auc_all, 2)} (bar {bar}), {n_all} paragraphs; "
+                f"false flags on untouched text {_fmt_fig(b1_mv114, 2)}→{_fmt_fig(b1_ff, 2)} per document"
+            ),
+            "docs": n_docs,
+            "outcome": outcome,
+        }
+
+    if kind == "mv119_g07_ctx40_support":
+        rec = _Record(rel_path, text)
+        v_bar, outcome = rec.bar("g07_2_ctx40_rescue_bar_verdict", entry)
+        v_vs = rec.verdict("g07_2_ctx40_vs_bare_top20_verdict")
+        v_b2 = rec.verdict("g07_2_ctx40_b2_slice_verdict")
+        best_re = (
+            r"\|\s*`g07_2_ctx40_rescue_bar_verdict`\s*\|[^|]*\|\s*Max primary `Recall@5 = ([0-9.]+)` "
+            r"`(\[[^\]]+\])` \(`([a-z0-9_]+)`"
+        )
+        r5, r5_ci, arm = rec.fig(best_re), rec.fig(best_re, 2), rec.fig(best_re, 3)
+        ref_re = r"\|\s*`g07_2_ctx40_rescue_bar_verdict`\s*\|.*?`%s` \(`([0-9.]+)`;"
+        mv110 = rec.fig(ref_re % "mv110_two_layer_evprior_qwen38_oof")
+        mv112 = rec.fig(ref_re % "mv112_two_layer_evprior_xenc_qwen2m_oof")
+        bar = rec.fig(r"`%s` \(`Recall@5 >= ([0-9.]+)`" % re.escape(entry["bar_reached"]))
+        vs_re = r"\|\s*`g07_2_ctx40_vs_bare_top20_verdict`\s*\|[^|]*\|[^|]*`Δ Recall@5 = ([+-][0-9.]+)` `(\[[^\]]+\])`"
+        d_bare, d_bare_ci = rec.fig(vs_re), rec.fig(vs_re, 2)
+        b2_re = r"\|\s*`g07_2_ctx40_b2_slice_verdict`\s*\|[^|]*\|\s*Max primary `Recall@5 = ([0-9.]+)` `(\[[^\]]+\])`"
+        b2, b2_ci = rec.fig(b2_re), rec.fig(b2_re, 2)
+        pop_re = (
+            r"`([0-9,]+)` eval sentences across `(\d+)` non-MV-33 discovery documents \(`(\d+)` verbatim `MV-84` folds\)"
+        )
+        n_docs = rec.fig(pop_re, 2)
+        n_q = rec.fig(r"with `(\d+)` `all_eligible` grounded claim\+evidence paragraphs \(`(\d+)` in the exact")
+        n_b2 = rec.fig(r"with `(\d+)` `all_eligible` grounded claim\+evidence paragraphs \(`(\d+)` in the exact", 2)
+        spend = rec.fig(r"\*\*`\$([0-9.]+)` USD\*\* cloud spend")
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_bar}, {v_vs}, {v_b2} "
+                f"(best primary arm {arm} Recall@5 {r5} {r5_ci} on all_eligible vs bar {bar}, MV-110 {mv110}, MV-112 {mv112}; "
+                f"top-40 vs bare top-20 Δ Recall@5 {d_bare} {d_bare_ci}; mv94_b2_74_slice best {b2} {b2_ci}) "
+                "(D-023 audited; negative result; not a G-07 pass)."
+            ),
+            "population": (
+                f"{n_q} all_eligible grounded claim+evidence paragraphs ({n_b2} mv94_b2_74_slice) from {rec.fig(pop_re)} sentences across "
+                f"{n_docs} disjoint non-MV-33 docs / {rec.fig(pop_re, 3)} MV-84 folds ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited two local LLM rerankers over a 40-candidate pool, 5-fold doc-held-out two-layer fusion; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_bar,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{r5} {r5_ci} vs {mv110}/{mv112}",
+            "tldr": f"Recall@5 {_fmt_fig(r5, 2)} (bar {bar}), {n_q} paragraphs",
+            "docs": n_docs,
+            "outcome": outcome,
+        }
+
+    if kind == "mv121_g05_nli_relocation_placement":
+        rec = _Record(rel_path, text)
+        v_bar, outcome = rec.bar("mv121_placement_g05_rescue_verdict", entry)
+        v_fast = rec.verdict("mv121_fast_nli_vs_stage1_verdict")
+        v_hit = rec.verdict("mv121_target_para_hit_verdict")
+        v_lat = rec.verdict("nli_relocation_latency_viability_verdict")
+        arm_re = (
+            r"\|\s*`mv121_placement_g05_rescue_verdict`\s*\|[^|]*\|[^|]*?`([a-z0-9_]+)` has `precision_at_r50 = ([0-9.]+)`, "
+            r"`recall_at_r50 = ([0-9.]+)`, `unperturbed_ff_per_doc_at_r50 = ([0-9.]+)`"
+        )
+        arm, p50, r50, ff = rec.fig(arm_re), rec.fig(arm_re, 2), rec.fig(arm_re, 3), rec.fig(arm_re, 4)
+        bar_re = (
+            r"`precision_at_r50 >= ([0-9.]+)`, `recall_at_r50 >= ([0-9.]+)`, `unperturbed_ff_per_doc_at_r50 <= ([0-9.]+)`"
+        )
+        bar_p, bar_r, bar_ff = rec.fig(bar_re), rec.fig(bar_re, 2), rec.fig(bar_re, 3)
+        fast_re = r"\|\s*`mv121_fast_nli_vs_stage1_verdict`\s*\|[^|]*\|[^|]*`delta_pr_auc = ([+-][0-9.]+)` `(\[[^\]]+\])`"
+        d_fast, d_fast_ci = rec.fig(fast_re), rec.fig(fast_re, 2)
+        hit_re = r"\|\s*`mv121_target_para_hit_verdict`\s*\|[^|]*\|[^|]*is `(\d+) / (\d+) = ([0-9.]+)`"
+        hit = rec.fig(hit_re, 3)
+        med_ms = rec.fig(r"`deberta_nli\.median_ms = ([0-9.]+)`")
+        pop_re = (
+            r"placement denominator of `([0-9,]+)` items \(`(\d+)` planted cross-paragraph positives and `([0-9,]+)` "
+            r"unperturbed negatives, `(\d+)` non-MV-33 discovery documents, `(\d+)` verbatim"
+        )
+        n_items, n_docs = rec.fig(pop_re), rec.fig(pop_re, 4)
+        spend = rec.fig(r"\*\*`\$([0-9.]+)` USD\*\* cloud spend")
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_bar}, {v_fast}, {v_hit}, {v_lat} "
+                f"(primary arm {arm} precision_at_r50 {p50}, recall_at_r50 {r50}, unperturbed_ff_per_doc_at_r50 {ff} "
+                f"vs bar >= {bar_p} / >= {bar_r} / <= {bar_ff}; fast NLI vs stage 1 delta_pr_auc {d_fast} {d_fast_ci}; "
+                f"home-paragraph hit {rec.fig(hit_re)}/{rec.fig(hit_re, 2)} = {hit}; deberta_nli {med_ms} ms median) "
+                "(D-023 audited; negative result; not a G-05 pass)."
+            ),
+            "population": (
+                f"{n_items} placement items ({rec.fig(pop_re, 2)} planted cross-paragraph positives, {rec.fig(pop_re, 3)} unperturbed negatives) across "
+                f"{n_docs} disjoint non-MV-33 docs / {rec.fig(pop_re, 5)} MV-84 folds ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited zero-shot NLI and FactCG relocation features in 5-fold doc-held-out two-layer models; planted positives, no expert judgment)",
+            "source": rel_path,
+            "verdict": v_bar,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"P@R50 {p50} {ff}FF hit {hit}",
+            "tldr": (
+                f"precision {_fmt_fig(p50, 2)} at recall {_fmt_fig(r50, 2)}, {_fmt_fig(ff, 2)} false flags per document "
+                f"(bar {bar_ff}), {n_items} items"
+            ),
+            "docs": n_docs,
+            "outcome": outcome,
+        }
+
     if kind == "mv112_g07_modernbert_xenc_rescue":
         v_bar = _extract_first_match(text, (r"\|\s*`g07_2_xenc_rescue_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "no_gain_over_mv110"
         v_fs = _extract_first_match(text, (r"\|\s*`g07_2_fast_xenc_vs_slow_llm_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "slow_llm_beats_fast_xenc_significantly"
@@ -4177,13 +4618,22 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
     }
 
 
-def parse_audited_readings(repo_root: pathlib.Path) -> list[dict[str, str]]:
-    """Extract major audited readings and tools from tracked public discovery/result docs."""
+def parse_audited_readings(repo_root: pathlib.Path, strict: bool = False) -> list[dict[str, str]]:
+    """Extract major audited readings and tools from tracked public discovery/result docs.
+
+    `strict` (every build): a record of the catalog that is absent stops the build with a message
+    that names the file, because the page claims to cover every row of the catalog.
+    """
     rows: list[dict[str, str]] = []
     for entry in _READING_CATALOG:
         parsed = _parse_single_reading(repo_root, entry)
         if parsed is not None:
             rows.append(parsed)
+        elif strict:
+            raise SystemExit(
+                f"dev-log: {entry['path']}: wanted the results record of {entry['item']}, found no such file. "
+                "The page claims to cover this row, so the build stops."
+            )
     return rows
 
 
@@ -4486,8 +4936,17 @@ def render_html(
     decisions: list[dict[str, str]],
     readings: list[dict[str, str]],
     backlog_history: list[dict[str, Any]] | None = None,
+    built_at: str = "",
+    record_index: dict[str, str] | None = None,
+    row_states: dict[str, bool] | None = None,
 ) -> str:
-    """Render the concise D-113 Addendum report HTML using /work/reviewserver/templates/report/."""
+    """Render the concise D-113 Addendum report HTML using /work/reviewserver/templates/report/.
+
+    `built_at` (UTC, ISO) and the newest audited row are shown in the title block's meta row.
+    `row_states` (`parse_row_states`) and `record_index` (`parse_record_index`) decide which rows
+    are in progress; without them the page names none. A newest result is shown only when its
+    reading was parsed: there is no placeholder and no remembered figure.
+    """
     total_gates = len(todo_data["gates"]) or 12
     passed_gates = sum(
         1
@@ -4574,7 +5033,6 @@ def render_html(
     mv77_d75_role = _extract_metric(mv77_r, r"([+-][0-9.]+)(?: \[[^\]]+\])? shared", "+0.0009")
     mv77_d75_comp = _extract_metric(mv77_r, r"comparative [0-9.]+ \(([+-][0-9.]+)", "-0.0506")
     mv77_quant = _extract_metric(mv77_r, r"quantified ([0-9.]+)", "0.8886")
-    mv78_verdict = _extract_metric(mv78_r, r"verdict '([^']+)'", "partial_replication")
     mv78_kappa = _extract_metric(mv78_r, r"overall role kappa ([0-9.]+)", "0.6525")
     mv78_outside = _extract_metric(mv78_r, r"outside ([0-9.]+)%", "2.31")
     mv78_roles = _extract_metric(mv78_r, r"(\d+/\d+) roles", "6/8")
@@ -4597,16 +5055,12 @@ def render_html(
     mv82_76_role = _extract_metric(mv82_r, r"shared__role ([0-9.]+)", "0.7191")
     mv82_scale_d = _extract_metric(mv82_r, r"large_beats_base_externally \(([+-][0-9.]+)", "+0.0658")
     mv82_quant_cal = _extract_metric(mv82_r, r"MV-76 cites_source[^,]+, quantified ([0-9.]+)", "0.9254")
-    mv84_verdict = _extract_metric(mv84_r, r"verdict '([^']+)'", "scales_beyond_3x")
     mv84_role = _extract_metric(mv84_r, r"role shared ([0-9.]+)", "0.7257")
     mv84_d76 = _extract_metric(mv84_r, r"([+-][0-9.]+) vs MV-76", "+0.0225")
     mv84_d81 = _extract_metric(mv84_r, r"([+-][0-9.]+) vs MV-81", "+0.0195")
-    mv84_pass_rng = _extract_metric(mv84_r, r"ci_meets_bar \(([0-9.]+\.\.[0-9.]+)\)", "0.7647..0.9328")
     mv84_quant = _extract_metric(mv84_r, r"quantified ([0-9.]+)", "0.9328")
     mv84_boost = _extract_metric(mv84_r, r"boosted ([0-9.]+) \(PR-AUC", "0.4589")
-    mv84_serve_s = _extract_metric(mv84_r, r"heads, ([0-9.]+) s on RTX 3090\)", "38.86")
     ood01_role_k = _extract_metric(ood01_r, r"MV-84 role κ ([0-9.]+)", "0.7337")
-    ood01_role_ci = _extract_metric(ood01_r, r"MV-84 role κ [0-9.]+ (\[[^\]]+\])", "[0.7049, 0.7596]")
     ood01_marks_rng = _extract_metric(ood01_r, r"7/7 passing marks ([0-9.]+\.\.[0-9.]+)", "0.7756..0.8951")
     ood01_stem = _extract_metric(ood01_r, r"STEM ([0-9.]+) vs prose", "0.7517")
     ood01_prose = _extract_metric(ood01_r, r"vs prose ([0-9.]+),", "0.6509")
@@ -4621,65 +5075,83 @@ def render_html(
     mv107_fast_ba = _extract_metric(mv107_r, r"combined_fast_sp04_bge_surface_oof ([0-9.]+) /", "0.8927")
     mv108_pr = _extract_metric(mv108_r, r"two_layer_mv102_qwen2m_oof PR-AUC ([0-9.]+),", "0.6576")
     mv108_ff = _extract_metric(mv108_r, r"P@R50 [0-9.]+, ([0-9.]+) FF/doc,", "1.3750")
-    ood02_int_v = _extract_metric(ood02_r, r": ([0-9a-z_]+),", "invalid_run")
-    ood02_down_v = _extract_metric(ood02_r, r": [0-9a-z_]+, ([0-9a-z_]+) \(", "blocked_by_invalid_run")
     ood02_cov = _extract_metric(ood02_r, r"coverage ([0-9.]+) >= 0\.98", "0.9850")
     ood02_role = _extract_metric(ood02_r, r"role relabel ([0-9.]+) < 0\.88", "0.8067")
     ood02_spend = _extract_metric(ood02_r, r"spend \$([0-9.]+) <= \$6\.00", "1.87")
     ood02_i9 = _extract_metric(ood02_r, r"i9_violations=(\d+)", "0")
-    mv109_bar_v = _extract_metric(mv109_r, r": ([0-9a-z_]+),", "rescues_g06_bar_cross_model")
     mv109_auc = _extract_metric(mv109_r, r"cross-gen ROC-AUC ([0-9.]+)", "0.8049")
     mv109_d = _extract_metric(mv109_r, r"vs MV-106 [0-9.]+ \[([+-]?[0-9.]+)\]", "+0.1900")
     mv109_ms = _extract_metric(mv109_r, r", ([0-9.]+) ms median;", "27.51")
-    mv110_bar_v = _extract_metric(mv110_r, r": ([0-9a-z_]+),", "beats_mv104_below_g07_2_bar")
     mv110_base = _extract_metric(mv110_r, r"Recall@5 ([0-9.]+) ->", "0.6140")
     mv110_r5 = _extract_metric(mv110_r, r"Recall@5 [0-9.]+ -> ([0-9.]+)", "0.6863")
     mv110_d = _extract_metric(mv110_r, r"\[([+-]?[0-9.]+)\], mv94_b2_74_slice", "+0.0723")
-    mv112_bar_v = _extract_metric(mv112_r, r": ([0-9a-z_]+),", "no_gain_over_mv110")
     mv112_hyb_r5 = _extract_metric(mv112_r, r"Recall@5 ([0-9.]+) \[", "0.6930")
     mv112_mv110_r5 = _extract_metric(mv112_r, r"vs MV-110 ([0-9.]+) \[", "0.6863")
     mv112_d = _extract_metric(mv112_r, r"vs MV-110 [0-9.]+ \[([+-]?[0-9.]+)\]", "+0.0067")
     mv112_ms = _extract_metric(mv112_r, r", ([0-9.]+) ms median\)", "127.08")
-    mv111_g05_v = _extract_metric(mv111_r, r": ([0-9a-z_]+),", "no_gain_over_mv108_and_mv103")
-    mv111_cvg_v = _extract_metric(mv111_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "contrastive_neutral_or_worse_than_generic")
-    mv111_hit_v = _extract_metric(mv111_r, r": [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "target_para_hit_below_80pct")
     mv111_pr = _extract_metric(mv111_r, r"two_layer_combined_generic_plus_contrastive_oof PR-AUC ([0-9.]+)", "0.6640")
     mv111_p50 = _extract_metric(mv111_r, r"P@R50 ([0-9.]+),", "0.8200")
     mv111_ff = _extract_metric(mv111_r, r"FF/doc@R50 ([0-9.]+)", "1.1250")
     mv111_above = _extract_metric(mv111_r, r"\[(\d+) false flags above", "3")
     mv111_hit_q4 = _extract_metric(mv111_r, r"target-para hit ([0-9.]+) /", "0.7843")
     mv111_hit_q38 = _extract_metric(mv111_r, r"target-para hit [0-9.]+ / ([0-9.]+)\)", "0.7416")
-    mv113_full_v = _extract_metric(mv113_r, r": ([0-9a-z_]+),", "no_gain_over_mv101_hybrid")
-    mv113_lat_v = _extract_metric(mv113_r, r": [0-9a-z_]+, [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "under_100ms_k1_and_k3")
     mv113_ens3_pr = _extract_metric(mv113_r, r"hybrid_mv113_ens3_cooc_oof PR-AUC ([0-9.]+),", "0.8191")
     mv113_docctx_pr = _extract_metric(mv113_r, r"hybrid_mv113_ens3_cooc_docctx_oof ([0-9.]+),", "0.8209")
     mv113_full_ff = _extract_metric(mv113_r, r"FF/doc@R50 ([0-9.]+) full /", "3.7917")
     mv113_ge8_ff = _extract_metric(mv113_r, r"full / ([0-9.]+) len_gated_ge8,", "2.3750")
     mv113_k1_ms = _extract_metric(mv113_r, r"k1 ([0-9.]+) ms /", "27.87")
     mv113_k3_ms = _extract_metric(mv113_r, r"k3 ([0-9.]+) ms\)", "85.13")
-    mv114_abl_v = _extract_metric(mv114_r, r": ([0-9a-z_]+),", "fast_clears_ablation_bar")
-    mv114_vs_v = _extract_metric(mv114_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "fast_matches_or_beats_slow_mv103")
-    mv114_b1_v = _extract_metric(mv114_r, r": [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+),", "fast_b1_unrescued_or_insensitive")
     mv114_all_roc = _extract_metric(mv114_r, r"all_eligible_250 ROC-AUC ([0-9.]+)", "0.9339")
     mv114_b2_roc = _extract_metric(mv114_r, r"mv94_b2_74_slice ([0-9.]+)", "0.9273")
     mv114_d_slow = _extract_metric(mv114_r, r"\[([+-]?[0-9.]+) \[[^\]]+\] vs slow MV-103\]", "+0.1523")
     mv114_b1_ff = _extract_metric(mv114_r, r"B1 ([0-9.]+) FF/doc", "14.46")
     mv114_ms = _extract_metric(mv114_r, r", ([0-9.]+) ms/para\)", "23.15")
-    mv115_bar_v = _extract_metric(mv115_r, r": ([0-9a-z_]+),", "no_gain_over_mv110")
-    mv115_fs_v = _extract_metric(mv115_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "slow_llm_beats_fast_nli_significantly")
-    mv115_lat_v = _extract_metric(mv115_r, r": [0-9a-z_]+, [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "under_250ms_per_query")
     mv115_hyb_r5 = _extract_metric(mv115_r, r"Recall@5 ([0-9.]+) \[", "0.6877")
     mv115_mv110_r5 = _extract_metric(mv115_r, r"vs MV-110 ([0-9.]+) \[", "0.6863")
     mv115_factcg_r5 = _extract_metric(mv115_r, r"FactCG ([0-9.]+),", "0.0687")
     mv115_deberta_r5 = _extract_metric(mv115_r, r"DeBERTa-NLI ([0-9.]+),", "0.2153")
     mv115_ms = _extract_metric(mv115_r, r", ([0-9.]+) ms median\)", "162.92")
-    mv116_abl_v = _extract_metric(mv116_r, r": ([0-9a-z_]+),", "zeroshot_nli_ablation_weak_or_null")
-    mv116_vs_v = _extract_metric(mv116_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "slow_mv103_remains_superior")
-    mv116_lat_v = _extract_metric(mv116_r, r": [0-9a-z_]+, [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "under_250ms_per_paragraph")
     mv116_all_roc = _extract_metric(mv116_r, r"ROC-AUC ([0-9.]+) \[", "0.6439")
     mv116_b2_roc = _extract_metric(mv116_r, r"all / ([0-9.]+) \[", "0.6262")
     mv116_sec_rng = _extract_metric(mv116_r, r"section-only ([0-9.]+–[0-9.]+),", "0.4853–0.5187")
     mv116_ms = _extract_metric(mv116_r, r", ([0-9.]+) ms/para\)", "137.46")
+
+    # Newest results: every reading that was parsed strictly from its record (catalog order).
+    newest = [r for r in readings if "tldr" in r]
+    shown = newest[-_TLDR_NEWEST:]
+    docs_n = {r["docs"] for r in shown}
+    same_docs = f", {html.escape(next(iter(docs_n)))} documents each" if len(docs_n) == 1 else ""
+    newest_tldr = " ".join(
+        f'{html.escape(r["lead"])} ({html.escape(r["item"])}): {html.escape(r["tldr"])}; {html.escape(r["outcome"])}.'
+        for r in reversed(shown)
+    )
+    newest_rows = "".join(
+        f'<tr><td>{html.escape(r["item"])}</td><td>{html.escape(r["gate"])}</td>'
+        f'<td colspan=3>{html.escape(r["verdict"])} {html.escape(r["row"])}</td></tr>'
+        for r in newest
+    )
+
+    covers = html.escape(covers_through(readings) or "none")
+    built = html.escape(built_at)
+    shown_date = built[:10] or html.escape(latest_date)
+    built_meta = f"<div><dt>Built</dt><dd>{built}</dd></div>" if built else ""
+
+    decisions_by_id = {d["id"]: d for d in decisions}
+
+    course = "; ".join(f"{dec_id} {clause}" for dec_id, clause in _COURSE if dec_id in decisions_by_id)
+    course_p = f"\n<p><strong>Course:</strong> {course}.</p>" if course else ""
+    last_decision = decisions[-1]["id"] if decisions else "D-111"
+    progress = in_progress_rows(row_states, record_index, {r["item"] for r in readings})
+    in_progress = "".join(
+        f" {label}: {html.escape(_join_rows(progress[group], limit))}."
+        for label, group, limit in (
+            ("Step 2 running or queued", "frozen", _MAX_ROWS_NAMED),
+            ("No record yet", "open", _MAX_ROWS_NAMED - len(progress["frozen"])),
+            ("Merged, not yet on this page", "uncovered", _MAX_MERGED_NAMED),
+        )
+        if progress[group]
+    )
+    n_in_progress = len(progress["frozen"]) + len(progress["open"])
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -4694,7 +5166,7 @@ def render_html(
 </head>
 <body>
 <header id="bar"><div class="in">
-<div class="ttl"><h1>Semantic Text Workbench</h1><p class="sub">Dev log · Phase 0 · {html.escape(latest_date)}</p></div>
+<div class="ttl"><h1>Semantic Text Workbench</h1><p class="sub">Dev log · Phase 0 · {shown_date}</p></div>
 <div class="acts">
 <button class="ib" id="toc-btn" type="button" title="Contents (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="t">Contents</span></button>
 <button class="ib" id="theme" type="button" aria-label="Theme: auto" title="Theme: auto"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
@@ -4703,14 +5175,14 @@ def render_html(
 <main class="paper doc">
 <header class="titleblock">
 <p class="kicker">Dev log</p>
-<h1>MV-111–116 audited; MV-117/118 live</h1>
+<h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
-<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div><div><dt>Date</dt><dd>{html.escape(latest_date)}</dd></div><div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
+<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div>{built_meta}<div><dt>Covers</dt><dd>{covers}</dd></div><div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Progress:</strong> MV-78 {html.escape(mv78_verdict)}. MV-84 {html.escape(mv84_verdict)} {html.escape(mv84_pass_rng)} {html.escape(mv84_serve_s)}s. OOD-01 (D-116) {html.escape(ood01_role_ci)}; OOD-02 {html.escape(ood02_int_v)} ({html.escape(ood02_down_v)}). MV-109 {html.escape(mv109_bar_v)}; MV-110 {html.escape(mv110_bar_v)}; MV-112 {html.escape(mv112_bar_v)}. MV-111 A1 {html.escape(mv111_g05_v)} {html.escape(mv111_cvg_v)} {html.escape(mv111_hit_v)}. MV-113 {html.escape(mv113_full_v)} {html.escape(mv113_lat_v)}. MV-114 {html.escape(mv114_abl_v)} {html.escape(mv114_vs_v)} {html.escape(mv114_b1_v)}. MV-115 {html.escape(mv115_bar_v)} {html.escape(mv115_fs_v)} {html.escape(mv115_lat_v)}. MV-116 {html.escape(mv116_abl_v)} {html.escape(mv116_vs_v)} {html.escape(mv116_lat_v)}. D-117 (${html.escape(cap_usd)} cap, I9). AP-06, LP-19.</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed. MV-117 [RD-01/RD-02] &amp; MV-118 [G-07.3] Step 1 blind freezes in progress ($0); OOD-03 deferred.</p>
+<p><strong>Newest results</strong> (LLM-built, provisional: cases planted or LLM-labelled, no expert judgment{same_docs}; no gate pass). {newest_tldr}</p>{course_p}
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress} No unaudited figure is shown.</p>
 </section>
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
@@ -4725,7 +5197,7 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited (LLM-built).</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-83–108/OOD-02</td><td>G5–8</td><td>-</td><td>-</td><td>MV-101 {html.escape(mv101_hyb_pr)}/{html.escape(mv101_ge8_pr)}; MV-102 {html.escape(mv102_hyb_pr)}; MV-103 {html.escape(mv103_tl2m_pr)} {html.escape(mv103_ff)}FF {html.escape(mv103_abl_roc)}; MV-107 {html.escape(mv107_all_ba)}/{html.escape(mv107_fast_ba)}; MV-108 {html.escape(mv108_pr)}/{html.escape(mv108_ff)}FF; OOD-02 {html.escape(ood02_cov)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr><tr><td>MV-109/110/112</td><td>G6/7</td><td>-</td><td>-</td><td>MV-109 {html.escape(mv109_auc)} ({html.escape(mv109_d)}) {html.escape(mv109_ms)}ms; MV-110 {html.escape(mv110_base)}→{html.escape(mv110_r5)} ({html.escape(mv110_d)}); MV-112 {html.escape(mv112_mv110_r5)}→{html.escape(mv112_hyb_r5)} ({html.escape(mv112_d)}) {html.escape(mv112_ms)}ms</td></tr><tr><td>MV-111/113</td><td>G5</td><td>-</td><td>-</td><td>A1 {html.escape(mv111_pr)} P@R50 {html.escape(mv111_p50)} {html.escape(mv111_ff)}FF (+{html.escape(mv111_above)}) hit {html.escape(mv111_hit_q4)}/{html.escape(mv111_hit_q38)}; MV-113 {html.escape(mv113_ens3_pr)}/{html.escape(mv113_docctx_pr)} {html.escape(mv113_full_ff)}/{html.escape(mv113_ge8_ff)}FF {html.escape(mv113_k1_ms)}/{html.escape(mv113_k3_ms)}ms</td></tr><tr><td>MV-114–116</td><td>G7</td><td>-</td><td>-</td><td>MV-114 {html.escape(mv114_all_roc)}/{html.escape(mv114_b2_roc)} ({html.escape(mv114_d_slow)}) B1 {html.escape(mv114_b1_ff)}FF {html.escape(mv114_ms)}ms; MV-115 {html.escape(mv115_mv110_r5)}→{html.escape(mv115_hyb_r5)} FCG {html.escape(mv115_factcg_r5)}/NLI {html.escape(mv115_deberta_r5)} {html.escape(mv115_ms)}ms; MV-116 {html.escape(mv116_all_roc)}/{html.escape(mv116_b2_roc)} sec {html.escape(mv116_sec_rng)} {html.escape(mv116_ms)}ms</td></tr></tbody></table></div>
+<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-83–108/OOD-02</td><td>G5–8</td><td colspan=3>MV-101 {html.escape(mv101_hyb_pr)}/{html.escape(mv101_ge8_pr)}; MV-102 {html.escape(mv102_hyb_pr)}; MV-103 {html.escape(mv103_tl2m_pr)} {html.escape(mv103_ff)}FF {html.escape(mv103_abl_roc)}; MV-107 {html.escape(mv107_all_ba)}/{html.escape(mv107_fast_ba)}; MV-108 {html.escape(mv108_pr)}/{html.escape(mv108_ff)}FF; OOD-02 {html.escape(ood02_cov)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr><tr><td>MV-109/110/112</td><td>G6/7</td><td colspan=3>MV-109 {html.escape(mv109_auc)} ({html.escape(mv109_d)}) {html.escape(mv109_ms)}ms; MV-110 {html.escape(mv110_base)}→{html.escape(mv110_r5)} ({html.escape(mv110_d)}); MV-112 {html.escape(mv112_mv110_r5)}→{html.escape(mv112_hyb_r5)} ({html.escape(mv112_d)}) {html.escape(mv112_ms)}ms</td></tr><tr><td>MV-111/113</td><td>G5</td><td colspan=3>A1 {html.escape(mv111_pr)} P@R50 {html.escape(mv111_p50)} {html.escape(mv111_ff)}FF (+{html.escape(mv111_above)}) hit {html.escape(mv111_hit_q4)}/{html.escape(mv111_hit_q38)}; MV-113 {html.escape(mv113_ens3_pr)}/{html.escape(mv113_docctx_pr)} {html.escape(mv113_full_ff)}/{html.escape(mv113_ge8_ff)}FF {html.escape(mv113_k1_ms)}/{html.escape(mv113_k3_ms)}ms</td></tr><tr><td>MV-114–116</td><td>G7</td><td colspan=3>MV-114 {html.escape(mv114_all_roc)}/{html.escape(mv114_b2_roc)} ({html.escape(mv114_d_slow)}) B1 {html.escape(mv114_b1_ff)}FF {html.escape(mv114_ms)}ms; MV-115 {html.escape(mv115_mv110_r5)}→{html.escape(mv115_hyb_r5)} FCG {html.escape(mv115_factcg_r5)}/NLI {html.escape(mv115_deberta_r5)} {html.escape(mv115_ms)}ms; MV-116 {html.escape(mv116_all_roc)}/{html.escape(mv116_b2_roc)} sec {html.escape(mv116_sec_rng)} {html.escape(mv116_ms)}ms</td></tr>{newest_rows}</tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
@@ -4742,8 +5214,8 @@ def render_html(
 <details id="provenance">
 <summary>Provenance</summary>
 <ul>
-<li><code>docs/todo.md</code>, <code>docs/decisions.md</code> (D-111–D-117; ${html.escape(cap_usd_fmt)} cap, I9)</li>
-<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred)</li>
+<li><code>docs/todo.md</code>, <code>docs/decisions.md</code> (D-111–{html.escape(last_decision)}; ${html.escape(cap_usd_fmt)} cap, I9)</li>
+<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–{covers} audited; {n_in_progress} rows in progress, no figures; OOD-03 deferred)</li>
 </ul>
 </details>
 </main>
@@ -4758,8 +5230,13 @@ def build_dev_log(
     out_dir: pathlib.Path | None = None,
     template_dir: pathlib.Path = DEFAULT_TEMPLATE_DIR,
     milestones_limit: int = DEFAULT_MILESTONES_LIMIT,
+    built_at: str | None = None,
 ) -> dict[str, Any]:
-    """Build the static development log into out_dir and return checksums and counts."""
+    """Build the static development log into out_dir and return checksums and counts.
+
+    `built_at` is the UTC build time shown on the page and written to `build.json` beside
+    `index.html` (default: now); pass a fixed value for a byte-reproducible build.
+    """
     if out_dir is None:
         raise SystemExit("--out is required")
 
@@ -4776,10 +5253,23 @@ def build_dev_log(
 
     todo_data = parse_todo_md(repo / "docs" / "todo.md", milestones_limit=milestones_limit)
     decisions = parse_decisions_md(repo / "docs" / "decisions.md", min_id=100)
-    readings = parse_audited_readings(repo)
+    readings = parse_audited_readings(repo, strict=True)
     backlog_history = parse_backlog_history(repo)
 
-    html_text = render_html(todo_data, decisions, readings, backlog_history=backlog_history)
+    built_utc = built_at or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", built_utc):
+        raise SystemExit(f"--built-at must be UTC as YYYY-MM-DDTHH:MM:SSZ, got {built_utc!r}")
+    covers = covers_through(readings)
+
+    html_text = render_html(
+        todo_data,
+        decisions,
+        readings,
+        backlog_history=backlog_history,
+        built_at=built_utc,
+        record_index=parse_record_index(repo),
+        row_states=parse_row_states(repo),
+    )
     check_privacy(html_text)
 
     target.mkdir(parents=True, exist_ok=True)
@@ -4798,9 +5288,15 @@ def build_dev_log(
         raise SystemExit("Template asset checksum verification failed after copy")
 
     html_dst.write_text(html_text, encoding="utf-8")
+    (target / "build.json").write_text(
+        json.dumps({"built_utc": built_utc, "covers_through": covers}, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
 
     return {
         "out_dir": str(target),
+        "built_utc": built_utc,
+        "covers_through": covers,
         "index_sha256": _sha256(html_dst),
         "index_bytes": len(html_text.encode("utf-8")),
         "report_css_sha256": actual_css_sha,
@@ -4813,6 +5309,11 @@ def build_dev_log(
         "decisions_count": len(decisions),
         "backlog_points": len(backlog_history),
     }
+
+
+def build_line(result: dict[str, Any]) -> str:
+    """The one line that states the log's state: when it was built and which result it covers last."""
+    return f"dev-log built {result['built_utc']} covers-through {result['covers_through']}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -4843,14 +5344,21 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         help="Number of latest R313 parts to include (default: 20).",
     )
+    parser.add_argument(
+        "--built-at",
+        default=None,
+        help="UTC build time as YYYY-MM-DDTHH:MM:SSZ (default: now); fix it for a reproducible build.",
+    )
     args = parser.parse_args(argv)
     result = build_dev_log(
         repo_root=args.repo,
         out_dir=args.out,
         template_dir=args.template_dir,
         milestones_limit=args.milestones_limit,
+        built_at=args.built_at,
     )
     print(json.dumps(result, indent=2, sort_keys=True))
+    print(build_line(result))
     return 0
 
 
