@@ -155,6 +155,8 @@ Append-only record of operator rulings and architecture decisions.
 
 ## D-014 — The strong model where judgment errors cost whole rounds (2026-11-26, operator)
 
+> Superseded by D-128 (2026-12-19): no scheduled strategic rounds and no Fable reviews.
+
 - **Ruling:** Claude Fable (`claude-fable-5-2`) runs the planner for diagnosing rounds (D-012) and
   for one strategic planning round every 24 h, and runs independent reviews of high-risk PRs
   (`scripts/round_supervisor.py`, `scripts/merge_guard.py`, `scripts/lane_cleanup.py`,
@@ -1941,4 +1943,17 @@ expert judged anything; none is gate evidence.
   2. Until the Fable limit resets, `strong_model = "claude-opus-5-5"`, also for D-014's high-risk reviews and the strong-model audits. Each audit record names the model that ran it. This is the loop-manager's interim choice, not the operator's words.
   3. The round prompt's "Executor lanes run on Codex" is replaced by D-120's rule, which settles the debt D-120 recorded.
 - **Unchanged:** which rounds and reviews are strong-model work (D-014). After the reset, whether they return to Fable is the operator's: set `strong_model` in `.agent/config.toml`.
+- **Overturn:** the operator.
+
+## D-128 — Fable only for a badly stuck loop or a critical question; nothing scheduled (2026-12-19, operator ruling via loop-manager)
+
+- **Ruling (operator's words):** "We do not need daily strategic rounds / pre-planned scheduled fable rounds. Fable to be used when the loop gets badly stuck and doesnt know how to proceed and/or when there is an epistemic or fundamentally critical question / open design decision related to the project which affects much downstream."
+- **Supersedes:** D-014. Also the model named in D-023 and D-034: their audits and freeze reviews stay independent and stay required, but run on the default model. An open row that says "strong-model audit" means that.
+- **Changed (loop-manager's reading of the ruling):**
+  1. The daily strategic round is removed from the supervisor.
+  2. A diagnosing round runs on the default model. Only when it leaves the breaker tripped, or itself asks to halt, does one round run on `strong_model`; if that fails too, the loop halts for the operator. There is no second strong-model round until main has advanced. So a planner's halt request can now take one round more than before. A reached goal or an owed operator decision never leads to a strong-model round.
+  3. For a critical question the planner may make one bounded strong-model call, with a one-line reason in the record. If the Fable limit is out it uses Opus and does not wait.
+  4. "Never for reviews, audits, lanes or fixers" is the loop-manager's reading of the two cases the operator named, not the operator's words.
+- **Interim:** `strong_model` stays `claude-opus-5-5` until the Fable limit resets (`2026-12-25 14:00 UTC`) and until the supervisor no longer waits out a usage limit in a stuck round: today such a round would wait for the reset instead of continuing on the default model. Then the line is removed from `.agent/config.toml`. This settles the question D-127 left open.
+- **Also recorded:** in the operator's global agent rules, for all projects.
 - **Overturn:** the operator.
