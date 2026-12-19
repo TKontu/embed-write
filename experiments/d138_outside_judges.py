@@ -65,6 +65,9 @@ class Paths:
 
 
 PATHS = Paths()
+# The cards of MV-127's reads (D-142), so that no reading differs from MV-127's by its card. A plain name in the claim
+# gives a plain `$GQ_MODEL`, which `d132.check_model` refuses.
+LOCAL_CLAIMS = {'gemma': 'c2.gemma-26b', 'qwen': 'c0.qwen3.8-27b-hq'}
 
 # --- the judges, from the providers' own pages ----------------------------------------------------------------------
 
@@ -1202,7 +1205,7 @@ def step2_commands() -> list[dict]:
            ('2b', 'both uses have ended; a judge its provider stopped for good is named first with uses --lost <judge>, or the '
                   'rest is given up with --close', 'the command refuses and names the use that is open', cpu(5, 'score-uses', 2))]
     unload = d132.step2_commands()
-    for who, model in d132.READERS.items():
+    for who, model in LOCAL_CLAIMS.items():
         its.append(('beside', *ended, f'{gq} -c llm={model} -e 10m -n "embed-write MV-132 local {who}" -- bash -c '
                                       f'\'{env(1)} {run} local --reader {who} --model "$GQ_MODEL"\''))
         its.append(('beside', f'the local reading of {who} has ended, also after a failure (D-089)',

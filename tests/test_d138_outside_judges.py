@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import tempfile
 import threading
@@ -723,8 +724,17 @@ class Freeze(World):
             self.assertIn('embed-write MV-132', x['command'])
             if 'unload' not in x['command']:
                 self.assertIn('OPENBLAS_NUM_THREADS=', x['command'])
-            self.assertNotIn('c2.', x['command'].replace('(c[0-9]+[.])?', ''))
         self.assertEqual(sum('--allow-cloud' in x['command'] for x in its), 2)
+
+    def test_a_local_command_claims_the_card_its_own_check_accepts(self):
+        # D-142: the lease returns the claimed name, and the plain one is refused before any request.
+        its = [x['command'] for x in exp.step2_commands() if ' local --reader ' in x['command']]
+        claims = {re.search(r'--reader (\w+)', c)[1]: re.findall(r' -c llm=(\S+)', c) for c in its}
+        self.assertEqual(claims, {'qwen': ['c0.qwen3.8-27b-hq'], 'gemma': ['c2.gemma-26b']})
+        for who, (model,) in claims.items():
+            self.assertEqual(d132.check_model(who, model), model)
+            with self.assertRaises(SystemExit):
+                d132.check_model(who, d132.READERS[who])
 
 
 # --- the whole of Step 2 -------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 - **Status:** frozen, waiting for its D-034 audit. No model was asked, cloud or local. No GPU. `0.00` USD.
 - **What it is:** everything Step 2 needs to ask DeepSeek, MiniMax-M3 and `kimi-k2.6` about public sentences of MV-127's round 1. LLM-built and provisional; no expert or operator judged a label.
 - **It decides nothing about the wording.** MV-127's rule stays the only one (D-138 item 2).
-- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141. **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `0b64929129cfefa04400c9a837b62a5bf3aff3a32ba77a4bcba5201925f75509`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
+- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `e9f4e3422e73d2b933998a97d8a19bacad37e7bd0d0dff392d0ec7e46249aaf4`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
 
 ## 1. For the planner, before the audit
 
@@ -101,6 +101,7 @@ The local re-reading may use private rows. While it runs, the process refuses to
 ## 9. Beside: the local readers with moved limits
 
 Qwen and Gemma read 39 chunks of round 1 again in the present wording, with every limit moved by five sentences: 60 requests each, free. These are the chunks MV-127 itself reads twice, so moved limits and the same limits again are compared on the same sentences. It changes nothing in MV-127.
+- **Cards (D-142):** the local commands claim Gemma on c2 and Qwen on c0, as MV-127's reads do. The packet's form, a plain model name, is false under the queue's present setting: the lease then returns the plain name and MV-127's check refuses it. A test holds each claimed name against that check. No lease on a model was taken in this step.
 
 ## 10. Commands of Step 2
 
@@ -116,11 +117,11 @@ The order, each condition and how to check it stand in the record under `step2_c
 # 2b: when both uses have ended; a judge its provider stopped for good is named first with uses --lost <judge>, or the rest is given up with --close
 /work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-132 score-uses" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges score-uses
 # beside: when MV-127's round 1 requests have ended, a repair included
-/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 10m -n "embed-write MV-132 local gemma" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges local --reader gemma --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 10m -n "embed-write MV-132 local gemma" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges local --reader gemma --model "$GQ_MODEL"'
 # beside: when the local reading of gemma has ended, also after a failure (D-089)
 M=$(/work/embed-write/.venv/bin/python -m experiments.d138_outside_judges used-model --reader gemma); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n "embed-write MV-132 unload gemma" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[0-9]+[.])?gemma-26b( |$)"); [ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }; . /work/gpuqueue/.env; printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"' _ "$M"
 # beside: when MV-127's round 1 requests have ended, a repair included
-/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 10m -n "embed-write MV-132 local qwen" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges local --reader qwen --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 10m -n "embed-write MV-132 local qwen" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges local --reader qwen --model "$GQ_MODEL"'
 # beside: when the local reading of qwen has ended, also after a failure (D-089)
 M=$(/work/embed-write/.venv/bin/python -m experiments.d138_outside_judges used-model --reader qwen); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n "embed-write MV-132 unload qwen" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[0-9]+[.])?qwen3[.]8-27b-hq( |$)"); [ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }; . /work/gpuqueue/.env; printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"' _ "$M"
 # beside: when both local readings have ended
