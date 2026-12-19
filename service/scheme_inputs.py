@@ -724,7 +724,9 @@ def _public_record(pool, taken, carried, counts, parameters, examples) -> dict:
     text. Callers: the two freezes."""
     views, files, wording, given = (pool[k] for k in ('views', 'files', 'wording', 'given'))
     fit_by_group = Counter(view['source'] for view in views.values())
-    documents_by_group = Counter(group for _, group in {(key[0], view['source']) for key, view in views.items()})
+    # sorted: a set of names has another order in every process, and the freeze must give the same bytes
+    documents_by_group = Counter(group for _, group in sorted({(key[0], view['source'])
+                                                               for key, view in views.items()}))
     return dict(
         row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, amendment_3=AMENDMENT_3, parameters=parameters,
         inputs={name: PUBLIC_SHA[name] for name in files},

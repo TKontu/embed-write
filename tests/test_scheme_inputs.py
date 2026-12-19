@@ -490,6 +490,7 @@ class PublicFreezeTests(PublicWorld):
             self.assertLessEqual(c['agreed_in_sections_that_fit'], c['agreed_on_file'])
         self.assertEqual(frozen['too_few_examples'], [n for n, c in counts.items() if 0 < c['shown'] < 3])
         self.assertEqual(got['too_few_examples'], len(frozen['too_few_examples']))
+        self.assertEqual(list(frozen['population']['documents_that_fit_by_group']), ['arxiv', 'gutenberg'])  # no set's
         self.assertEqual(frozen['definition_only_by_rule'], ['epistemic_certainty'])
         self.assertEqual(min(frozen['teacher_kappa'], key=frozen['teacher_kappa'].get), 'epistemic_certainty')
         self.assertEqual(got['words'], frozen['words'])
