@@ -44,7 +44,7 @@ FIXTURE_POINTER = (
 )
 FIXTURE_NEXT = (
     " 0/12 gates read passed."
-    " Step 2 running or queued: OOD-04."
+    " Frozen, Step 2 not yet recorded: OOD-04."
     " No record yet: MV-124, MV-125, OOD-05."
 )
 FIXTURE_COURSE = " newest rulings D-118, D-122, D-123."
@@ -5349,12 +5349,12 @@ class TestBuildDevLog(unittest.TestCase):
         # A freeze lands for a row without a record: it joins the frozen rows.
         self.assertEqual(
             next_line(states, {**index, "OOD-05": "freeze"}),
-            gates + " Step 2 running or queued: OOD-04, OOD-05. No record yet: MV-124, MV-125.",
+            gates + " Frozen, Step 2 not yet recorded: OOD-04, OOD-05. No record yet: MV-124, MV-125.",
         )
         # New rows appear on `main` that the builder has never heard of: they are named like the others.
         self.assertEqual(
             next_line({**states, "MV-126": False, "OOD-06": False}, {**index, "OOD-06": "freeze"}),
-            gates + " Step 2 running or queued: OOD-04, OOD-06. No record yet: MV-124, MV-125, MV-126, OOD-05.",
+            gates + " Frozen, Step 2 not yet recorded: OOD-04, OOD-06. No record yet: MV-124, MV-125, MV-126, OOD-05.",
         )
         # Everything landed and is covered, or nothing is known: the line names no row at all.
         for row_states, record_index in (({}, {}), (None, None), ({k: True for k in states}, index)):
@@ -5362,7 +5362,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(self._paragraph(done_page, "Next"), gates)
             self.assertIn("; 0 rows in progress</h1>", done_page)
 
-        # 4) Finding 1 of the review of PR #1647. An open row reads "Step 2 running or queued" only
+        # 4) Finding 1 of the review of PR #1647. An open row reads "Frozen, Step 2 not yet recorded" only
         #    when its record is a Step 1 freeze. MV-124's record, in the form PR #1644 merges it, is
         #    the record of a page: the row is named as that, and never as a queued Step 2.
         kind = build_dev_log._record_kind
@@ -5392,9 +5392,9 @@ class TestBuildDevLog(unittest.TestCase):
             _res, page_html = self._build(repo, pathlib.Path(tmp) / "out")
             self.assertEqual(
                 self._paragraph(page_html, "Next"),
-                gates + " Step 2 running or queued: OOD-04. Page record, no Step 2 run: MV-124. No record yet: MV-125, OOD-05.",
+                gates + " Frozen, Step 2 not yet recorded: OOD-04. Page record, no Step 2 run: MV-124. No record yet: MV-125, OOD-05.",
             )
-            queued_m = re.search(r" Step 2 running or queued: ([^.]*)\.", self._paragraph(page_html, "Next"))
+            queued_m = re.search(r" Frozen, Step 2 not yet recorded: ([^.]*)\.", self._paragraph(page_html, "Next"))
             assert queued_m is not None
             self.assertNotIn("MV-124", queued_m.group(1))
             # The row is still open: it stays in the count of rows in progress.
@@ -5406,7 +5406,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 self._paragraph(other_html, "Next"),
                 gates
-                + " Step 2 running or queued: OOD-04. Page record, no Step 2 run: MV-124."
+                + " Frozen, Step 2 not yet recorded: OOD-04. Page record, no Step 2 run: MV-124."
                 " Record of another kind: MV-125. No record yet: OOD-05.",
             )
             # When a row has several records the furthest one counts, whatever the file order.
@@ -5470,13 +5470,13 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertEqual((len(many["frozen"]), len(many["open"]), len(many["uncovered"])), (11, 13, 6))
         self.assertEqual(
             build_dev_log.progress_line(many),
-            " Step 2 running or queued: MV-130, MV-131, MV-132, MV-133, MV-134, MV-135; +5 more."
+            " Frozen, Step 2 not yet recorded: MV-130, MV-131, MV-132, MV-133, MV-134, MV-135; +5 more."
             " No record yet: 13 rows."
             " Merged, not yet on this page: OOD-6, OOD-7, OOD-8; +3 more.",
         )
         self.assertEqual(
             build_dev_log.progress_line(many, 2),
-            " Step 2 running or queued: MV-130, MV-131; +9 more."
+            " Frozen, Step 2 not yet recorded: MV-130, MV-131; +9 more."
             " No record yet: 13 rows."
             " Merged, not yet on this page: OOD-6, OOD-7; +4 more.",
         )
@@ -5489,7 +5489,7 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertEqual(build_dev_log.progress_line(one, 0), " Not named here: 2 rows in progress, 1 merged result.")
         self.assertEqual(
             build_dev_log.progress_line(one, 1),
-            " Step 2 running or queued: MV-130. No record yet: 1 row. Merged, not yet on this page: OOD-6.",
+            " Frozen, Step 2 not yet recorded: MV-130. No record yet: 1 row. Merged, not yet on this page: OOD-6.",
         )
         many_page = render(many_states, many_index)
         self.assertIn("; 24 rows in progress</h1>", many_page)
@@ -5533,7 +5533,7 @@ class TestBuildDevLog(unittest.TestCase):
                 ("; 4 rows in progress</h1>", "; 3 rows in progress</h1>"),
                 ("audited; 4 rows in progress, no figures;", "audited; 3 rows in progress, no figures;"),
                 (
-                    " Step 2 running or queued: OOD-04. No record yet: MV-124, MV-125, OOD-05.",
+                    " Frozen, Step 2 not yet recorded: OOD-04. No record yet: MV-124, MV-125, OOD-05.",
                     " No record yet: MV-124, MV-125, OOD-05. Merged, not yet on this page: OOD-04.",
                 ),
                 ("newest rulings D-118, D-122, D-123.", "newest rulings D-122, D-123, D-124."),

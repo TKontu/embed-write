@@ -1006,7 +1006,7 @@ _MAX_MERGED_NAMED = 3
 
 # Groups of the in-progress line, in the order they are shown, each with its label.
 _PROGRESS_GROUPS: tuple[tuple[str, str], ...] = (
-    ("frozen", "Step 2 running or queued"),
+    ("frozen", "Frozen, Step 2 not yet recorded"),
     ("page", "Page record, no Step 2 run"),
     ("other", "Record of another kind"),
     ("open", "No record yet"),
