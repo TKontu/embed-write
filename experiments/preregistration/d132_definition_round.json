@@ -2,7 +2,7 @@
   "status": "frozen",
   "row": "MV-127",
   "decision": "D-132",
-  "amendment": "D-134",
+  "amendment": "D-134, D-140",
   "gate": "d132_definition_round",
   "provisional": true,
   "not_a_gate_pass": true,
@@ -57,6 +57,7 @@
     "attempts": 3,
     "chunk": 10
   },
+  "invalid_reading": "A request that does not parse is asked in halves, then sentence by sentence. Too few answers end the round. A reader that does not repeat reads the role requests of the round once more. Still invalid: M after round 1, the best of round 1 after round 2, as not measured.",
   "seeds": {
     "split": 127001,
     "public": 127002,
@@ -87,6 +88,7 @@
     "guard_spread_fall_most": 0.1,
     "guard_human_match_fall_most": 0.03,
     "rule_check_least": 0.85,
+    "nine_cases_least": 0.85,
     "not_worse_than": -0.02,
     "role_fall": 0.05,
     "pair_share": 0.25,
@@ -272,11 +274,15 @@
   "estimated_minutes": {
     "gemma": {
       "round_1": 80,
-      "round_2": 46
+      "round_2": 46,
+      "repair_1": 62,
+      "repair_2": 43
     },
     "qwen": {
       "round_1": 185,
-      "round_2": 92
+      "round_2": 92,
+      "repair_1": 116,
+      "repair_2": 81
     }
   },
   "step2_commands": {
@@ -284,9 +290,14 @@
     "read_gemma_round_1": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 114m -n \"embed-write MV-127 read gemma round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 1 --model \"$GQ_MODEL\"'",
     "read_qwen_round_1": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 250m -n \"embed-write MV-127 read qwen round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 1 --model \"$GQ_MODEL\"'",
     "score_round_1": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-127 score 1\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round score --round 1",
+    "repair_gemma_round_1": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 90m -n \"embed-write MV-127 repair gemma round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader gemma --round 1 --model \"$GQ_MODEL\"'",
+    "repair_qwen_round_1": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 160m -n \"embed-write MV-127 repair qwen round 1\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader qwen --round 1 --model \"$GQ_MODEL\"'",
+    "amend": "/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n \"embed-write MV-127 amend\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round amend --amendment /work/embed-write/output/moves/mv127-r313/amendment.json",
     "read_gemma_round_2": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 69m -n \"embed-write MV-127 read gemma round 2\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 2 --model \"$GQ_MODEL\"'",
     "read_qwen_round_2": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 129m -n \"embed-write MV-127 read qwen round 2\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 2 --model \"$GQ_MODEL\"'",
     "score_round_2": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-127 score 2\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round score --round 2",
+    "repair_gemma_round_2": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 65m -n \"embed-write MV-127 repair gemma round 2\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader gemma --round 2 --model \"$GQ_MODEL\"'",
+    "repair_qwen_round_2": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 115m -n \"embed-write MV-127 repair qwen round 2\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader qwen --round 2 --model \"$GQ_MODEL\"'",
     "unload_gemma": "M=$(/work/embed-write/.venv/bin/python -m experiments.d132_definition_round used-model --reader gemma); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-127 unload gemma\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?gemma-26b( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\"",
     "unload_qwen": "M=$(/work/embed-write/.venv/bin/python -m experiments.d132_definition_round used-model --reader qwen); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-127 unload qwen\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?qwen3[.]8-27b-hq( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\""
   },
@@ -321,7 +332,7 @@
     "mark check": "80134767b8b52d544370e08ccbee3d44cd787785ef86cae5708b9dd443c79bf2",
     "rule check": "de6296a6465823d4bea2c3815e869ad411f03ad15ac9826c32a348e1f21882fd",
     "pair table": "f0e1aa40de15e2b4ea711cc6be588cd6ca1775de422747c3272ee95a88dc617b",
-    "corrections": "253a1bfd18d3cb6fbf467b0697b700e952b7f3abcec037672f2154452a41b8c0",
+    "corrections": "14e1dc5bb22276f48634b83a23502908aadb8fc3cda938be705fc383cd435cf3",
     "word list": "fd686894be8159a2bb82950f7df54c22e23ed2a7228f7e9b1e2d70e479482cc2"
   },
   "code_sha256": {
@@ -331,7 +342,7 @@
     "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
     "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
     "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
-    "experiments/d132_definition_round.py": "6f6a278bb7dfced628f3f1026052f19c20e9e8e2eca72a464cf5f16d3299d1a6",
+    "experiments/d132_definition_round.py": "a3381126cbf303403e9373e12ae3852cd32dd080ad8ae6659fdee6c72dec87be",
     "experiments/moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
     "experiments/moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
     "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",

@@ -2,15 +2,15 @@
 
 - **Status:** frozen, waiting for its D-034 audit. No reader model was asked, no GPU was used, nothing was trained, `$0.00`.
 - **What it is:** everything Step 2 needs: three wordings of the eight roles, the sentences, the guards, the bars and the one rule that says which wording is frozen. LLM-built and provisional. No expert and no operator judged a label or a sentence.
-- **Frozen twice, both times before any reading.** The first freeze is commit `3edc286b`. Planner Amendment 1 (D-134) then added one candidate wording for two marks, `cites_source` and `comparative_or_contrastive`: their prompts, a check, a rule and the jobs. It drew nothing again. All six private files of the first freeze are byte-identical; `freeze` refuses otherwise.
-- **Row, rulings:** MV-127; D-132, D-133, D-134, D-034. **Code:** `experiments/d132_definition_round.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d132_definition_round.py`. **Record:** `experiments/preregistration/d132_definition_round.json`, sha256 `472b04ef99199b31db63b415121fcc7767b0a1b35911466259e5a7a9a696ba76`. **Advice:** `docs/discovery/mv127-wording-advice-r313.md`.
+- **Frozen three times, each time before any reading.** The first freeze is commit `3edc286b`. Planner Amendment 1 (D-134) added one candidate wording for two marks, `cites_source` and `comparative_or_contrastive`: their prompts, a check, a rule and the jobs. Planner Amendment 2 (D-140, after the D-034 audit) changed no prompt and no sentence. It gives an invalid reading an end (section 9), adds a bar on the nine 1(c) cases for C, and closes the audit's smaller findings. Nothing was drawn again: all eight private files are byte-identical to the earlier freezes, and `freeze` refuses otherwise.
+- **Row, rulings:** MV-127; D-132, D-133, D-134, D-140, D-034. **Code:** `experiments/d132_definition_round.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d132_definition_round.py`. **Record:** `experiments/preregistration/d132_definition_round.json`, sha256 `c1a63c2930742fe3afa0a8d969a8b8034071a212e56b80bd6e73548bb7e82f66`. **Advice:** `docs/discovery/mv127-wording-advice-r313.md`.
 - `test_half` was not opened. The guard compares document ids only: 29 locked documents checked, 0 in the sample.
 
 ## 1. What was measured differently from the packet and the advice
 
 1. **Unread private text is much smaller than stated.** The advice expects about 900 sentences a round from at most 9 documents. MV-78's own exclusions leave 4,620 sentences in 3 documents once whole sections are counted, and other stored files name more of those sections (they were read in the zone rows or stand in another slice). What nothing stored has read: **3,173 sentences in 313 sections of 3 documents** (1,691, 1,449, 33). With at most 110 sentences a document, a round gets about 229. So the private figure of Step 2 rests on 3 documents and its interval is close to worthless. It is reported, and no bar for the roles uses it alone. The rule for the two mark candidates does use its point (D-134, section 6).
 2. **MV-73 read four marks with another prompt, not one.** See section 6.
-3. **Section B of the advice contradicts itself in places.** 15 corrections, each with its reason, in section 3.
+3. **Section B of the advice contradicts itself in places.** 17 corrections, each with its reason, in section 3.
 4. **The seven marks are not all strong** (D-134). See section 6.
 
 ## 2. The three arms
@@ -198,6 +198,10 @@ Eight roles, same names, same order, in every arm. `orient` is a derived label (
 | 13. 7 explain, against finding | (nothing) | A general law of how X acts on Y, not tied to one measurement, is also explain_mechanism_or_cause. | Three kept examples ("narrowing the channel increases velocity", "humidity accelerates oxidation", "thermal expansion widens the clearance") give no why and contradicted the rule that an outcome under a changed input is a finding. |
 | 14. 8 background, against roles 1-7 | Before choosing it, name the outside source or known fact, or the part of the document announced. | Choose it only if there is an outside source or known fact, or a part of the document that is announced. | "Name" asks for text in the reply, which must hold one role a line. |
 | 15. other | Do NOT default to other for a normal prose sentence. | if no question is answered yes, take the role whose question comes closest. | "Not a default" for background and "not other" for prose left a sentence with eight answers of no without a role. v3 had this way out. |
+| 16. 3 compare, question | If it reports a single condition's outcome without an explicit comparator, use report_finding_or_observation. | If it reports a single condition's outcome without an explicit comparator, or how one outcome changed, use report_finding_or_observation. | The question now says what correction 8 says. Listed late, after the audit. |
+| 17. all boundary rules | short role names: background, finding and the like | each name in full | The reply must hold the full name. Listed late, after the audit. |
+
+Corrections 16 and 17 stood in C from the first freeze and were missing from this list. The text of C has not changed.
 
 ## 4. Which role wins for each pair
 
@@ -232,7 +236,9 @@ Eight roles, same names, same order, in every arm. `orient` is a derived label (
 | report / provide | yes | This work measured, proved or argues it: finding. Taken as known or retold: background. A pointer does not matter. |
 | explain / provide | yes | A causal link is stated, from any source: explain. |
 
-**Rule check.** 84 invented sentences, each with one right role: D-117's nine edge cases and three for each of the 25 pairs that can overlap. They were written before any reading and stand in no prompt (a test checks it). Each reader must get 85 % right; a missing answer is wrong. C is judged on all of them. M is judged on the nine edge cases only, because the other sentences follow rules that only C states. It shows that a rule is followed, not that it is right.
+**Rule check.** 84 invented sentences, each with one right role: D-117's nine edge cases and three for each of the 25 pairs that can overlap. They were written before any reading and stand in no prompt (a test checks it). Each reader must get 85 % right; a missing answer is wrong. C and C2 are judged on all of them **and** on the nine edge cases taken alone, at least 85 %, so 8 of 9 (D-140: without this C could pass with all nine wrong). M is judged on the nine edge cases only, because the other sentences follow rules that only C states. The nine-case share is reported for every wording and reader. The check shows that a rule is followed, not that it is right.
+
+**Two sentences are debatable** (audit). "The stone houses stay cooler than the timber ones because ..." and "Whereas sandy fields drain in a day, clay fields stay wet for a week, since ..." both compare and explain. Only the order of the questions makes them `compare_or_contrast`. They stay as they are. All 84 sentences count alike, and C may get 12 wrong.
 
 ## 5. One plain sentence for each role
 
@@ -309,9 +315,9 @@ N is P plus one rule, in the question and in the no text, and two near misses th
 | N minus P, public sentences | lower end above -0.02 |
 | Agreed yes under N, pooled | at least 0.75 of those under P |
 | The mark's check under N | both readers at least 85 % right |
-| Valid reading of this mark | at least 95 % of sentences answered by both readers in P and N; each reader repeats at least 90 % |
+| Valid reading of this mark | at least 95 % of sentences answered by both readers in P and N; each reader repeats at least 90 %. If not, P stays as not measured and no agreement figure is stored for the mark |
 
-- **Two readings of mine, for the audit.** D-134 does not name the last row; it is the packet's O4 applied to the marks, and it can only keep P. The check under P is reported but cannot block N, because P does not state the rule that is checked.
+- **Two readings of mine; the audit accepted both.** D-134 does not name the last row; it is the packet's O4 applied to the marks, and it can only keep P. The check under P is reported but cannot block N, because P does not state the rule that is checked.
 - **Otherwise P stays** word for word, and the result states its kappa and whether it passes, is weak or fails. The two marks are decided apart. There is no second round: round 2 reads no mark candidate.
 - **Reported beside, deciding nothing:** for each mark and wording the counts both / only Gemma / only Qwen, with pooled, public and private apart, and the stored figures above.
 - **If N wins for a mark,** that mark is read again on all training and evaluation rows, with the role re-read, after the operator has seen the wording.
@@ -340,7 +346,7 @@ Documents / sentences:
 - **Public text:** 80 new documents, 58 CC BY 4.0, 2 CC BY-SA 4.0, 20 Public Domain (Project Gutenberg); ten in each of OOD-01's eight strata. None is one of OOD-01's 40. Split 40/40 by seed before anything was drawn. 12 sections were left out because one of their sentences repeats earlier text or stands in both halves, 3 because the prompt would be too long. 0 documents give fewer than 60 sentences.
 - **Private text:** discovery sections that no stored file names as read. 0 drawn stretches were left out for repeated text or length. A section is used in one round only; the two rounds share documents.
 - **CSAbstruct `dev`:** 295 abstracts, 2,026 sentences. Its `abstract_id` is the same for all, so abstracts are counted by their place in the file.
-- **Certainty cues:** 43 hits of the word list (all there are, up to 300) and 300 other sentences, one a request. None is a sentence of round 2. OOD-01's 40 documents held 22 hits, so 30 agreed yes are hard to reach: the likely end is the word list.
+- **Certainty cues:** 43 hits of the word list (all there are, up to 300) and 300 other sentences, one a request. None is a sentence of round 2. OOD-01's 40 documents held 22 hits, so 30 agreed yes are hard to reach. The third condition is harder still: 300 of the 343 sentences hold no cue, so the list agrees with the readers on nearly all of them. Agreement below 0.80 needs 69 mismatches in 343, which is all 43 hits and 26 others. It is therefore very unlikely that `epistemic_certainty` stays a trained mark.
 - **Overlap, by normalized sentence text:** round 1 and earlier 0, round 2 and earlier 0, round 1 and round 2 0, cues and earlier 0, cues and round 2 0. Earlier text is every sentence of OOD-01 and every labelled sentence of the seven closed slices.
 - **Nobody read the fetched or drawn sentences.** They were checked by counts and code only.
 
@@ -354,10 +360,11 @@ Documents / sentences:
 | O4 | valid run: at least 95 % of sentences answered by both readers in every arm, on the sample and on CSAbstruct; each reader repeats at least 90 % of its roles |
 
 - **Collapse:** a role other than background below half of its share under P; any role above 45 % for a reader; `other` above 5 % on average; the spread of roles (exp of the entropy) down by more than 10 % for a reader.
-- **Both wrong together:** on CSAbstruct a reader matches the crowd labels less by more than 0.03, or the interval of the change lies below 0; or the rule check fails.
+- **Both wrong together:** on CSAbstruct a reader matches the crowd labels less by more than 0.03, or the interval of the change lies below 0; or the rule check fails (for C and C2 also on the nine cases alone).
 - **A label:** pass at 0.60 with lower end 0.50; weak from 0.50; otherwise fail.
 - **Intervals:** 2,000 draws of whole documents inside each source, the same draws for every arm.
-- A request with one unreadable line counts as unanswered as a whole.
+- **A request that does not parse** after its three attempts is asked again in two halves, and a half that fails sentence by sentence, with the same section and wording. Only the sentences that still fail are unanswered. A request of one sentence gets its three attempts. The score gives the number of requests split for each wording and reader, and the agreement without their sentences; both decide nothing.
+- **Limit of the collapse guard** (the audit's simulated answers, no real reading). When both readers moved 45 % of their disagreements into background, kappa rose from 0.63 to 0.79 and no collapse guard tripped. Only CSAbstruct and the rule check stand against that. The score therefore reports for each wording how many of P's disagreements became agreed background. This decides nothing.
 
 ## 9. Which wording is frozen
 
@@ -365,11 +372,12 @@ Documents / sentences:
 
 | Result | Frozen |
 | --- | --- |
-| Run invalid | none: repair it, read the same sentences again; not a wording round |
+| Round 1 invalid to the end | M, not measured; both marks keep P, `epistemic_certainty` becomes the word list, no label is merged, no round 2 |
 | Round 1: C passes, is not worse than M (lower end of C minus M above -0.02), nothing starts round 2 | C |
 | Round 1: M passes, C passed but is worse than M, nothing starts round 2 | M |
 | Round 1: otherwise | round 2 |
 | Round 2: C2 passes, is not worse than the best of round 1, and is higher on the label it was made for | C2 |
+| Round 2 invalid to the end | the best of round 1, with its label outcomes from round 1; round 2 is not measured |
 | Round 2: otherwise | the best of round 1: C or M if it passed, else M, with weak labels shown as weak |
 
 - **Round 2 starts** if C misses a bar, a label fails, a role falls by more than 0.05 against P with its interval below 0, or define or background is weak and one pair holds a quarter of its disagreements. If C passes but loses to a passing M, these questions are asked of M, and M can be frozen at once.
@@ -377,9 +385,32 @@ Documents / sentences:
 - **Round 2** changes only text of the named pair, through `amend`, with its own record and its own D-034 audit. There is no third round.
 - **A label that fails:** define goes into background, compare and explain into finding, by mapping on stored answers. The others stay, shown as weak.
 
+### How a run can be invalid, and where it ends (D-140)
+
+| What happens | What the commands do | Where it ends |
+| --- | --- | --- |
+| A request does not parse | halves, then single sentences, inside `read` | what still fails is unanswered |
+| Fewer than 95 % answered, on the sample or on CSAbstruct | no second reading: it would fail in the same way | not measured |
+| A reader repeats less than 90 % of its roles | `score` names it; `repair` reads all role requests of the round once more, both passes and all wordings, into new files; only these count | valid, then the table above; or not measured |
+| Both at once | too few answers wins: no repair | not measured |
+| Still invalid after the repair | `repair` refuses a second time | not measured |
+| One of the two marks is invalid in a valid round | nothing is read again | that mark keeps P, not measured |
+| The gateway gives no reply, or names another model | `read` stops; nothing is stored for the request it was in | no result; the same command resumes |
+| A kill, also in the middle of a line | the cut line is dropped and its request asked again; `score` refuses until the reading is finished | no result; the same command resumes |
+
+- **"Not measured"** means that this round gives no agreement figure for the wording. The page for the operator must say so and show the earlier figures as those of another wording, before the scheme is frozen (D-132 item 3, D-140 item 5).
+- **An invalid score has its own name:** `invalid-round-N.json`, or `invalid-round-N-after-repair.json`. File and screen hold the answered and the repeated shares, the cause and the end, and nothing about agreement: the score stops before it computes any. A valid score is `results-round-N.json`. No file has to be moved by hand.
+- **`repair`** refuses unless the last score names this reader, and once it has finished. A repair that was stopped can be resumed. At most one for each reader and round.
+- **Returned model.** 23,170 stored replies of MV-63 to MV-78 show what the gateway names: for Gemma the alias that was asked, for Qwen on either card `qwen3.8-27b`. Exactly that is accepted.
+- **No reply at all.** If three attempts get none, one fixed line without any project text asks whether the gateway is alive. If it is, the request counts as not parsed; if not, the reading stops.
+
 ## 10. Step 2
 
 Nothing in the code changes between this freeze and Step 2. The two mark candidates and their check are part of `read --round 1` and `score --round 1`; they add 1,908 short jobs for each reader. Jobs for each reader in round 1: 5,190; in round 2: 2,181. At MV-78's mean seconds a job this is about 185 minutes for Qwen and 80 for Gemma in round 1, 92 and 46 in round 2. The fixed text of a prompt is 23,856 bytes in P, 25,873 in M and 21,972 in C, so times will differ a little; the leases ask for 30 % more and ten minutes.
+
+**What the fallback and a repair add.** In MV-78, with an older wording, 12 of 354 role requests of Qwen and 5 of 354 of Gemma did not parse. At those shares about 85 requests of Qwen and 38 of Gemma are split in round 1. That adds about 8 and 2 minutes if the halves parse, and at most about 140 and 32 if nothing does. The leases cover the first case; in the second, revise the lease. One repair reading of round 1 takes about 116 minutes for Qwen and 62 for Gemma; of round 2, 81 and 43. The real shares for M, C and N are unknown.
+
+**Order.** `read` for both readers, then `score`. The status it prints says what comes next: `repair_round_N` means `repair` for each reader it names, then the same `score` again; `round_2` means `amend`, its D-034 audit, then the round 2 commands; `frozen` and `not_measured` are ends. Then unload. One step is done by hand: for `round_2` somebody writes the new text of the named pair into `amendment.json`.
 
 ```bash
 # verify
@@ -390,19 +421,29 @@ Nothing in the code changes between this freeze and Step 2. The two mark candida
 /work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 250m -n "embed-write MV-127 read qwen round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 1 --model "$GQ_MODEL"'
 # score_round_1
 /work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-127 score 1" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round score --round 1
+# repair_gemma_round_1: only if score_round_1 says repair_round_1 and names gemma; then score_round_1 again
+/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 90m -n "embed-write MV-127 repair gemma round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader gemma --round 1 --model "$GQ_MODEL"'
+# repair_qwen_round_1: only if score_round_1 says repair_round_1 and names qwen; then score_round_1 again
+/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 160m -n "embed-write MV-127 repair qwen round 1" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader qwen --round 1 --model "$GQ_MODEL"'
+# amend: only if score_round_1 says round_2; the file is written by hand, and its D-034 audit comes before round 2 is read
+/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n "embed-write MV-127 amend" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round amend --amendment /work/embed-write/output/moves/mv127-r313/amendment.json
 # read_gemma_round_2
 /work/gpuqueue/bin/gq run -c llm=gemma-26b -e 69m -n "embed-write MV-127 read gemma round 2" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader gemma --round 2 --model "$GQ_MODEL"'
 # read_qwen_round_2
 /work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 129m -n "embed-write MV-127 read qwen round 2" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round read --reader qwen --round 2 --model "$GQ_MODEL"'
 # score_round_2
 /work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-127 score 2" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round score --round 2
+# repair_gemma_round_2: only if score_round_2 says repair_round_2 and names gemma; then score_round_2 again
+/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 65m -n "embed-write MV-127 repair gemma round 2" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader gemma --round 2 --model "$GQ_MODEL"'
+# repair_qwen_round_2: only if score_round_2 says repair_round_2 and names qwen; then score_round_2 again
+/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 115m -n "embed-write MV-127 repair qwen round 2" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d132_definition_round repair --reader qwen --round 2 --model "$GQ_MODEL"'
 # unload_gemma
 M=$(/work/embed-write/.venv/bin/python -m experiments.d132_definition_round used-model --reader gemma); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n "embed-write MV-127 unload gemma" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[0-9]+[.])?gemma-26b( |$)"); [ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }; . /work/gpuqueue/.env; printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"' _ "$M"
 # unload_qwen
 M=$(/work/embed-write/.venv/bin/python -m experiments.d132_definition_round used-model --reader qwen); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n "embed-write MV-127 unload qwen" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[0-9]+[.])?qwen3[.]8-27b-hq( |$)"); [ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }; . /work/gpuqueue/.env; printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"' _ "$M"
 ```
 
-A partly parsed answer is stored as partial, never counted, and asked again when the command is run again. Between the rounds, `amend --amendment FILE` freezes C2; the round 2 commands refuse until then. Unload only where no other lease uses the model (D-089); the command checks that.
+If a command stops, run the same one again: it resumes. Between the rounds, `amend` freezes C2; the round 2 commands refuse until then. Unload only where no other lease uses the model (D-089); the command checks that.
 
 ## 11. Every proposal of D-114 and D-117 on roles and marks
 
@@ -464,6 +505,13 @@ Each status was checked against its source, not copied from the advice. [71] `d1
 | Amendment 1: tests before the code commit `19b75b6e` | 88 of 89 OK; the one left needs the new freeze | `43cb29ef4a` |
 | Amendment 1: freeze, second freeze, `verify-freeze` | 9 files byte-identical; ok; the six files of the first freeze unchanged | `270889502d` |
 | Amendment 1: tests at the final head, full gate and a new dry run of Step 2 | in the pull request | there |
+| Amendment 2: new tests at commit `b71da752`, without the code | 5 failures and 34 errors in 115 tests, as intended | `a935b511b3` |
+| Amendment 2: what the gateway returned in all stored journals; failure kinds of MV-78 | section 9; section 10 | `06ad4818e3`, `baacf29e49` |
+| Amendment 2: job lists of all nine stages, before and after the code | identical | `b04665f197` |
+| Amendment 2: tests before the code commit `f0d60bac` | 114 of 115 OK; the one left needs the new freeze | `1fd70eaa34` |
+| Amendment 2: freeze, second freeze, `verify-freeze` | 9 files byte-identical; ok; the eight private files of the earlier freezes unchanged | `384eac3589` |
+| Amendment 2: tests on the new freeze | 115 of 115 OK | `c6b295e424` |
+| Amendment 2: at the final head: tests, full gate, and a dry run of Step 2 by its own commands with fake readers and the network blocked (a chunk that never parses, a kill in the middle of a line, too few answers, a reader that does not repeat, a repair that helps and one that does not) | in the pull request | there |
 
 Files of the freeze (sha256), in `output/moves/mv127-r313/`:
 
