@@ -254,7 +254,7 @@ class PublicWorld(unittest.TestCase):
 
     @staticmethod
     def number(text) -> int:
-        return int(text.split()[1])
+        return int(re.search(r'entence (\d+) of ', text)[1])
 
     def names(self, doc) -> list:
         return ['s1', 's2', 's3'] + ['long'] * (doc == 'ax1') + ['torn'] * (doc == 'ax2') + ['bare']
@@ -666,11 +666,63 @@ class WholeSentenceTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(si.whole_sentence(text), whole)
 
+    def test_an_example_starts_with_an_uppercase_letter_or_an_opening_quote(self):
+        """Planner Amendment 3 (b2), first half: the start of a whole sentence as D-047 has it."""
+        for text, starts in (
+                ('This sentence starts with an uppercase letter here.', True),
+                ('Élan is a word that starts this sentence here.', True),
+                ('“This sentence starts in a curly quote and runs on.', True),
+                ('"This sentence starts in a straight quote and runs on.', True),
+                ("'This sentence starts in a single quote and runs on.", True),
+                ('‘This sentence starts in a single curly quote here.', True),
+                ('«This sentence starts in an angle quote and runs on.', True),
+                ('„This sentence starts in a low quote and runs on.', True),
+                ('[12] show that this sentence starts with a citation number.', False),
+                ('[12], [13] show that this sentence starts with two of them.', False),
+                ('3 of the sentences start with a number here.', False),
+                ('12 This sentence starts with the number of a footnote.', False),
+                ('_This_ sentence starts with the mark of italics here.', False),
+                ('this sentence starts low but has eight words now.', False),
+                ('(This sentence starts in a bracket and runs on.', False),
+                ('”This sentence starts in a closing quote and runs on.', False),
+                ('—This sentence starts with a dash and then runs on.', False),
+                ('  \n This sentence starts uppercase once it is shown.', True)):
+            with self.subTest(text):
+                self.assertEqual(si.starts_whole(text), starts)
+
+    def test_a_sentence_cut_at_an_abbreviation(self):
+        for text, cut in (('As shown by Roe et al.', True), ('It is seen in Fig.', True), ('It is seen in (Eq.', True),
+                          ('See Sec.', True), ('See Ref.', True), ('See Tab.', True), ('Some of them, e.g.', True),
+                          ('That is, i.e.', True), ('For more, cf.', True), ('One vs.', True), ('See FIG.', True),
+                          ('This one is final.', False), ('It is a config.', False), ('It ends here.', False),
+                          ('It ends with et al. and then goes on.', False), ('It is seen in\n Fig.', True)):
+            with self.subTest(text):
+                self.assertEqual(si.cut_at_abbreviation(text), cut)
+
+    def test_the_second_half_of_a_cut_sentence_is_no_example(self):
+        """Planner Amendment 3 (b2), second half, on the sentences of one section in reading order."""
+        good = 'This sentence has eight words in it, exactly.'
+        cited = '[12] show that this sentence starts with a citation number.'
+        frame = ['A method like this was proposed by Roe et al.',  # 0: cut (no example by Amendment 2 already)
+                 good,                                               # 1: whole, but the sentence before it is cut
+                 good,                                               # 2: the sentence before it is whole
+                 'short',                                            # 3: not whole, but not cut at an abbreviation
+                 good,                                               # 4: so this one may be an example
+                 'This sentence has eight words and ends in Fig.',   # 5: cut
+                 cited,                                              # 6: after a cut and no uppercase start
+                 cited,                                              # 7: after a whole sentence, no uppercase start
+                 good]                                               # 8: after a sentence that only starts badly
+        self.assertEqual([si.may_be_example(frame, i) for i in range(len(frame))],
+                         [False, False, True, False, True, False, False, False, True])
+        self.assertTrue(si.may_be_example([good], 0))  # the first sentence of a section has none before it
+        self.assertFalse(si.may_be_example(['See the result in fig.', good], 1))  # upper and lower case alike
+        self.assertTrue(si.may_be_example(['This sentence ends in a word that is final.', good], 1))
+
 
 class Rough(PublicWorld):
     """The invented pool with rough text: by its number (modulo 16) a sentence is short (1), starts low (2) or in
     a bracket (12), has no stop (4), is cut at an abbreviation (5, 6, 8, 9), ends in an ordinary word that looks
-    like one (13) or is a question (10); every document has a section in which one unlabelled sentence has a gap."""
+    like one (13) or is a question (14); every document has a section in which one unlabelled sentence has a gap."""
     GAPS = {'ax1': 'here , in', 'ax2': 'here ( in', 'pg1': 'here () in', 'pg2': 'here in plain words .'}
     BAD = (1, 2, 4, 5, 6, 8, 9, 12)
 
@@ -686,7 +738,7 @@ class Rough(PublicWorld):
                 5: f'{stem} stands here as shown in Fig.', 6: f'{stem} stands here as said by Roe et al.',
                 13: f'{stem} stands here and this is final.', 8: f'{stem} stands here in plain words, e.g.',
                 9: f'{stem} stands here, as others say (cf.',
-                10: f'{stem} stands here in plain words?'}.get(i % 16, super().sentence(i, doc, name))
+                14: f'{stem} stands here in plain words?'}.get(i % 16, super().sentence(i, doc, name))
 
 
 class PublicAmendment2Tests(Rough):
@@ -715,7 +767,7 @@ class PublicAmendment2Tests(Rough):
             for i in self.examples(data, c['name']):
                 self.assertNotIn(i % 16, self.BAD)
                 seen.add(i % 16)
-        self.assertLessEqual({13, 10, 0, 14}, seen)  # an ordinary last word and a question are examples
+        self.assertLessEqual({13, 14, 0}, seen)  # an ordinary last word and a question are examples
         for s in data['sections']:  # a sentence that is no example is still shown: the section is whole
             self.assertEqual([len(p['sentences']) for p in s['paragraphs']], [4, 4])
         texts = [x['text'] for s in data['sections'] for p in s['paragraphs'] for x in p['sentences']]
@@ -737,6 +789,80 @@ class PublicAmendment2Tests(Rough):
         self.assertTrue(si.PUBLIC_RULE.startswith('Written before any text was looked at. SCHEME: the 8 roles'))
         self.assertEqual(hashlib.sha256(si.PUBLIC_RULE.encode()).hexdigest(),
                          'a938f9a523a8a29964039a732ec99003f3bee503287fea28f91fd4a893f72b28')
+
+
+class Rougher(Rough):
+    """The rough pool with what Planner Amendment 3 is about. By its number modulo 32 a sentence starts with a
+    citation number (16) or with an opening quote (30); 27, the unlabelled last sentence of a first paragraph, is
+    cut at an abbreviation, and 28, the first of the next paragraph, is plain. Modulo 16, 10 is plain and stands
+    directly after a sentence cut at an abbreviation (9); 0 opens a section, after the unlabelled last sentence of
+    the section before, which is cut where its number is 15 modulo 16."""
+
+    def sentence(self, i, doc, name) -> str:
+        stem = f'Sentence {i} of {doc} {name}'
+        if name == 'gap':
+            return super().sentence(i, doc, name)
+        if i % 16 == 15 or i % 32 == 27:
+            return f'{stem} stands here as said by Roe et al.'
+        return {16: f'[3] {stem} stands here in plain words.', 30: f'“{stem} stands here in plain words.',
+                28: f'{stem} stands here in plain words.'}.get(i % 32, super().sentence(i, doc, name))
+
+
+class PublicAmendment3Tests(Rougher):
+    def examples(self, data, name):
+        return [self.number(x['text']) for s in data['sections'] for p in s['paragraphs'] for x in p['sentences']
+                if name in (x.get('role'), *x.get('marks', []))]
+
+    def test_an_example_starts_whole_and_does_not_follow_a_cut_sentence(self):
+        got, data = self.freeze(sections=30, examples=200)
+        seen = {i for c in data['candidates'] for i in self.examples(data, c['name'])}
+        self.assertTrue(seen)
+        for i in seen:
+            self.assertNotEqual(i % 32, 16, i)  # starts with a citation number
+            self.assertNotEqual(i % 16, 10, i)  # the second half of a sentence cut at "(cf."
+            self.assertNotEqual(i % 32, 28, i)  # the same, where the cut sentence ends the paragraph before
+            self.assertTrue(i % 32 == 28 or i % 16 not in self.BAD, i)  # and Amendment 2 holds as before
+        self.assertLessEqual({0, 13, 14, 30}, {i % 32 for i in seen})  # a section's first sentence; an opening quote
+        texts = [x['text'] for s in data['sections'] for p in s['paragraphs'] for x in p['sentences']]
+        for s in data['sections']:  # a sentence that is no example is still shown: the section is whole
+            self.assertEqual([len(p['sentences']) for p in s['paragraphs']], [4, 4])
+        self.assertTrue(any(t.startswith('[3] ') for t in texts) and any(t.endswith('et al.') for t in texts))
+
+    def test_the_counts_say_what_each_rule_took(self):
+        got, data = self.freeze(sections=30, examples=200)
+        counts = [c for c in data['frozen']['candidates'] if c['name'] != 'epistemic_certainty']
+        for c in counts:
+            self.assertLessEqual(c['in_sections_that_fit'], c['whole_in_sections_that_fit'])
+            self.assertLessEqual(c['whole_in_sections_that_fit'], c['agreed_in_sections_that_fit'])
+            self.assertEqual(c['shown'], c['in_sections_that_fit'])  # every section drawn, every example kept
+            self.assertEqual(c['shown'], len(self.examples(data, c['name'])))
+        self.assertTrue(any(c['in_sections_that_fit'] < c['whole_in_sections_that_fit'] for c in counts))
+        self.assertTrue(any(c['whole_in_sections_that_fit'] < c['agreed_in_sections_that_fit'] for c in counts))
+        took = data['frozen']['no_example_by_amendment_3']  # a sentence counts once for each label it carries
+        self.assertEqual(set(took), {'start', 'after_a_cut', 'both'})
+        self.assertGreater(took['start'], 0)
+        self.assertGreater(took['after_a_cut'], 0)
+        self.assertEqual(took['both'], 0)
+        self.assertEqual(sum(c['whole_in_sections_that_fit'] - c['in_sections_that_fit'] for c in counts),
+                         took['start'] + took['after_a_cut'] - took['both'])
+        self.assertEqual(got['fewest_eligible_examples'], min(c['in_sections_that_fit'] for c in counts))
+        self.assertEqual(got['examples'], sum(c['shown'] for c in counts))
+
+    def test_the_rule_is_in_the_record_of_the_freeze_beside_the_two_before_it(self):
+        _, data = self.freeze()
+        for words in ('Planner Amendment 3', 'uppercase letter or an opening quotation mark', 'D-047',
+                      'the sentence before it in the same section', 'Nothing else changes'):
+            self.assertIn(words, si.AMENDMENT_3)
+        frozen = data['frozen']
+        self.assertEqual(frozen['amendment_3'], si.AMENDMENT_3)
+        self.assertEqual((frozen['rule'], frozen['amendment_2']), (si.PUBLIC_RULE, si.AMENDMENT_2))
+        self.assertEqual(hashlib.sha256(si.AMENDMENT_2.encode()).hexdigest(),  # as the second freeze holds it
+                         '71a8e179adfa0928e103c3e2004bc4b7cc2869d8118fc02b3fe1d23c79b4b048')
+        held = json.dumps(frozen)
+        for s in data['sections']:
+            for p in s['paragraphs']:
+                for x in p['sentences']:
+                    self.assertNotIn(x['text'], held)
 
 
 if __name__ == '__main__':
