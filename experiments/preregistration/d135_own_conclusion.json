@@ -1,0 +1,280 @@
+{
+  "status": "frozen",
+  "row": "MV-128",
+  "decision": "D-135",
+  "gate": "d135_own_conclusion",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "basis": "LLM-built wording, check sentences and bar; no expert or operator judgment.",
+  "requests_sent": 0,
+  "gpu_used": false,
+  "cloud_spend_usd": 0.0,
+  "step2_run": false,
+  "step2_precondition": "An independent D-034 audit of this freeze is recorded as passed, the pull request is merged, and round 1 of MV-127 can send no more requests (the command ready says so).",
+  "outcomes": [
+    "shown_to_the_operator_as_a_candidate",
+    "scheme_frozen_without_it"
+  ],
+  "attempts": "One wording, one reading, one evaluation. No repair reading and no second wording.",
+  "counted_on": {
+    "answered": "All sentences of the sample: the share that both readers answered with yes or no for all three marks. Unsure is no answer.",
+    "repeat": "For each reader and mark: the sentences of the tenth of the chunks read twice that have yes or no both times.",
+    "repeat_answered": "For each reader and mark: all sentences of that tenth, the share that has yes or no both times (D-143).",
+    "kappa, low, agreed_yes": "The sentences answered as above, private and public together.",
+    "share": "The sentences answered as above on which both readers gave the candidate yes: the share on which both also gave the present mark yes.",
+    "kappa between marks": "The sentences answered as above on which the two readers agree on the candidate and also agree on the present mark, yes or no: the agreed answer to one against the other. This one decides. Beside it, deciding nothing: the same with a disagreement counted as no.",
+    "check": "The check sentences, each reader apart; no answer is wrong."
+  },
+  "reported_beside": "Private and public apart; the roles both readers gave in round 1 of MV-127, for each of its three wordings, only if that round has a valid score. They decide nothing.",
+  "readers": {
+    "gemma": "gemma-26b",
+    "qwen": "qwen3.8-27b-hq"
+  },
+  "decoding": {
+    "temperature": 0,
+    "max_tokens": 4096,
+    "attempts": 3,
+    "chunk": 10
+  },
+  "sample": {
+    "file": "output/moves/mv127-r313/round-1.jsonl",
+    "sha256": "fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84",
+    "draw": "none; MV-127 drew it"
+  },
+  "isolation": {
+    "documents": 3,
+    "test_half_docs_checked": 29,
+    "test_half_docs_overlap": 0,
+    "mv33_docs_overlap": 0
+  },
+  "mv78_seconds_a_mark_job": {
+    "gemma": 0.4,
+    "qwen": 1.56
+  },
+  "estimated_minutes": {
+    "gemma": 9,
+    "qwen": 37
+  },
+  "step2_commands": {
+    "merged": "git fetch -q origin main && git diff --exit-code --stat origin/main -- experiments/d135_own_conclusion.py experiments/preregistration/d135_own_conclusion.json && echo merged",
+    "ready": "/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion ready",
+    "verify": "/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n \"embed-write MV-128 verify\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion verify-freeze",
+    "read_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 21m -n \"embed-write MV-128 read gemma\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion read --reader gemma --model \"$GQ_MODEL\"'",
+    "read_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 58m -n \"embed-write MV-128 read qwen\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion read --reader qwen --model \"$GQ_MODEL\"'",
+    "score": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-128 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion score",
+    "unload_gemma": "M=$(/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion used-model --reader gemma); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-128 unload gemma\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?gemma-26b( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\"",
+    "unload_qwen": "M=$(/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion used-model --reader qwen); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-128 unload qwen\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?qwen3[.]8-27b-hq( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\""
+  },
+  "bar": {
+    "answered": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_gemma_states_own_conclusion": {
+      "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_gemma_evaluative": {
+      "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_gemma_causal_or_explanatory": {
+      "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_qwen_states_own_conclusion": {
+      "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_qwen_evaluative": {
+      "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_qwen_causal_or_explanatory": {
+      "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_gemma_states_own_conclusion": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_gemma_evaluative": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_gemma_causal_or_explanatory": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_qwen_states_own_conclusion": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_qwen_evaluative": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_qwen_causal_or_explanatory": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "kappa": {
+      "least": 0.6,
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "low": {
+      "least": 0.5,
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "agreed_yes": {
+      "least": 0.03,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "check_gemma": {
+      "least": 0.85,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "check_qwen": {
+      "least": 0.85,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "share_evaluative": {
+      "below": 0.8,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "share_causal_or_explanatory": {
+      "below": 0.8,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "kappa_evaluative": {
+      "below": 0.6,
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "kappa_causal_or_explanatory": {
+      "below": 0.6,
+      "range": [
+        -1,
+        1
+      ]
+    }
+  },
+  "seeds": {
+    "order": 128001,
+    "bootstrap": 128002
+  },
+  "bootstrap_draws": 2000,
+  "population": {
+    "arxiv": {
+      "documents": 30,
+      "sections": 165,
+      "sentences": 1800
+    },
+    "gutenberg": {
+      "documents": 10,
+      "sections": 53,
+      "sentences": 600
+    },
+    "private": {
+      "documents": 3,
+      "sections": 24,
+      "sentences": 229
+    }
+  },
+  "jobs_a_reader": {
+    "check": 24,
+    "main": 1383
+  },
+  "jobs_sha256": {
+    "check": "3f71fbd3dee405bf220263ae6ceb616057463c19d0d10b539d9b4eb4edd2d4c7",
+    "main": "c27a5cd50730f2ac420d79d839fdbed8f2db5407827c99b385be86d2fe4ddb71"
+  },
+  "sha256": {
+    "marks.json": "9310e208a0d2d96f7e5facd977f0dc814d44a84e5eb4ab72378c2ad83f481c52",
+    "check.jsonl": "68bab4e2659d33f396353bdc69d2397630cc7a2add1b41491065baacaaf04bdd"
+  },
+  "wording_sha256": {
+    "mark states_own_conclusion": "55d4eb7a580999f1bee017e830770c69811a6af9584204dafe17df75d4c51c44",
+    "mark evaluative": "43333b8638b9f5baeccf82c43d3dd7e5629549760477ac7d3a7eeb1561bdf337",
+    "mark causal_or_explanatory": "ab57a8c745d9a12e121ff5bdbb396c53d6ebc0ddf7d0afe49c4c41cf63354a4c",
+    "check": "5238e9c604f622e6e6347af9a829f1ba77bb01c12bfa4b057dd27437cfb2c923"
+  },
+  "code_sha256": {
+    "experiments/closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "experiments/candidate_test.py": "9ca45cc9d206999c5c6f7ebc900e573bf77c70d760ea084cfffa7606d25c499e",
+    "experiments/d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
+    "experiments/d132_definition_round.py": "a3381126cbf303403e9373e12ae3852cd32dd080ad8ae6659fdee6c72dec87be",
+    "experiments/moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "experiments/moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
+    "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
+    "experiments/d135_own_conclusion.py": "d4b3cf267b4b9e8959b07e69d8811ee98232900aab749f7e7bffbd5ae5175b03",
+    "experiments/moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619"
+  }
+}

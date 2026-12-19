@@ -2098,3 +2098,96 @@ expert judged anything; none is gate evidence.
   4. **No reading of round 2 before the amendment's audit is posted.** The code does not check this; the planner does, when it assigns the lane.
 - **Why not in the code:** each is one number or one fact against a fixed rule, set before any reading. A fourth freeze would delay the round for unlikely cases.
 - **Overturn:** the loop-manager (D-031); the operator for D-132.
+
+## D-142 — The definition round's readers are claimed on a named card; only the claim changes (2026-12-19, planner, supervised round 1 after round 261, on the blocked result of lane A591; delegated, D-031; before any reading)
+
+- **The fault:** the frozen commands of MV-127 claim `llm=gemma-26b` and `llm=qwen3.8-27b-hq` and pass `$GQ_MODEL`. Under the queue's present setting (`placement = "llamaswap"`) that is the plain name, while the frozen `check_model` accepts only an id on `c0` or `c2`. Both `read` commands refused before any request (leases `39e15df8cd`, `a74922bb3f`); there is no run folder and no reader was asked. The dry runs used fake readers and could not show it.
+- **Decided:**
+  1. In every `read` and `repair` command of both rounds the claim is `llm=c0.qwen3.8-27b-hq` for Qwen and `llm=c2.gemma-26b` for Gemma. Nothing else in a command changes; code, wording, sample, seeds and bars stay as frozen.
+  2. A reader stays on its card for the whole of MV-127, repairs and round 2 included, so that no reading differs from another by its card.
+  3. This is the case the queue's guide allows for naming a card: the work must stay on it. Both cards are used because Qwen's reading is the long one and c0 is free now.
+  4. MV-128 and MV-132 (local part) write their claims in the same form; their audits check a real `$GQ_MODEL` against the check in the code, without a request to a reader.
+- **Not chosen:** letting `check_model` accept the plain name. It reopens the freeze, and what Gemma's reply names for a plain request is not known.
+- **Overturn:** the loop-manager (D-031).
+
+## D-143 — A repeat share counts only if enough of the second reading was answered (2026-12-19, planner, supervised round 1 after round 261, on the D-034 audit of PR #1668, `issuecomment-7867787575`; delegated, D-031; before any agreement figure of MV-127 or MV-128 was computed)
+
+- **The gap:** a reader must give the same answer at least `90 %` of the time on the tenth of the requests that is read twice, but no rule says how many of those sentences must have an answer. In the audit's test `2` of `249` were answered and the share was `1.0`. MV-127 has the same gap.
+- **Decided:**
+  1. **MV-128:** for each reader and mark at least `95 %` of the repeated sentences must be answered in both readings, else the run is invalid and the mark is not shown. In the code, with Planner Amendment 1 to lane A592.
+  2. **MV-127:** its freeze is not touched while it is read. The planner counts for each reader, in each scored round, the repeated sentences with a role in both readings. Below `95 %` the round ends as D-140 item 4 ends an invalid one, called "not measured", whatever the stored file says. The audit of Step 2 checks the count.
+  3. Both rules can only move an outcome to its default.
+- **Blind:** MV-127's first reader was at about `200` of its requests; nothing was scored, and neither the planner nor the auditor has opened an answer.
+- **Overturn:** the loop-manager (D-031).
+
+## D-144 — The outside judges are DeepSeek and MiniMax-M3; Kimi is not asked in MV-132 (2026-12-19, planner, supervised round 2 after round 261, on the cost figures of PR #1670; delegated, D-031; amends D-138 and D-139 for this row, before any request and before the audit)
+
+- **The question (D-139, cost):** if fewer than `200` sentences fit for use one, the lane reports the price and the planner decides before the audit. Lane A593 reports: at list prices without cache discounts, admission of all three judges takes `6.11` of the row's `10.00` USD, and `45` sentences are then left for use one with three judges, `117` with DeepSeek and MiniMax. The smallest number that gives any figure is `40`.
+- **Decided:**
+  1. **Kimi (`kimi-k2.6`) is not asked.** It takes `3.74` of the `6.11` USD, and its provider plans to retire it at the end of December 2026 (its pages, read on 2026-12-19), so it could not serve MV-128, MV-130 or MV-131 later, which is the use a judge is admitted for.
+  2. **DeepSeek (`deepseek-flash`) and MiniMax-M3 stay.** By the same estimate the whole row then fits with all `200` sentences: `2.36` for admission, `5.32` for use one and `1.11` for use two, `8.79` USD together.
+  3. **The rest of the freeze stands:** the `10.00` USD, the seeded order until `200` sentences or until the money ends, the prompts, samples, seeds and bars. Two admitted judges are a panel of two (D-138 item 3).
+  4. `deepseek-flash` instead of OOD-05's `deepseek-v4-pro` is accepted: with the other model admission alone costs `5.18` USD. The repeat figures in D-138 belong to the other model and say little about this one.
+- **Not chosen:** the lane recommends keeping the frozen rule with three judges. A difference between two wordings on `45` sentences would say almost nothing. Raising the row's cap spends more money on a model that is about to go.
+- **What is lost:** a third, independent view; with two judges there is one judge pair. DeepSeek still labelled the public top-up, so only MiniMax is independent of a model trained on that.
+- **How it reaches the freeze:** Planner Amendment 1 to lane A593, then one D-034 audit of the whole. It holds nothing up: use one waits for MV-127's rule.
+- **Overturn:** the operator for who may judge (D-138); the loop-manager for the design (D-031).
+
+## D-145 — Before any outside judge is asked: the private-text guard covers both rounds, and an agreement needs answers behind it (2026-12-19, planner, supervised round 2 after round 261, on the D-034 audit of PR #1670, `issuecomment-7868665534`; delegated, D-031; before any request)
+
+- **The gaps (audit, verdict `ready-with-nits`):** (M1) the last guard compares an instruction with the private rows of round 1 only. In the auditor's test an amended wording (C2) that held a private sentence of round 2 reached the fake provider. (M2) The floor of use one counts the sentences read, not those answered: `3` of `13` answered gave a kappa of `1.0` as measured. Once Step 2a has run, the freeze can no longer be taken again.
+- **Decided: both are repaired in code now,** and not by a rule beside the code. I9 does not rest on someone remembering a check. It costs nothing that matters: use one waits for MV-127's rule.
+  1. **M1:** an instruction is refused if it shares six words in a row with a private row of round 1 **or** round 2 of MV-127. If one of the two files is missing or its hash is not the frozen one, nothing is sent.
+  2. **M2:** a figure of agreement is given only if every rater in it has a role for at least `95 %` of the sentences read, "unclear" counting as none, beside the floor of `40` common sentences. Otherwise it is "not measured", with the counts and without the figure. This is D-143's share, taken for each rater.
+  3. **Minor 1, 2, 3, 6 and 8 of the audit** go with it: a cut last line of `stops.jsonl`; a judge that stopped no longer counts in the end; a result file also when both judges are lost; `--lost` only for a judge whose last run ended in a stop; a local reader that stays on its card, and an unload that works when the reading failed before its first line.
+- **Left to rules for Step 2a (minor 4, 5, 7):** no repeated runs against http 5xx; a trial that failed in an outage is reported as an outage, and the planner decides; `score-admission` never runs beside `admission`; a judge that fails for money is reported as that. Above about `0.377` tokens a byte both would.
+- **How it reaches the freeze:** Planner Amendment 2 to lane A593, then an audit of the difference. No judge has been asked.
+- **Overturn:** the loop-manager (D-031); I9 stands above it.
+
+## D-146 — Cost no longer decides the judge tests: three judges, all 200 sentences, and use one at once (2026-12-19, operator ruling via loop-manager, 14:30Z; the design by the planner, supervised round 2 after round 261, D-031; before any request)
+
+- **Operator's words:** "DO not worry about the budget. just execute the judge tests". **The loop-manager's reading, kept by the planner:** for MV-132 the row's `10` USD cap does not hold, nor the `50` USD total where it would stop this row. It is about money and speed, not about the private-text guard or the audit.
+- **Replaces** D-144 items 1, 2 and 4, D-139 item 5 and the cost limit of D-138 and D-139, for this row only. Other paid rows keep D-117's total; this row's spending is logged and counted apart.
+- **Decided:**
+  1. **Three judges again:** DeepSeek, MiniMax-M3 and Kimi (`kimi-k2.6`, the operator supplied its key). If one fails admission or goes away, the others go on. Kimi's retirement at the end of December matters for later rows only.
+  2. **DeepSeek is `deepseek-v4-pro`,** chosen once, before any answer is read. Price was the only reason for `deepseek-flash`. It is the larger model and the one that D-138's figures belong to (`0.8067`, `0.7354`, under another way of asking); no record here compares the two. It also labelled the public top-up (OOD-05), which is stated and does not touch the comparison of wordings. If its documentation does not allow thinking off with a set temperature, `deepseek-flash` stays.
+  3. **All `200` sentences for every admitted judge,** none cut for money. A slow judge does not hold up the others.
+  4. **A technical stop only,** against a loop or a retry storm: `3` times the module's own estimate for each judge and phase, and `150` USD for the row. The planner expects about `49` USD at `0.25` tokens a byte, and about `68` at `0.35`. The real spending is logged for every request.
+  5. **Use one starts as soon as admission is closed.** It waited for MV-127 only to save a third of its cost. It reads the three wordings P, M and C on the same sentences. **Nobody reads its answers before MV-127's wording is final,** round 2 included: the code gives no figure and prints no label until then, and no one who writes or audits a wording opens them. An amended wording (C2) would be read afterwards on the same sentences.
+  6. **Use two starts when MV-127's round 1 has its final score,** because it needs the two local readers' answers: on the wording that is then frozen or, if round 2 is asked for, on the best of round 1. Its answers stay unread in the same way.
+  7. **D-145 stands and goes further:** an instruction is also compared, by the code, with every section of the three private documents, not only with the sampled rows.
+- **Unchanged:** public and synthetic text only; the three admission bars; the panel informs and decides nothing about the wording; one independent audit before any request.
+- **How it reaches the freeze:** Planner Amendment 3 to lane A593. Its second amendment (D-145) was delivered at `395da7d7` before this ruling arrived; the audit that had begun was stopped, and one audit now covers both.
+- **Overturn:** the operator; the loop-manager for the design (D-031).
+
+## D-147 — Claude Sonnet as a fourth outside judge, Haiku only through admission, under a key of its own with 100 USD in all (2026-12-19, operator ruling via loop-manager; the design by the planner, supervised round 2 after round 261, D-031; before any request)
+
+- **Operator's words:** "You are also authorized to use claude api. 100 usd budget, but use sonnet/haiku only".
+- **Limits (ruled, or the loop-manager's reading kept by the planner):**
+  1. `100` USD **in all for this key**, every later row included, enforced in code before each request and logged apart from MV-132's spending: one ledger file for the key, not one for each row.
+  2. Only the ids `claude-sonnet-5-5` and `claude-haiku-5-5`. Any other id is refused in code, at the one place that sends.
+  3. Public and synthetic text only, under the private-text guard of D-145 and D-146. Private text to outside judges is not allowed.
+  4. The key stands in the main checkout's gitignored `.env` as `CLAUDE_JUDGE_API_KEY`. The judge's code reads it from that file by that name. It is never printed, never put into an environment variable, and never called `ANTHROPIC_API_KEY`: a Claude Code lane that finds that name could be billed to it.
+- **Decided (row MV-133, a freeze of its own):**
+  1. **Nothing of MV-132 waits or changes.** The new module imports its code and edits none of it.
+  2. **Sonnet:** the same three admission checks and bars, the same finished prompts, one sentence a call, three reads, the majority as its label; then use one (P, M and C) and use two on the same sentences and pairs as MV-132.
+  3. **Haiku:** admission only. It says whether Haiku can serve for volume in later rows; it reads neither use.
+  4. **Sealed like MV-132 (D-146 items 5 and 6):** no label, count or agreement is shown or stored outside the journals before MV-127's wording is final.
+  5. **Reported beside MV-132's panel,** never counted into its end: Sonnet with each judge and each local reader. It decides nothing about the wording.
+- **What stands in every record:** Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings, so **a Claude judge is not independent on which wording is better**. It is worth more on the sentences on which Qwen and Gemma differ (use two), and later for MV-130 and MV-131, each with a freeze of its own.
+- **Overturn:** the operator for the limits; the loop-manager for the design (D-031).
+
+## D-148 — The definition round goes on to its second and last round: what the one amendment may do (2026-12-19, planner, supervised round 2 after round 261, with the loop-manager's input; delegated, D-031; under D-132, D-133 and D-140, after round 1 was scored and before any sentence of round 2 is read)
+
+- **Round 1 (PR #1672; D-023 audit `issuecomment-7870652618`, `3,161` values recomputed, `0` differ):** agreement of the two local readers is `0.621` for P, `0.633` for M and `0.659` for C. M passes every bar. C misses one: Gemma gets `7` of the nine 1(c) cases right and needs `8`. The frozen rule asks for round 2; M is the wording that stays if C2 does not take over.
+- **Counts the planner has to state:** D-143 item 2: `249` of `249` repeated sentences have a role in both readings, for each reader (bar `95 %`), so round 1 is measured. D-141 item 1: `338` of `343` certainty cues (bar `326`), measured; `epistemic_certainty` becomes the word list. Both marks of D-134 keep their present wording.
+- **Decided:**
+  1. **The bar stays.** No exception for C after its figures were seen.
+  2. **Round 2 is read.** It costs about `2` hours of the two readers and no money. Ending in M now would give up a wording that may be better, for a miss of one case.
+  3. **The amendment stays inside the freeze.** It may change only limitation and finding: definition, question, examples, near misses, and the rule of one against the other. The right label of both missed cases is finding, so the two rules (what the work proves is a finding; "indicates that" alone is no causal link) may be made clearer in finding's own text. Finding's rules against background and against explanation stay closed.
+  4. **The named pair is a tie.** Under C, limitation is confused with finding `30` times and with background also `30` times. The code took finding because it stands first in the list of roles. No rule for a tie was written down; the frozen code's choice stands and is said openly.
+  5. **The cases are known.** C2 is written by someone who knows the nine cases and the two misses. No check sentence, paraphrase or look-alike goes into the wording, and every record says that C2's share on the nine cases is weaker evidence than C's was.
+  6. **If C2 misses, M is frozen** with weak labels shown as weak. There is no third round (D-132).
+- **A warning no guard sees:** `83` of the `852` sentences on which the readers disagreed under P became agreed background under C (`34` under M). In `60` of them Gemma already said background and Qwen followed; Qwen had said method `26` times and finding `13` times. Counted as still disagreeing, a worst case after the fact, C's gain over P falls from `+0.037` to `+0.000` (`-0.024` to `+0.025`). Against a pure fallback: on the sentences where nobody says background, kappa also rises, from `0.707` to `0.731`. The record and the operator's page (MV-124) say this in plain words, and the same count is given for C2.
+- **Order:** the amendment (lane A597), its own D-034 audit, at most one repair (D-141 item 3), the merge, then the readers. The outside judges' answers stay sealed until the wording is final (D-146 item 5).
+- **Overturn:** the loop-manager (D-031); the operator for D-132.
