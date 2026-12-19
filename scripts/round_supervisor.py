@@ -154,6 +154,12 @@ LIMIT_RE = re.compile(
 CODEX_LIMIT_RE = re.compile(
     _LIMIT_START + r"you(?:['’]ve| have) hit your usage limit[\s.·∙•│┃║|]*"
     r"(?:upgrade to (?:pro|plus)\b|to get more access now\b|try again (?:at|in)\b|visit\b)", re.I)
+# agy (Antigravity CLI) words its quota messages differently, and its chooser offers the wait itself.
+AGY_LIMIT_RE = re.compile(
+    _LIMIT_START + r"(?:(?:you(?:['’]ve| have) reached your (?:[\w'’-]+ ){0,4}quota limit|"
+    r"(?:\w[\w-]* ){0,2}quota reached|\d+-hour (?:\w[\w-]* ){1,2}usage limit reached)"
+    r"(?=\.(?:\s|$)|[\s|│┃║]*$)|wait until quota(?= resets\b))", re.I)
+_AGY_RESET_RE = re.compile(r"\bresets\b.*\d\s*(?:[dhms]|[ap]m)\b", re.I)
 QUOTED_RE = re.compile(r"""["“”`]|(?<!\w)'|'(?!\w)""")
 
 
@@ -162,8 +168,18 @@ def limit_notice(text: str) -> str | None:
     lines = text.splitlines()
     for i in range(len(lines) - 1, -1, -1):
         line = lines[i]
-        if QUOTED_RE.search(line) or not (LIMIT_RE.search(line) or PRODUCT_LIMIT_RE.search(line)):
+        if QUOTED_RE.search(line) or not (LIMIT_RE.search(line) or PRODUCT_LIMIT_RE.search(line)
+                                          or AGY_LIMIT_RE.search(line)):
             continue
+        if AGY_LIMIT_RE.search(line):
+            # agy wraps a long message between words, so its reset can stand a few rows down.
+            whole = line
+            for row in lines[i + 1:i + 4]:
+                row = row.strip(" │┃║|\t")
+                if not row or _AGY_RESET_RE.search(whole):
+                    break
+                whole = whole.rstrip(" │┃║|") + " " + row
+            return whole if _AGY_RESET_RE.search(whole) else line
         following = lines[i + 1] if i + 1 < len(lines) else ""
         # Only a punctuated sentence can continue into a client-specific suffix on later rows.
         # An unpunctuated bare row may be Claude followed by unrelated output; keep that notice.
@@ -192,18 +208,29 @@ def limit_notice(text: str) -> str | None:
 
 def _parse_limit_reset(reset_line: str, now: float) -> tuple[bool, float | None]:
     """Parse an already selected notice; only its original message row is quote-checked."""
+    agy = AGY_LIMIT_RE.search(reset_line or "")
+    span = agy and re.search(r"\bresets\s+in\s+((?:\d+(?:\.\d+)?[dhms])+)(?!\w)", reset_line, re.I)
+    if span:  # agy counts down from when the message appeared; the caller pins that time
+        ahead = sum(float(n) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
+                    for n, unit in re.findall(r"([\d.]+)([dhms])", span[1].lower()))
+        return True, now + ahead if ahead <= 32 * 86400 else None
     match = re.search(
         r"resets\s+(?:at\s+)?(?:(?P<month>[A-Za-z]{3})\s+(?P<day>\d{1,2})(?:,\s*|\s+at\s+|\s+))?"
         r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)"
         r"(?P<zone>[^│┃║|·∙\n]*)", reset_line or "", re.I,
     )
-    if not match or match['zone'].strip().rstrip('.').upper() not in ('', '(UTC)', 'UTC'):
+    tail = match['zone'] if match else ''
+    if agy:  # its message can go on after the reset
+        tail = tail.split('.')[0]
+    if not match or tail.strip().rstrip('.').upper() not in ('', '(UTC)', 'UTC'):
         return True, None
+    # Claude Code states UTC; agy states the planner's local time unless it names a zone.
+    zone = None if agy and not tail.strip() else datetime.timezone.utc
     hour, minute = int(match['hour']), int(match['minute'] or 0)
     if not 1 <= hour <= 12 or minute > 59:
         return True, None
     hour = hour % 12 + (12 if match['ampm'].lower() == 'pm' else 0)
-    current = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+    current = datetime.datetime.fromtimestamp(now, zone)
     if not match['month']:
         reset = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if reset <= current:
@@ -225,7 +252,7 @@ def _parse_limit_reset(reset_line: str, now: float) -> tuple[bool, float | None]
     # One monthly cycle plus a day permits month/year rollover, never a near-year stale wait.
     for year in range(current.year, min(current.year + 2, 10000)):
         try:
-            reset = datetime.datetime(year, month, day, hour, minute, tzinfo=datetime.timezone.utc)
+            reset = datetime.datetime(year, month, day, hour, minute, tzinfo=zone)
         except ValueError:
             continue
         if reset > current:
@@ -392,10 +419,12 @@ class Tracker:
     limit_bound_only: bool = False  # the wait ends at the fallback bound, not at a stated reset
     bound_paused_s: float = 0.0  # the part of paused_s from such waits; at most limit_max_s a round
     limit_nudged: bool = False
+    limit_stated: bool = False  # this round waited for a reset time that lay ahead
     limit_first_seen: dict[str, float] = dataclasses.field(default_factory=dict)
     limited_recycle: bool = False  # across rounds; refunded only by activity beyond settle_s
     had_limit: bool = False
     paused_s: float = 0.0
+    undelivered: int = 0  # consecutive nudges Herdr could not deliver
     recycles: int = 0
     no_advance: int = 0
     diagnosing: bool = False  # this round reconciles and diagnoses instead of planning (D-012)
@@ -475,6 +504,7 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
             t.limit_until = min(o.now + cfg.limit_max_s, max(o.now, cap_at))
         else:
             t.limit_until = o.limit_until + cfg.limit_margin_s
+            t.limit_stated = t.limit_stated or o.limit_until > o.now
         t.had_limit = True
         t.blocked_since = None
     if t.limited_since is not None:
@@ -530,6 +560,8 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
         return Action("wait", "nudge spacing")
     if t.limit_nudged:
         return Action("recycle", "planner stalled after the free limit nudge")
+    if t.undelivered >= cfg.max_nudges:  # Herdr refused them: the planner was never asked
+        return Action("recycle", f"{t.undelivered} nudges in a row could not be delivered")
     if t.nudges >= cfg.max_nudges:
         return Action("recycle", f"{t.nudges} nudges without outward progress")
     return Action("nudge_silent" if silent else "nudge_progress")
@@ -539,13 +571,15 @@ def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Ac
     """Circuit breaker between rounds: a frozen main or repeated recycles call for a diagnosing
     reconcile round (D-012), never a blind retry. An advance of main resets every counter."""
     advanced = bool(main_sha) and main_sha != t.main_at_start
-    exempt = t.had_limit and not t.limited_recycle
+    # A stated reset that lay ahead bounds its own wait, so such a round never counts. A notice
+    # with no future reset may be stale: only the first such recycle is exempt.
+    exempt = t.had_limit and (t.limit_stated or not t.limited_recycle)
     if t.had_limit and recycled:
         t.limited_recycle = True
     if exempt:
         if advanced:
             t.recycles, t.no_advance, t.last_cause, t.repeats = 0, 0, "", 0
-        return None  # only the first limited recycle gets this exemption
+        return None
     t.no_advance = 0 if advanced else t.no_advance + 1
     t.recycles = t.recycles + 1 if recycled else 0
     if advanced:
@@ -581,6 +615,7 @@ def between_rounds(
     (`no-advance`, `recycled`) when a diagnosing round ended without moving main. A wait whose
     `until` is still in the future is pending, not unresolved, so it never escalates. A round
     that ends `continue` keeps the count; only an advance of main (after_round) resets it.
+    A wait on running lanes is followed by a normal round (D-017), unless the breaker tripped.
     """
     start = time.time() if now is None else now
 
@@ -601,10 +636,12 @@ def between_rounds(
         elif unresolved(ended.cause):
             t.diagnosing = False
             return Action("halt", f"unresolved after diagnosis: {ended.cause} ({ended.reason})")
-        t.diagnosing = True
-        t.diagnose_reason = ended.reason
+        lane = ended.kind == "wait_requested" and "lane" in ended.cause
+        # Running lanes are expected (D-017), so the round after such a wait is a normal one;
+        # only the breaker (a frozen main, repeated recycles) still makes it a diagnosing round.
+        t.diagnosing = not lane or breaker is not None
+        t.diagnose_reason = breaker.reason if lane and breaker is not None else ended.reason
         if ended.kind == "wait_requested":
-            lane = "lane" in ended.cause
             cap = cfg.lane_wait_max_s if lane else cfg.wait_max_s
             until = min(ended.until or start + cap, start + cap)
             if lane and until <= start:  # a past or missing --until must not spin rounds
@@ -844,6 +881,7 @@ class Supervisor:
             limit_until=None, limit_resumed=None, limit_nudged=False,
             limit_first_seen={}, had_limit=False, paused_s=0.0,
             limit_bound_only=False, bound_paused_s=0.0, limit_news_at=None,
+            limit_stated=False, undelivered=0,
         )  # fmt: skip
         self.t = Tracker(**keep)
         time.sleep(2)  # the new tab's shell must reach its prompt
@@ -915,7 +953,7 @@ class Supervisor:
         for key, value in cur.get("usage_limit", {}).items():
             if key in ("limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
                        "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge",
-                       "limit_bound_only", "bound_paused_s", "limit_news_at"):
+                       "limit_bound_only", "bound_paused_s", "limit_news_at", "limit_stated"):
                 setattr(self.t, key, value)
         log(f"adopted round {cur['round']} session={self.session}")
         return True
@@ -967,7 +1005,7 @@ class Supervisor:
         if new is None:
             return
         if self.fp is not None and new != self.fp:
-            self.t.last_progress, self.t.nudges = now, 0
+            self.t.last_progress, self.t.nudges, self.t.undelivered = now, 0, 0
             log("outward progress")
         self.fp = new
 
@@ -985,7 +1023,8 @@ class Supervisor:
         until = route.until or time.time()
         mins = max(0, int((until - time.time()) // 60))
         log(f"wait {mins} min for {route.cause}: {route.reason}")
-        news("watchdog", f"Waiting {mins} min for {route.cause}, then diagnosing again"[:NOTE_MAX])
+        then = "diagnosing again" if self.t.diagnosing else "the next round"
+        news("watchdog", f"Waiting {mins} min for {route.cause}, then {then}"[:NOTE_MAX])
         start_signal, next_probe = self.wake_signal(), time.time() + self.cfg.fingerprint_s
         while time.time() < until:
             if (STATE / "STOP").exists():
@@ -1001,7 +1040,7 @@ class Supervisor:
                     start_signal = now_signal
                 elif now_signal is not None and now_signal != start_signal:
                     log(f"wait ended early: a lane, PR or main changed ({route.cause})")
-                    news("watchdog", "Wait ended early: a lane reported or work moved; diagnosing")
+                    news("watchdog", f"Wait ended early: a lane reported or work moved; now {then}")
                     return True
             time.sleep(min(self.cfg.poll_s, max(0.0, until - time.time())))
         return True
@@ -1056,20 +1095,28 @@ class Supervisor:
             cur["usage_limit"] = {key: getattr(self.t, key) for key in (
                 "limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
                 "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge",
-                "limit_bound_only", "bound_paused_s", "limit_news_at")}
+                "limit_bound_only", "bound_paused_s", "limit_news_at", "limit_stated")}
             _dump(STATE / "current.json", cur)
         if action.kind != "wait" or action.reason != self.print_last:
             log(f"round {self.t.round}: {action.kind} {action.reason}")
             self.print_last = action.reason
         minutes = int((now - self.t.last_progress) // 60)
         if action.kind == "nudge_limit":
+            if self.cfg.runner == "agy" and observation.status != "working":
+                self.herdr.keys("esc")  # agy's quota chooser is open, and Herdr refuses a prompt then
+                time.sleep(2)
             self.herdr.prompt("Supervisor: the usage-limit wait has ended. Continue this round.")
         elif action.kind in ("nudge_silent", "nudge_progress"):
             quiet = int((now - newest_activity(self.session, self.t.started, runner=self.cfg.runner)) // 60)
             text = SILENT_NUDGE if action.kind == "nudge_silent" else PROGRESS_NUDGE
-            self.herdr.prompt(text.format(minutes=quiet or minutes, round=self.t.round))
-            self.t.nudges += 1
-            news("watchdog", f"Nudged the planner: {action.kind.removeprefix('nudge_')}")
+            rc, out = self.herdr.prompt(text.format(minutes=quiet or minutes, round=self.t.round))
+            if rc:  # not delivered is not the same as not answered: it spends no nudge
+                self.t.undelivered += 1
+                log(f"round {self.t.round}: nudge not delivered: {out[:200]}")
+                news("watchdog", "A nudge did not reach the planner")
+            else:
+                self.t.nudges, self.t.undelivered = self.t.nudges + 1, 0
+                news("watchdog", f"Nudged the planner: {action.kind.removeprefix('nudge_')}")
             self.t.last_nudge = now
         elif action.kind == "deny":
             self.herdr.notify(f"Round loop {NAMES['slug']}: dialog timed out", f"round {self.t.round}")

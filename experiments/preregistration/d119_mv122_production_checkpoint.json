@@ -1,0 +1,214 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "a5d179efaaa61509304f712bd64ae58f3ab3ba85cc45f7f46edb86e14ac677e4",
+  "gate": "d119_mv122_production_checkpoint",
+  "row": "MV-122",
+  "decision": "D-119",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "disclaimer": "Strictly LLM-built/provisional production checkpoint and serve bundle (D-110, D-112, D-115, D-119). Carries zero expert/operator judgment, is not a gate pass and not the final operator-edited scheme, and decides nothing for MV-33, MV-43, MV-44 or MV-46. The locked private test_half is not read. Training agreement and transferred out-of-fold calibration say nothing about held-out quality of this checkpoint; that is MV-123, which needs the operator.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "schema": {
+    "roles": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "compare_or_contrast",
+      "define_or_classify",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause",
+      "provide_background_or_context"
+    ],
+    "role_classes": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "compare_or_contrast",
+      "define_or_classify",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause",
+      "provide_background_or_context",
+      "other"
+    ],
+    "marks": [
+      "hedged",
+      "epistemic_certainty",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "heads": [
+      "role",
+      "hedged",
+      "epistemic_certainty",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "dropped_mark": "scope_or_limitation",
+    "legacy_alias": {
+      "epistemic_certainty": "boosted"
+    },
+    "option": "D-117 advisory Option (i)"
+  },
+  "label_provenance": {
+    "epistemic_certainty": "MV-84's boosted column (53 agreed positives): MV-73 rows were read with the epistemic_certainty definition, MV-64/67/78 rows with the older boosted definition"
+  },
+  "training": {
+    "data": "all 24 MV-84 discovery documents, every fold",
+    "encoder": "answerdotai/ModernBERT-large",
+    "revision": "45bb4654a4d5aaff24dd11d4781fa46d39bf8c13",
+    "precision": "bfloat16_autocast",
+    "recipe": "MV-84's pinned config.json",
+    "changes_to_recipe": "scope_or_limitation head removed, boosted renamed, mark loss weights 1/8, one seed",
+    "mark_pos_weights": {
+      "epistemic_certainty": 10.0
+    },
+    "seed": 122001,
+    "replacement_seeds": [
+      122002,
+      122003
+    ],
+    "min_train_agreement": 0.6
+  },
+  "isolation": {
+    "expected_discovery_docs": 24,
+    "expected_test_half_docs": 29,
+    "mv33_freeze_sha256": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "checked_in": [
+      "train",
+      "calibrate",
+      "export-bundle",
+      "verify-bundle"
+    ],
+    "order": "document ids are compared before any sentence text is opened"
+  },
+  "topup": {
+    "optional": true,
+    "default": "discovery only",
+    "requires": {
+      "topup_gate_verdict": "topup_gate_passed",
+      "i9_violations": 0,
+      "topup_dataset_sha256": "equals the sha256 of topup_dataset.jsonl"
+    },
+    "sources": [
+      "arxiv_cc_by",
+      "project_gutenberg"
+    ],
+    "row_format": {
+      "doc": "str",
+      "section": "str",
+      "area": "str",
+      "source": "one of sources",
+      "heading": "str|null",
+      "paragraphs": [
+        {
+          "text": "str",
+          "frame": [
+            "sentence"
+          ]
+        }
+      ],
+      "labels": [
+        {
+          "sentence": "int",
+          "role": "role class|null",
+          "marks": {
+            "mark": "yes|no"
+          }
+        }
+      ]
+    },
+    "use": "training only; never in calibration"
+  },
+  "calibration": {
+    "predictions": "MV-84 shared arm, out of fold, 3 seeds pooled as single-model predictions",
+    "method": "MV-89 scalar temperature and 10%-error triage cutoff; MV-79 kappa-maximizing mark thresholds",
+    "reported": "nested out-of-fold: every fold is scored with values fitted on the other four",
+    "served": "values refitted on all five folds of those out-of-fold predictions",
+    "role_band": "accept iff calibrated max_prob >= role_accept_tau, else abstain; null tau abstains always",
+    "mark_rule": "positive iff calibrated p_yes >= tau_m",
+    "limit": "values transfer from MV-84 fold models to a checkpoint trained on all documents"
+  },
+  "bundle": {
+    "schema": "mv122-production-bundle/1",
+    "files": [
+      "model.safetensors",
+      "calibration.json",
+      "bundle_manifest.json",
+      "config.json",
+      "special_tokens_map.json",
+      "tokenizer.json",
+      "tokenizer_config.json"
+    ],
+    "parity_atol": 1e-06,
+    "latency_bar_ms": 100.0,
+    "latency_statistic": "p95 per section",
+    "latency_warmup_sections": 10,
+    "latency_excludes": "tokenization and model load"
+  },
+  "verdict_rules": {
+    "isolation_verdict": "isolated iff test_half_docs_overlap == 0, mv33_docs_overlap == 0, i9_violations == 0, discovery_docs == 24 and test_half_docs_checked == 29; else isolation_violated",
+    "training_verdict": "trained_ok iff train_finite is true, stalled_heads == 0 and min_train_agreement >= 0.60 over all 9 heads; else training_failed",
+    "calibration_verdict": "nested out-of-fold NLL (scaled - raw): calibration_improves iff role < 0 and the largest mark delta <= 0; calibration_neutral_or_mixed iff both are finite otherwise; else calibration_invalid",
+    "serve_verdict": "serve_ready iff parity_max_abs_diff <= 1e-6 (bundle vs in-memory trained model), reload_max_abs_diff <= 1e-6, latency_p95_ms <= 100, peak_vram_mb is finite and > 0, and the card is an RTX 3090; else serve_not_ready",
+    "production_bundle_verdict": "production_bundle_ready iff isolated, trained_ok, serve_ready and not calibration_invalid; else production_bundle_not_ready",
+    "fail_closed": "a missing, null, boolean-for-number, non-finite or wrongly typed metric fails its verdict"
+  },
+  "step2_precondition": "Step 1 passes independent strong-model D-034 review and merges to main",
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c \"cpu:2\" -e 2m -n \"embed-write MV-122 Step 2 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv122_production_checkpoint verify-freeze --out /work/embed-write/output/moves/mv122-r313 --record experiments/preregistration/d119_mv122_production_checkpoint.json",
+    "train": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 75m -n \"embed-write MV-122 Step 2 train\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d119_mv122_production_checkpoint train --out /work/embed-write/output/moves/mv122-r313 --record experiments/preregistration/d119_mv122_production_checkpoint.json",
+    "train_with_topup": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 90m -n \"embed-write MV-122 Step 2 train\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d119_mv122_production_checkpoint train --topup-dir /work/embed-write/output/public-ood-topup --out /work/embed-write/output/moves/mv122-r313 --record experiments/preregistration/d119_mv122_production_checkpoint.json",
+    "calibrate": "/work/gpuqueue/bin/gq run -c \"cpu:2\" -e 5m -n \"embed-write MV-122 Step 2 calibrate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv122_production_checkpoint calibrate --out /work/embed-write/output/moves/mv122-r313 --record experiments/preregistration/d119_mv122_production_checkpoint.json",
+    "export_bundle": "/work/gpuqueue/bin/gq run -c \"cpu:2\" -e 5m -n \"embed-write MV-122 Step 2 export-bundle\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv122_production_checkpoint export-bundle --out /work/embed-write/output/moves/mv122-r313 --record experiments/preregistration/d119_mv122_production_checkpoint.json",
+    "verify_bundle": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 10m -n \"embed-write MV-122 Step 2 verify-bundle\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d119_mv122_production_checkpoint verify-bundle --out /work/embed-write/output/moves/mv122-r313 --record experiments/preregistration/d119_mv122_production_checkpoint.json"
+  },
+  "code_sha256": {
+    "d112_confidence_triage_discovery.py": "be46e04fbe48ed598bd40e128d92c72f1f9e39c3056f5d1df4337ebb82f6ef95",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "move_tagger_serve.py": "8ae7acc228761eedfb4f0cbd088e8ff3d4994c605544d55cd2515a4e75dde994",
+    "d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+      "report_compat.json": "35f94c20f099e23cfb6bf443446c48984e61f4eee267f36c078a9b04724a8a48",
+      "slice_map.json": "534d4e87f8ecae44b907ad638a024e0c3be8b9b8fbdddf2aa6a8c437a5bd1ef3",
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "predictions.json": "4c32597c8e73f946a4712ad0cdf04e9057c67b3a8a9cd8a8fa6541f7360b8bb0",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "results.json": "d6f15ca7243609b2fe78e782c1ecb14591ee3bcf2621d842b5339fbb870fbe45"
+    },
+    "mv89": {
+      "freeze.json": "69197fff22aff920880d84b4759deb00c88e9f0b4b2dc06002dfd5e7cca65502",
+      "results.json": "dda8bfcead1e0ca1a4c40cb983efea2b4f5fa998fe693655c456dc0152ac7a1d"
+    },
+    "mv40": {
+      "freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588"
+    },
+    "modernbert_large": {
+      "config.json": "55dca68059e98f0debf8eb63ab355c451c65b1f5d90fdca4754113fdaadd2cca",
+      "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  }
+}

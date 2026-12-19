@@ -69,12 +69,13 @@ dry run.
 | Transcript silent (subagents included) | 45 min | Nudge |
 | No change in default branch, PR heads or round ledgers | 3 h | Nudge |
 | Approval dialog unanswered | 30 min | Notify, refuse with Esc, tell the agent. Never approves |
-| Qualifying planner quota notice; transcript stale for 5 polls | reset time + 120 s; 6 h if unparseable | Wait; never refuse a qualifying notice even before the silence threshold. One free nudge per round |
+| Qualifying planner quota notice; transcript stale for 5 polls | reset time + 120 s; 6 h if unparseable | Wait; never refuse a qualifying notice even before the silence threshold. One free nudge per round (on agy after Esc has closed its quota chooser) |
 | 3 nudges with no outward progress | | Recycle: new session; takeoff rebuilds from Git |
+| 3 nudges in a row that Herdr could not deliver | | Recycle, named as such; an undelivered nudge spends no nudge |
 | Round active time (usage-limit waits excluded; those without a known reset only up to 6 h in total) older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
-| A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result (a file under `.agent-runs/*/results/` or `.agent-runs/*/incoming/*.json`, name or mtime; never `.tmp` files or lane logs), lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
+| A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result (a file under `.agent-runs/*/results/` or `.agent-runs/*/incoming/*.json`, name or mtime; never `.tmp` files or lane logs), lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again. After a wait on running lanes the next round is a normal one on the default model, unless the breaker (2 consecutive recycles, or the default branch unchanged over 3 rounds) tripped: then it diagnoses for that reason |
 | The same cause unresolved by 2 diagnosing rounds in a row (a planner's halt or wait cause, or the breaker's own `no-advance`/`recycled` when a diagnosing round left main unmoved). A wait on running lanes never counts: it waits up to 1 h and ends early when a lane reports (writes its `incoming/*.json` or `results/` file) | | HALT and notify, with that cause |
 
 **Round kinds and models (D-014).**
@@ -98,6 +99,10 @@ cause and when it clears. Only the operator's `stop` and `stop-after-round` halt
 An advance of the default branch resets the cause count; a round ending `continue` without moving it
 does not. A wait whose `until` is still in the future is pending, not unresolved, so a multi-day
 limit waits in 12 h steps without halting; once its time has passed, the same cause escalates.
+A wait on running lanes is expected (D-017), not a cause to diagnose: the round after it is a
+normal round. Such rounds still count as rounds without an advance, so a loop whose default branch
+stays unchanged over 3 rounds reaches a diagnosing round through lane waits too, and stays
+diagnosing, one round per lane wait, until the branch advances.
 
 Completion sentinels take precedence over usage-limit waits. A sentinel or transcript activity newer
 than the wait start cancels the wait and its breaker exemption. Otherwise, planner usage-limit
@@ -141,6 +146,18 @@ numbers or diff signs), API/recursion prose and supervisor quota news do not qua
 warnings ("Approaching usage limit", "You've used 90% of your weekly limit"), even with a reset
 time. Real dialogs retain their timeout. An unquoted copy of the exact message alone on its line
 cannot be told from a notice; the transcript-silence rule still applies to it.
+
+**agy notices (D-108).** The Antigravity CLI's own wordings qualify under the same form rule, with
+or without a reset: "You've reached your … quota limit", "… quota reached" with at most two words
+before it, and "N-hour … usage limit reached", each ending its sentence or its row; also the row
+"Wait until quota resets …" of its quota chooser. The chooser's two heading rows do not qualify.
+A reset that agy wrapped to one of the next three rows is joined; an empty row stops the join.
+"Resets in 162h32m13s" is a time span from the notice's first observation, which is pinned as
+described below, so it is read once although it ages on screen; a span above 32 days falls back to
+`limit_max_s`. "Resets Dec 24 at 3:59 PM" is read in the supervisor's local time unless it names
+UTC; Claude Code's times stay UTC. When the runner is agy and the planner is not working, the
+supervisor presses Esc before the free nudge: the chooser stays open after the reset and Herdr
+rejects a prompt to a blocked agent.
 
 English reset times with an optional month/day are interpreted in UTC. A missing date means the
 next occurrence, except within 15 minutes after it, when it is elapsed. The next occurrence is
@@ -186,8 +203,12 @@ wait and a new one starts, therefore ends its round within
 `round_cap_s + limit_max_s + settle_s + poll_s` of its start (18 h 11 min by default), plus any waits
 for stated resets. A fake-clock test shows this, also across supervisor restarts.
 
-The first limited recycle leaves breaker counters unchanged (main advance still resets them).
-Another limited recycle without such working activity between them counts as an ordinary failure;
+A limited round that waited for a stated reset which lay ahead when its wait began leaves the
+breaker counters unchanged every time (main advance still resets them): the stated time bounds
+that wait, so such rounds never add up to a diagnosing round or a HALT. For a limited round with
+no future reset known (none stated, unreadable or already elapsed) only the first limited recycle
+leaves the counters unchanged.
+Another such recycle without working activity between them counts as an ordinary failure;
 continued failure therefore reaches the existing diagnosing/halt path. Transcript activity more than
 `settle_s` after the round start and the last nudge refunds the exemption; earlier writes do not, as
 the opening prompt and the nudge write the transcript even under a limit. A five-day stale-screen
@@ -198,7 +219,10 @@ original start. Explicit operator stop still takes precedence. These rules conce
 not executor limits.
 
 Only outward progress refunds nudges, so a session that merely keeps its transcript busy cannot
-extend a round forever. `run --set KEY=SECONDS` shortens any timer for a trial.
+extend a round forever. A nudge that Herdr could not deliver (a non-zero return code, such as
+`agent_blocked` while a chooser is open) spends no nudge: it is logged, reported in the news and
+tried again after `nudge_gap_s`. Three in a row recycle the session under that reason; a delivered
+nudge or outward progress resets the count. `run --set KEY=SECONDS` shortens any timer for a trial.
 
 ## Configuration
 

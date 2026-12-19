@@ -1,7 +1,7 @@
 """LY-01 fast-path dirty-set orchestrator.
 
 Wires caller-supplied fast-layer hooks (``embed_fn``, ``classify_fn``, optional
-``sequence_fn`` and ``register_fn``) together with:
+``sequence_fn``, ``register_fn``, and ``redundancy_fn``) together with:
 - ``analysis.signal_gates.default_flags()`` (I6: every unpassed gate defaults off)
 - ``analysis.reconcile_layers.LayerReconciler`` (LY-04)
 - ``analysis.slow_path.SlowPath.forget`` for deleted sections (LY-09)
@@ -105,6 +105,7 @@ class FastPath:
         *,
         sequence_fn: Callable[[tuple[DirtyNode, ...], tuple[Signal, ...]], Iterable[Signal]] | None = None,
         register_fn: Callable[[tuple[DirtyNode, ...], Any], Iterable[Signal]] | None = None,
+        redundancy_fn: Callable[[tuple[DirtyNode, ...], Any], Iterable[Signal]] | None = None,
         reconciler: LayerReconciler | None = None,
         slow_path: SlowPath | None = None,
         triage: TriageSession | None = None,
@@ -120,6 +121,8 @@ class FastPath:
             raise TypeError("sequence_fn must be callable or None")
         if register_fn is not None and not callable(register_fn):
             raise TypeError("register_fn must be callable or None")
+        if redundancy_fn is not None and not callable(redundancy_fn):
+            raise TypeError("redundancy_fn must be callable or None")
         if reconciler is not None and not isinstance(reconciler, LayerReconciler):
             raise TypeError("reconciler must be a LayerReconciler")
         if slow_path is not None and not isinstance(slow_path, SlowPath):
@@ -133,6 +136,7 @@ class FastPath:
         self._classify_fn = classify_fn
         self._sequence_fn = sequence_fn
         self._register_fn = register_fn
+        self._redundancy_fn = redundancy_fn
         self._reconciler = reconciler if reconciler is not None else LayerReconciler()
         self._slow_path = slow_path
         self._triage = triage
@@ -207,7 +211,7 @@ class FastPath:
                 normalized_edited.append(sec)
                 edited_by_id[sec.section_id] = sec
 
-        # 3. Run fast-path hooks: embed -> classify -> optional sequence & register.
+        # 3. Run fast-path hooks: embed -> classify -> optional sequence, register & redundancy.
         raw_signals: list[Signal] = []
         if nodes:
             embeddings = self._embed_fn(nodes)
@@ -220,6 +224,10 @@ class FastPath:
             if self._register_fn is not None:
                 raw_signals.extend(
                     self._validate_provisional(self._register_fn(nodes, embeddings))
+                )
+            if self._redundancy_fn is not None:
+                raw_signals.extend(
+                    self._validate_provisional(self._redundancy_fn(nodes, embeddings))
                 )
 
         # 4. Enforce I6 flags: only enabled signal kinds are emitted or offered.
