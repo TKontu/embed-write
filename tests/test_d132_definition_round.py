@@ -95,6 +95,120 @@ class Wording(unittest.TestCase):
         self.assertEqual(sum(p['overlap'] for p in exp.PAIR_TABLE), 25)
 
 
+CITES, SIDES = 'cites_source', 'comparative_or_contrastive'
+
+
+class MarkCandidates(unittest.TestCase):
+    """D-134: a candidate wording N beside the present wording P for two of the seven marks."""
+
+    def setUp(self):
+        self.v3 = {m['name']: m for m in v3.build_v3_scheme()['marks']}
+        self.two = exp.mark_candidates()
+
+    def test_only_the_two_marks_have_a_candidate_and_five_have_none(self):
+        self.assertEqual(list(self.two), [CITES, SIDES])
+        self.assertEqual(len(set(exp.SEVEN_MARKS) - set(self.two)), 5)
+
+    def test_p_is_v3_byte_for_byte(self):
+        for name, its in self.two.items():
+            self.assertEqual(list(its), ['P', 'N'])
+            self.assertEqual(v3.build_mark_prompt(VIEW, (0, 2), its['P']),
+                             v3.build_mark_prompt(VIEW, (0, 2), self.v3[name]))
+
+    def test_n_adds_to_question_no_text_and_two_near_misses_and_nothing_else(self):
+        for name, its in self.two.items():
+            p, n = copy.deepcopy(self.v3[name]), copy.deepcopy(its['N'])
+            for field in ('test', 'no'):
+                self.assertTrue(n[field].startswith(p[field] + ' '), (name, field))
+                self.assertGreater(len(n[field]), len(p[field]) + 20)
+                n[field] = p[field]
+            added = n['near_misses'][len(p['near_misses']):]
+            self.assertEqual(n['near_misses'][:len(p['near_misses'])], p['near_misses'])
+            self.assertTrue(1 <= len(added) <= 2)
+            for x in added:
+                self.assertEqual(set(x), {'text', 'why_not'})
+                self.assertTrue(x['why_not'].endswith('-> no.'))
+            n['near_misses'] = p['near_misses']
+            self.assertEqual(n, p)
+
+    def test_the_prompt_of_n_differs_from_p_only_by_added_text(self):
+        for its in self.two.values():
+            p, n = (v3.build_mark_prompt(VIEW, (0, 2), its[w]).splitlines() for w in 'PN')
+            rest = iter(n)
+            for line in p:
+                self.assertTrue(any(x.startswith(line) for x in rest), line)
+
+    def test_check_sentences_are_half_yes_and_cover_the_named_causes(self):
+        causes = {CITES: {'a fact without its source', 'a name that is only the subject'},
+                  SIDES: {'"however" without two sides', '"but" or "although" without two sides',
+                          'one side is not in the sentence'}}
+        self.assertEqual({x['mark'] for x in exp.MARK_CHECK}, set(causes))
+        for name, want in causes.items():
+            its = [x for x in exp.MARK_CHECK if x['mark'] == name]
+            self.assertGreaterEqual(len(its), 12)
+            self.assertEqual(sum(x['yes'] for x in its) * 2, len(its))
+            self.assertEqual({x['rule'] for x in its if not x['yes']}, want)
+            self.assertTrue(all(x['rule'] for x in its))
+        texts = [x['text'] for x in (*exp.MARK_CHECK, *exp.RULE_CHECK)]
+        self.assertEqual(len(texts), len(set(texts)))
+
+    def test_no_check_sentence_stands_in_a_prompt(self):
+        prompts = [v3.build_mark_prompt(VIEW, (0, 2), m) for its in self.two.values() for m in its.values()]
+        prompts += [v3.build_mark_prompt(VIEW, (0, 2), m) for m in [*exp.seven_marks(), exp.CERTAINTY_MARK]]
+        prompts += [exp.role_prompt(a, VIEW, (0, 2), exp.build_arms()) for a in 'PMC']
+        grams = set().union(*map(_grams, prompts))
+        for x in exp.MARK_CHECK:
+            self.assertTrue(_grams(x['text']), x['text'])  # long enough to compare
+            self.assertFalse(_grams(x['text']) & grams, x['text'])
+
+    def test_check_bar_is_85_percent_and_no_answer_is_wrong(self):
+        for name in (CITES, SIDES):
+            right = [int(x['yes']) for x in exp.MARK_CHECK if x['mark'] == name]
+            most = int(len(right) * 0.15)  # the errors the bar allows
+            for wrong in (lambda r: 1 - r, lambda r: -1):
+                some = [wrong(r) if k < most else r for k, r in enumerate(right)]
+                self.assertTrue(exp.mark_check(name, some)['holds'])
+                some[most] = wrong(right[most])
+                self.assertFalse(exp.mark_check(name, some)['holds'])
+
+
+def _facts(**change):
+    """Every condition of D-134 item 3 exactly at its bar, or just above it where the bar is open."""
+    return dict(valid=True, kappa_n=0.60, low_n=0.50, low_difference=0.001, private_difference=0.001,
+                public_low_difference=-0.019, agreed_yes_p=100, agreed_yes_n=75, check_gemma=0.85, check_qwen=0.85) | change
+
+
+class DecideMark(unittest.TestCase):
+    def test_n_only_if_every_condition_holds(self):
+        self.assertEqual(exp.decide_mark(_facts()), dict(frozen='N', failed=[]))
+
+    def test_each_condition_alone_keeps_p(self):
+        for field, value in (('valid', False), ('kappa_n', 0.599999), ('low_n', 0.499999), ('low_difference', 0.0),
+                             ('private_difference', 0.0), ('public_low_difference', -0.02), ('agreed_yes_n', 74),
+                             ('check_gemma', 0.849), ('check_qwen', 0.849)):
+            got = exp.decide_mark(_facts(**{field: value}))
+            self.assertEqual(got['frozen'], 'P', field)
+            self.assertEqual(len(got['failed']), 1, field)
+
+    def test_a_figure_that_is_missing_or_undefined_keeps_p(self):
+        for field in _facts():
+            for value in (None, float('nan')):
+                self.assertEqual(exp.decide_mark(_facts(**{field: value}))['frozen'], 'P', (field, value))
+            left = _facts()
+            del left[field]
+            self.assertEqual(exp.decide_mark(left)['frozen'], 'P', field)
+        self.assertEqual(exp.decide_mark({})['frozen'], 'P')
+
+    def test_no_input_falls_through_and_every_failure_is_named(self):
+        good, bad = _facts(), dict(valid=False, kappa_n=0.1, low_n=None, low_difference=-1, private_difference=-1,
+                                   public_low_difference=-1, agreed_yes_p=100, agreed_yes_n=0, check_gemma=0, check_qwen=0)
+        fields = [f for f in good if f != 'agreed_yes_p']
+        for pick in itertools.product((True, False), repeat=len(fields)):
+            got = exp.decide_mark({'agreed_yes_p': 100} | {f: (good if ok else bad)[f] for f, ok in zip(fields, pick)})
+            self.assertEqual(got['frozen'], 'N' if all(pick) else 'P')
+            self.assertEqual(len(got['failed']), pick.count(False))
+
+
 class RuleCheck(unittest.TestCase):
     def test_nine_edge_cases_and_three_for_each_overlapping_pair(self):
         edge = [x for x in exp.RULE_CHECK if x['kind'] == 'edge']
@@ -614,6 +728,49 @@ class Reading(unittest.TestCase):
         self.assertEqual(len(again), 2)  # a tenth of 12, rounded up
         self.assertEqual(sum(j['task'] == 'signposting' for j in jobs), 12)
 
+    def test_marks_are_read_on_the_same_chunks_as_the_roles_with_p_and_n_balanced(self):
+        rows = exp.load_rows(self.out / 'round-1.jsonl')
+        self.assertEqual(exp.STAGE_FILE['marks'], exp.STAGE_FILE['round1'])
+        jobs, roles = exp.build_jobs('marks', rows), exp.build_jobs('round1', rows)
+        self.assertEqual(jobs, exp.build_jobs('marks', rows))
+        for pas in ('first', 'again'):
+            self.assertEqual({(j['unit'], *j['chunk']) for j in jobs if j['stage'] == pas},
+                             {(j['unit'], *j['chunk']) for j in roles if j['stage'] == pas})
+        for name in (CITES, SIDES):
+            orders = {}
+            for j in jobs:
+                if j['stage'] == 'first' and j['task'].startswith(name):
+                    orders.setdefault(j['unit'], []).append(j['task'][-1])
+            seen = [tuple(v) for v in orders.values()]
+            self.assertEqual((seen.count(('P', 'N')), seen.count(('N', 'P'))), (6, 6))
+        self.assertEqual(len(jobs), (12 + 2) * 4)
+
+    def test_a_check_sentence_is_asked_only_for_its_own_mark_in_both_wordings(self):
+        jobs = exp.build_jobs('markcheck', exp.mark_rows())
+        self.assertEqual(len(jobs), 2 * len(exp.MARK_CHECK))
+        for j in jobs:
+            self.assertEqual(j['task'][:-2], exp.MARK_CHECK[j['unit']]['mark'])
+        for name in (CITES, SIDES):
+            first = [a['task'][-1] for a, b in zip(jobs[::2], jobs[1::2]) if a['task'].startswith(name)]
+            self.assertEqual(first.count('P'), first.count('N'))
+
+    def test_no_stage_of_round_2_reads_a_mark_candidate(self):
+        self.assertEqual([s for s in exp.ROUND_1_STAGES if s.startswith('mark')], ['markcheck', 'marks'])
+        rows = exp.load_rows(self.out / 'round-1.jsonl')
+        for stage in exp.ROUND_2_STAGES:
+            self.assertFalse([j for j in exp.build_jobs(stage, rows) if j['task'][:-2] in (CITES, SIDES)], stage)
+
+    def test_each_mark_job_sends_its_own_wording(self):
+        rows = exp.load_rows(self.out / 'round-1.jsonl')
+        client = FakeClient()
+        exp.read_stage(self.out, 'marks', 'gemma', 'c0.gemma-26b', exp.build_arms(), client=client, pause=0)
+        jobs = exp.build_jobs('marks', rows)
+        self.assertEqual(len(client.calls), len(jobs))
+        for job, prompt in zip(jobs, client.calls):
+            name, wording = job['task'].split(':')
+            self.assertEqual(prompt, v3.build_mark_prompt(rows[job['row']], tuple(job['chunk']),
+                                                          exp.mark_candidates()[name][wording]))
+
     def test_a_partial_answer_is_never_complete_and_is_asked_again_on_resume(self):
         got = self.read(FakeClient(short=(1, 2, 3)))
         self.assertEqual((got['partial'], got['jobs']), (1, 12 * 4 + 2 * 3))
@@ -643,6 +800,7 @@ class EndToEnd(unittest.TestCase):
     def build(self, out, qwen=FINDING):
         exp.write_rows(out / 'round-1.jsonl', _rows(8, 20) + _rows(4, 20, 'gutenberg') + _rows(3, 20, 'private'))
         exp.write_rows(out / 'rulecheck.jsonl', exp.rule_rows())
+        exp.write_rows(out / 'markcheck.jsonl', exp.mark_rows())
         csab = [{'sentences': ['We did a thing.', 'It worked.'], 'labels': ['method', 'result']}] * 6
         exp.write_rows(out / 'csabstruct.jsonl', exp.human_rows(csab))
         cues = [{**r, 'stretch': [0, 1], 'hit': k % 2 == 0} for k, r in enumerate(_rows(10))]
@@ -663,6 +821,12 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(got['decision']['status'], 'round_2')
             self.assertEqual(set(got['by_source']), {'arxiv', 'gutenberg', 'private'})
             self.assertEqual(got['certainty']['outcome'], 'word_list')
+            self.assertEqual(set(got['marks']['candidates']), {CITES, SIDES})
+            for x in got['marks']['candidates'].values():  # the fake never says yes, so nothing can win
+                self.assertEqual(x['decision']['frozen'], 'P')
+                self.assertEqual(set(x['scopes']), {'pooled', 'private', 'public'})
+            self.assertEqual(got['marks']['stored']['evaluative']['reader_against_reader'],
+                             {'MV-67': 0.626, 'MV-78': 0.648, 'OOD-01 (public)': 0.597})
             json.dumps(got, allow_nan=False)
             self.assertEqual(json.dumps(got), json.dumps(exp.score_round(out, 1, draws=20)))
 
@@ -675,7 +839,76 @@ class EndToEnd(unittest.TestCase):
                 exp.score_round(out, 1, draws=20)
 
 
+class MarkScore(unittest.TestCase):
+    """The two candidates from journals with known answers."""
+
+    def score(self, answers, check=lambda job, right: right):
+        """``answers(who, wording, sentence number)`` -> 'yes', 'no' or 'unsure' for every sentence of round 1."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rows = _rows(8, 20) + _rows(4, 20, 'gutenberg') + _rows(3, 20, 'private')
+            exp.write_rows(out / 'round-1.jsonl', rows)
+            exp.write_rows(out / 'markcheck.jsonl', exp.mark_rows())
+            for who in exp.READERS:
+                for stage, its in (('marks', rows), ('markcheck', exp.mark_rows())):
+                    for job in exp.build_jobs(stage, its):
+                        span = range(*job['chunk'])
+                        labels = ([answers(who, job['task'][-1], 20 * job['row'] + i) for i in span] if stage == 'marks' else
+                                  [{1: 'yes', 0: 'no'}[check(job, int(exp.MARK_CHECK[job['row']]['yes']))]])
+                        d114._append_jsonl(out / 'run' / f'{stage}-{who}.jsonl',
+                                           {**job, 'event': 'job', 'status': 'ok', 'labels': labels})
+            return exp.score_marks(out, draws=100, seed=3)
+
+    @staticmethod
+    def better(who, wording, i):
+        """Every fourth sentence is yes for both; under P Gemma also says yes to every fourth other one."""
+        return 'yes' if i % 4 == 0 or (wording == 'P' and who == 'gemma' and i % 4 == 1) else 'no'
+
+    def test_n_wins_when_it_removes_the_one_sided_yes(self):
+        got = self.score(self.better)['candidates'][CITES]
+        self.assertEqual(got['decision'], dict(frozen='N', failed=[]))
+        private, public = got['scopes']['private']['wordings'], got['scopes']['public']['wordings']
+        self.assertEqual((private['P']['both'], private['P']['only_gemma'], private['P']['only_qwen']), (15, 15, 0))
+        self.assertEqual((public['P']['both'], public['P']['only_gemma'], public['N']['only_gemma']), (60, 60, 0))
+        self.assertEqual(got['scopes']['pooled']['wordings']['N']['kappa'], 1.0)
+        self.assertEqual(got['reader_against_reader']['kappa'], 1.0)
+
+    def test_p_stays_when_nothing_changes_and_its_weakness_is_stated(self):
+        got = self.score(lambda who, wording, i: self.better(who, 'P', i))['candidates'][SIDES]
+        self.assertEqual(got['decision']['frozen'], 'P')
+        self.assertEqual(got['scopes']['pooled']['difference']['point'], 0.0)
+        self.assertEqual(got['reader_against_reader']['state'],
+                         exp.label_state(got['reader_against_reader']['kappa'], got['reader_against_reader']['ci95'][0]))
+
+    def test_the_check_under_n_decides_and_the_check_under_p_is_only_reported(self):
+        for wording, want in (('N', 'P'), ('P', 'N')):
+            got = self.score(self.better, lambda job, right: 0 if job['task'][-1] == wording else right)
+            for x in got['candidates'].values():
+                self.assertEqual(x['decision']['frozen'], want)
+                self.assertFalse(x['check'][wording]['gemma']['holds'])
+
+    def test_too_few_answers_keep_p(self):
+        got = self.score(lambda who, w, i: 'unsure' if w == 'N' and i % 15 == 2 else self.better(who, w, i))
+        self.assertLess(got['candidates'][CITES]['coverage'], 0.95)
+        self.assertEqual(got['candidates'][CITES]['decision']['frozen'], 'P')
+
+    def test_one_mark_does_not_decide_for_the_other(self):
+        check = (lambda job, right: 0 if job['task'] == f'{CITES}:N' else right)
+        got = self.score(self.better, check)['candidates']
+        self.assertEqual((got[CITES]['decision']['frozen'], got[SIDES]['decision']['frozen']), ('P', 'N'))
+
+
 class Freeze(unittest.TestCase):
+    def test_the_sample_is_the_one_of_the_first_freeze(self):
+        held = json.loads(exp.DEFAULT_RECORD.read_text(encoding='utf-8'))
+        self.assertEqual(set(exp.FIRST_FREEZE_SHA256), {'arms.json', 'rulecheck.jsonl', 'round-1.jsonl', 'round-2.jsonl',
+                                                       'csabstruct.jsonl', 'cues.jsonl'})
+        for name, want in exp.FIRST_FREEZE_SHA256.items():
+            self.assertEqual(held['sha256'][name], want, name)
+        self.assertEqual(exp._sha(exp.arms_bytes()), exp.FIRST_FREEZE_SHA256['arms.json'])
+        self.assertEqual(held['amendment'], 'D-134')
+        self.assertEqual(held['jobs_a_reader']['marks'], {'mark': 1844})
+
     def test_write_once_then_identical_then_refuse(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 'x.json'
@@ -688,7 +921,8 @@ class Freeze(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out, record = Path(tmp) / 'out', Path(tmp) / 'record.json'
             files = {'rulecheck.jsonl': exp.put(out / 'rulecheck.jsonl', exp.row_bytes(exp.rule_rows())),
-                     'arms.json': exp.put(out / 'arms.json', exp.arms_bytes())}
+                     'arms.json': exp.put(out / 'arms.json', exp.arms_bytes()),
+                     'marks.json': exp.put(out / 'marks.json', exp.marks_bytes())}
             record.write_text(json.dumps({'sha256': files, 'public_sha256': {}, 'code_sha256': exp.code_hashes(),
                                           'wording_sha256': exp.wording_hashes()}))
             self.assertTrue(exp.check_hashes(out, record)['ok'])
