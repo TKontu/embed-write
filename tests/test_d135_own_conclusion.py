@@ -449,9 +449,13 @@ class Score(unittest.TestCase):
 
 
 class Freeze(unittest.TestCase):
-    def setUp(self):
-        self.held = json.loads(exp.DEFAULT_RECORD.read_text(encoding='utf-8'))
-        self.mv127 = json.loads(d132.DEFAULT_RECORD.read_text(encoding='utf-8'))
+    @property
+    def held(self):
+        return json.loads(exp.DEFAULT_RECORD.read_text(encoding='utf-8'))
+
+    @property
+    def mv127(self):
+        return json.loads(d132.DEFAULT_RECORD.read_text(encoding='utf-8'))
 
     def test_the_sample_is_round_1_of_mv127_by_hash_and_count(self):
         self.assertEqual(exp.SAMPLE_SHA256, self.mv127['sha256']['round-1.jsonl'])
@@ -481,7 +485,8 @@ class Freeze(unittest.TestCase):
             mv127, out, record = Path(tmp) / 'mv127', Path(tmp) / 'out', Path(tmp) / 'record.json'
             sha = d132.write_rows(mv127 / 'round-1.jsonl', _rows(8, 20) + _rows(3, 20, 'private'))
             args = dict(out=out, record=record, mv127=mv127)
-            with mock.patch.object(exp, 'SAMPLE_SHA256', sha), mock.patch.object(d132, 'check_isolation', return_value={}) as guard, \
+            with mock.patch.object(exp, 'SAMPLE_SHA256', sha), \
+                    mock.patch.object(d132, 'check_isolation', return_value={}) as guard, \
                     mock.patch.object(d132, '_seconds', return_value={r: {'mark': 1.0} for r in d132.READERS}):
                 exp.freeze(**args)
                 first = record.read_bytes()
