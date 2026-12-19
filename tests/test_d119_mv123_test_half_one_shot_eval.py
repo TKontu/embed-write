@@ -11,6 +11,7 @@ import json
 import math
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,8 @@ from experiments import d112_v4_hybrid_scheme as v4
 from experiments import d116_public_ood_eval as ood
 from experiments import d119_mv122_production_checkpoint as mv122
 from experiments import move_tagger_multi as mtm
+from experiments import moves_paragraphs
+from experiments import moves_zones as mz
 
 N_DOCS, SECTIONS, SENTS = 29, 2, 45
 BAD = (None, math.nan, math.inf, -math.inf, True, False, '0.9')
@@ -115,6 +118,7 @@ class FakeReader:
     """Answers the pinned prompts from the number each invented sentence carries."""
     prompts: list = []
     break_at = None
+    down = False
 
     def __init__(self, base_url=None):
         self.ep = {'v1': 'http://127.0.0.1:1/v1', 'root': 'http://127.0.0.1:1'}
@@ -124,6 +128,8 @@ class FakeReader:
 
     def chat(self, alias, prompt, *, max_tokens, timeout):
         FakeReader.prompts.append(prompt)
+        if FakeReader.down:
+            raise v3run._TransientError('connection')
         is_role = 'Sentences to label:' in prompt
         asked = prompt.split('Sentences to label:')[-1] if is_role else prompt
         at = [int(x) for x in re.findall(r'SENTENCE: \S+ \S+ kettle @(\d+)@', asked)]
@@ -139,7 +145,7 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.out, self.record = self.root / 'out', self.root / 'record.json'
-        FakeReader.prompts, FakeReader.break_at = [], None
+        FakeReader.prompts, FakeReader.break_at, FakeReader.down = [], None, False
 
     def fixture(self, *, role_tau=0.5, leak=False):
         r = self.root / 'in'
@@ -293,7 +299,7 @@ class Freeze(Base):
             mod.freeze(inputs, **self.kw())
 
     def test_every_loaded_repository_module_is_pinned(self):
-        code = ('import sys; from pathlib import Path; from experiments import d119_mv123_test_half_one_shot_eval as m; '
+        code = ('import sys; from experiments import d119_mv123_test_half_one_shot_eval as m; '
                 'print("\\n".join(sorted(m.loaded_modules())))')
         got = subprocess.run([sys.executable, '-c', code], cwd=mod.REPO, capture_output=True, text=True, check=True)
         self.assertEqual(got.stdout.split(), sorted(mod.CODE_FILES))
@@ -439,6 +445,70 @@ class OneShot(Base):
         self.assertEqual((per_doc[test_doc(0)], per_doc[test_doc(1)], per_doc[test_doc(2)]), (11, 45, 84))
         self.assertEqual(got['counts']['documents_short_of_84'], 2)
 
+    def test_a_section_the_encoder_cannot_take_is_left_out_before_the_plan(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        source = self.text()
+        source.by_key[(test_doc(2), 's0')]['paragraphs'][0]['frame'][0] = 'k ' * 5000
+        with self.sets():
+            got = mod.open_test_half(inputs, text_source=source, **self.kw())
+        self.assertEqual((got['counts']['sections_left_out_for_length'],
+                          got['counts']['sections_left_out_for_encoder']), (0, 1))
+        with contextlib.redirect_stdout(io.StringIO()):
+            mod.predict(inputs, engine_factory=FakeEngine, **self.kw())
+
+    def test_the_real_text_source_and_mv42_sets_on_an_invented_store(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        store, member, frame = self.root / 'store', [], []
+        (store / 'converted').mkdir(parents=True)
+        for d in range(N_DOCS):
+            doc, lines = test_doc(d), []
+            for k in range(SECTIONS):
+                lines.append(f'# Heading {k}')
+                for p in range(3):
+                    texts = [f'{doc} s{k} kettle @{p * 15 + i}@ lantern.' for i in range(15)]
+                    lines.append(' '.join(texts))
+                    for i, t in enumerate(texts):
+                        sid = f'{doc}-{k}-{p}-{i}'
+                        frame.append({'sentence_id': sid, 'text': t, 'doc_id': doc, 'area': f'area-{d % 7}'})
+                        member.append({'doc_id': doc, 'section_key': f's{k}', 'sentence_id': sid,
+                                       'paragraph': 3 * k + p, 'paragraph_size_frame': 15,
+                                       'source_section_index': k + 1})
+            (store / 'converted' / doc).write_text('\n\n'.join(lines) + '\n')
+            (store / 'converted' / f'{doc}.md').write_text('counted by the manifest')
+        for name, rows in (('frame.jsonl', frame), ('membership.jsonl', member)):
+            (store / name).write_text(''.join(json.dumps(x) + '\n' for x in rows))
+        record = {'inputs': {
+            'frame.jsonl': {'path': 'frame.jsonl', 'sha256': mtm._sha256_file(store / 'frame.jsonl')},
+            'membership': {'path': 'membership.jsonl', 'sha256': mtm._sha256_file(store / 'membership.jsonl')},
+            'converted_sources': {'path': str(store / 'converted'), 'base': 'absolute', 'files': N_DOCS,
+                                  'manifest_sha256': moves_paragraphs.sources_manifest(store / 'converted')}}}
+        sizes = {1: dict(stretches=58, sentences=1160, sections=58, documents=29),
+                 2: dict(stretches=0, sentences=0, sections=0, documents=0)}
+        with mock.patch.object(mz, 'load_record', return_value=record), mock.patch.object(ct, 'COUNTS', sizes), \
+                mock.patch.object(ct, 'TARGETS', (1160, 1160)), mock.patch.object(ct, 'SECTIONS_IN_BOTH', 0):
+            got = mod.open_test_half(inputs, text_source=mod.CorpusText(store), **self.kw())
+        self.assertEqual((got['counts']['documents'], got['counts']['planned_sentences']), (N_DOCS, 84 * N_DOCS))
+        rows = [json.loads(x) for x in (self.out / 'run/sections.jsonl').read_text().splitlines()]
+        one = next(r for r in rows if (r['doc'], r['section']) == (test_doc(4), 's1'))
+        self.assertEqual((one['heading'], one['area'], one['n_sentences']), ('Heading 1', 'area-4', 45))
+        self.assertEqual([s for p in one['paragraphs'] for s in p['frame']],
+                         [f'{test_doc(4)} s1 kettle @{i}@ lantern.' for i in range(45)])
+        population = json.loads((self.out / 'run/population.json').read_text())
+        self.assertTrue(all(p['read_by_mv42'] == (p['index'] < 20) for p in population))
+
+    def test_a_changed_store_is_refused_before_the_marker(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        (self.root / 'frame.jsonl').write_text('x')
+        record = {'inputs': {'frame.jsonl': {'path': 'frame.jsonl', 'sha256': '0' * 64}}}
+        with mock.patch.object(mz, 'load_record', return_value=record), \
+                mock.patch.object(mod.CorpusText, 'NAMES', ('frame.jsonl',)), \
+                self.assertRaisesRegex(SystemExit, 'differs from the record'):
+            mod.open_test_half(inputs, text_source=mod.CorpusText(self.root), **self.kw())
+        self.assertFalse((self.out / 'opened.json').exists())
+
 
 class Order(Base):
     def test_labels_are_refused_before_predictions(self):
@@ -540,6 +610,23 @@ class Run(Base):
             with self.assertRaisesRegex(SystemExit, 'passes'):
                 run()
 
+    def test_a_gateway_outage_uses_no_pass(self):
+        inputs, _, _ = self.predicted()
+        calls = {'label': lambda: mod.label(inputs, reader='A', model='c0.gemma-26b', backoff_base=0, **self.kw()),
+                 'certainty': lambda: mod.label_certainty(inputs, reader='A', model='c0.gemma-26b', backoff_base=0,
+                                                          **self.kw())}
+        with mock.patch.object(v3run, 'LocalClient', FakeReader):
+            for name, call in calls.items():
+                with self.subTest(stage=name):
+                    FakeReader.down = True
+                    for _ in range(mod.MAX_PASSES + 1):
+                        self.assertGreater(call()['transport_failures'], 0)
+                    with self.assertRaisesRegex(SystemExit, 'not finished'):
+                        mod.evaluate(inputs, **self.kw())
+                    FakeReader.down = False
+                    got = call()
+                    self.assertEqual((got['non_ok_chunks'], got['transport_failures']), (0, 0))
+
 
 class Verdicts(unittest.TestCase):
     GOOD = {'test_half_documents': 29, 'document_overlap': 0, 'section_overlap': 0, 'unit_overlap': 0,
@@ -616,6 +703,9 @@ class Runbook(unittest.TestCase):
                 self.assertNotIn('gpu.a2000#3', line)
                 self.assertNotIn('worktrees', line)
                 subprocess.run(['bash', '-n', '-c', line], check=True)
+                words = shlex.split(line)
+                if 'bash' in words:  # the inner script, as bash will get it
+                    subprocess.run(['bash', '-n', '-c', words[words.index('bash') + 2]], check=True)
         for name in ('label_A', 'label_B'):
             self.assertIn('/api/models/unload/', commands[name])
             self.assertIn('"$GQ_MODEL"', commands[name])
