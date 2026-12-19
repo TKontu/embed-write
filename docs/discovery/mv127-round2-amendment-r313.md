@@ -134,4 +134,4 @@ The audit found no blocking point and three phrases to change before the reading
 | 2 | does not show or guarantee | does not **prove** or guarantee | "Does not show any effect" is also the usual form of a negative finding. |
 | 5 | , with no process named, is not such a link | is not such a link **by itself** | A cause stated without a process belongs to explanation by that role's own question, which is closed. |
 
-Such sentences are rare: by the auditor's word patterns, `2`, `2` and `32` of the `2,400` public round 1 readings under C, the last with `5` that both readers call explanation. All checks of section 6 were run again on the repaired text.
+Such sentences are rare: by the auditor's word patterns, `2`, `2` and `32` of the `2,400` public round 1 sentences under C, the last with `5` that both readers call explanation. All checks of section 6 were run again on the repaired text.
