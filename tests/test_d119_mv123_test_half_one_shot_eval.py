@@ -34,6 +34,7 @@ from experiments import moves_paragraphs
 from experiments import moves_zones as mz
 
 N_DOCS, SECTIONS, SENTS = 29, 2, 45
+BREAKS = 'a reply that breaks the parser'
 BAD = (None, math.nan, math.inf, -math.inf, True, False, '0.9')
 
 
@@ -53,6 +54,20 @@ def section(doc, name, n=SENTS, area='area-a'):
             'domain': area, 'super_domain': 'private', 'source': 'private',
             'paragraphs': [{'paragraph': 0, 'text': f'{doc} {name}',
                             'frame': [f'{doc} {name} kettle @{i}@ lantern' for i in range(n)]}]}
+
+
+def breaking_parser(error):
+    """The pinned parsers, except that they raise ``error`` on one reply."""
+    def wrap(real):
+        def parse(reply, *rest):
+            if reply == BREAKS:
+                raise error
+            return real(reply, *rest)
+        return parse
+    stack = contextlib.ExitStack()
+    for module, name in ((v3, 'parse_roles'), (v3, 'parse_marks'), (v4, 'parse_marks')):
+        stack.enter_context(mock.patch.object(module, name, wrap(getattr(module, name))))
+    return stack
 
 
 def git(repo, *args):
@@ -123,6 +138,7 @@ class FakeReader:
     down = False
     failing: dict = {}  # a sentence as asked -> how every request that asks for it fails
     down_after = None  # the gateway goes away after so many requests
+    silent = False  # the last labelling request fell into an outage, so the control question does too
     key = 'k'
     listing = json.dumps({'data': [{'id': f'{card}.{name}', 'root': 'some/served-file'}
                                    for card in ('c0', 'c2') for name in mod.READERS.values()]}).encode()
@@ -140,12 +156,22 @@ class FakeReader:
         if FakeReader.down or (FakeReader.down_after is not None and len(FakeReader.prompts) > FakeReader.down_after):
             raise v3run._TransientError('connection')
         if 'SENTENCE:' not in prompt:
+            if FakeReader.silent:
+                raise v3run._TransientError('connection')
             return {'text': 'yes', 'finish_reason': 'stop', 'cut': False}
         is_role = 'Sentences to label:' in prompt
         asked = prompt.split('Sentences to label:')[-1] if is_role else prompt
         at = [int(x) for x in re.findall(r'SENTENCE: \S+ \S+ kettle @(\d+)@', asked)]
+        FakeReader.silent = False
         for words, how in FakeReader.failing.items():
             if f'SENTENCE: {words}' in asked:
+                if isinstance(how, BaseException):
+                    raise how
+                if how == 'outage':
+                    FakeReader.silent = True
+                    raise v3run._TransientError('connection')
+                if how == 'breaks the parser':
+                    return {'text': BREAKS, 'finish_reason': 'stop', 'cut': False}
                 if how == 'malformed':  # what LocalClient makes of {"data": null}
                     return {'text': None, 'finish_reason': None, 'cut': False}
                 if how == 'digits':  # int() refuses more than 4,300 digits, and the pinned parser calls it
@@ -163,7 +189,8 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.out, self.record = self.root / 'out', self.root / 'record.json'
-        fresh = {'prompts': [], 'break_at': None, 'down': False, 'failing': {}, 'down_after': None}
+        fresh = {'prompts': [], 'break_at': None, 'down': False, 'failing': {}, 'down_after': None,
+                 'silent': False}
         for name, value in fresh.items():
             self.enterContext(mock.patch.object(FakeReader, name, value))
         self.enterContext(mock.patch.object(v3run, 'LocalClient', FakeReader))
@@ -370,16 +397,40 @@ class Freeze(Base):
                     'ood_marks_generalization_verdict'):
             self.assertEqual(mod.SPEC['verdict_rules'][key], ood.VERDICT_RULES[key])
         self.assertNotIn('untouched', mod.DISCLAIMER)
-        for words in ('20,000', '1,530', '65.35', 'D-126'):
+        for words in ('20,000', '1,530', '65.35', 'D-126 item 2', 'D-129', 'about 0.06', 'whole sections'):
             self.assertIn(words, spec)
         after = mod.SPEC['one_shot']['refusals_still_possible_after_the_marker']
         self.assertTrue(after and all({'stage', 'refusal', 'why_not_earlier'} <= set(x) for x in after))
+
+    def test_every_planned_sentence_is_primary_wherever_it_is_named(self):
+        self.assertEqual(mod.POPULATIONS, (
+            'primary', 'unread_by_mv42', 'read_by_mv42', 'primary_without_mv33_documents',
+            'unread_by_mv42_without_mv33_documents'))
+        self.assertEqual((mod.STRETCH_SEED, mod.RELABEL_SEED, mod.CONTRAST_SEEDS, mod.BOOTSTRAP_DRAWS),
+                         (123000, 123050, (123170, 123171), 2000))
+        populations = mod.SPEC['populations']
+        self.assertTrue(populations['primary'].startswith('every planned sentence'))
+        self.assertTrue(set(mod.POPULATIONS) <= set(populations))
+        contrast = json.dumps(mod.SPEC['contrast'])
+        for words in ('read minus unread', '123170', '123171', 'skipped and counted', 'read_sentences_score_higher',
+                      'about 0.06', 'whole sections'):
+            self.assertIn(words, contrast)
+        record = json.loads(mod.RECORD.read_text())
+        self.assertEqual((record['version'], record['supersedes_freeze_sha256']), (3, mod.SUPERSEDES))
+        text = (mod.REPO / 'docs/discovery/d119-mv123-test-half-one-shot-eval-r313.md').read_text()
+        for words in ('| `primary` | every planned sentence', 'unread_verdicts', 'read_sentences_score_higher',
+                      'about `0.06`', 'D-129'):
+            self.assertIn(words, text)
+        for held in (text, json.dumps(record), Path(mod.__file__).read_text()):
+            self.assertNotIn('all_planned', held)
+            self.assertNotIn('primary_in_sections', held)
 
     def test_the_runbook_gives_the_exact_form_of_the_decision(self):
         record = json.loads(mod.RECORD.read_text())
         text = (mod.REPO / 'docs/discovery/d119-mv123-test-half-one-shot-eval-r313.md').read_text()
         self.assertIn(f"- {mod.AUTHORIZING_SENTENCE.format(record['freeze_sha256'])}\n", text)
-        self.assertIn('operator ruling', text)
+        self.assertIn('operator ruling via', text)
+        self.assertRegex(text, r'[Ww]ithdraw[^\n]*delet[^\n]*origin/main')
         for line in record['step2_commands'].values():
             self.assertIn(line, text)
 
@@ -435,11 +486,75 @@ class Lock(Base):
                 ('D-911', ruling, f'- {self.sentence("0" * 64)}'),
                 ('D-912', ruling, f'- {self.sentence()[:-1]} once the page has been read.'),
                 ('D-913', ruling, f'- The operator was asked to say "{self.sentence()}" and said no.'),
-                ('D-914', ruling, f'- {self.sentence().lower()}')):
+                ('D-914', ruling, f'- {self.sentence().lower()}'),
+                ('D-915', 'MV-123: no operator ruling yet (2026-12-20, planner)', f'- {self.sentence()}')):
             self.decide(text, number, heading)
             self.authorize(inputs, decision=number, decided=False)
             with self.subTest(decision=number):
-                self.refused(inputs, 'operator ruling')
+                self.refused(inputs, 'operator ruling via')
+
+    def test_the_sentence_does_not_count_in_code_comment_or_quote(self):
+        inputs = self.frozen()
+        said = self.sentence()
+        for n, (name, text) in enumerate({
+                'fence': f'Not given yet:\n\n```text\n- {said}\n```',
+                'tilde fence': f'~~~\n- {said}\n~~~',
+                'fence with a shorter one in it': f'````\n```\n- {said}\n```\n````',
+                'fence with a line that does not close it': f'```\n```text\n- {said}\n```',
+                'fence with an indented line that does not close it': f'```\n    ```\n- {said}\n```',
+                'fence with a line after a tab that does not close it': f'```\n\t```\n- {said}\n```',
+                'fence in a bullet, closed at the margin': f'- x\n\n  ```\n  y\n```\n- {said}\n```',
+                'fence left open': f'```\n- {said}',
+                'fence behind a carriage return': f'x\r```\n- {said}\n```',
+                'under another heading, indented': f'No.\n\n  ## D-1 — x\n- {said}',
+                'indented code': f'Not given yet:\n\n    - {said}',
+                'inline code': f'- `{said}`',
+                'comment': f'<!--\n- {said}\n-->',
+                'comment on one line': f'<!-- \n\n- {said} -->',
+                'comment opened behind text': f'Wait. <!-- not yet\n- {said}\n-->',
+                'comment opened again': f'<!-- a --> <!-- b\n- {said}\n-->',
+                'quote': f'> - {said}',
+                'quote of plain text': f'> {said}',
+                'quote that runs on': f'> He was asked to say\n{said}',
+                'quote in a bullet': f'- > {said}'}.items()):
+            number = f'D-9{n + 30}'
+            path = self.repo / 'docs/decisions.md'
+            held = path.read_text()
+            self.decide(text, number)
+            self.authorize(inputs, decision=number, decided=False)
+            with self.subTest(form=name), self.assertRaisesRegex(SystemExit, 'operator ruling via'):
+                mod.authorization(self.digest())
+            path.write_text(held)
+
+    def test_a_whole_decision_in_code_or_comment_does_not_count(self):
+        inputs = self.frozen()
+        path = self.repo / 'docs/decisions.md'
+        held = path.read_text()
+        whole = (f'## D-960 — MV-123 may run (2026-12-20, operator ruling via loop-manager)\n\n'
+                 f'- {self.sentence()}\n')
+        for before, after in (('```text\n', '```\n'), ('<!--\n', '-->\n')):
+            path.write_text(f'{held}\n## D-959 — what it would look like\n\n{before}{whole}{after}')
+            self.authorize(inputs, decision='D-960', decided=False)
+            with self.subTest(before=before), self.assertRaisesRegex(SystemExit, 'decision'):
+                mod.authorization(self.digest())
+
+    def test_code_comment_and_quote_beside_the_sentence_do_no_harm(self):
+        inputs = self.frozen()
+        self.decide(f'```sh\necho x\n```\n\n<!-- a note -->\n\n> "yes"\n\n- {self.sentence()}\n\n'
+                    '~~~\nmore\n~~~', 'D-961')
+        self.authorize(inputs, decision='D-961', decided=False)
+        self.assertEqual(mod.authorization(self.digest())['decision'], 'D-961')
+
+    def test_deleting_the_file_on_origin_main_withdraws_the_authorization(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        self.assertEqual(mod.authorization(self.digest())['decision'], 'D-900')
+        head = subprocess.run(['git', '-C', str(self.repo), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        git(self.repo, 'rm', '-q', mod.AUTHORIZATION)
+        self.commit()
+        git(self.repo, 'checkout', '-q', '--detach', head)  # the checkout that runs Step 2 still holds it
+        self.refused(inputs, 'origin/main')
 
     def test_file_and_decision_must_stand_on_origin_main_too(self):
         inputs = self.frozen()
@@ -527,7 +642,12 @@ class OneShot(Base):
         self.assertEqual(summary['counts']['documents'], N_DOCS)
         self.assertEqual(summary['counts']['planned_sentences'], 84 * N_DOCS)
         self.assertEqual(summary['counts']['mv33_documents'], 3)
-        self.assertGreater(summary['counts']['planned_read_by_mv42'], 0)
+        counts = summary['counts']
+        self.assertGreater(counts['read_by_mv42_sentences'], 0)
+        self.assertEqual(counts['read_by_mv42_sentences'] + counts['unread_by_mv42_sentences'],
+                         counts['planned_sentences'])
+        self.assertIn('unread_in_sections_shown_to_mv42', counts)
+        self.assertFalse([k for k in counts if 'primary' in k])
 
     def test_second_attempt_and_a_crash_after_the_marker_are_refused(self):
         inputs, _, _ = self.opened()
@@ -607,30 +727,47 @@ class OneShot(Base):
             meta = mod.predict(inputs, engine_factory=FakeEngine, **self.kw())
         self.assertEqual(meta['isolation']['unit_overlap'], 0)
 
-    def test_only_a_length_refusal_of_the_tokenizer_counts_as_too_long(self):
-        for message, left_out in (('refused: a paragraph exceeds max_tokens', 2 * N_DOCS - 1),
-                                  ('refused: a section cannot be cut within max_tokens', 2 * N_DOCS - 1),
-                                  ('refused: tokenizer does not provide distinct start and separator tokens', None)):
-            with self.subTest(message=message):
+    def test_a_section_the_tokenizer_refuses_is_left_out_and_counted_by_reason(self):
+        for error, reason, only_one in (
+                (SystemExit('refused: a paragraph exceeds max_tokens'), 'encoder', False),
+                (SystemExit('refused: a section cannot be cut within max_tokens'), 'encoder', False),
+                (SystemExit('refused: tokenizer does not provide distinct start and separator tokens'), 'tokenizer',
+                 False),
+                (SystemExit('refused: section has no frame sentences'), 'tokenizer', True),
+                (RuntimeError('odd text'), 'tokenizer', True)):
+            with self.subTest(error=error):
                 inputs = self.frozen()
                 self.authorize(inputs)
-                real = mts._tokenize_checked
+                real, one = mts._tokenize_checked, (test_doc(0), 's0')
 
                 def tokenize(sec, *rest):
-                    if sec['doc'].startswith('locked') and (sec['doc'], sec['section']) != (test_doc(0), 's0'):
-                        raise SystemExit(message)
+                    if sec['doc'].startswith('locked') and ((sec['doc'], sec['section']) == one) is only_one:
+                        raise error
                     return real(sec, *rest)
                 with self.sets(), mock.patch.object(mts, '_tokenize_checked', tokenize):
-                    if left_out is None:
-                        with self.assertRaisesRegex(SystemExit, 'distinct'):
-                            mod.open_test_half(inputs, text_source=self.text(), **self.kw())
-                    else:
-                        got = mod.open_test_half(inputs, text_source=self.text(), **self.kw())
-                        self.assertEqual(got['counts']['sections_left_out_for_encoder'], left_out)
-                        self.assertIs(got['cautions']['over_10_percent_of_sections_left_out_for_length'], True)
-                        self.assertEqual(got['cautions']['documents_without_a_section'], N_DOCS - 1)
+                    got = mod.open_test_half(inputs, text_source=self.text(), **self.kw())
+                n = 1 if only_one else 2 * N_DOCS - 1
+                for name in ('encoder', 'tokenizer'):
+                    self.assertEqual(got['counts'][f'sections_left_out_for_{name}'], n if name == reason else 0)
+                self.assertEqual(got['cautions'], {
+                    'share_of_sections_left_out': n / (2 * N_DOCS),
+                    'over_10_percent_of_sections_left_out': not only_one,
+                    'documents_without_a_section': 0 if only_one else N_DOCS - 1})
                 for folder in ('in', 'out'):
                     subprocess.run(['rm', '-r', str(self.root / folder)], check=True)
+
+    def test_open_refuses_if_the_tokenizer_refuses_every_section(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        real = mts._tokenize_checked
+
+        def tokenize(sec, *rest):
+            if sec['doc'].startswith('locked'):
+                raise SystemExit('refused: section has no frame sentences')
+            return real(sec, *rest)
+        with self.sets(), mock.patch.object(mts, '_tokenize_checked', tokenize), \
+                self.assertRaisesRegex(SystemExit, 'no section'):
+            mod.open_test_half(inputs, text_source=self.text(), **self.kw())
 
     def test_an_empty_plan_is_refused_by_name(self):
         source = self.text()
@@ -655,8 +792,8 @@ class OneShot(Base):
             per_doc[s['doc']] = per_doc.get(s['doc'], 0) + s['n_sentences']
         self.assertEqual((per_doc[test_doc(0)], per_doc[test_doc(1)], per_doc[test_doc(2)]), (11, 45, 84))
         self.assertEqual(got['counts']['documents_short_of_84'], 2)
-        self.assertEqual(got['cautions'], {'share_of_sections_left_out_for_length': 1 / (2 * N_DOCS),
-                                           'over_10_percent_of_sections_left_out_for_length': False,
+        self.assertEqual(got['cautions'], {'share_of_sections_left_out': 1 / (2 * N_DOCS),
+                                           'over_10_percent_of_sections_left_out': False,
                                            'documents_without_a_section': 0})
 
     def test_a_section_the_encoder_cannot_take_is_left_out_before_the_plan(self):
@@ -835,13 +972,21 @@ class Run(Base):
         with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 20):
             got = mod.evaluate(inputs, **self.kw())
         self.assertEqual(set(got['readings']), set(mod.POPULATIONS))
-        primary, planned = got['readings']['primary'], got['readings']['all_planned']
-        self.assertLess(primary['n_sentences'], planned['n_sentences'])
-        self.assertEqual(planned['n_sentences'], 84 * N_DOCS)
-        self.assertEqual(got['readings']['all_planned_without_mv33_documents']['n_documents'], N_DOCS - 3)
-        self.assertEqual(got['verdicts'], {
-            'reader_agreement_verdict': 'ood_teachers_reliable', 'role_verdict': 'strong_ood_generalization',
-            'marks_verdict': 'all_7_passing_marks_generalize'})
+        readings = got['readings']
+        primary = readings['primary']
+        self.assertEqual(primary['n_sentences'], 84 * N_DOCS)
+        self.assertEqual(readings['read_by_mv42']['n_sentences'] + readings['unread_by_mv42']['n_sentences'],
+                         84 * N_DOCS)
+        self.assertGreater(readings['read_by_mv42']['n_sentences'], 0)
+        for name in ('primary', 'unread_by_mv42'):
+            self.assertEqual(readings[f'{name}_without_mv33_documents']['n_documents'], N_DOCS - 3)
+        want = {'reader_agreement_verdict': 'ood_teachers_reliable', 'role_verdict': 'strong_ood_generalization',
+                'marks_verdict': 'all_7_passing_marks_generalize', 'read_sentences_score_higher': False}
+        self.assertEqual((got['verdicts'], got['unread_verdicts']), (want, want))  # the caution travels with both
+        self.assertEqual((got['verdicts_from'], got['unread_verdicts_from']), ('primary', 'unread_by_mv42'))
+        self.assertIs(got['cautions']['read_sentences_score_higher'], False)
+        self.assertEqual(got['contrast']['role_kappa']['difference'], 0.0)
+        self.assertEqual(got['contrast']['reader_role_kappa']['skipped_draws'], 0)
         self.assertEqual(set(primary['marks']), set(ood.PASSING_MARKS))
         self.assertEqual(set(primary['epistemic_certainty']['references']), {'D-112 v3 boosted',
                                                                             'D-112 v4 epistemic_certainty'})
@@ -875,8 +1020,13 @@ class Run(Base):
         return took
 
     def test_one_chunk_that_always_fails_does_not_block_the_evaluation(self):
-        for how in ('http 400', 'timeout', 'malformed', 'digits'):
-            with self.subTest(how=how):
+        # the last four: an answer nested too deeply for the JSON parser, and what else a request or a parser may raise
+        for how, error in (('http 400', None), ('timeout', None), ('malformed', None), ('digits', None),
+                           (RecursionError('nested'), None), (MemoryError(), None),
+                           ('breaks the parser', RuntimeError('x')), ('breaks the parser', RecursionError('x')),
+                           ('breaks the parser', MemoryError())):
+            with self.subTest(how=how, error=error), \
+                    breaking_parser(error) if error else contextlib.nullcontext():
                 inputs, _, _ = self.predicted()
                 FakeReader.failing = {self.first_chunk(): how}
                 took = self.finish(inputs)
@@ -901,7 +1051,9 @@ class Run(Base):
                 self.finish(inputs)
                 with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 5):
                     got = mod.evaluate(inputs, **self.kw())
-                self.assertEqual(set(got['verdicts'].values()), {'reference_incomplete'})
+                for name in ('verdicts', 'unread_verdicts'):
+                    self.assertEqual({v for k, v in got[name].items() if k.endswith('_verdict')},
+                                     {'reference_incomplete'})
                 FakeReader.break_at, FakeReader.failing = None, {}
                 for folder in ('in', 'out'):
                     subprocess.run(['rm', '-r', str(self.root / folder)], check=True)
@@ -928,6 +1080,94 @@ class Run(Base):
             self.assertEqual(got['failed_chunks'], 0)
         FakeReader.down_after = None
         self.assertEqual(self.one_pass(inputs, 'label', 'A')['open_chunks'], 0)
+
+    def test_an_outage_that_ends_inside_a_pass_uses_no_attempt(self):
+        inputs, _, _ = self.predicted()
+        hit = {f"{c['doc']} {c['section']} kettle @{c['start']}@": 'outage'
+               for st in json.loads((self.out / 'run/eval_plan.json').read_text())['stretches'][4:8]
+               for c in ood._stretch_to_subchunks(st)}
+        for stage in mod.LABEL_STAGES:
+            with self.subTest(stage=stage):
+                FakeReader.failing = hit
+                for _ in range(mod.MAX_ATTEMPTS + 1):  # the same chunks each time, and the rest is answered
+                    got = self.one_pass(inputs, *stage)
+                    self.assertGreater(got['answered_chunks'], 0)
+                    self.assertEqual(got['failed_chunks'], 0)
+                    self.assertEqual(got['failures_not_counted'], got['open_chunks'])
+                    if not got['open_chunks']:  # no relabelled chunk was hit
+                        break
+                FakeReader.failing = {}
+                if got['open_chunks']:
+                    got = self.one_pass(inputs, *stage)
+                self.assertEqual((got['failed_chunks'], got['open_chunks']), (0, 0))
+        with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 5):
+            self.assertEqual(mod.evaluate(inputs, **self.kw())['verdict_metrics']['reader_coverage'], 1.0)
+
+    def test_the_control_question_comes_right_after_the_failed_request(self):
+        inputs, _, _ = self.predicted()
+        FakeReader.failing = {self.first_chunk(): 'http 400'}
+        for stage in (('label', 'A'), ('certainty', 'A')):
+            with self.subTest(stage=stage):
+                FakeReader.prompts = []
+                self.one_pass(inputs, *stage)
+                asked = [i for i, p in enumerate(FakeReader.prompts) if p == mod.CONTROL_PROMPT]
+                self.assertEqual(len(asked), v3run.MAX_PARSE_ATTEMPTS)
+                for i in asked:
+                    self.assertIn(self.first_chunk(), FakeReader.prompts[i - 1])
+
+    def test_an_error_that_is_not_the_requests_or_the_parsers_stops_the_pass_and_counts_nothing(self):
+        inputs, _, _ = self.predicted()
+        for patch, error in ((mock.patch.object(v3, 'build_v3_scheme', side_effect=RuntimeError('a bug')),
+                              RuntimeError),
+                             (mock.patch.object(ood, '_active_lease_id', side_effect=OSError('disk')), OSError)):
+            private = mod.budget._private_module
+
+            def with_lease(original):  # the private instance takes over what the test put into the shared module
+                own = private(original)
+                own._active_lease_id = original._active_lease_id
+                return own
+            with self.subTest(error=error), patch, mock.patch.object(mod.budget, '_private_module', with_lease), \
+                    self.assertRaises(error):
+                self.one_pass(inputs, 'label', 'A')
+            self.assertEqual((self.out / 'run/labels_A.jsonl').read_text()
+                             if (self.out / 'run/labels_A.jsonl').exists() else '', '')
+        self.assertEqual(self.one_pass(inputs, 'label', 'A')['open_chunks'], 0)
+
+    def with_a_bad_section(self, everywhere=False):
+        """Predictions from a bundle that gives one section a probability that is not finite."""
+        inputs, _, _ = self.opened()
+        plan = json.loads((self.out / 'run/eval_plan.json').read_text())['stretches']
+        units = [json.loads(x) for x in (self.out / 'run/units.jsonl').read_text().splitlines()]
+        at = next(i for i, st in enumerate(plan) if st['n_sentences'] < SENTS)  # its bad sentence is not a planned one
+        outside = next(i for i in range(SENTS) if not plan[at]['start'] <= i < plan[at]['end'])
+
+        class Bad(FakeEngine):
+            def probabilities(self, net, its):
+                out = super().probabilities(net, its)
+                if everywhere or its == units[at]:
+                    out['hedged'][0][outside, 1] = math.nan
+                return out
+        section_of = lambda st: (st['doc'], st['section'])
+        n = sum(st['n_sentences'] for st in plan if section_of(st) == section_of(plan[at]))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return inputs, n, mod.predict(inputs, engine_factory=Bad, **self.kw())
+
+    def test_a_section_without_finite_probabilities_is_left_out_and_counted(self):
+        inputs, n, meta = self.with_a_bad_section()
+        self.assertEqual((meta['sections_left_out'], meta['sentences_left_out']), (1, n))
+        self.label_all(inputs)
+        with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 5):
+            got = mod.evaluate(inputs, **self.kw())
+        self.assertEqual(got['readings']['primary']['n_sentences'], 84 * N_DOCS - n)
+        self.assertEqual(got['counts']['sections_left_out_for_probabilities'], 1)
+        self.assertEqual(got['counts']['sentences_left_out_for_probabilities'], n)
+        self.assertEqual(got['cautions']['share_of_sections_left_out'], 1 / (2 * N_DOCS))
+        self.assertEqual(got['verdicts']['role_verdict'], 'strong_ood_generalization')
+
+    def test_predict_refuses_if_no_section_has_finite_probabilities(self):
+        with self.assertRaisesRegex(SystemExit, 'no section'):
+            self.with_a_bad_section(everywhere=True)
+        self.assertFalse((self.out / 'run/predictions').exists())
 
     def test_a_killed_pass_and_a_torn_line_can_be_finished(self):
         inputs, _, _ = self.predicted()
@@ -999,6 +1239,13 @@ class Verdicts(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual(set(self.read(**change).values()), {want})
 
+    def test_the_floor_is_the_only_condition_the_unread_verdicts_drop(self):
+        read = lambda **change: mod.evaluate_verdicts({**self.GOOD, 'n_agreed_roles': 10, **change}, floor=False)
+        self.assertEqual(read(), self.read())
+        self.assertEqual(set(read(reader_coverage=0.949).values()), {'reference_incomplete'})
+        self.assertEqual(set(read(unit_overlap=1).values()), {'isolation_violated'})
+        self.assertEqual(read(role_kappa=0.54)['role_verdict'], 'weak_ood_generalization')
+
     def test_fails_closed(self):
         worst = {'reader_agreement_verdict': 'ood_teachers_unreliable_on_ood',
                  'role_verdict': 'weak_ood_generalization'}
@@ -1020,6 +1267,67 @@ class Verdicts(unittest.TestCase):
     def test_certainty_never_reaches_a_verdict(self):
         marks = {**self.GOOD['mark_kappas_050'], 'epistemic_certainty': 0.0}
         self.assertEqual(self.read(mark_kappas_050=marks), self.read())
+
+
+class Contrast(unittest.TestCase):
+    def rows(self, *, model=(0, 0), readers=(0, 0), docs=12, one_sided=0):
+        """40 sentences a document, half of them read by MV-42. ``model`` and ``readers`` say every how many sentences
+        the model errs and the readers differ, first on the read half and then on the unread; 0 is never. The first
+        ``one_sided`` documents hold read sentences only."""
+        rows, read, p = [], [], []
+        for d in range(docs):
+            for i in range(40):
+                was_read = i < 20 or d < one_sided
+                side, true = int(not was_read), i % 9
+                differ = readers[side] and i % readers[side] == 0
+                said = (true + 1) % 9 if model[side] and i % model[side] == 1 else true
+                names = mod.ROLE_CLASSES[true], mod.ROLE_CLASSES[(true + 1) % 9 if differ else true]
+                rows.append({'doc': f'd{d}', 'role': dict(zip('AB', names)), 'teacher_complete': True,
+                             'agreed_role': None if differ else names[0]})
+                read.append(was_read)
+                p.append(np.where(np.arange(9) == said, 0.8, 0.025))
+        return rows, {'role': np.array(p)}, np.array(read)
+
+    def contrast(self, draws=200, **kw):
+        with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', draws):
+            return mod._contrast(*self.rows(**kw))
+
+    def test_either_contrast_above_zero_sets_the_caution(self):
+        for kw, want in (({}, False), ({'model': (0, 4)}, True), ({'model': (4, 0)}, False),
+                         ({'readers': (0, 4)}, True), ({'readers': (4, 0)}, False),
+                         ({'model': (4, 0), 'readers': (0, 4)}, True)):
+            with self.subTest(**kw):
+                got, caution = self.contrast(**kw)
+                self.assertIs(caution, want)
+                for one in got.values():
+                    self.assertAlmostEqual(one['difference'], one['read'] - one['unread'])
+
+    def test_both_sides_come_from_the_same_whole_document_draws_with_the_frozen_seeds(self):
+        rows, raw, read = self.rows(model=(5, 3), readers=(4, 7))
+        with mock.patch.object(ood, '_cluster_bootstrap_ci', wraps=ood._cluster_bootstrap_ci) as ci, \
+                mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 50):
+            got, _ = mod._contrast(rows, raw, read)
+        self.assertEqual([c.kwargs['seed'] for c in ci.call_args_list], [123170, 123171])
+        self.assertEqual([list(c.args[0]) for c in ci.call_args_list], [[r['doc'] for r in rows]] * 2)
+        place = {r: i for i, r in enumerate(mod.ROLE_CLASSES)}
+        a, b = (np.array([place[r['role'][x]] for r in rows]) for x in 'AB')
+
+        def difference(idx):
+            return ood._cohen_kappa(a[idx[read[idx]]], b[idx[read[idx]]], 9) \
+                - ood._cohen_kappa(a[idx[~read[idx]]], b[idx[~read[idx]]], 9)
+        want = ood._cluster_bootstrap_ci([r['doc'] for r in rows], difference, draws=50, seed=123171)
+        self.assertEqual({k: got['reader_role_kappa']['ci'][k] for k in ('lo', 'hi')},
+                         {k: want[k] for k in ('lo', 'hi')})
+
+    def test_undefined_draws_are_skipped_and_counted(self):
+        got, caution = self.contrast(docs=2, one_sided=1)  # a draw of the first document alone has no unread side
+        for one in got.values():
+            self.assertTrue(0 < one['skipped_draws'] < 200)
+            self.assertEqual(one['skipped_draws'] + one['ci']['n_valid_draws'], 200)
+        self.assertIs(caution, False)
+        got, caution = self.contrast(docs=2, one_sided=2)
+        self.assertEqual(got['role_kappa']['skipped_draws'], 200)
+        self.assertIsNone(caution)  # no interval: neither true nor false
 
 
 class Runbook(unittest.TestCase):
