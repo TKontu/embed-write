@@ -7,13 +7,13 @@ hand. The supervisor itself is a plain process with no LLM; the only model is th
 orchestrator it starts.
 
 Requirements: a POSIX system, Python 3.11+, `herdr`, `claude` and an authenticated `gh`, with the
-project bootstrapped (`.agent/config.toml` present, `.agent-runs/` ignored). Commands run from a
-Herdr pane (`HERDR_ENV=1`) in the project root.
+project bootstrapped (`.agent/config.toml` present with a model table, see [Models](#models);
+`.agent-runs/` ignored). Commands run from a Herdr pane (`HERDR_ENV=1`) in the project root.
 
 ## How a round turns over
 
-1. The supervisor opens tab `round-planner-<repo>`, starts `claude --session-id <new uuid>` as Herdr
-   agent `round-planner-<repo>`, and submits the round prompt: takeoff, then one full round.
+1. The supervisor opens tab `round-planner-<repo>`, starts
+   `claude --model <planner model> --session-id <new uuid>` as Herdr agent `round-planner-<repo>`, and submits the round prompt: takeoff, then one full round.
 2. The orchestrator's last action is `round_supervisor.py complete --outcome continue`. It refuses
    unless `HANDOFF.md` was written this round and passes `python3 scripts/round.py check-handoff`.
    Herdr's `idle` is never taken as completion, because an orchestrator waiting on CI is idle too.
@@ -80,7 +80,7 @@ dry run.
 
 **Round kinds and models (D-128).**
 - No round is scheduled on the strong model. **Normal** and **diagnosing** rounds (below) use the default model.
-- A **stuck** round is the one use of the strong model by the supervisor (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts; if it ends with a wait, a later failed diagnosis halts. Only an advance of the default branch allows another. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
+- A **stuck** round is the one use of the strong model by the supervisor (`[supervisor] strong_model` in `.agent/config.toml`; unset, it is the `consult` model of the table, else the planner's). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts; if it ends with a wait, a later failed diagnosis halts. Only an advance of the default branch allows another. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
 - Every other round uses `[supervisor] default_model` (default `claude-opus-5-5`), passed as `--model` (D-127). The round prompt names it for Claude lanes too: a session started without a model inherits the user's own default.
 - Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. For an epistemic or fundamentally critical question that affects much of the project downstream, the planner may make one bounded call through the `fable-consult` agent, its only way to that model, with its reason recorded.
 
@@ -257,8 +257,11 @@ therefore names a model at every launch, from one table in `.agent/config.toml`
 | `watch` | CI polling, lookups, small chores |
 | `consult` | one deliberate question when the loop is badly stuck or a critical question is open; never a round, a lane, a review or anything scheduled |
 
-- **At launch.** The supervisor refuses a planner model the table does not list. A `strong_model`
-  outside it is replaced by the planner's model. Start headless lanes with
+- **At launch.** `run`, `up` and `run --dry-run` refuse, before anything starts, a config that is
+  missing, unreadable or without this table, and a planner model the table does not list. The refusal
+  names the file and the reason; `run` and `up` also post it once as an `issue` in the news. A
+  running supervisor keeps the table it started with, so a later config error stops no round. A
+  `strong_model` outside the table is replaced by the planner's model. Start headless lanes with
   `scripts/loop_models.py run <harness> --role <role> -- <flags>`, which pins them to the role.
 - **Inside Claude sessions.** `loop_models.py run claude` passes
   `availableModels` and a denial of the `fable-consult` agent through `--settings`, so a lane and its
@@ -269,9 +272,11 @@ therefore names a model at every launch, from one table in `.agent/config.toml`
   `Agent(model:fable)` and `Agent(model:claude-fable*)`. This covers the manager's session and every
   lane worktree. The `fable-consult` agent pins its own model, so it stays available to the manager and the planner.
 - **After each round.** The supervisor reads the transcripts of the planner, its subagents and the
-  lane worktrees since the last check and posts one `issue` naming any model outside the table (the
-  planner's own `fable-consult` calls and a stuck round's strong model are not reported).
-  `scripts/loop_models.py audit --hours 24` does the same by hand for lanes.
+  lane worktrees since the last check and posts one `issue` naming any model outside the table.
+  Not reported: the planner's own `fable-consult` calls, and the strong model in a stuck round's main
+  transcript (label `planner`). Any other subagent on it is reported as `planner subagent`: it
+  inherits the round's model when its call names none. `scripts/loop_models.py audit --hours 24` does
+  the same by hand for lanes. A restarted supervisor still knows the kind of the round it adopts.
 
 Limits: codex, agy and opencode have no allow-list here, so a session of theirs could still switch
 model; the audit reads Claude and Codex transcripts only, and of a planner only a Claude one. It

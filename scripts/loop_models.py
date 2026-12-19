@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Which model each role of the loop may run on: one table, used at launch and checked afterwards.
 
-Optional add-on for round_supervisor.py and lanes.py; no phase depends on it. A CLI started without
-a model takes the user's own default, whatever that is at the time, so the loop names one at every
-launch. The table is ``[supervisor.models.<harness>]`` in .agent/config.toml:
+Optional add-on for round_supervisor.py; no phase depends on it. A CLI started without a model
+takes the user's own default, whatever that is at the time, so the loop names one at every launch.
+The table is ``[supervisor.models.<harness>]`` in .agent/config.toml:
 
     [supervisor.models.claude]
     planner = "claude-opus-5-5"
@@ -41,6 +41,7 @@ HARNESSES = ("claude", "codex", "agy", "opencode")
 ROLES = ("planner", "increment", "watch")  # what the loop itself may launch
 CONSULT = "consult"
 CONSULT_AGENT = "fable-consult"
+PLANNER_SUBAGENT = "planner subagent"  # the audit's label for them; "planner" is the main transcript
 Table = dict[str, dict[str, list[str]]]
 
 
@@ -50,7 +51,12 @@ class ModelError(ValueError):
 
 def parse_table(config: dict[str, Any]) -> Table:
     """The validated table; {} when the config has none. A wrong entry is an error."""
-    raw = (config.get("supervisor") or {}).get("models") or {}
+    section = config.get("supervisor", {})
+    if not isinstance(section, dict):
+        raise ModelError(f"[supervisor] must be a table, got {section!r}")
+    raw = section.get("models", {})
+    if not isinstance(raw, dict):
+        raise ModelError(f"[supervisor] models must be a table, got {raw!r}")
     table: Table = {}
     for harness, roles in raw.items():
         where = f"[supervisor.models.{harness}]"
@@ -80,10 +86,10 @@ def parse_table(config: dict[str, Any]) -> Table:
 
 def load_table(root: Path = ROOT) -> Table:
     path = root / ".agent" / "config.toml"
-    if not path.exists():
-        return {}
     try:
         return parse_table(tomllib.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return {}
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ModelError(f"{path} cannot be read: {exc}") from exc
 
@@ -199,13 +205,6 @@ def take_model(extra: Sequence[str]) -> tuple[str, tuple[str, ...]]:
         else:
             rest.append(flag)
     return model, tuple(rest)
-
-
-def planner_flags(table: Table, harness: str, extra: Sequence[str]) -> tuple[str, tuple[str, ...]]:
-    """The planner's model and its extra flags; a ``--model`` among them is checked and pinned."""
-    wanted, rest = take_model(extra)
-    model = resolve(table, harness, "planner", wanted)
-    return model, (*rest, *launch_args(table, harness, model, "planner"))
 
 
 def prompt_rules(table: Table, python: str = "python3") -> list[str]:
@@ -450,8 +449,9 @@ def audit(
     """``(model, where, replies)`` for loop sessions that ran on a model no loop role lists.
 
     ``lanes`` are lane worktrees. In the main checkout only the planner's ``session`` and its
-    subagents are read: the operator's and the manager's own sessions are theirs to choose. The
-    planner's ``fable-consult`` agents are deliberate, so the consult model is not reported there.
+    subagents are read, each under its own label: the operator's and the manager's own sessions are
+    theirs to choose. The planner's ``fable-consult`` agents are deliberate, so the consult model is
+    not reported there.
     """
     where = {str(path): path.name for path in lanes}
     files = [
@@ -459,15 +459,14 @@ def audit(
     ]
     if root is not None and session:
         own = claude_logs(root)
-        files += [
-            (f, "planner") for f in [own / f"{session}.jsonl", *(own / session).rglob("*.jsonl")]
-        ]
+        files.append((own / f"{session}.jsonl", "planner"))
+        files += [(f, PLANNER_SUBAGENT) for f in (own / session).rglob("*.jsonl")]
     found: Counter[tuple[str, str]] = Counter()
     if allowed := loop_models(table, "claude"):
         consult = table["claude"].get(CONSULT, [])
         for path, name in files:
             if _recent(path, since):
-                extra = consult if name == "planner" and _is_consult(path) else []
+                extra = consult if name == PLANNER_SUBAGENT and _is_consult(path) else []
                 for model, count in _claude_use(path, since).items():
                     if not _listed(model, [*allowed, *extra]):
                         found[model, name] += count

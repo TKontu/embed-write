@@ -5,6 +5,9 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +23,7 @@ sys.modules["round_supervisor"] = rs  # dataclasses resolve annotations through 
 _spec.loader.exec_module(rs)
 
 CFG = rs.Config()
+STRONG = rs.Config(default_model="claude-opus-5-5", strong_model="claude-fable-5-2")
 T0 = 1_000_000.0
 
 
@@ -266,7 +270,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_only_a_badly_stuck_loop_uses_the_strong_model(self):
         # D-128: no scheduled strong rounds; a first diagnosis runs on the default model
-        cfg = rs.config_from({})
+        cfg = STRONG
         self.assertEqual(rs.round_kind(tracker()), "normal")
         t = tracker(main_at_start="a")
         kinds = []
@@ -301,6 +305,14 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(rs.between_rounds(CFG, t, owed, None, now=T0).kind, "diagnose")
             self.assertEqual(rs.round_kind(t), "diagnose")
             self.assertEqual(rs.between_rounds(CFG, t, owed, None, now=T0).kind, "halt")
+        # LP-22 (6): "owed" is a word of the cause, not a part of "allowed"
+        for cause, second in (("tool-not-allowed", "stuck"), ("allowed-paths", "stuck"),
+                              ("owed", "normal"), ("decision_owed", "normal")):
+            with self.subTest(cause=cause):
+                t = tracker()
+                for _ in range(2):
+                    rs.between_rounds(CFG, t, rs.Action("halt_requested", "x", cause=cause), None, now=T0)
+                self.assertEqual(rs.round_kind(t), second)
         t = tracker()
         rs.between_rounds(CFG, t, rs.Action("wait_requested", "codex", cause="executor-limit"), None, now=T0)
         self.assertEqual(rs.round_kind(t), "diagnose")
@@ -532,24 +544,157 @@ class StateTests(unittest.TestCase):
 
         return Recording([])
 
-    def begin(self, sup, round_no):
-        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: "a"):
+    def begin(self, sup, round_no, sha="a"):
+        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: sha):
             sup.begin_round(round_no)
+
+    def test_main_moving_between_rounds_gives_a_later_problem_its_strong_round(self):
+        # LP-22 (5): the new round's baseline hid an advance made during a wait between rounds
+        for before, sha, stuck, used in (
+            ("a", "b", False, False),
+            ("a", "a", False, True),
+            ("a", "", False, True),  # a failed probe is no advance
+            ("", "b", False, True),  # nothing to compare with
+            ("a", "b", True, True),  # this round is the strong one: it is being spent now
+        ):
+            with self.subTest(before=before, sha=sha, stuck=stuck):
+                sup = rs.Supervisor(STRONG, (), self.launcher([], []))
+                sup.t = rs.Tracker(main_at_start=before, strong_used=True, stuck=stuck, diagnosing=stuck)
+                self.begin(sup, 2, sha)
+                self.assertEqual((sup.t.strong_used, sup.t.main_at_start), (used, sha))
+
+    def test_the_kind_of_a_round_survives_a_supervisor_restart(self):
+        # LP-23 (5): an adopted stuck round was taken for a normal one, and its model reported
+        for flags, kind in (
+            ({"diagnosing": True, "stuck": True, "strong_used": True}, "stuck"),
+            ({"diagnosing": True}, "diagnose"),
+            ({"strong_used": True}, "normal"),
+        ):
+            with self.subTest(kind=kind):
+                herdr = self.launcher([], [])
+                sup = rs.Supervisor(STRONG, (), herdr)
+                sup.t = rs.Tracker(main_at_start="a", **flags)
+                self.begin(sup, 3)
+                herdr.listed = [{"name": rs.AGENT}]
+                again = rs.Supervisor(STRONG, (), herdr)
+                self.assertTrue(again.adopt())
+                self.assertEqual(rs.round_kind(again.t), kind)
+                self.assertEqual(again.t.strong_used, flags.get("strong_used", False))
+                if kind == "stuck":  # and it does not buy a second strong round
+                    asked = rs.Action("halt_requested", "x", cause="other")
+                    self.assertEqual(rs.between_rounds(CFG, again.t, asked, None, now=T0).kind, "halt")
+
+    def step_to_the_next_round(self, sup):
+        rs._dump(self.tmp / "complete.json", {"round": sup.t.round, "outcome": "continue"})
+        sup.herdr.listed = []
+        with mock.patch.object(rs.time, "sleep"):
+            self.assertTrue(sup.step())
+
+    def supervising(self, started, **cfg):
+        """A supervisor in round 4 on the test table, its planner at work."""
+        for target, name, value in (
+            (rs, "CONFIG", RoleModelTests.CONFIG),
+            (rs.loop_models, "lane_paths", lambda _r: []),
+        ):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        herdr = self.launcher([], started)
+        herdr.listed = [{"name": rs.AGENT, "agent_status": "working"}]
+        sup = rs.Supervisor(rs.Config(gap_s=0, default_model="claude-opus-5-5", **cfg), (), herdr)
+        now = rs.time.time()
+        sup.t = rs.Tracker(round=4, started=now, last_progress=now, main_at_start="{}")
+        return sup
+
+    def test_run_settles_the_models_before_it_starts_anything(self):
+        # LP-23 (3): red when pin_model leaves run()
+        started = []
+        sup = self.supervising(started)
+        sup.herdr.listed = []
+        with (
+            mock.patch.object(rs.Supervisor, "preflight") as preflight,
+            mock.patch.object(rs.Supervisor, "step", return_value=False),
+            mock.patch.object(rs.time, "sleep"),
+        ):
+            sup.run(allow_other=False)
+            self.assertIn("Agent(model:fable)", started[0][started[0].index("--settings") + 1])
+            self.assertEqual(started[0][-2:], ["--model", "claude-opus-5-5"])
+            preflight.reset_mock()
+            bad = rs.Supervisor(rs.Config(default_model="claude-fable-5-2"), (), sup.herdr)
+            with self.assertRaisesRegex(SystemExit, "refusing: claude-fable-5-2"):
+                bad.run(allow_other=False)
+            preflight.assert_not_called()
+        self.assertEqual(len(started), 1)
+
+    def test_every_finished_round_is_audited(self):
+        # LP-23 (3): red when audit_models leaves step()
+        sup = self.supervising([])
+        found = [("claude-fable-5-2", "lane-a1", 3)]
+        with mock.patch.object(rs.loop_models, "audit", lambda *_a, **_k: found):
+            self.step_to_the_next_round(sup)
+        issues = [e["text"] for e in rs.read_news() if e["kind"] == "issue"]
+        self.assertEqual(issues, ["Models outside the table: claude-fable-5-2 x3 in lane-a1"])
+
+    def test_a_lane_removed_during_the_round_is_audited_at_its_end(self):
+        # LP-23 (3): red when the polls no longer note the lanes, or the audit no longer reads them
+        sup, read = self.supervising([]), []
+        with mock.patch.object(rs.loop_models, "lane_paths", lambda _r: [Path("/w/a1")]):
+            self.assertTrue(sup.step())
+        with mock.patch.object(
+            rs.loop_models, "audit", lambda *_a, **kw: read.append(list(kw["lanes"])) or []
+        ):
+            self.step_to_the_next_round(sup)
+        self.assertEqual(read, [[Path("/w/a1")]])
+
+    def test_only_the_main_transcript_of_a_stuck_round_may_run_on_the_strong_model(self):
+        # LP-23 (2): a subagent without a named model inherits the strong one
+        sup = self.supervising([], strong_model="claude-fable-5-2")
+        sup.session = "plan"
+        home = self.tmp / "home"
+        with mock.patch.object(Path, "home", return_value=home):
+            logs = rs.loop_models.claude_logs(self.tmp)
+            for name, replies in (("plan", 5), ("plan/subagents/agent-1", 2), ("plan/subagents/agent-2", 1)):
+                path = logs / f"{name}.jsonl"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("".join(json.dumps({
+                    "type": "assistant", "timestamp": "2100-01-01T00:00:00Z",
+                    "message": {"id": f"{name}{i}", "model": "claude-fable-5-2"}}) + "\n"
+                    for i in range(replies)))
+            (logs / "plan/subagents/agent-2.meta.json").write_text('{"agentType": "fable-consult"}')
+            sup.t.started = 1.0  # both audits read the whole time
+            sup.t.diagnosing = sup.t.stuck = True
+            sup.audit_models(1.0)
+            sup.t.diagnosing = sup.t.stuck = False
+            sup.audit_models(1.0)
+        stuck, normal = [e["text"] for e in rs.read_news()]
+        self.assertEqual(stuck, "Models outside the table: claude-fable-5-2 x2 in planner subagent")
+        self.assertIn("claude-fable-5-2 x5 in planner,", normal)
+
+    def test_a_config_that_breaks_during_a_round_does_not_stop_the_loop(self):
+        started = []
+        sup = self.supervising(started)
+        (self.tmp / ".agent").mkdir()
+        (self.tmp / ".agent/config.toml").write_text("[supervisor\n")
+        self.assertTrue(sup.step())
+        self.step_to_the_next_round(sup)
+        self.assertEqual((sup.t.round, len(started)), (5, 1))
+        self.assertNotIn("tick error", (self.tmp / "supervisor.log").read_text())
 
     def test_a_stuck_round_says_it_is_the_one_strong_round(self):
         sent, started = [], []
-        sup = rs.Supervisor(CFG, (), self.launcher(sent, started))
+        sup = rs.Supervisor(STRONG, (), self.launcher(sent, started))
         sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="main unchanged")
         self.begin(sup, 3)
         self.assertTrue(sent[0].startswith("STRONG-MODEL ROUND (D-128)"))
         self.assertIn("DIAGNOSING ROUND", sent[0])
-        self.assertEqual(started[0][-2:], ["--model", CFG.strong_model])
+        self.assertEqual(started[0][-2:], ["--model", STRONG.strong_model])
         self.assertTrue(sup.t.stuck)
         self.assertIn("diagnosis failed: main unchanged", (self.tmp / "supervisor.log").read_text())
 
     def test_f2_a_stuck_round_falls_back_to_the_default_model(self):
         sent, started = [], []
-        sup = rs.Supervisor(CFG, (), self.launcher(sent, started, fail_model=True))
+        cfg = rs.Config(strong_model="claude-fable-5-2")
+        sup = rs.Supervisor(cfg, (), self.launcher(sent, started, fail_model=True))
         sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="x")
         with mock.patch.object(rs, "log") as logged:
             self.begin(sup, 3)
@@ -559,7 +704,9 @@ class StateTests(unittest.TestCase):
         self.assertTrue(any("fall" in str(c) for c in logged.call_args_list))
 
     def test_f5_strong_model_comes_from_the_project_config(self):
-        self.assertEqual(rs.config_from({}).strong_model, "claude-fable-5-2")
+        for runner in rs.RUNNERS:  # LP-23: unset is settled from the table, never by the code
+            cfg = rs.config_from({"supervisor": {"runner": runner}})
+            self.assertEqual((cfg.strong_model, rs.Config().strong_model), ("", ""))
         cfg = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
         self.assertEqual(cfg.strong_model, "claude-opus-5-5")
         self.assertEqual(rs.model_args("stuck", cfg), ["--model", "claude-opus-5-5"])
@@ -570,13 +717,13 @@ class StateTests(unittest.TestCase):
         self.assertEqual(rs.model_args("normal", cfg), ["--model", "claude-opus-5-5"])
         cfg = rs.config_from({"supervisor": {"default_model": "claude-sonnet-5-5"}})
         self.assertEqual(rs.model_args("normal", cfg), ["--model", "claude-sonnet-5-5"])
-        self.assertEqual(rs.model_args("stuck", cfg), ["--model", "claude-fable-5-2"])
+        self.assertEqual(rs.model_args("stuck", cfg), ["--model", "claude-sonnet-5-5"])
         self.assertEqual(rs.model_args("normal", rs.config_from({"supervisor": {"runner": "agy"}})), [])
         over = rs.config_from({"supervisor": {"runner": "agy", "default_model": "x"}}, runner_override="claude")
         self.assertEqual(over.default_model, "claude-opus-5-5")
 
     def test_invalid_default_model_warns_and_uses_the_default(self):
-        for bad in (5, ["m"], ""):
+        for bad in (5, ["m"], "", "  "):
             rs._WARNED.clear()
             with self.subTest(value=bad), mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 cfg = rs.config_from({"supervisor": {"default_model": bad}})
@@ -595,7 +742,7 @@ class StateTests(unittest.TestCase):
             return real(pane, session, round_no, extra)
 
         herdr.start = start
-        sup = rs.Supervisor(rs.config_from({}), (), herdr)
+        sup = rs.Supervisor(STRONG, (), herdr)
         sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="x")
         self.begin(sup, 1)
         self.assertEqual([c[-2:] for c in calls],
@@ -603,7 +750,7 @@ class StateTests(unittest.TestCase):
 
     def test_the_round_prompt_names_the_models_for_lanes_and_reviews(self):
         same = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
-        differ = rs.config_from({})
+        differ = STRONG
         for cfg in (same, differ):  # with a consult model listed there is one way to it (D-128)
             text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
             self.assertIn("loop_models.py run claude --role increment -- -p", text)
@@ -619,10 +766,11 @@ class StateTests(unittest.TestCase):
             self.assertIn('Agent tool model "fable"', text)
 
     def test_invalid_strong_model_warns_once_and_uses_the_default(self):
-        for bad in (5, ["m"], ""):
+        for bad in (5, ["m"], "", "  "):
+            rs._WARNED.clear()
             with self.subTest(value=bad), mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 cfg = rs.config_from({"supervisor": {"strong_model": bad}})
-                self.assertEqual(cfg.strong_model, "claude-fable-5-2")
+                self.assertEqual(cfg.strong_model, "")
                 lines = err.getvalue().splitlines()
                 self.assertEqual(len(lines), 1)
                 self.assertIn("strong_model", lines[0])
@@ -639,7 +787,7 @@ class StateTests(unittest.TestCase):
             cfg = rs.config_from({"supervisor": "x"})
             self.assertEqual(rs.supervisor_section({"supervisor": ["a"]}), {})
         self.assertEqual(names["slug"], "my-repo")
-        self.assertEqual(cfg.strong_model, "claude-fable-5-2")
+        self.assertEqual(cfg.strong_model, "")
         lines = err.getvalue().splitlines()
         self.assertEqual(len(lines), 2)  # one per distinct bad value, never repeated
         self.assertIn("[supervisor]", lines[0])
@@ -2005,11 +2153,11 @@ class AgyRunnerTests(unittest.TestCase):
     def test_config_from_supports_agy_and_defaults_strong_model(self):
         cfg = rs.config_from({"supervisor": {"runner": "agy"}})
         self.assertEqual(cfg.runner, "agy")
-        self.assertEqual(cfg.strong_model, "gemini-4-neon-high")
+        self.assertEqual(cfg.strong_model, "")
         custom = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-xhigh"}})
         self.assertEqual(custom.strong_model, "gemini-4-neon-xhigh")
         over = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-high"}}, runner_override="claude")
-        self.assertEqual((over.runner, over.strong_model), ("claude", "claude-fable-5-2"))
+        self.assertEqual((over.runner, over.strong_model), ("claude", ""))
         same_over = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-xhigh"}}, runner_override="agy")
         self.assertEqual((same_over.runner, same_over.strong_model), ("agy", "gemini-4-neon-xhigh"))
         rs._WARNED.clear()
@@ -2424,6 +2572,20 @@ class RoleModelTests(unittest.TestCase):
         sup = self.pinned(runner="agy", strong_model="gemini-4-neon-high")
         self.assertEqual(sup.cfg.strong_model, "claude-opus-5-5-high")
 
+    def test_an_unset_strong_model_comes_from_the_table(self):
+        self.assertEqual(self.pinned(default_model="claude-opus-5-5").cfg.strong_model, "claude-fable-5-2")
+        without = {"supervisor": {"models": {"claude": {"planner": "claude-opus-5-5"}}}}
+        with mock.patch.object(self, "CONFIG", without):
+            self.assertEqual(self.pinned().cfg.strong_model, "claude-opus-5-5")
+
+    def test_the_tracked_settings_keep_every_session_off_the_consult_model(self):
+        # LP-23 (3): red when .claude/settings.json loses its model or one of the two denials
+        settings = json.loads((ROOT / ".claude/settings.json").read_text())
+        table = rs.loop_models.load_table(ROOT)
+        self.assertEqual(settings.get("model"), table["claude"]["planner"][0])
+        for denied in ("Agent(model:fable)", "Agent(model:claude-fable*)"):
+            self.assertIn(denied, settings["permissions"]["deny"])
+
     def test_the_audit_accepts_the_strong_model_only_in_a_stuck_round(self):
         sup, posted = self.pinned(strong_model="claude-fable-5-2"), []
         found = [("claude-fable-5-2", "planner", 7)]
@@ -2466,6 +2628,168 @@ class RoleModelTests(unittest.TestCase):
             sup.audit_models(200.0)
         self.assertEqual(since, [5.0, 100.0])
         self.assertEqual([p[0] for p in posted], ["issue"])
+
+
+class StartRefusalTests(unittest.TestCase):
+    """LP-23 (1) and (4): the real script on a temporary root, with fakes for herdr, git and gh."""
+
+    TABLE = '[supervisor.models.claude]\nplanner = "claude-opus-5-5"\n'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.state = self.root / ".agent-runs" / "supervisor"
+        (self.root / "bin").mkdir()
+        for name in ("herdr", "git", "gh"):
+            fake = self.root / "bin" / name
+            fake.write_text(f'#!/bin/sh\necho "{name} $*" >> "{self.root}/calls"\nexit 1\n')
+            fake.chmod(0o755)
+
+    def script(self, *args):
+        env = {"PATH": str(self.root / "bin"), "HOME": str(self.root), "HERDR_ENV": "1",
+               "HERDR_WORKSPACE_ID": "w1", "ROUND_SUPERVISOR_ROOT": str(self.root)}
+        return subprocess.run([sys.executable, str(ROOT / "scripts/round_supervisor.py"), *args],
+                              env=env, cwd=self.root, capture_output=True, text=True, timeout=60)
+
+    def write(self, config):
+        path = self.root / ".agent" / "config.toml"
+        path.parent.mkdir(exist_ok=True)
+        path.unlink(missing_ok=True)
+        if config is not None:
+            path.write_bytes(config.encode("latin-1"))
+
+    def news(self):
+        path = self.state / "news.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_a_start_without_a_readable_table_is_refused(self):
+        for config, reason in (
+            (None, "is missing"),
+            ("[supervisor\n", "cannot be read"),
+            ("\xff\xfe", "cannot be read"),
+            ('[supervisor]\nrunner = "claude"\n', "no [supervisor.models] table"),
+            ("[supervisor.models]\n", "no [supervisor.models] table"),
+            ('[supervisor]\nmodels = "x"\n', "models must be a table, got 'x'"),
+            ('supervisor = "x"\n', "[supervisor] must be a table, got 'x'"),
+            ('[supervisor.models.codex]\nplanner = "g"\n', "no planner model"),
+        ):
+            for args in (("run",), ("up", "--for", "8h"), ("run", "--dry-run")):
+                with self.subTest(config=config, args=args):
+                    shutil.rmtree(self.state, ignore_errors=True)
+                    (self.root / "calls").unlink(missing_ok=True)
+                    self.write(config)
+                    done = self.script(*args)
+                    self.assertEqual(done.returncode, 1)
+                    last = done.stderr.splitlines()[-1]
+                    self.assertTrue(last.startswith("refusing: "), done.stderr)
+                    self.assertIn(reason, last)
+                    self.assertIn(".agent/config.toml", last)
+                    self.assertNotIn("Traceback", done.stderr)
+                    self.assertFalse((self.root / "calls").exists())  # nothing was started
+                    self.assertFalse((self.state / "deadline.json").exists())
+                    if "--dry-run" in args:
+                        self.assertFalse(self.state.exists())  # it changes nothing
+                        continue
+                    self.script(*args)  # tried again: the news says it once
+                    (item,) = self.news()
+                    self.assertEqual(item["kind"], "issue")
+                    self.assertTrue(item["text"].startswith("The loop did not start: "), item["text"])
+                    self.assertIn(reason, item["text"])
+                    self.assertLessEqual(len(item["text"]), rs.NOTE_MAX)
+
+    def test_a_model_outside_the_table_is_in_the_news_too(self):
+        self.write(self.TABLE)
+        done = self.script("run", "--claude-arg=--model=fable")
+        self.assertIn("refusing: fable is not a planner model", done.stderr)
+        self.assertIn("fable is not a planner model", self.news()[0]["text"])
+
+    def test_a_readable_table_lets_the_start_go_on(self):
+        self.write(self.TABLE)
+        for args in (("run",), ("up",), ("run", "--dry-run")):  # on to the fake herdr, which fails
+            with self.subTest(args=args):
+                (self.root / "calls").unlink(missing_ok=True)
+                self.assertNotIn("refusing", self.script(*args).stderr)
+                self.assertIn("herdr", (self.root / "calls").read_text())
+
+    def test_a_round_in_progress_can_still_report_with_a_broken_config(self):
+        for config in (None, "[supervisor\n", 'supervisor = "x"\n', '[supervisor]\nmodels = "x"\n'):
+            with self.subTest(config=config):
+                self.write(config)
+                self.assertEqual(self.script("note", "--kind", "result", "--text", "ok").returncode, 0)
+                done = self.script("complete", "--outcome", "continue")
+                self.assertIn("no supervised round is open", done.stderr)
+
+
+# An agent CLI with something that starts a session; what follows it up to the end of the command.
+_AGENT_START = re.compile(
+    r"(?<![\w./-])(?:(?:claude|agy)(?= +(?:-[\w-]|\"))|codex(?= +(?:-[\w-]|\"|exec\b|e\b|review\b|resume\b))"
+    r"|opencode(?= +(?:-[\w-]|run\b))|herdr agent start\b)[^`;]*")
+
+
+def unnamed_launches(text):
+    """Launch examples in prose, code spans or code blocks that neither name a model nor go through
+    ``loop_models.py run``, which pins one."""
+    text = re.sub(r"<[^<>\n]+>", "X", re.sub(r"\s+", " ", text))
+    found = []
+    for match in _AGENT_START.finditer(text):
+        if re.search(r"loop_models\.py run $", text[: match.start()]):
+            continue
+        line = re.split(r"[.,:)] |\.$", match[0])[0]
+        if line.startswith("herdr"):
+            found += [] if re.search(r" (?:--model|-m)[ =]", line) else [line]
+        else:
+            found += rs.loop_models.script_problems(line, {})
+    return found
+
+
+class LaunchExampleTests(unittest.TestCase):
+    """LP-22: whoever copies a launch from the instructions starts it on a named model."""
+
+    def test_no_launch_example_starts_an_agent_on_an_unnamed_model(self):
+        files = [p for p in sorted((ROOT / ".agent").rglob("*")) if p.suffix in (".md", ".toml")]
+        self.assertIn(ROOT / ".agent/commands/plan-round.md", files)
+        texts = {str(p.relative_to(ROOT)): p.read_text() for p in files}
+        texts |= {name: getattr(rs, name) for name in dir(rs) if name.endswith(("_PROMPT", "_NUDGE"))}
+        texts |= {f"rendered {kind}": rs.round_prompt(rs.ROUND_PROMPT, 1, cfg)
+                  for kind, cfg in (("claude", STRONG), ("agy", rs.Config(runner="agy")))}
+        self.assertIn("ROUND_PROMPT", texts)
+        self.assertIn("AGY_RUNNER_PROMPT", texts)
+        for name, text in texts.items():
+            with self.subTest(source=name):
+                self.assertEqual(unnamed_launches(text), [])
+
+    def test_the_search_sees_an_unnamed_launch_and_accepts_a_named_one(self):
+        for text in (
+            'Start it with `claude -p <flags> -- "<task>"`.',
+            'run claude -p\n  <flags> -- "<the lane\'s full task>"; never block',
+            'codex exec --approve-for-me -C <worktree> "<task>"',
+            "```sh\nagy -p --mode auto task\n```",
+            "opencode run <task>",
+            "`claude -p <task>`, and name the model with --model",
+            "herdr agent start lane --kind claude --pane p -- -p <task>",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(len(unnamed_launches(text)), 1)
+        for text in (
+            'python3 scripts/loop_models.py run claude --role increment -- -p <flags> -- "<task>"',
+            'python3 scripts/loop_models.py run\n  codex --role increment -- exec "<task>"',
+            'claude -p <flags> --model <default_model> -- "<task>"',
+            'codex exec -m <model> "<task>"',
+            "Executor lanes run on Claude Code; codex is an alternative.",
+            "  claude - increment: claude-opus-5-5; watch: claude-haiku-5-5",
+            "herdr agent start lane --kind claude --pane p -- --model <model>",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(unnamed_launches(text), [])
+
+    def test_the_round_prompt_says_whose_model_an_unnamed_launch_takes(self):
+        text = " ".join(rs.round_prompt(rs.ROUND_PROMPT, 1, STRONG).split())  # LP-22 (3)
+        self.assertIn("an unnamed lane inherits the user's default, an unnamed Agent call its parent's", text)
+
+    def test_the_diagnosing_prompt_promises_a_strong_round_only_while_there_is_one(self):
+        text = " ".join(rs.DIAGNOSE_PROMPT.split())  # LP-22 (7)
+        self.assertIn("one strong-model round (D-128) unless already used since main last moved", text)
 
 
 if __name__ == "__main__":

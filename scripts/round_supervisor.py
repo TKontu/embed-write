@@ -123,7 +123,6 @@ def _load_loop_models() -> Any:
 loop_models = _load_loop_models()
 
 RUNNERS = ("claude", "agy")
-DEFAULT_STRONG_MODEL = {"claude": "claude-fable-5-2", "agy": "gemini-4-neon-high"}
 # D-127: every round names its model; an unnamed one inherits the user's own default. Empty: the
 # runner's own default (agy).
 DEFAULT_MODEL = {"claude": "claude-opus-5-5", "agy": ""}
@@ -300,7 +299,8 @@ decisions in HANDOFF.md.
   end the round. Probe before starting; never duplicate. Never halt, relaunch or take over a carried
   lane; each continues across rounds until it completes.
 - Name the model in every lane launch and every Agent call that does not use an agent type with
-  its own model: an unnamed one inherits the user's default (D-127).
+  its own model: an unnamed lane inherits the user's default, an unnamed Agent call its parent's
+  model (D-127).
 - Executor lanes run on Claude Code (operator ruling D-120, docs/decisions.md). Codex or OpenCode
   where reasonable; a Codex lane runs, in the lane tab,
   python3 scripts/loop_models.py run codex --role increment -- exec --approve-for-me
@@ -377,7 +377,8 @@ fix that cause:
    end with --outcome wait --cause <code> --reason "<evidence>" [--until <ISO time>]. If no lane
    can work around it, end with --outcome halt --cause <code> --reason "<evidence>". Use the cause
    goal-reached or blocked-on-operator when that is why. Any other halt, or a round that leaves
-   main unmoved, gets one strong-model round (D-128), then halts the loop for the operator; waiting on running lanes (cause naming a lane)
+   main unmoved, gets one strong-model round (D-128) unless already used since main last moved,
+   then halts the loop for the operator; waiting on running lanes (cause naming a lane)
    never escalates and ends early when a lane reports.
 Then continue with the normal round instructions below.
 
@@ -416,7 +417,7 @@ class Config:
     max_same_cause: int = 2  # D-012: the same unresolved cause twice in a row is a real halt
     wait_max_s: int = 12 * 3600
     lane_wait_max_s: int = 3600  # a wait on running lanes; they also end it early by reporting
-    strong_model: str = "claude-fable-5-2"  # D-128: only a round for a badly stuck loop
+    strong_model: str = ""  # D-128: only a round for a badly stuck loop; empty: see pinned_models
     default_model: str = ""  # D-127: every other round; empty passes no --model
     runner: str = "claude"  # claude or agy (D-108)
     gap_s: int = 60
@@ -455,6 +456,9 @@ class Tracker:
     last_cause: str = ""
     repeats: int = 0
     main_at_start: str = ""
+
+
+KIND_FLAGS = ("diagnosing", "stuck", "strong_used")  # kept in current.json for an adopting restart
 
 
 @dataclass(frozen=True)
@@ -624,7 +628,7 @@ def round_kind(t: Tracker) -> str:
 
 def model_args(kind: str, cfg: Config) -> list[str]:
     """The strong model only for a badly stuck loop (D-128); else the default."""
-    model = cfg.strong_model if kind == "stuck" else cfg.default_model
+    model = (cfg.strong_model if kind == "stuck" else "") or cfg.default_model
     return ["--model", model] if model else []
 
 
@@ -646,16 +650,49 @@ def round_prompt(prompt: str, round_no: int, cfg: Config) -> str:
     return text + "".join(f"{line}\n" for line in rules)
 
 
+def model_table() -> dict[str, dict[str, list[str]]]:
+    """The table this process runs on, for pinned_models. Without one nothing may start: ModelError
+    with the file and the reason."""
+    path = ROOT / ".agent" / "config.toml"
+    try:
+        table = loop_models.parse_table(CONFIG)
+    except loop_models.ModelError as exc:
+        raise loop_models.ModelError(f"{path}: {exc}") from exc
+    if not table:
+        loop_models.load_table(ROOT)  # says why when the file cannot be read
+        reason = "has no [supervisor.models] table" if path.exists() else "is missing"
+        raise loop_models.ModelError(f"{path} {reason}")
+    return table
+
+
 def pinned_models(cfg: Config, extra: Sequence[str]) -> tuple[Config, tuple[str, ...]]:
     """The config with its models checked against `[supervisor.models]`, and the flags that keep a
-    Claude planner's subagents on them. ModelError when the planner's model is not listed."""
-    table = loop_models.parse_table(CONFIG)
+    Claude planner's subagents on them. ModelError without a table, or when it does not list the
+    planner's model. An unset strong model is the table's consult model, else the planner's."""
+    table = model_table()
     named, rest = loop_models.take_model(extra)
     model = loop_models.resolve(table, cfg.runner, "planner", named or cfg.default_model)
-    known = [*loop_models.loop_models(table, cfg.runner), *table.get(cfg.runner, {}).get("consult", [])]
-    strong = cfg.strong_model if not table or cfg.strong_model in known else model
+    consult = table[cfg.runner].get("consult", [])
+    known = [*loop_models.loop_models(table, cfg.runner), *consult]
+    strong = cfg.strong_model or next(iter(consult), model)
+    strong = strong if strong in known else model
     limits = loop_models.launch_args(table, cfg.runner, model, "planner")[2:]
     return dataclasses.replace(cfg, default_model=model, strong_model=strong), (*rest, *limits)
+
+
+def settle_models(cfg: Config, extra: Sequence[str]) -> tuple[Config, tuple[str, ...]]:
+    """pinned_models for `up` and `run` (Supervisor.pin_model), before anything starts. A refusal
+    ends the command and is in the news once a round: nobody may be looking at this terminal."""
+    try:
+        return pinned_models(cfg, extra)
+    except loop_models.ModelError as exc:
+        text = f"The loop did not start: {exc}".replace(f"{ROOT}/", "")[:NOTE_MAX]
+        with contextlib.suppress(OSError, ValueError):  # the refusal stands without its note
+            current = (_load(STATE / "current.json") or {}).get("round")
+            if not any(isinstance(e, dict) and (e.get("text"), e.get("round")) == (text, current)
+                       for e in read_news()):
+                news("issue", text, "models")
+        sys.exit(f"refusing: {exc}")
 
 
 def between_rounds(
@@ -691,8 +728,8 @@ def between_rounds(
             gave_up = ended.kind == "halt_requested"
             # D-128: a default-model diagnosis that gives up earns one strong-model round, unless
             # the goal is reached or the operator owes something.
-            if gave_up and t.diagnosing and not t.strong_used and not any(
-                word in ended.cause.lower() for word in ("goal", "operator", "owed")
+            if gave_up and t.diagnosing and not t.strong_used and not re.search(
+                r"goal|operator|(?<![a-z])owed(?![a-z])", ended.cause.lower()  # not "allowed"
             ):
                 t.stuck = t.strong_used = True
                 t.diagnose_reason = ended.reason
@@ -901,11 +938,8 @@ class Supervisor:
     def pin_model(self) -> None:
         """Settle the models before anything starts; never the CLI's own default."""
         strong = self.cfg.strong_model
-        try:
-            self.cfg, self.extra = pinned_models(self.cfg, self.extra)
-        except loop_models.ModelError as exc:
-            sys.exit(f"refusing: {exc}")
-        if self.cfg.strong_model != strong:
+        self.cfg, self.extra = settle_models(self.cfg, self.extra)
+        if strong and self.cfg.strong_model != strong:
             log(f"strong model {strong} is not in the table; using {self.cfg.strong_model}")
 
     def audit_models(self, now: float) -> None:
@@ -924,7 +958,8 @@ class Supervisor:
             log(f"model audit failed: {exc!r}")
             return
         _dump(path, {"at": now})
-        if round_kind(self.t) == "stuck":  # D-128: this round was started on the strong model
+        # D-128: a stuck round was started on the strong model; its subagents were not
+        if round_kind(self.t) == "stuck":
             found = [row for row in found if row[:2] != (self.cfg.strong_model, "planner")]
         if found:
             detail = ", ".join(f"{model} x{count} in {where}" for model, where, count in found)
@@ -956,10 +991,15 @@ class Supervisor:
         self.tab, pane = self.herdr.new_tab()
         now = time.time()
         sha = main_sha(self.herdr.run)
+        # Main may have moved since after_round looked (a wait between rounds): then the strong round
+        # is free again, unless it is this one.
+        moved = bool(sha and self.t.main_at_start) and sha != self.t.main_at_start
+        self.t.strong_used = self.t.stuck or (self.t.strong_used and not moved)
         _dump(
             STATE / "current.json",
             {"round": round_no, "session": self.session, "tab": self.tab, "started": now,
-             "main_at_start": sha, "runner": self.cfg.runner},
+             "main_at_start": sha, "runner": self.cfg.runner,
+             **{key: getattr(self.t, key) for key in KIND_FLAGS}},
         )  # fmt: skip
         keep = dataclasses.asdict(self.t)
         keep.update(
@@ -1031,7 +1071,8 @@ class Supervisor:
         self.session, self.tab = cur["session"], cur["tab"]
         now = time.time()
         self.t = Tracker(round=cur["round"], started=cur["started"], last_progress=now,
-                         main_at_start=cur.get("main_at_start", ""))  # fmt: skip
+                         main_at_start=cur.get("main_at_start", ""),
+                         **{key: bool(cur.get(key)) for key in KIND_FLAGS})  # fmt: skip
         for key, value in cur.get("usage_limit", {}).items():
             if key in ("limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
                        "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge",
@@ -1607,15 +1648,17 @@ def status() -> int:
 
 
 def dry_run(cfg: Config) -> int:
-    """Show the policy and the read-only preconditions; start and change nothing."""
+    """Show the policy and the read-only preconditions; start and change nothing. Refuses what
+    `run` refuses, without the note in the news."""
+    try:
+        pinned, flags = pinned_models(cfg, ())
+    except loop_models.ModelError as exc:
+        sys.exit(f"refusing: {exc}")
     logs_dir = PROJECT_LOGS if cfg.runner == "claude" else AGY_BRAIN
     print(f"root={ROOT}\nstate={STATE}\nrunner={cfg.runner}\ntranscripts={logs_dir} exists={logs_dir.is_dir()}")
     print(f"config={dataclasses.asdict(cfg)}")
     print(f"agent args={permission_args(CONFIG, cfg.runner)}")
-    try:
-        print(f"pinned: {pinned_models(cfg, ())}")
-    except loop_models.ModelError as exc:
-        print(f"REFUSED: {exc}")
+    print(f"pinned: {(pinned, flags)}")
     agents = Herdr(runner=cfg.runner).agents()
     print("named agents:", [a.get("name") for a in agents if a.get("name")])
     holder = next((a for a in agents if a.get("name") == AGENT), None)
@@ -1623,16 +1666,17 @@ def dry_run(cfg: Config) -> int:
     print(f"name {AGENT} in use:", holder is not None, f"(cwd {holder.get('cwd')})" if holder else "")
     print("HALT present:", (STATE / "HALT").exists())
     print("fingerprint ok:", fingerprint() is not None)
-    first = round_prompt(ROUND_PROMPT, 1, cfg)
+    first = round_prompt(ROUND_PROMPT, 1, pinned)
     if cfg.runner == "agy":
-        first = AGY_RUNNER_PROMPT.format(lane_prefix=LANE_PREFIX, strong_model=cfg.strong_model) + first
+        first = AGY_RUNNER_PROMPT.format(lane_prefix=LANE_PREFIX, strong_model=pinned.strong_model) + first
     print("first prompt:\n" + first)
     return 0
 
 
 def config_from(project: dict[str, Any], *, runner_override: str | None = None) -> Config:
     """Config defaults, with `[supervisor]` `runner`, `strong_model` and `default_model` from
-    .agent/config.toml. A model named for one runner is not used under an override to another."""
+    .agent/config.toml. A model named for one runner is not used under an override to another. No
+    strong model is assumed here: an empty one is settled from the table by pinned_models."""
     supervisor = supervisor_section(project)
     cfg_runner = supervisor.get("runner", "claude")
     raw_runner = runner_override if runner_override is not None else cfg_runner
@@ -1641,14 +1685,14 @@ def config_from(project: dict[str, Any], *, runner_override: str | None = None) 
     else:
         warn_once(f"[supervisor] runner must be one of {RUNNERS}, got {raw_runner!r}; using claude")
         runner = "claude"
-    models = {"strong_model": DEFAULT_STRONG_MODEL[runner], "default_model": DEFAULT_MODEL[runner]}
+    models = {"strong_model": "", "default_model": DEFAULT_MODEL[runner]}
     for key in models:
         if key in supervisor and (runner_override is None or runner_override == cfg_runner):
             val = supervisor[key]
-            if isinstance(val, str) and val:
-                models[key] = val
+            if isinstance(val, str) and val.strip():
+                models[key] = val.strip()
             else:
-                warn_once(f"[supervisor] {key} must be a non-empty string, got {val!r}; using default")
+                warn_once(f"[supervisor] {key} must be a non-blank string, got {val!r}; using default")
     return Config(runner=runner, **models)
 
 
@@ -1699,6 +1743,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         set_deadline(args.duration)
         return 0
     if args.cmd == "up":
+        settle_models(config_from(project_config(ROOT), runner_override=args.runner), ())
         if args.limit:
             set_deadline(args.limit)
         extra = [f"--set={item}" for item in args.set]
