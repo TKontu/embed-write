@@ -1,5 +1,7 @@
 # Advice on the final wording of the labelling scheme (MV-127 Step 0)
 
+> **Changed after receipt (D-134, 2026-12-19; lane R313/A587, Amendment 1), in five places, each marked "D-134":** this note, the note on the seven marks in section D, and three rows of table J. The advice was written before D-134 and calls the seven marks "strong". That word came from the trained model's agreement with agreed labels (`0.76` to `0.93`), not from reader against reader. Everything else is as received.
+
 Advisory only. LLM-built (Claude Opus 5.5), no person's judgment. No model run, no GPU, nothing of `test_half` touched, no private text read. The freeze decides.
 
 **What I read beyond the records.** I counted the stored public labels of OOD-01 (`output/public-ood-eval/table_compat.jsonl`) and read about 190 short public sentences on which the two readers disagree. None is quoted. **So all 40 OOD-01 documents count as used for the wording and must not be test sentences.** Figures marked (own count) come from that table; they are exploratory and unaudited.
@@ -311,11 +313,13 @@ Then all 6,037 training rows are read again for this mark, MV-73's included, bec
 
 **What reverses "go".** On the cue sentences of section E: the two readers agree at 0.60 or more (lower end at least 0.50) with at least 30 agreed yes, **and** the list rule agrees with their shared answer at less than 0.80. Only then does a model add something that the list does not.
 
-### Note on the seven strong marks
+### Note on the seven marks
 
-They stay word for word. But `hedged` and `evaluative` name `boosted` and `scope_or_limitation` in their text, which are no longer labels. Leave the reader prompts as they are: each mark is asked alone, so it does no harm. On the operator's page, add one line: "boosted = older name for strong-certainty wording; not a label."
+**D-134:** five stay word for word. `cites_source` and `comparative_or_contrastive` are read with their present wording and one candidate beside it; the present wording is the default.
 
-Also, "strong" is relative. `cites_source` read 0.520 and `comparative_or_contrastive` 0.592 in MV-78. The ruling fixes them, so I change nothing, but the page should not call all seven equally firm.
+As received: they stay word for word. But `hedged` and `evaluative` name `boosted` and `scope_or_limitation` in their text, which are no longer labels. Leave the reader prompts as they are: each mark is asked alone, so it does no harm. On the operator's page, add one line: "boosted = older name for strong-certainty wording; not a label."
+
+Also, they are not equally firm. Between the two readers `cites_source` read 0.520 and `comparative_or_contrastive` 0.592 in MV-78, and the page should not call all seven equally firm. (D-134: the received text said that the ruling fixes them and changed nothing; the two now have a candidate.)
 
 ---
 
@@ -500,8 +504,8 @@ Short paths: **[71]** `docs/discovery/d114-atomic-scheme-results-r313.md`; **[71
 | Tighter `evaluative` | tested, rejected | [71]: -0.072, interval below 0 |
 | New `hedged` text | tested, rejected | [71]: -0.058, interval below 0 |
 | New `quantified` text | applied in MV-73's rows only | [71] +0.046, [73] 0.867; but the v3 text read 0.868 in [78]. Not needed |
-| New `cites_source` text | tested, no gain | [71]: -0.019 |
-| Rename `comparative`, `causal`, `signposting` | tested, no clear difference | [71]: -0.011, +0.016, +0.013. Not adopted; the ruling fixes the v3 text |
+| New `cites_source` text | tested, no gain; **D-134: another candidate is open** | [71]: -0.019 |
+| Rename `comparative`, `causal`, `signposting` | tested, no clear difference | [71]: -0.011, +0.016, +0.013. Not adopted. **D-134:** another candidate for `comparative_or_contrastive` is open; the other two keep the v3 text |
 
 ### D-117 ([117])
 
@@ -518,7 +522,7 @@ Short paths: **[71]** `docs/discovery/d114-atomic-scheme-results-r313.md`; **[71
 | 1(c) Pair 3: input-output against mechanism | cloud prompts only | [O2p], [O5]. **Open, adopt** (change 6) |
 | Nine synthetic edge cases | used as the cloud smoke test | [O2p]; 9 of 9 right in [O2]. **Open, adopt** as the rule check |
 | Keep the role names and roles 1 to 4 intact | applied so far | v3 text still in use. **Open:** names kept; single sentences added (changes 7 to 10) |
-| Keep the seven marks word for word | applied, except in MV-73's rows | [73]; section H names the check |
+| Keep the seven marks word for word | applied, except in MV-73's rows; **D-134: holds for five, two have a candidate** | [73]; section H names the check |
 | Half weight or soft labels for borderline sentences | not applied as far as I found | 459 of 639 flagged in [O5]. **Open:** not part of the wording; leave it for the training row |
 | 120 fresh public documents for the top-up | not applied | `docs/discovery/d119-ood05-public-topup-self-consistency-r313.md`: the OOD-01 pool was used instead |
 | No mark loss for the seven marks on public rows | applied in effect | [O5]: the set holds no mark label |

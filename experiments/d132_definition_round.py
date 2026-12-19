@@ -10,7 +10,8 @@ Caller: its own command line (unwired in product code by design; the frozen word
 
 Arms: P is the present v3 wording, M is v3 without its two contradicting clauses and with the three tie-breakers of
 D-117 section 1(c), C is section B of the wording advice with the corrections listed in ``CORRECTIONS``. ``decide``
-is the one rule that says which wording is frozen. LLM-built and provisional: no expert or operator judgment is in
+is the one rule that says which wording is frozen. Two marks are read beside in their present wording (P) and one new
+wording (N), and ``decide_mark`` says which stays (D-134). LLM-built and provisional: no expert or operator judgment is in
 it. The locked private ``test_half`` is refused by document id and never opened.
 """
 from __future__ import annotations
@@ -58,20 +59,32 @@ CSABSTRUCT_DEV_SHA256 = '37d8fc9a932516b290afacd4d294111141ce31c503260de8be145bd
 READERS = {'gemma': 'gemma-26b', 'qwen': 'qwen3.8-27b-hq'}
 CHUNK, MAX_TOKENS, TIMEOUT, ATTEMPTS = 10, 4096, 300.0, 3
 MAX_PROMPT_BYTES = 48_000  # MV-78 read prompts of up to 47,310 bytes without a cut answer
-SEED = dict(split=127001, public=127002, private=127003, cues=127004, order=127005, again=127006, bootstrap=127007)
+SEED = dict(split=127001, public=127002, private=127003, cues=127004, order=127005, again=127006, bootstrap=127007,
+            mark_order=127008)
 DRAWS = 2000
 PUBLIC_PER_DOC, PRIVATE_PER_DOC, CUE_HITS, CUE_OTHERS = 60, 110, 300, 300
 CLOSED_SLICES = tuple(f'{m}-r313' for m in ('mv61', 'mv63', 'mv64', 'mv67', 'mv71', 'mv73', 'mv78'))
-ROUND_1_STAGES = ('rulecheck', 'round1', 'csabstruct', 'cues')  # the rule check first
+ROUND_1_STAGES = ('rulecheck', 'markcheck', 'round1', 'marks', 'csabstruct', 'cues')  # the rule checks first
 ROUND_2_STAGES = ('rulecheck2', 'round2', 'csabstruct2')
 STAGE_FILE = dict(rulecheck='rulecheck.jsonl', round1='round-1.jsonl', csabstruct='csabstruct.jsonl', cues='cues.jsonl',
+                  markcheck='markcheck.jsonl', marks='round-1.jsonl',  # the marks are read on round 1's own sentences
                   rulecheck2='rulecheck.jsonl', round2='round-2.jsonl', csabstruct2='csabstruct.jsonl')
 BARS = dict(
     O1_overall_kappa_least=0.60, O2_low_of_difference_to_P_above=-0.02, O3_guards_tripped=0,
     O4_answered_least=0.95, O4_self_repeat_least=0.90, label_pass=dict(kappa=0.60, low=0.50), label_weak=dict(kappa=0.50),
     guard_role_share_of_P_least=0.5, guard_role_share_most=0.45, guard_other_mean_most=0.05, guard_spread_fall_most=0.10,
     guard_human_match_fall_most=0.03, rule_check_least=0.85, not_worse_than=-0.02, role_fall=0.05, pair_share=0.25,
-    certainty=dict(kappa=0.60, low=0.50, both_yes=30, list_agreement_below=0.80))
+    certainty=dict(kappa=0.60, low=0.50, both_yes=30, list_agreement_below=0.80),
+    mark=dict(kappa=0.60, low=0.50, low_of_difference_above=0.0, private_difference_above=0.0,
+              public_low_of_difference_above=-0.02, agreed_yes_of_P_least=0.75, check_least=0.85))
+# The private files of the first freeze (A587-1). The amendment adds files; these stay byte for byte.
+FIRST_FREEZE_SHA256 = {
+    'arms.json': '6b25cf4bb5379b1144a1e65a9394dbedc8bbb78c2afd1ff149ca12a9e5016749',
+    'rulecheck.jsonl': 'ab13a302eee397b91fe5e4888224dcc2038e8a5ba361823fcefce0f9f652bc2c',
+    'round-1.jsonl': 'fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84',
+    'round-2.jsonl': '4936697fe20ef3ba7535324cc88d1654e00f52a75997cd570c83a7944e6e9e27',
+    'csabstruct.jsonl': 'f98e5197fe7a6de2f5b9397d39ec9bd2a72f1e898db5d750be1215ccec79b579',
+    'cues.jsonl': 'fc3af6d63bf4872046e197c9b51b86339aa7481d2c918fea4644d77cb95b801c'}
 
 PROPOSE, LIMIT, COMPARE, DEFINE, METHOD, FINDING, EXPLAIN, BACKGROUND = ROLES = tuple(
     r['name'] for r in v3.build_v3_scheme()['roles'])
@@ -84,8 +97,97 @@ SEVEN_MARKS_SHA256 = 'fcfb819944f56d8a972e34e34d0b670be69629fd91a1b017d1327d5322
 
 
 def seven_marks() -> list[dict]:
-    """The seven strong marks, word for word as in v3."""
+    """The present wording of the seven marks, word for word as in v3. They are not equally firm (D-134)."""
     return [m for m in v3.build_v3_scheme()['marks'] if m['name'] in SEVEN_MARKS]
+
+
+# D-134: what N adds to the present wording of a mark. Nothing else differs.
+CITES, SIDES = 'cites_source', 'comparative_or_contrastive'
+MARK_ADDED = {
+    CITES: dict(
+        test='Answer yes only if this sentence itself names the source as the origin of what it states.',
+        no='Also do NOT mark yes for a name that is only the subject of the sentence, or for a fact whose source is not '
+           'named in this sentence.',
+        near_misses=[v3._nm('Harwell Pumps has run the station on the east bank since 2009.',
+                            'The company is only the subject; nothing is stated on its word -> no.'),
+                     v3._nm('Cast iron mains of this age have usually lost a third of their wall.',
+                            'A fact without its source -> no.')]),
+    SIDES: dict(
+        test='Both sides must stand in this sentence.',
+        no='Also do NOT mark yes if only one side stands in this sentence, or for "however", "but", or "although" alone.',
+        near_misses=[v3._nm('The new strainer, however, clogs less often.',
+                            'The other side is not in this sentence, and "however" alone is not enough -> no.'),
+                     v3._nm('The gasket is old but still seals well.',
+                            '"But" without two sides that are compared -> no.')]),
+}
+
+
+def mark_candidates() -> dict[str, dict[str, dict]]:
+    """The two marks of D-134: the present wording P and the one candidate N."""
+    out = {}
+    for name, add in MARK_ADDED.items():
+        p = next(m for m in seven_marks() if m['name'] == name)
+        n = copy.deepcopy(p)
+        for field in ('test', 'no'):
+            n[field] += ' ' + add[field]
+        n['near_misses'] += copy.deepcopy(add['near_misses'])
+        out[name] = {'P': p, 'N': n}
+    return out
+
+
+# Synthetic sentences for the two marks, half yes and half no; the no half shows the causes D-134 names.
+_NO_SOURCE, _ONLY_SUBJECT = 'a fact without its source', 'a name that is only the subject'
+_HOWEVER, _BUT = '"however" without two sides', '"but" or "although" without two sides'
+_ONE_SIDE = 'one side is not in the sentence'
+MARK_CHECK = tuple(dict(mark=m, yes=yes, text=text, rule=rule) for m, yes, rule, texts in (
+    (CITES, True, 'the source is named as the origin', (
+        'Harbour silt doubles in volume every forty years (Brandt, 2011).',
+        'According to the Danish Coastal Authority, the dike was raised twice in that decade.',
+        'Ferreira and Holm (2018) report that eels avoid lit culverts.',
+        'The mixing ratio was taken from the handbook of the Concrete Society.',
+        'Night frost was shown to crack the glaze in earlier kiln trials [7].',
+        'As the 2016 census of mills records, only nine wheels were still turning.',
+        'We computed the wave height with the formula of Tanaka (1994).',
+        'The limit of 3 mg per litre comes from standard EN 12566.')),
+    (CITES, False, _NO_SOURCE, (
+        'Harbour silt is known to double in volume every forty years.',
+        'Eels usually avoid culverts that are lit during the night.',
+        'It has long been established that night frost cracks this kind of glaze.',
+        'Only nine mill wheels were still turning by the end of the century.')),
+    (CITES, False, _ONLY_SUBJECT, (
+        'The Danish Coastal Authority employs forty divers and two surveyors.',
+        'Brandt moved to the harbour office in the spring of 2011.',
+        'The Concrete Society holds its yearly meeting in a former grain store.',
+        'Tanaka Shipyards delivered the second ferry three months late.')),
+    (SIDES, True, 'both sides stand in the sentence', (
+        'Oak piles lasted longer than pine piles in the brackish basin.',
+        'Whereas the upper terrace drains within hours, the lower terrace stays wet for days.',
+        'The north well stayed clear all summer, but the south well turned brown.',
+        'However, copper gutters corroded faster than zinc gutters near the coast.',
+        'Compared with the spring survey, the autumn survey found twice as many nests.',
+        'Unlike the older ferry, the new ferry can turn within its own length.',
+        'Although the brick kiln burns less wood, the clay kiln reaches a higher heat.',
+        'Rents in the old town exceed those in the harbour district.')),
+    (SIDES, False, _HOWEVER, (
+        'However, the second survey had to be put off until October.',
+        'The keeper, however, never wrote down the hour of the flood.',
+        'However, no nests were found along the whole northern shore.')),
+    (SIDES, False, _BUT, (
+        'The ferry was late but reached the island before dark.',
+        'Although it rained all week, the trench stayed open.',
+        'The clay cracked during firing, but the crew went on with the work.')),
+    (SIDES, False, _ONE_SIDE, (
+        'The autumn survey found far more nests along the shore.',
+        'Pine piles last for a much shorter time in this basin.')),
+) for text in texts)
+
+# Stored figures that are reported beside and decide nothing. Cohen's kappa between the two local readers, present wording.
+STORED = {
+    'evaluative': dict(
+        reader_against_reader={'MV-67': 0.626, 'MV-78': 0.648, 'OOD-01 (public)': 0.597},
+        note='Its wording stays: tightening it cost -0.072 in MV-71.'),
+    CITES: dict(reader_against_reader={'MV-67': 0.694, 'MV-73': 0.617, 'MV-78': 0.520, 'OOD-01 (public)': 0.887}),
+    SIDES: dict(reader_against_reader={'MV-67': 0.631, 'MV-73': 0.475, 'MV-78': 0.592, 'OOD-01 (public)': 0.598})}
 
 
 CERTAINTY_MARK = {  # section D: the one wording if the mark stays
@@ -704,6 +806,10 @@ def arms_bytes() -> bytes:
     return _json_bytes({'arms': build_arms(), 'seven_marks': seven_marks(), 'certainty_mark': CERTAINTY_MARK})
 
 
+def marks_bytes() -> bytes:
+    return _json_bytes({'mark_candidates': mark_candidates()})
+
+
 def put(path: Path, data: bytes) -> str:
     """Write once. The same bytes again change nothing; other bytes are refused."""
     path = Path(path)
@@ -1004,6 +1110,12 @@ def rule_rows() -> list[dict]:
             for k, x in enumerate(RULE_CHECK)]
 
 
+def mark_rows() -> list[dict]:
+    return [{'doc': f'mark-{k:02d}', 'section': 'sentence', 'area': 'synthetic', 'use': 'main', 'heading': None,
+             'paragraphs': [{'text': x['text'], 'frame': [x['text']]}], 'stretch': [0, 1], 'source': 'synthetic',
+             'mark': x['mark']} for k, x in enumerate(MARK_CHECK)]
+
+
 def human_rows(abstracts: list[dict]) -> list[dict]:
     """CSAbstruct: each abstract is its own document (the file's ``abstract_id`` is the same for all)."""
     return [{'doc': f'csab-{k:03d}', 'section': 'abstract', 'area': 'csabstruct', 'use': 'main', 'heading': 'Abstract',
@@ -1032,7 +1144,10 @@ def wording_hashes() -> dict[str, str]:
     out = {f'arm {a}': _sha(role_prompt(a, view, (0, 2), arms).encode()) for a in arms}
     out |= {f"mark {m['name']}": _sha(v3.build_mark_prompt(view, (0, 2), m).encode())
             for m in [*seven_marks(), CERTAINTY_MARK]}
-    return out | {'rule check': _sha(_json_bytes(RULE_CHECK)), 'pair table': _sha(_json_bytes(PAIR_TABLE)),
+    out |= {f'mark {name} N': _sha(v3.build_mark_prompt(view, (0, 2), its['N']).encode())
+            for name, its in mark_candidates().items()}
+    return out | {'mark check': _sha(_json_bytes(MARK_CHECK)), 'rule check': _sha(_json_bytes(RULE_CHECK)),
+                  'pair table': _sha(_json_bytes(PAIR_TABLE)),
                   'corrections': _sha(_json_bytes(CORRECTIONS)), 'word list': _sha((_CERTAIN.pattern + _DENIED.pattern).encode())}
 
 
@@ -1106,7 +1221,11 @@ def freeze(out: Path = DEFAULT_OUT, public: Path = DEFAULT_PUBLIC, record: Path 
         raise SystemExit('refused: CSAbstruct dev differs from its recorded sha256')
     human = human_rows([json.loads(x) for x in raw.decode('utf-8').splitlines() if x.strip()])
     files = {'arms.json': arms_bytes(), 'rulecheck.jsonl': row_bytes(rule_rows()), 'round-1.jsonl': row_bytes(rows[1]),
-             'round-2.jsonl': row_bytes(rows[2]), 'csabstruct.jsonl': row_bytes(human), 'cues.jsonl': row_bytes(cues)}
+             'round-2.jsonl': row_bytes(rows[2]), 'csabstruct.jsonl': row_bytes(human), 'cues.jsonl': row_bytes(cues),
+             'marks.json': marks_bytes(), 'markcheck.jsonl': row_bytes(mark_rows())}
+    moved = sorted(n for n, want in FIRST_FREEZE_SHA256.items() if _sha(files[n]) != want)
+    if moved:
+        raise SystemExit(f'refused: {moved} differ from the first freeze; the amendment draws nothing again')
     sha = {name: put(out / name, data) for name, data in files.items()}
     for name in files:
         if name.endswith('.jsonl'):
@@ -1118,13 +1237,17 @@ def freeze(out: Path = DEFAULT_OUT, public: Path = DEFAULT_PUBLIC, record: Path 
     minutes = {r: {k: round(sum(jobs[s][kind] * sec[r][kind] for s in stages for kind in ('role', 'mark')) / 60)
                    for k, stages in (('round_1', ROUND_1_STAGES), ('round_2', ROUND_2_STAGES))} for r in READERS}
     obj = {
-        'status': 'frozen', 'row': 'MV-127', 'decision': 'D-132', 'gate': 'd132_definition_round', 'provisional': True,
-        'not_a_gate_pass': True, 'basis': 'LLM-built wording, sentences and rules; no expert or operator judgment.',
+        'status': 'frozen', 'row': 'MV-127', 'decision': 'D-132', 'amendment': 'D-134',
+        'gate': 'd132_definition_round', 'provisional': True, 'not_a_gate_pass': True,
+        'basis': 'LLM-built wording, sentences and rules; no expert or operator judgment.',
         'requests_sent': 0, 'gpu_used': False, 'cloud_spend_usd': 0.0, 'step2_run': False,
         'step2_precondition': 'An independent D-034 audit of this freeze is recorded as passed and the pull request is '
                               'merged. Round 2 needs its own amendment record with its own D-034 audit.',
         'arms': {'P': 'v3, byte for byte', 'M': 'v3 without the contradicting clauses, with the 1(c) tie-breakers',
                  'C': 'section B of the advice, corrected'},
+        'mark_candidates': {name: 'P: v3, byte for byte. N: P with one added rule in the question and in the no text, and '
+                                  'two near misses' for name in MARK_ADDED},
+        'stored_mark_figures': STORED,
         'readers': READERS, 'decoding': dict(temperature=0, max_tokens=MAX_TOKENS, attempts=ATTEMPTS, chunk=CHUNK),
         'seeds': SEED, 'bootstrap_draws': DRAWS, 'bars': BARS,
         'public_text': dict(documents=manifest['n_documents'], licences=manifest['license_counts'],
@@ -1132,8 +1255,8 @@ def freeze(out: Path = DEFAULT_OUT, public: Path = DEFAULT_PUBLIC, record: Path 
         'private_pool': pool_report, 'private_stretches_left_out_repeated_or_too_long': repeated, 'isolation': isolation,
         'earlier_text': seen_counts, 'sentence_overlap': overlap,
         'population': {'round_1': _count(rows[1]), 'round_2': _count(rows[2]), 'csabstruct': _count(human)['csabstruct'],
-                       'rule_check': len(RULE_CHECK), 'cues': dict(hits=sum(c['hit'] for c in cues),
-                                                                   others=sum(not c['hit'] for c in cues))},
+                       'rule_check': len(RULE_CHECK), 'mark_check': dict(Counter(x['mark'] for x in MARK_CHECK)),
+                       'cues': dict(hits=sum(c['hit'] for c in cues), others=sum(not c['hit'] for c in cues))},
         'jobs_a_reader': {s: dict(c) for s, c in jobs.items()}, 'mv78_seconds_a_job': sec, 'estimated_minutes': minutes,
         'step2_commands': step2_commands(minutes), 'sha256': sha,
         'public_sha256': {n: _sha((public / n).read_bytes()) for n in ('manifest.json', 'sections.jsonl')},
@@ -1157,8 +1280,9 @@ def check_hashes(out: Path, record: Path, public: Path = DEFAULT_PUBLIC) -> dict
         changed = sorted(k for k in {*held[what], *now} if held[what].get(k) != now.get(k))
         if changed:
             raise SystemExit(f'refused: {changed} differ from the record')
-    if held['sha256'].get('arms.json') != _sha(arms_bytes()):
-        raise SystemExit('refused: arms.json differs from the wording in the code')
+    for name, now in (('arms.json', arms_bytes()), ('marks.json', marks_bytes())):
+        if held['sha256'].get(name) != _sha(now):
+            raise SystemExit(f'refused: {name} differs from the wording in the code')
     return dict(ok=True, files=len(held['sha256']), record_sha256=_sha(Path(record).read_bytes()))
 
 
@@ -1173,7 +1297,26 @@ def verify_freeze(out: Path = DEFAULT_OUT, record: Path = DEFAULT_RECORD, public
 
 # --- Step 2: the readers ------------------------------------------------------------------------------------------
 
-MARK_TASKS = ('signposting', 'certainty')
+CANDIDATE_TASKS = tuple(f'{name}:{w}' for name in MARK_ADDED for w in 'PN')
+MARK_TASKS = ('signposting', 'certainty', *CANDIDATE_TASKS)
+
+
+def mark_texts() -> dict[str, dict]:
+    """The wording behind every mark task."""
+    return {'signposting': next(m for m in seven_marks() if m['name'] == 'signposting_or_metadiscourse'),
+            'certainty': CERTAINTY_MARK,
+            **{f'{name}:{w}': m for name, its in mark_candidates().items() for w, m in its.items()}}
+
+
+def _candidate_tasks(stage: str, rows: list[dict], units: list) -> list[list[str]]:
+    """P and N of each mark for every chunk, in an order drawn by seed, half of the chunks each way for each mark. A
+    check sentence is asked for its own mark only."""
+    rng, out = np.random.default_rng(SEED['mark_order']), [[] for _ in units]
+    for name in MARK_ADDED:
+        its = [u for u, (k, _) in enumerate(units) if stage == 'marks' or rows[k]['mark'] == name]
+        for u, turn in zip(its, rng.permutation(np.arange(len(its)) % 2)):
+            out[u] += [f'{name}:{w}' for w in ('NP' if turn else 'PN')]
+    return out
 
 
 def build_jobs(stage: str, rows: list[dict], best: str = 'C') -> list[dict]:
@@ -1183,13 +1326,15 @@ def build_jobs(stage: str, rows: list[dict], best: str = 'C') -> list[dict]:
     units = [(k, (a + i, a + j)) for k, (a, b) in enumerate(r['stretch'] for r in rows) for i, j in mz.chunks(b - a, CHUNK)]
     orders = list(itertools.permutations(arms))
     which = np.random.default_rng(SEED['order']).permutation(np.arange(len(units)) % len(orders))
+    asked = (_candidate_tasks(stage, rows, units) if stage in ('marks', 'markcheck') else [orders[k] for k in which])
     main = stage in ('round1', 'round2')
     extra = ['signposting'] if main else ['certainty'] if stage == 'cues' else []
-    again = sorted(np.random.default_rng(SEED['again']).permutation(len(units))[:-(-len(units) // 10)]) if main else []
+    again = (sorted(np.random.default_rng(SEED['again']).permutation(len(units))[:-(-len(units) // 10)])
+             if main or stage == 'marks' else [])
     out = []
     for pas, places in (('first', range(len(units))), ('again', again)):
         for u in places:
-            for task in [*orders[which[u]], *(extra if pas == 'first' else [])]:
+            for task in [*asked[u], *(extra if pas == 'first' else [])]:
                 out.append(dict(job_key=f'{pas}:{int(u)}:{task}', stage=pas, unit=int(u), task=task, row=units[u][0],
                                 chunk=list(units[u][1])))
     return out
@@ -1211,8 +1356,7 @@ def read_stage(out: Path, stage: str, reader: str, model: str, arms: dict, *, cl
         raise SystemExit('refused: an active gq lease is needed')
     rows = load_rows(Path(out) / STAGE_FILE[stage])
     jobs = build_jobs(stage, rows, best)
-    marks = {'signposting': next(m for m in seven_marks() if m['name'] == 'signposting_or_metadiscourse'),
-             'certainty': CERTAINTY_MARK}
+    marks = mark_texts()
     client = client or d114.LocalClient()
     length = client.probe_model(model).get('max_model_len')
     journal = Path(out) / 'run' / f'{stage}-{reader}.jsonl'
@@ -1503,6 +1647,31 @@ def label_outcome(role: str, state: str) -> dict:
     return dict(kept=into is None, shown_as_weak=state != 'pass' and into is None, merged_into=into)
 
 
+def decide_mark(facts: dict) -> dict:
+    """D-134 item 3, pure: N replaces P for one mark only if every condition holds. A figure that is missing or undefined
+    fails its condition, so every input ends in N or in the default P."""
+    bar = BARS['mark']
+
+    def least(name, value):
+        x = facts.get(name)
+        return x is not None and math.isfinite(x) and x >= value
+    yes_p = facts.get('agreed_yes_p')
+    held = {
+        'the run is valid': facts.get('valid') is True,
+        'kappa under N, pooled': least('kappa_n', bar['kappa']),
+        'its lower end, pooled': least('low_n', bar['low']),
+        'lower end of N minus P, pooled': _above(facts.get('low_difference'), bar['low_of_difference_above']),
+        'N minus P on the private sentences': _above(facts.get('private_difference'), bar['private_difference_above']),
+        'lower end of N minus P on the public sentences': _above(facts.get('public_low_difference'),
+                                                                 bar['public_low_of_difference_above']),
+        'agreed yes under N against P': yes_p is not None and math.isfinite(yes_p) and least(
+            'agreed_yes_n', bar['agreed_yes_of_P_least'] * yes_p),
+        'rule check of gemma': least('check_gemma', bar['check_least']),
+        'rule check of qwen': least('check_qwen', bar['check_least'])}
+    failed = [name for name, ok in held.items() if not ok]
+    return dict(frozen='P' if failed else 'N', failed=failed)
+
+
 def certainty_outcome(kappa, low, both_yes, list_agreement) -> str:
     """The mark stays only if all three conditions of section D hold; else the word list replaces it."""
     bar = BARS['certainty']
@@ -1603,7 +1772,8 @@ def score_round(out: Path, number: int, *, draws: int = DRAWS, best: str = 'C') 
         orient_label=orient, rule_check=rules, csabstruct=humans, guards=guards, passed_overall=passed)
     if number == 1:
         one = dict(valid=valid, C=facts('C'), M=facts('M'), c_minus_m_low=low('C', 'M'))
-        result |= dict(decision_input=one, decision=decide(one), certainty=_certainty(out, draws, seed))
+        result |= dict(decision_input=one, decision=decide(one), certainty=_certainty(out, draws, seed),
+                       marks=score_marks(out, draws=draws, seed=seed))
     else:
         first = _load(out / 'results-round-1.json')
         label = first['decision']['named_label']
@@ -1620,6 +1790,63 @@ def score_round(out: Path, number: int, *, draws: int = DRAWS, best: str = 'C') 
             merged = Sample(docs, sample.source, {a: tuple(merge_roles(x, mapping) for x in p) for a, p in sample.roles.items()})
             result['after_merge'] = measure(merged, draws=draws, seed=seed)['arms'][frozen]
     return result
+
+
+def mark_check(name: str, answers) -> dict:
+    """Share right for one reader and wording on the mark's synthetic sentences; no answer is wrong."""
+    right = [int(x['yes']) for x in MARK_CHECK if x['mark'] == name]
+    good = sum(int(a) == r for a, r in zip(answers, right, strict=True))
+    return dict(right=good, of=len(right), share=good / len(right), holds=good / len(right) >= BARS['mark']['check_least'])
+
+
+def score_marks(out: Path, *, draws: int = DRAWS, seed: int = SEED['bootstrap']) -> dict:
+    """D-134: P against N for each of the two marks, over the sentences both readers answered in both wordings. Counts for
+    pooled, private and public sentences apart. The check under P is reported; the one under N is part of the rule."""
+    rows, checks = load_rows(Path(out) / STAGE_FILE['marks']), load_rows(Path(out) / STAGE_FILE['markcheck'])
+    jobs = {j['unit']: j for j in build_jobs('marks', rows)}
+    units = sorted(jobs)
+    read = {who: load_answers(out, ('marks',), who, rows) for who in READERS}
+    checked = {who: load_answers(out, ('markcheck',), who, checks)[0] for who in READERS}
+    where = [rows[jobs[u]['row']] for u in units for _ in range(*jobs[u]['chunk'])]
+    found = {}
+    for name in MARK_ADDED:
+        tasks = {w: f'{name}:{w}' for w in 'PN'}
+        sample = Sample([r['doc'] for r in where], [r['source'] for r in where], {
+            w: tuple(np.array([x for u in units for x in read[who][0][u][t]], dtype=int) for who in READERS)
+            for w, t in tasks.items()})
+        weights, scopes = sample.weights(draws, seed), {}
+        for scope, keep in (('pooled', None), ('private', sample.source == 'private'), ('public', sample.source != 'private')):
+            per_doc = {w: sample.confusion(w, keep) for w in tasks}
+            point = {w: kappas(c.sum(0))[0] for w, c in per_doc.items()}
+            boot = {w: kappas((weights @ c.reshape(len(c), 81)).reshape(-1, 9, 9))[0] for w, c in per_doc.items()}
+            scopes[scope] = dict(
+                wordings={w: dict(kappa=_num(point[w]), ci95=_ci(boot[w]), sentences=int(c.sum()), both=int(c[:, 1, 1].sum()),
+                                  only_gemma=int(c[:, 1, 0].sum()), only_qwen=int(c[:, 0, 1].sum()))
+                          for w, c in per_doc.items()},
+                difference=dict(point=_num(point['N'] - point['P']), ci95=_ci(boot['N'] - boot['P'])))
+        check = {w: {who: mark_check(name, [checked[who][k][t][0] for k, r in enumerate(checks) if r['mark'] == name])
+                     for who in READERS} for w, t in tasks.items()}
+        repeat = {}
+        for who in READERS:
+            pairs = [(x, y) for u, its in read[who][1].items() for t in tasks.values()
+                     for x, y in zip(read[who][0][u][t], its[t]) if x >= 0 and y >= 0]
+            repeat[who] = _num(sum(x == y for x, y in pairs) / len(pairs)) if pairs else None
+        valid = (sample.coverage >= BARS['O4_answered_least']
+                 and all(x is not None and x >= BARS['O4_self_repeat_least'] for x in repeat.values()))
+        pooled_n, yes = scopes['pooled']['wordings']['N'], {w: x['both'] for w, x in scopes['pooled']['wordings'].items()}
+        facts = dict(valid=valid, kappa_n=pooled_n['kappa'], low_n=(pooled_n['ci95'] or [None])[0],
+                     low_difference=(scopes['pooled']['difference']['ci95'] or [None])[0],
+                     private_difference=scopes['private']['difference']['point'],
+                     public_low_difference=(scopes['public']['difference']['ci95'] or [None])[0],
+                     agreed_yes_p=yes['P'], agreed_yes_n=yes['N'],
+                     **{f'check_{who}': check['N'][who]['share'] for who in READERS})
+        decision = decide_mark(facts)
+        kept = scopes['pooled']['wordings'][decision['frozen']]
+        found[name] = dict(
+            decision=decision, decision_input=facts, scopes=scopes, check=check, coverage=_num(sample.coverage),
+            self_repeat=repeat, reader_against_reader=dict(
+                kappa=kept['kappa'], ci95=kept['ci95'], state=label_state(kept['kappa'], (kept['ci95'] or [None])[0])))
+    return dict(candidates=found, stored=STORED)
 
 
 def _certainty(out: Path, draws: int, seed: int) -> dict:
@@ -1759,7 +1986,8 @@ def main(argv=None) -> int:
                 res = score_round(a.out, a.round, best=best)
                 sha = put(a.out / f'results-round-{a.round}.json', _json_bytes(res))
                 got = dict(sha256=sha, valid=res['valid'], passed=res['passed_overall'], guards=res['guards'],
-                           decision=res['decision'])
+                           decision=res['decision'],
+                           marks={k: x['decision'] for k, x in res.get('marks', {}).get('candidates', {}).items()})
     print(json.dumps(got, indent=2, ensure_ascii=False))
     return 0
 
