@@ -77,7 +77,7 @@ In words: C misses the overall bar, so round 2 repairs C. No label fails and non
 
 The amendment may change finding's definition, question, examples and near misses, and the rule between limitation and finding. It may not change finding's rules against background and against explanation, nor any other role.
 
-C2 is judged on the same nine cases. If the new text does not move one of these two answers, or loses one of the other seven, C2 misses the same bar, and the rule then ends in M. This is a reading of the frozen rule, not a proposal to change it.
+C2 is judged on the same nine cases, and each reader needs `8`. Gemma has `7` under C and must gain at least one; Qwen has `8` and may not fall below it. Otherwise C2 misses the same bar, and the rule then ends in M. This is a reading of the frozen rule, not a proposal to change it.
 
 ## Bars and guards
 
@@ -468,7 +468,7 @@ Requests. "More than one request" counts retries and the parts of a split. Minut
 
 - The two readers agree more under C than under P, and the interval excludes 0. They also agree more under C than under M, by `+0.026` (`+0.002` to `+0.048`).
 - C's largest gains are in `provide_background_or_context` (`+0.093`) and `describe_method_or_procedure` (`+0.067`) against P. No role fell by more than 0.05.
-- The gain was not bought by a loss against CSAbstruct: each reader matches the crowd labels slightly more often under M and C than under P. This does not hold for background: the abstract sentences that both readers call background match the crowd label less often under C (`348` of `513`, 67.8 %) than under P (`342` of `473`, 72.3 %) or M (`353` of `485`, 72.8 %).
+- The gain was not bought by a loss against CSAbstruct: each reader matches the crowd labels slightly more often under M and C than under P. This does not hold for background: the abstract sentences that both readers call background match the crowd label less often under C (`348` of `513`, 67.8 %) than under P (`342` of `473`, 72.3 %) or M (`353` of `485`, 72.8 %). Counted by the D-023 audit, after the fact and read by no rule.
 - The largest disagreement is the same in every wording: Gemma says background where Qwen says finding. Under C the second largest is no longer background against method but Gemma's explanation against Qwen's finding (`24.8` in 1,000). C narrows background against method (from `33.9` to `20.6` sentences in 1,000) and not for finding (`34.3` and `34.7`).
 
 **Not supported:**
@@ -488,7 +488,7 @@ Requests. "More than one request" counts retries and the parts of a split. Minut
   - In the `60`, Gemma already said background. Qwen had said method `26` times, finding `13`, compare `6`, other `5`, propose `4`, define `4` and limitation `2`.
   - **Worst case:** with the `83` counted as still disagreeing, C's gain over P is `+0.0002` (`-0.024` to `+0.025`) and not `+0.037`. It is a worst case because it takes away gains and keeps losses; with the `24` put back too it is `+0.011` (`-0.013` to `+0.034`).
   - **Against a pure fallback:** on the `1,895` sentences where nobody says background under P or C, kappa still rises from `0.707` to `0.731`, and more sentences became agreed method (`108`) than agreed background.
-  - **For a fallback:** on CSAbstruct the newly agreed background matches the crowd label about as often as chance would give there (43 % against 41 %).
+  - **For a fallback:** on CSAbstruct `99` sentences became agreed background in the same way. The crowd calls `27` of them background, `27` method, `9` result, `35` objective and `1` other. Of the `63` with a scored label 43 % are background, against 41 % of all scored sentences the readers disagreed on under P. C's text puts a document's aims under background, so the `35` may follow its rule.
 - **Anything firm about private text.** `229` sentences in `3` documents were read and `227` count for the roles. The interval of C minus P there runs from `-1.000` to `+0.024`.
 - **That literary text works as well.** On Gutenberg `state_limitation_or_caveat` and `provide_background_or_context` fail under every wording.
 - **That N is worse than P for the two marks.** Its gain was not shown; that is all.
