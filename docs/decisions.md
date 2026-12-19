@@ -2191,3 +2191,18 @@ expert judged anything; none is gate evidence.
 - **A warning no guard sees:** `83` of the `852` sentences on which the readers disagreed under P became agreed background under C (`34` under M). In `60` of them Gemma already said background and Qwen followed; Qwen had said method `26` times and finding `13` times. Counted as still disagreeing, a worst case after the fact, C's gain over P falls from `+0.037` to `+0.000` (`-0.024` to `+0.025`). Against a pure fallback: on the sentences where nobody says background, kappa also rises, from `0.707` to `0.731`. The record and the operator's page (MV-124) say this in plain words, and the same count is given for C2.
 - **Order:** the amendment (lane A597), its own D-034 audit, at most one repair (D-141 item 3), the merge, then the readers. The outside judges' answers stay sealed until the wording is final (D-146 item 5).
 - **Overturn:** the loop-manager (D-031); the operator for D-132.
+
+## D-149 — Two outside judges failed their trial on technical grounds: one repair and a second trial for these two (2026-12-19, planner, supervised round 2 after round 261, on the loop-manager's finding; delegated, D-031; under D-146, whose operator's words are "just execute the judge tests")
+
+- **What happened (admission of MV-132, 16:58Z):** MiniMax-M3 is admitted (rule check `79` of `84`, nine cases `9` of `9`, repeat `0.883`, bar `0.88`). DeepSeek and Kimi failed the trial of `16` calls and were asked nothing more, so **no label quality is known for either**.
+  - **Kimi, `0` of `16`:** all replies finished normally with about `10` tokens. The frozen check takes any nonzero count of reasoning tokens as thinking. Three synthetic sentences that the loop-manager sent by hand, outside the ledger, gave the plain label, an empty reasoning text and a count of `1`.
+  - **DeepSeek, `14` of `16`:** two replies were cut at `128` tokens; `15` were needed. What stood in the two replies is not known.
+- **Decided:**
+  1. **They are repaired, not dropped.** Thinking now means: a non-empty reasoning text, a thinking tag in the reply, or more than `4` reasoning tokens. An empty block is counted with a token or so; four tokens hold no reasoning. The reply limit for the two is `1024`. **The parser stays:** a reply that explains itself and gives no plain label still fails.
+  2. **A fresh trial and admission for these two only,** with the same sentences, prompts and bars. The old rows are kept and reported beside. One repair: what fails now is out for this row.
+  3. **MiniMax is untouched.** It stays at `128` (`0` of its `628` replies were cut) and starts use one at once. The record says which judge had which limit.
+  4. **The old freeze is not opened again.** It refuses a new freeze once requests exist, and rightly. The change is a small module of its own with its own record, lock, ledger and folder (lane A600), so MiniMax's reading does not hold up the two others.
+  5. **A short independent audit of the difference** before any request.
+- **Said openly in every record:** the change was made after the trial had failed. The guard, the sealing (D-146 items 5 and 6), the money stop of `150` USD for the row and "decides nothing" are unchanged.
+- **For MV-133:** the same two points go into its freeze by Planner Amendment 1 to lane A596, before its audit.
+- **Overturn:** the loop-manager (D-031).
