@@ -871,6 +871,7 @@ class PublicAmendment3Tests(Rougher):
 class ShortWorld(Rougher):
     """The rough pool with more arXiv documents, so that a set of several documents can be taken."""
     DOCS = (*PublicWorld.DOCS, ('ax3', 'arxiv'), ('ax4', 'arxiv'))
+    GAPS = {**Rough.GAPS, 'ax3': 'here , in', 'ax4': 'here ( in'}
     STEPS = ((180, 260), (0, 180), (0, 100))
 
     def short(self, name='run', **changes):

@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -418,8 +419,9 @@ class ShortPageTest(unittest.TestCase):
         self.assertEqual(self.at(self.by['q004']), 'Mark: delta — no example in this text.')
 
     def test_the_first_screen_says_what_is_asked_and_the_time(self):
+        minutes = math.ceil(rs.estimate(self.data)['seconds'] / 60)  # rounded up, never down
         self.assertEqual(list(self.view['meta'].items()),
-                         [('Labels', 'made by a machine'), ('Time', 'about 2 minutes')])
+                         [('Labels', 'made by a machine'), ('Time', f'about {minutes} minutes')])
         self.assertIn('5 labels', self.view['subtitle'])
         self.assertIn('rough as converted', self.view['subtitle'])
         self.refuses('meta', lambda d: d.update(meta={'Note': 'beta or bravo is weak'}))
