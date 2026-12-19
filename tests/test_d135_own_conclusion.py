@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -204,6 +205,32 @@ class Reading(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'lease'):
                 self.read(FakeClient())
 
+    def test_a_reader_stays_on_its_card_after_a_stop(self):
+        def files():
+            return {p.name: p.read_bytes() for p in (self.out / 'run').iterdir()}
+        self.read(FakeClient(), model='c2.gemma-26b')
+        main, check = (self.out / 'run' / f'{stage}-gemma.jsonl' for stage in ('main', 'check'))
+        for cut in (lambda: main.write_bytes(main.read_bytes()[:-30]), main.unlink,
+                    lambda: check.write_bytes(check.read_bytes().split(b'\n')[0] + b'\n')):  # only the header is left
+            cut()
+            held, client = files(), FakeClient()
+            with self.assertRaisesRegex(SystemExit, 'c2.gemma-26b'):
+                self.read(client, model='c0.gemma-26b')
+            self.assertEqual((client.calls, files()), ([], held))
+        self.read(FakeClient(), 'qwen', 'c0.qwen3.8-27b-hq')  # the other reader has its own card
+        client = FakeClient()
+        self.read(client, model='c2.gemma-26b')
+        self.assertEqual(len(client.calls), len(exp.CHECK) + (12 + 2) * 3)
+
+    def test_one_answer_from_another_card_is_enough_to_refuse(self):
+        self.read(FakeClient())
+        journal = self.out / 'run' / 'main-gemma.jsonl'
+        lines = [json.loads(x) for x in journal.read_text().splitlines()]
+        lines[5]['model'] = 'c2.gemma-26b'
+        journal.write_text(''.join(json.dumps(x) + '\n' for x in lines))
+        with self.assertRaisesRegex(SystemExit, 'c2.gemma-26b'):
+            self.read(FakeClient())
+
     def test_the_journal_holds_no_text(self):
         self.read(FakeClient())
         for p in (self.out / 'run').iterdir():
@@ -248,6 +275,7 @@ class Round1Ended(unittest.TestCase):
 def _facts(**change):
     """Every condition exactly at its bar, or just inside it where the bar is open."""
     return {'answered': 0.95, **{f'repeat_{w}_{m}': 0.90 for w in ('gemma', 'qwen') for m in (OWN, EVALUATIVE, CAUSAL)},
+            **{f'repeat_answered_{w}_{m}': 0.95 for w in ('gemma', 'qwen') for m in (OWN, EVALUATIVE, CAUSAL)},
             'kappa': 0.60, 'low': 0.50, 'agreed_yes': 0.03, 'check_gemma': 0.85, 'check_qwen': 0.85,
             **{f'share_{m}': 0.7999 for m in (EVALUATIVE, CAUSAL)}, **{f'kappa_{m}': 0.5999 for m in (EVALUATIVE, CAUSAL)}
             } | change
@@ -265,7 +293,8 @@ class Decide(unittest.TestCase):
     def test_each_condition_alone_ends_without_it(self):
         worse = {'answered': 0.9499, 'kappa': 0.5999, 'low': 0.4999, 'agreed_yes': 0.0299, 'check_gemma': 0.8499,
                  'check_qwen': 0.8499, **{f'share_{m}': 0.80 for m in (EVALUATIVE, CAUSAL)},
-                 **{f'kappa_{m}': 0.60 for m in (EVALUATIVE, CAUSAL)}} | {k: 0.8999 for k in VALIDITY if k != 'answered'}
+                 **{f'kappa_{m}': 0.60 for m in (EVALUATIVE, CAUSAL)}} | {
+                     k: 0.9499 if k.startswith('repeat_answered') else 0.8999 for k in VALIDITY if k != 'answered'}
         self.assertEqual(set(worse), set(_facts()))
         for key, value in worse.items():
             got = exp.decide(_facts(**{key: value}))
@@ -335,6 +364,11 @@ class Score(unittest.TestCase):
         if roles and valid:
             (mv127 / 'results-round-1.json').write_text('{}')
         return out, mv127
+
+    def twice(self):
+        """The sentences that are read twice."""
+        return sorted({20 * j['row'] + i for j in exp.build_jobs('main', self.rows) if j['stage'] == 'again'
+                       for i in range(*j['chunk'])})
 
     def score(self, *args, **kw):
         out, mv127 = self.journals(*args, **kw)
@@ -406,7 +440,9 @@ class Score(unittest.TestCase):
             self.assertEqual(got['check'][reader]['wrong_by_kind'], {'plain conclusion': 4})
 
     def test_an_invalid_reading_shows_no_figure_of_agreement(self):
-        few = self.score(lambda who, mark, i: 'unsure' if mark == CAUSAL and i % 15 == 2 else self.good(who, mark, i))
+        twice = self.twice()
+        few = self.score(lambda who, mark, i: 'unsure' if mark == CAUSAL and i % 15 == 2 and i not in twice else
+                         self.good(who, mark, i))
         self.assertLess(few['answered'], 0.95)
         wobble = self.score(self.good, again=lambda who, mark, i: word(i % 2) if (who, mark) == ('qwen', OWN) else
                             self.good(who, mark, i))
@@ -416,6 +452,68 @@ class Score(unittest.TestCase):
             self.assertIs(got['valid'], False)
             self.assertEqual((got['decision']['outcome'], got['decision']['measured']), (WITHOUT, False))
             self.assertEqual(len(got['decision']['failed']), 1)
+
+    def test_a_repeat_share_counts_only_if_95_percent_were_answered_twice(self):
+        self.rows = _rows(13, 20) + _rows(4, 20, 'gutenberg') + _rows(3, 20, 'private')
+        twice = self.twice()
+        self.assertEqual(len(twice), 40)
+        for reader, name in itertools.product(d132.READERS, (OWN, EVALUATIVE, CAUSAL)):
+            for missing, holds in ((3, False), (2, True), (1, True)):  # just below, at and above 95 % of 40
+                got = self.score(self.good, again=lambda who, mark, i: 'unsure' if (who, mark) == (reader, name) and
+                                 i in twice[:missing] else self.good(who, mark, i))
+                self.assertEqual(got['repeated'][reader][name],
+                                 dict(sentences=40 - missing, of=40, answered=(40 - missing) / 40, share=1.0))
+                self.assertEqual(got['decision'], dict(outcome=SHOWN, measured=True, failed=[]) if holds else dict(
+                    outcome=WITHOUT, measured=False, failed=[f'repeat_answered_{reader}_{name}']))
+                self.assertIs('scopes' in got, holds)
+
+    def test_two_answers_that_repeat_are_not_a_steady_reader(self):
+        twice = self.twice()
+        got = self.score(self.good, again=lambda who, mark, i: self.good(who, mark, i) if i in twice[:2] else 'unsure')
+        self.assertEqual(got['repeated']['gemma'][OWN], dict(sentences=2, of=30, answered=2 / 30, share=1.0))
+        self.assertEqual((got['valid'], got['decision']['outcome'], len(got['decision']['failed'])), (False, WITHOUT, 6))
+
+    def test_a_sentence_without_an_answer_is_not_counted_as_repeated(self):
+        silent, other = self.twice()[:2]
+
+        def first(who, mark, i):
+            return 'unsure' if (who, mark, i) == ('qwen', OWN, silent) else self.good(who, mark, i)
+
+        def again(who, mark, i):
+            was = first(who, mark, i)
+            return {'yes': 'no', 'no': 'yes'}[was] if (who, mark, i) == ('qwen', OWN, other) else was
+        got = self.score(first, again=again)['repeated']['qwen'][OWN]
+        self.assertEqual(got, dict(sentences=29, of=30, answered=29 / 30, share=28 / 29))
+
+    def test_agreed_answers_count_only_on_fully_answered_sentences(self):
+        yes = [i for i in range(300) if i % 8 == 0 and i not in self.twice()]  # yes to the candidate and to evaluative
+        gone = yes[:6]
+
+        def some(who, mark, i):
+            return 'unsure' if (who, mark) == ('qwen', CAUSAL) and i in gone else self.good(who, mark, i)
+        got = self.score(some, roles=lambda who, i: 1)
+        pooled, both = got['scopes']['pooled'], sum(i % 8 == 0 for i in range(300))
+        self.assertEqual((pooled['sentences'], pooled['agreed_yes'], pooled['marks'][OWN]['both_yes']), (294, 69, 69))
+        self.assertEqual(got['facts']['agreed_yes'], 69 / 294)
+        its = pooled['against'][EVALUATIVE]
+        self.assertEqual((its['agreed_yes'], its['also'], its['sentences'], its['both_yes']), (69, both - 6, 294, both - 6))
+        self.assertEqual(got['facts'][f'share_{EVALUATIVE}'], (both - 6) / 69)
+        self.assertEqual(got['roles_beside']['P']['agreed_yes'], 69)
+
+    def test_the_score_command_checks_the_freeze_first_and_reports_the_counts(self):
+        out, mv127 = self.journals(self.good)
+        args = ['score', '--out', str(out), '--mv127', str(mv127)]
+        with mock.patch.object(exp, 'verify_freeze', side_effect=SystemExit('refused: changed')), \
+                mock.patch.object(exp, 'score') as score:
+            with self.assertRaisesRegex(SystemExit, 'changed'):
+                exp.main(args)
+            score.assert_not_called()
+        self.assertFalse((out / 'results.json').exists())
+        with mock.patch.object(exp, 'verify_freeze'), mock.patch('builtins.print') as said:
+            self.assertEqual(exp.main(args), 0)
+        stored = json.loads((out / 'results.json').read_text())
+        self.assertEqual(json.loads(said.call_args.args[0])['repeated'], stored['repeated'])
+        self.assertEqual(stored['repeated']['gemma'][OWN], dict(sentences=30, of=30, answered=1.0, share=1.0))
 
     def test_an_unfinished_reading_is_refused(self):
         out, mv127 = self.journals(self.good)
@@ -527,11 +625,28 @@ class Freeze(unittest.TestCase):
             self.assertIn('-n "embed-write MV-128', cmds[name])
             self.assertNotIn('d132_definition_round', cmds[name])
             self.assertNotIn('MV-127', cmds[name])
-        for reader, model in d132.READERS.items():
-            self.assertIn(f'-c llm={model} ', cmds[f'read_{reader}'])
+        for reader in d132.READERS:
             self.assertIn('--model "$GQ_MODEL"', cmds[f'read_{reader}'])
             self.assertIn('api/models/unload', cmds[f'unload_{reader}'])
         self.assertEqual(self.held['step2_commands'], exp.step2_commands(self.held['estimated_minutes']))
+
+    def test_every_claimed_model_passes_the_check_of_the_reader(self):
+        """$GQ_MODEL is the claimed id (D-142). An unload claims the id that the journal names."""
+        claimed = {name: re.findall(r'-c llm=(\S+)', cmd) for name, cmd in exp.step2_commands().items() if 'llm=' in cmd}
+        self.assertEqual(claimed, {'read_gemma': ['c2.gemma-26b'], 'read_qwen': ['c0.qwen3.8-27b-hq'],
+                                   'unload_gemma': ['$M'], 'unload_qwen': ['$M']})
+        for reader, plain in d132.READERS.items():
+            model = claimed[f'read_{reader}'][0]
+            self.assertEqual(d132.check_model(reader, model), model)
+            with self.assertRaisesRegex(SystemExit, 'refused'):
+                d132.check_model(reader, plain)
+            self.assertIn(f'M=$(/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion used-model --reader '
+                          f'{reader}); ', exp.step2_commands()[f'unload_{reader}'])
+            with tempfile.TemporaryDirectory() as tmp, mock.patch('builtins.print') as said:
+                d114._append_jsonl(Path(tmp) / 'run' / f'main-{reader}.jsonl',
+                                   dict(event='header', model=model, started_at='2026-01-01'))
+                exp.main(['used-model', '--out', tmp, '--reader', reader])
+                self.assertEqual(d132.check_model(reader, said.call_args.args[0]), model)
 
 
 if __name__ == '__main__':
