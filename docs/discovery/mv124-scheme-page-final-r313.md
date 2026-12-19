@@ -10,6 +10,10 @@ the project's own wording only: no sentence, heading, title or document id of th
 private preview and is linked nowhere. An independent D-023 audit and the loop manager's look come before anyone else
 gets it.
 
+**What stands now.** Sections 1 to 13 describe the first build, page `scheme-public-r313-e`, with 18 questions; it is kept
+and is not shown. Planner Amendment 1 (D-151) made the page again: **18 labels and 16 questions**, page
+`scheme-public-r313-f`. Section 14 has what changed and its figures.
+
 **Order.** Sections 1 to 5 were committed and pushed with the code before the candidate sections were frozen, before
 the two marks were read, before any label of the sample was counted and before this lane read any text of it. What the
 lane had looked at by then: that both readers' journals are complete for the arXiv rows, how many rows and documents
@@ -126,7 +130,7 @@ it runs a private copy of that module with its prompt, parser, repeats and journ
 
 ## 5. What the page says and does not say
 
-- **18 questions,** one for each label: 8 roles, 7 trained marks, `epistemic_certainty`, the candidate
+- **18 questions** in the first build (16 since Amendment 1, section 14), one for each label: 8 roles, 7 trained marks, `epistemic_certainty`, the candidate
   `states_own_conclusion` ("Leave out", "Add"; nothing preselected; titled "Candidate mark") and the dropped
   `scope_or_limitation` ("Leave dropped", "Keep"). One click answers, a comment is optional, no button keeps all.
 - **Once, in the top line:** the present models learned an earlier wording of the roles and are trained again only after
@@ -354,10 +358,9 @@ An LLM's reading, after the freeze; nothing was changed for it.
 
 ## 13. Residuals
 
-1. **D-151** was recorded on `main` after this lane's base: the operator accepts `provide_background_or_context` and
-   `compare_or_contrast` as M words them, and the page is to ask 16 questions instead of 18. Its text says that this
-   reaches the lane as an amendment after this first result. This build asks all 18, as its packet says, and should not
-   be shown as it is. Two questions fewer also give back about 30 seconds.
+1. **D-151 is applied** (section 14). It was recorded on `main` after this lane's base, so the first build still asked all 18
+   questions and is not shown. The second build shows `provide_background_or_context` and `compare_or_contrast` as
+   accepted and asks 16.
 2. **12.89 of 13 minutes:** there is no room for more words in sight. The text is 578 words, the last step of the rule.
 3. **Firm words are counts against one bar.** "Weak in one of four tests" for `cites_source` comes from one private set (0.520);
    the two latest tests give 0.876 and 0.887. The tests differ in text, so a later one is no better measurement of the same thing.
@@ -374,3 +377,104 @@ An LLM's reading, after the freeze; nothing was changed for it.
 
 seen: private `/work/embed-write/output/moves/mv124e-r313/freeze.json`,
 `…/preview-root/pages/scheme-public-r313-e.html`, `…/look/look.json`.
+
+## 14. Planner Amendment 1 (D-151): two roles accepted, 16 questions
+
+Applied once on the same branch, after the first build was looked at and before the D-023 audit. Red `fba4ebbe` (tests
+only), code and the amendment's rule `cffdff27`, pushed before the page was made again. `FINAL_RULE` is unchanged, word
+for word (a test holds its hash); the new constant `FINAL_AMENDMENT_1` stands beside it in the freeze.
+
+**What changed on the page**
+
+1. **Accepted roles.** `provide_background_or_context` and `compare_or_contrast` are shown with highlight, plain sentence,
+   "Weak: readers often disagree." and the full wording, and say "Accepted on 19 December 2026." They ask nothing and
+   offer no answers. The template needs no change for the optional note: it has a kind of item that is decided from the
+   start, with a note field and no answers. A note on it does not move the open count.
+2. **16 questions.** All 18 labels are shown; the count starts at "16 open". The line under the title says "18 labels (2
+   already accepted; 16 ask one question each)".
+3. **Agreement has its own line,** named "Agreement", between the plain sentence and the line "Question" (or "Decision"), in
+   17 bubbles; the dropped mark has none, as before. These are the template's own `fields`, unchanged. It sets their values
+   in a small typewriter face.
+4. **Background's examples.** After the rebuild both still only point to other sections of their papers. The bubble says:
+   "The examples here are signposting; the role is mainly earlier work and setting." (13 words). The code decides this by a
+   pattern (both examples name a numbered or lettered section, appendix, table, figure or equation), and this lane read
+   both sentences to confirm it. No example was swapped.
+5. **No choice by hand and no new reading.** The candidate files, made again, are byte for byte those of section 6, and the
+   two journals of `hedged` and `quantified` were copied unchanged. `states_own_conclusion` stays a candidate with its question.
+
+**The steps,** computed again with 16 questions. No other step fits 13 minutes, so the rule takes the same one, with the same
+four sections and the same examples; the counts of labels in section 6 hold.
+
+| Words allowed | Sections | Words of text | Labels with an example, of 16 | … with two | Estimate (minutes) | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,000 to 1,200 | 6 | 1,000 | 16 | 16 | 14.98 | above 13 |
+| at most 1,000 | 5 | 734 | 16 | 16 | 13.55 | above 13 |
+| at most 800 | 5 | 734 | 16 | 16 | 13.55 | above 13 |
+| at most 600 | 4 | 578 | 16 | 14 | 12.63 | taken |
+
+The words this amendment adds did not decide that: without the names of the lines (35 words), the words in brackets under the title (8)
+and the sentence on background's examples (13) the step of 734 words would still take about 13.3 minutes.
+
+**The estimate, with its working**
+
+| Kind | Words | Seconds at 200 a minute |
+| --- | --- | --- |
+| Text | 578 | 173.4 |
+| Plain definitions, with the words on agreement and the names of the lines | 541 | 162.3 |
+| Names of labels on all items | 210 | 63.0 |
+| Introduction (title, subtitle, meta line) | 142 | 42.6 |
+| Answer labels | 104 | 31.2 |
+| Sources | 80 | 24.0 |
+| Headings and the lines without an example | 38 | 11.4 |
+| Questions | 33 | 9.9 |
+| **All words shown** | **1,726** | **517.8** |
+
+517.8 seconds of reading and 16 questions at 15 seconds (240.0) are 757.8 seconds = 12.63 minutes. The top line says "about 13
+minutes". A count written apart from the code gives the same number of words.
+
+**Freeze, build and rebuild** (lease `4ac1108216`, clean checkout at `cffdff27`): made again twice in a scratch folder under
+hash seeds 1 and 77, every file byte for byte the same. The third build, made again with this code, is still
+byte-identical in freeze and page (lease `896012ca9f`). Targeted tests at `cffdff27`'s code: 117 run, 0 failed, 0 skipped
+(lease `b610927855`). `page_sha256`: `a70a9d45b771ba0b9b91c016bb4ad239a33c1bf91ea70df637140bae59eb61df`.
+
+| File, under `/work/embed-write/output/moves/` (private) | SHA-256 |
+| --- | --- |
+| `mv124f-r313/candidates.jsonl` | `f9dccb9648aa0bad56a5a5c97d2d767de7568c726990ee5cf37c060e3f9e6361` |
+| `mv124f-r313/candidates.json` | `3f6a20f78a8d022b95873198f0c906e3e669c0dc1196dff30e7ef1db3019fc57` |
+| `mv124f-r313/run/two-gemma.jsonl` | `26a4747b93a56492b8d0042bf442a655a355d56e1da3b27ab8738295a61e3055` |
+| `mv124f-r313/run/two-qwen.jsonl` | `5f5719552542e431118845ee96136536e2232be7199b430059e1e2aa4ba41283` |
+| `mv124f-r313/freeze.json` | `133b79041d526a7cf8fd2573538232c60e744eb48ad75bab0dc7f9700bb56f06` |
+| `mv124f-r313/preview-root/pages/scheme-public-r313-f.html` | `cc88f12c245d7a5305d704763fd3841021a1a94c9b72b249f1791e04fffb9e8c` |
+| `mv124f-r313/preview-root/pages.json` | `e399dfa27fcc5a6fc3195c079757a855dd4f65cabee9b5a3e82d46d53217fcd9` |
+| `mv124f-r313/key-scheme-public-r313-f-a70a9d45b771.json` | `9c018e5cbbbd7ee6d2f2387e11943873adaf5afb88d8ef31e3df8b71c3f1e091` |
+| `mv124f-r313/look/look.mjs` | `69ee20b76d30ce023af4f168d6a55f3c141f9e67cabcf83c60c0b86eb4b0043f` |
+| `mv124f-r313/look/look.json` | `5c9113a6b66892f2506c23c4c86d3cd14d03c004e7870a92c578bab4bf5b15dc` |
+| `mv124f-r313/look/pagecheck.py` | `8a10eb4d347f8b49bb0b7e3fc3a3ffbb4741de8e96cd240f183cc55a7cf6043d` |
+| `mv124f-r313/look/figures.py` | `a4526287f15a5b3949993c5d9788da20e858f354319f329a056924d8898d28cc` |
+| `mv124f-r313/look/scan.py` | `a194ceb13ab0fd2e564acc52578b1704a789e2acee7f4f12b3e04f19f7eaa71e` |
+
+**The look** (headless Chromium 141.0.7390.37, offline, port 8797, stopped at the end; lease `cdce04d855`):
+
+| Width | Anchors exact | Items opened | Overlaps (rest, selected, all answered) | Sideways scroll | Full wording opens, closes | Accepted roles right | Agreement on its own line | One click answers | Count | Holds after reload | Console errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 390 | 54/54 | 54/54 | n/a | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
+| 1000 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
+| 1440 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
+
+"Right" means: highlighted, "Decided", no answers, the date, a note field. The run before it (lease `5166427f45`) failed on one
+check of the script's own, which expected nothing to be decided at first sight; every other check had passed. The
+synthetic answers are removed; 39 screenshots are in `mv124f-r313/look/shots/`.
+
+@@CHECKS@@
+
+**What still reads badly** (an LLM's reading of the screenshots; nothing was changed for it). Points 2 to 5, 7, 8 and 9 of section 12
+stand. Point 1 is now said openly on the page but not cured, and point 6 is met except for its last sentence. New:
+
+- The first screen says "2 already accepted" and, three lines below, "no person has confirmed any label". Both are true, since the
+  operator accepted two roles and nobody has checked a label on a sentence, but together they read like a contradiction.
+- The template removes the tint of a sentence whose only question is decided. Background's first example therefore has a
+  green double underline and no tint until it is selected.
+- "Question: Keep it?" in the small typewriter face is quieter than it was in the running text.
+
+seen: private `/work/embed-write/output/moves/mv124f-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313-f.html`, `…/look/look.json`.
