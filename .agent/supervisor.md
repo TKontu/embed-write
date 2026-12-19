@@ -82,7 +82,7 @@ dry run.
 - No round is scheduled on the strong model. **Normal** and **diagnosing** rounds (below) use the default model.
 - A **stuck** round is the one use of the strong model by the supervisor (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts; if it ends with a wait, a later failed diagnosis halts. Only an advance of the default branch allows another. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
 - Every other round uses `[supervisor] default_model` (default `claude-opus-5-5`), passed as `--model` (D-127). The round prompt names it for Claude lanes too: a session started without a model inherits the user's own default.
-- Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. The planner may make one bounded strong-model call for an epistemic or fundamentally critical question that affects much of the project downstream, with its reason recorded.
+- Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. For an epistemic or fundamentally critical question that affects much of the project downstream, the planner may make one bounded call through the `fable-consult` agent, its only way to that model, with its reason recorded.
 
 **Diagnosing rounds (D-012).** No progress and failed rounds are solved by reconciliation, not by
 retry. When the breaker trips, the next round gets a diagnosing preamble before the normal
@@ -234,7 +234,7 @@ dialog left open. When `runner = "agy"`, the supervisor starts `--kind agy` in H
 `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/*.jsonl`, and prepends
 D-108's `agy` lane guidance to the round prompt. Merges still follow `[policy] merge_authority`:
 when it is not the planner's, approved PRs are parked in `HANDOFF.md` and on the dashboard as owed
-to the operator. `--claude-arg` / `--agent-arg` adds flags to every session.
+to the operator. `--claude-arg` / `--agent-arg` adds flags to every session; a `--model` among them replaces `default_model` and must be a `planner` model of the table (see Models).
 
 Herdr agent names are global across projects, so every name the supervisor uses carries the repo
 slug: `[supervisor] name` if set, else the checkout's directory name (lowercased, non-alphanumerics

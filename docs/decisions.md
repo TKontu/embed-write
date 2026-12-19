@@ -1906,3 +1906,15 @@ expert judged anything; none is gate evidence.
 - **Interim:** `strong_model` stays `claude-opus-5-5` until the Fable limit resets (`2026-12-25 14:00 UTC`) and until the supervisor no longer waits out a usage limit in a stuck round: today such a round would wait for the reset instead of continuing on the default model. Then the line is removed from `.agent/config.toml`. This settles the question D-127 left open.
 - **Also recorded:** in the operator's global agent rules, for all projects.
 - **Overturn:** the operator.
+
+## D-131 — One table names the model of every loop role; the planner reaches Fable only through `fable-consult` (2026-12-19, operator ruling; PR #1662)
+
+- **Ruling (operator's words):** "the manager should be opus and it may consult fable deliberately and round planner shall be opus and the incremnets shall be done by opus or sonnets. watch and arbitrary stuff with sonnet or haiku. Similar rules for agy and codex."
+- **Builds on:** D-127 (name every model) and D-128 (when Fable may be used). Neither is changed.
+- **How it is kept (Reconcile-loop session's design):**
+  1. `[supervisor.models.<harness>]` in `.agent/config.toml` lists the models of each role; the first is the default. The supervisor refuses a planner model outside it, and `scripts/loop_models.py run` starts lanes on it.
+  2. Fable is denied as an Agent parameter. The planner's one way to it is the `fable-consult` agent, for D-128's two cases; lanes started through `loop_models.py` cannot start that agent. The supervisor's own stuck round on `strong_model` (D-128) stays.
+  3. After each round the supervisor posts one `issue` naming any model outside the table, from Claude and Codex transcripts. `agy` and `opencode` sessions are not checked.
+- **Side effect:** `.claude/settings.json` now sets Opus for every Claude session in this repository, the operator's own included.
+- **Row LP-22:** settles (1), the launch example in `plan-round.md`, and (2), what a passed `--model` does. (3), (4) and the check over all launch examples stay open.
+- **Overturn:** the operator.

@@ -629,13 +629,13 @@ def model_args(kind: str, cfg: Config) -> list[str]:
 
 def round_prompt(prompt: str, round_no: int, cfg: Config) -> str:
     """The round prompt with its names filled in. The Agent tool takes a model's family alias, but a
-    Claude planner reaches a consult model of the table only through the fable-consult agent."""
+    Claude planner reaches the consult model of the table only through the fable-consult agent."""
     table = loop_models.parse_table(CONFIG)
     alias = next((a for a in ("opus", "sonnet", "haiku", "fable") if a in cfg.strong_model), cfg.strong_model)
     call = f'Agent tool model "{alias}"'
-    if cfg.runner == "claude" and cfg.strong_model in table.get("claude", {}).get("consult", []):
-        call = "the fable-consult agent"
-    if cfg.strong_model == cfg.default_model:
+    if cfg.runner == "claude" and table.get("claude", {}).get("consult"):
+        call = "through the fable-consult agent only"
+    elif cfg.strong_model == cfg.default_model:
         call += "; at present also the default model, so these limits matter once they differ"
     text = prompt.format(
         round=round_no, script=SELF, lane_prefix=LANE_PREFIX,

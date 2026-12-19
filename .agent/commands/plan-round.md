@@ -21,7 +21,8 @@ round still has a tab, worktree or branch the sweep would remove (or herdr/gh ca
 escape hatch, never the planner's.
 
 Start each lane's tab in its own worktree: `herdr tab create --cwd <lane worktree> --label
-<lane prefix>r<N>-a<M>`; a Claude lane passes its prompt after `--` (`claude -p <flags> -- "<task>"`). It does not fetch, choose tasks, or detect all ownership/resource conflicts for you.
+<lane prefix>r<N>-a<M>`; a Claude lane gets its model from
+the table and passes its prompt after a second `--` (`python3 scripts/loop_models.py run claude --role increment -- -p <flags> -- "<task>"`). It does not fetch, choose tasks, or detect all ownership/resource conflicts for you.
 
 Write each spec using [the assignment template](../../templates/assignment.md), then:
 

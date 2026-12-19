@@ -602,16 +602,21 @@ class StateTests(unittest.TestCase):
                          [["--model", "claude-fable-5-2"], ["--model", "claude-opus-5-5"]])
 
     def test_the_round_prompt_names_the_models_for_lanes_and_reviews(self):
-        cfg = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
-        text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
-        self.assertIn("loop_models.py run claude --role increment -- -p", text)
-        self.assertIn('Agent tool model "opus"', text)
-        self.assertIn("at present also the default model", text)
-        text = rs.round_prompt(rs.ROUND_PROMPT, 3, rs.config_from({}))
-        self.assertNotIn("at present also the default model", text)
-        self.assertIn("The strong model (the fable-consult agent)", text)
-        self.assertNotIn('model "fable"', text)  # denied as an Agent parameter
-        self.assertIn("never for reviews", text)
+        same = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
+        differ = rs.config_from({})
+        for cfg in (same, differ):  # with a consult model listed there is one way to it (D-128)
+            text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
+            self.assertIn("loop_models.py run claude --role increment -- -p", text)
+            self.assertIn("The strong model (through the fable-consult agent only)", text)
+            self.assertNotIn("Agent tool model", text)
+            self.assertIn("never for reviews", text)
+        with mock.patch.object(rs, "CONFIG", {}):  # no table: the Agent parameter, as before
+            text = rs.round_prompt(rs.ROUND_PROMPT, 3, same)
+            self.assertIn('Agent tool model "opus"', text)
+            self.assertIn("at present also the default model", text)
+            text = rs.round_prompt(rs.ROUND_PROMPT, 3, differ)
+            self.assertNotIn("at present also the default model", text)
+            self.assertIn('Agent tool model "fable"', text)
 
     def test_invalid_strong_model_warns_once_and_uses_the_default(self):
         for bad in (5, ["m"], ""):
