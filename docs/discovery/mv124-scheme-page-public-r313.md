@@ -759,3 +759,103 @@ added for them; the audit judges whether they matter. Each is counted on the thi
 2. footnote lines at a section's end;
 3. underscores that mark italics in Gutenberg text;
 4. headings made by the pool's sectioning.
+
+### 10.3 The code, the grid by rule and the third freeze (made once, before its build)
+
+**Code (tests first).**
+
+- Record only, before anything else: `c55193b9` (10 to 10.2).
+- Red: `0ec2facb`, tests only; 6 of 67 test methods fail (1 failure and 37 errors with their subtests), the other 61
+  pass; lease `eaaaf20079` (`cpu:2`, thread cap 2).
+- Green: `dedcd420`; 67 tests, OK, 0 skipped; lease `49682f027b` (`cpu:2`, thread cap 2).
+- **One correction to the red tests, made in the green commit and said here:** in the invented pool of the tests
+  the sentence that starts with a citation number stood only in sections that give no example, and such a section
+  is never drawn, so the assertion "it stays in the text" could not hold (first green run, lease `385f57ee59`: 1
+  failure, the test's own). The invented sentence was moved to another place of the same pool; no assertion was
+  weakened. The corrected tests fail on the code of `0ec2facb` in the same 6 methods (lease `10beec72ef`), and each
+  of the three cases (a start that is not whole; after a cut sentence in the same paragraph; after one that ends
+  the paragraph before) takes at least one invented example (lease `4c30602750`).
+- `service/scheme_inputs.py`: `AMENDMENT_3` (the text of 10.1 as the freeze records it, beside the unchanged
+  `PUBLIC_RULE`, sha256 `a938f9a5…93f72b28`, and the unchanged `AMENDMENT_2`, sha256 `71a8e179…79b4b048`, both as
+  the second freeze holds them); `starts_whole` (D-047's own code, `review_placement._opens`),
+  `cut_at_abbreviation`, `may_be_example` (callers: the public freeze). The freeze counts for each candidate its
+  agreed sentences before (b), after (b) and after (b2), and what each half of (b2) took.
+- `service/review_scheme.py` and `tests/test_review_scheme.py` are not changed; the MV-43 digest test is byte for
+  byte that of the audited head and passes.
+
+**The grid of the amended 3.2 under Amendments 2 and 3** (lease `1de4d50390`, `cpu:4`, thread cap 4; code
+`dedcd420`; count-only, numbers only, nothing written). 4 examples a candidate, seed 124001; 5, 6, 7 and 8 examples
+were not run, as the rule says, because 4 has qualifying points. No candidate is without an example at any of the
+24 points.
+
+| Longest section | Sections that pass (a): arXiv / Gutenberg | Their documents | Passed over for a gap | Fewest eligible examples of a candidate | Sections asked: taken (arXiv + Gutenberg), examples, too few, words |
+| --- | --- | --- | --- | --- | --- |
+| 400 | 39 / 1 | 17 / 1 | 38 | 3 | 5: 5 (4+1), 50, 5, 1,379 · 6: 6 (5+1), 54, 4, 1,609 · 7: 7 (6+1), 56, 3, 1,743 · 8: 8 (7+1), 58, 1, 2,046 · 9 and 10: 9 (8+1), 59, 1, 2,208 |
+| 500 | 47 / 3 | 18 / 3 | 51 | 8 | 5: 5 (3+2), 56, 4, 1,664 · 6: 6 (4+2), 59, 1, 2,141 · **7 to 10: 7 (5+2), 60, 0, 2,621** |
+| 600 | 53 / 4 | 19 / 4 | 59 | 11 | 5: 5 (3+2), 56, 2, 2,313 · 6: 6 (4+2), 58, 1, 2,449 · 7 to 10: 7 (5+2), 60, 0, 2,886 |
+| 750 | 56 / 8 | 19 / 5 | 70 | 12 | 5: 5 (2+3), 56, 3, 2,268 · 6: 6 (3+3), 58, 2, 2,855 · 7 to 10: 7 (4+3), 60, 0, 3,354 |
+
+- Every number of this table equals that of 9.2: (b2) takes sentences from the examples that may be drawn, but at
+  no point enough to change which sections the rule takes, how many examples it finds, or the candidate with the
+  fewest (`hedged`, which loses none).
+- **Qualifying** (2,500 to 3,500 words, no candidate without an example): 13 of the 24 points, as in 9.2. Fewest
+  too few: 0, at 12 of them. Most examples: 60, at all 12. The smaller longest section: 500. The fewer sections: 7.
+- **Chosen by the rule: 4 examples a candidate, longest section 500 words, 7 sections, seed 124001** (the
+  parameters of the second freeze; the rule gave them again, nothing was carried over).
+
+**The third freeze.**
+
+- **Command** (lease `03e1ba7696`, `cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, exit 0,
+  clean checkout at `dedcd420`): `python -m service.scheme_inputs --public --out
+  /work/embed-write/output/moves/mv124c-r313 --sections 7 --examples 4 --longest-words 500 --seed 124001`
+- **`freeze.json`** (private): sha256 `eaaeecb7e4ab500fa0f3eb76a6807145af3a5e93f11cc08b5c98a89c3909a98e`. Under
+  `frozen` it holds `PUBLIC_RULE`, `AMENDMENT_2`, `AMENDMENT_3` (sha256 `b0858f63…3750ffe9`), the parameters, the
+  hashes of the six inputs and of the two wording files (the same as in the second freeze), and the counts below
+  (read under lease `a6cbd283d4`, numbers only).
+- **Population:** as in 9.3: 3,360 labelled sentences, 3,322 with both teachers, in 259 sections; at 500 words 50
+  sections may be shown (47 arXiv of 18 documents, 3 Gutenberg of 3 documents), 51 are passed over for a gap.
+- **What (b2) took, in the 50 sections** (a sentence counts once for each label it carries): of the 573 agreed
+  sentences 517 are whole by (b); of those, 28 are no examples by (b2), which leaves 489. 24 fail the start
+  (item 1), 15 stand directly after a sentence cut at an abbreviation (item 2), 11 of them both.
+- **Page:** 16 candidates (8 roles, 8 marks), 15 with 4 examples each (60 examples on 49 sentences), 1 by
+  definition only, 1 dropped candidate in the appendix; 7 sections of 7 documents (5 arXiv, 2 Gutenberg, each of
+  another book); 2,621 words on the paper, the two appendices included. `without_example`: 0.
+  `too_few_examples`: 0. Every section has its `source` (7 of 7; licences CC BY 4.0 and Public Domain (Project
+  Gutenberg)).
+- **Against the second freeze** (compared by code, no text read): the same 7 sections in the same order; the
+  candidates with their wording, the first-screen text (`meta`), the dropped candidate and the bubble of
+  `epistemic_certainty` are equal field for field. The examples differ in every section, because the seeded draw
+  now runs over other sentences: 33 of the 113 sentences carry other labels than in the second freeze.
+
+| Kind | Candidate | Nearest neighbour (by the rule) | Same label from both teachers and MV-84, whole pool | … in the 50 sections that may be shown | … of those, whole sentences by (b) | … of those, examples by (b2) | … in the 7 sections taken | Shown |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| role | `propose_or_recommend` | `provide_background_or_context` | 55 | 13 | 13 | 13 | 4 | 4 |
+| role | `state_limitation_or_caveat` | `explain_mechanism_or_cause` | 117 | 22 | 20 | 20 | 5 | 4 |
+| role | `compare_or_contrast` | `report_finding_or_observation` | 95 | 12 | 11 | 11 | 4 | 4 |
+| role | `define_or_classify` | `provide_background_or_context` | 141 | 11 | 9 | 9 | 5 | 4 |
+| role | `describe_method_or_procedure` | `provide_background_or_context` | 332 | 58 | 57 | 54 | 10 | 4 |
+| role | `report_finding_or_observation` | `provide_background_or_context` | 337 | 50 | 44 | 42 | 9 | 4 |
+| role | `explain_mechanism_or_cause` | `report_finding_or_observation` | 270 | 14 | 13 | 13 | 5 | 4 |
+| role | `provide_background_or_context` | `describe_method_or_procedure` | 311 | 78 | 65 | 64 | 5 | 4 |
+| mark | `hedged` | `epistemic_certainty` | 157 | 8 | 8 | 8 | 5 | 4 |
+| mark | `epistemic_certainty` | `evaluative` | 0 | 0 | 0 | 0 | 0 | 0 |
+| mark | `cites_source` | `signposting_or_metadiscourse` | 360 | 72 | 62 | 54 | 4 | 4 |
+| mark | `quantified` | `cites_source` | 260 | 71 | 65 | 59 | 10 | 4 |
+| mark | `evaluative` | `comparative_or_contrastive` | 290 | 34 | 32 | 31 | 9 | 4 |
+| mark | `comparative_or_contrastive` | `evaluative` | 200 | 22 | 21 | 19 | 7 | 4 |
+| mark | `causal_or_explanatory` | `comparative_or_contrastive` | 460 | 53 | 48 | 44 | 12 | 4 |
+| mark | `signposting_or_metadiscourse` | `cites_source` | 372 | 55 | 49 | 48 | 4 | 4 |
+
+`epistemic_certainty` has no example by rule; under its old name the pool holds 4 sentences on which both teachers
+and MV-84 agree, and 21 for `scope_or_limitation`; none is shown. The teachers' kappas on the 8 kept marks are
+those of section 4; the reworded mark is the lowest (0.4618), so the freeze did not refuse.
+
+| Section, in the order shown | Group | Words | Sentences | Examples highlighted |
+| --- | --- | --- | --- | --- |
+| 1 | arxiv | 340 | 20 | 13 |
+| 2 | arxiv | 224 | 14 | 9 |
+| 3 | arxiv | 135 | 8 | 7 |
+| 4 | arxiv | 476 | 22 | 11 |
+| 5 | arxiv | 478 | 22 | 3 |
+| 6 | gutenberg | 492 | 15 | 7 |
+| 7 | gutenberg | 399 | 12 | 10 |
