@@ -13,6 +13,13 @@ direct ``Inferencer.tokenize`` form. Sensitivity arm: the training template (opt
 same call. The plain-pair call of MV-115 and MV-121 is kept as the third call for the control check and
 for a replay that guards the pair order. No chunking and no new dependency.
 
+Planner amendment before the D-034 audit (supervised round 257; delegated, D-031; item 3 of D-124): the
+length bound is the authors' own. ``score`` refuses only if a prompt of either template exceeds 2048
+tokens; prompts longer than 512 tokens are counted for each row and call and ``evaluate`` reports the
+counts with their shares (descriptive; no verdict rule reads them). Batches are formed under a fixed
+bound, so a long prompt cannot exhaust the card. This supersedes the freeze of head ``993958ae``
+(``freeze.json`` sha256 ``b4cf9748...``); it was fixed with 0 data reads.
+
 LLM-built and provisional (D-023, D-034, D-069, D-081, D-102, D-112, D-118, D-123, D-124): not a G-05 or
 G-07 pass, no expert judgment, private ``test_half`` untouched, 0 LLM calls, ``$0.00`` USD.
 
@@ -58,7 +65,10 @@ ROW = 'MV-125'
 GATE = 'd112_mv125_factcg_published_format_rescore'
 DECISION = 'D-112'
 FORMAT_RULING = 'D-124'
-VERSION = 'd112-mv125-factcg-published-format-rescore-v1'
+VERSION = 'd112-mv125-factcg-published-format-rescore-v2'
+SUPERSEDED_VERSION = 'd112-mv125-factcg-published-format-rescore-v1'
+SUPERSEDED_FREEZE_SHA256 = 'b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd'
+SUPERSEDED_HEAD = '993958ae28b278444fd9aad61d57c4a632bf16c0'
 
 ROW_MV115 = 'MV-115'
 ROW_MV121 = 'MV-121'
@@ -115,7 +125,8 @@ AUTHORS_MAX_LENGTH = 2048
 AUTHORS_TRUNCATION = 'only_first'
 AUTHORS_PADDING = 'longest'
 AUTHORS_CHUNK_WORD_TOKENS = 550
-MAX_PROMPT_TOKENS = mv115.MAX_LENGTH  # 512, the length MV-115 and MV-121 froze
+MAX_PROMPT_TOKENS = AUTHORS_MAX_LENGTH  # the stop bound: at or under it the authors' call truncates nothing
+REPORT_PROMPT_TOKENS = mv115.MAX_LENGTH  # 512, the length MV-115 and MV-121 froze; counted and reported only
 MAX_PREMISE_WS_TOKENS = AUTHORS_CHUNK_WORD_TOKENS
 TOKEN_COUNT_CHUNK = 256
 
@@ -126,6 +137,23 @@ SCORE_DEFINITION = 'logits[:, 1] - logits[:, 0]'
 MV115_BATCH_SIZE = mv115.TOP_K_XENC  # 40: one query's pool is one batch, as in MV-115's benchmark
 MV121_BATCH_SIZE = mv121.SCORE_BATCH_SIZE  # 32, as in MV-121
 BATCH_SIZE = {ROW_MV115: MV115_BATCH_SIZE, ROW_MV121: MV121_BATCH_SIZE}
+# A batch of n prompts padded to its longest prompt of L tokens obeys n * L * L <= 40 * 512 * 512, the worst
+# case of the frozen plain-pair call (40 pairs of 512 tokens). Attention memory grows with n * L * L, so the
+# attention tensors of a batch of long prompts are no larger than in that case: at 2,048 tokens a batch
+# holds 2 prompts. With n <= 40 the bound also gives n * L <= 40 * 512 padded tokens.
+BATCH_QUADRATIC_CAP = MV115_BATCH_SIZE * mv115.MAX_LENGTH * mv115.MAX_LENGTH  # 10,485,760
+BATCH_PADDED_TOKEN_CAP = MV115_BATCH_SIZE * mv115.MAX_LENGTH  # 20,480
+UNIT_NAMES = {ROW_MV115: 'query', ROW_MV121: 'candidate'}
+PROMPT_NAMES = {
+    ROW_MV115: 'one candidate sentence of the query\'s top-40 pool against the query text',
+    ROW_MV121: 'one pass: the target sentence against another sentence of its section, in either direction',
+}
+PROMPT_LENGTH_READING = (
+    'descriptive; no verdict rule reads these counts. The plain-pair calls of MV-115 and MV-121 truncated at '
+    '512 tokens; the published-format call does not (its bound is the authors\' 2048, and score refuses above '
+    'it). The count for the plain-pair call is the number of pairs that call truncates; the counts for the two '
+    'templates are the prompts that a 512-token call would not have held in full.'
+)
 LATENCY_WARMUP_UNITS = 5
 LATENCY_BUDGET_MS = 250.0
 TIMING_SCOPE = 'gpu_forward_passes_of_one_unit_with_h2d_copy_after_pretokenization_all_units_timed'
@@ -493,25 +521,60 @@ def evaluate_control(scores_by_call: object) -> dict[str, Any]:
 
 # --- Unit checks, latency summary and the replay guard (pure) -----------------------------------------------------
 
-def check_units(prompt_token_counts: dict[str, list[int]], premises: list[str]) -> dict[str, Any]:
-    """Refuse unless 0 template prompts exceed 512 tokens and every premise is one chunk (<= 550 words)."""
-    out: dict[str, Any] = {'max_prompt_tokens_allowed': MAX_PROMPT_TOKENS, 'calls': {}}
+def _checked_offsets(offsets: object, n_pairs: int) -> list[int]:
+    """Unit boundaries: strict integers from 0 to the number of pairs, never decreasing."""
+    if not isinstance(offsets, (list, tuple)) or len(offsets) < 2:
+        raise _refuse('unit offsets are missing')
+    offs = list(offsets)
+    if any(not slow._is_strict_int(o) for o in offs):
+        raise _refuse('unit offsets must be integers')
+    if offs[0] != 0 or offs[-1] != n_pairs or any(b < a for a, b in zip(offs, offs[1:])):
+        raise _refuse('unit offsets do not cover the pairs in order')
+    return offs
+
+
+def check_units(
+    prompt_token_counts: dict[str, list[int]], premises: list[str], offsets: list[int],
+) -> dict[str, Any]:
+    """Refuse a template prompt over 2048 tokens or a premise of more than one chunk; count prompts over 512.
+
+    The stop bound is the authors' own ``max_length``: at or under it their call truncates nothing. The
+    counts of prompts longer than 512 tokens (the length MV-115 and MV-121 truncated at) are descriptive:
+    for each call the number of prompts, their share, and the number and share of units (queries of MV-115,
+    candidates of MV-121) with at least one such prompt.
+    """
+    offs = _checked_offsets(offsets, len(premises))
+    n_units = len(offs) - 1
+    out: dict[str, Any] = {
+        'max_prompt_tokens_allowed': MAX_PROMPT_TOKENS,
+        'report_threshold_tokens': REPORT_PROMPT_TOKENS,
+        'n_units': n_units,
+        'calls': {},
+    }
     for call in CALLS:
         counts = prompt_token_counts.get(call)
         if not isinstance(counts, list) or len(counts) != len(premises):
             raise _refuse(f'token counts for {call} missing or not one for each pair')
         if any((not slow._is_strict_int(c)) or c <= 0 for c in counts):
             raise _refuse(f'token counts for {call} must be positive integers')
-        n_over = sum(1 for c in counts if c > MAX_PROMPT_TOKENS)
+        n_over_stop = sum(1 for c in counts if c > MAX_PROMPT_TOKENS)
+        n_over = sum(1 for c in counts if c > REPORT_PROMPT_TOKENS)
+        n_units_over = sum(
+            1 for u in range(n_units) if any(c > REPORT_PROMPT_TOKENS for c in counts[offs[u]:offs[u + 1]])
+        )
         out['calls'][call] = {
             'n_prompts': len(counts),
             'max_tokens': max(counts) if counts else 0,
+            'n_over_2048': n_over_stop,
             'n_over_512': n_over,
+            'share_over_512': (n_over / len(counts)) if counts else None,
+            'n_units_with_a_prompt_over_512': n_units_over,
+            'share_of_units_with_a_prompt_over_512': (n_units_over / n_units) if n_units else None,
         }
-        if call in TEMPLATE_CALLS and n_over != 0:
+        if call in TEMPLATE_CALLS and n_over_stop != 0:
             raise _refuse(
-                f'{n_over} prompts of {call} exceed {MAX_PROMPT_TOKENS} tokens; the frozen unit check '
-                'allows 0 (nothing may be truncated)'
+                f'{n_over_stop} prompts of {call} exceed {MAX_PROMPT_TOKENS} tokens, the authors\' max_length; '
+                'the frozen unit check allows 0 (nothing may be truncated)'
             )
     ws_counts = [len(p.split()) for p in premises]
     max_ws = max(ws_counts) if ws_counts else 0
@@ -526,6 +589,171 @@ def check_units(prompt_token_counts: dict[str, list[int]], premises: list[str]) 
         )
     out['ok'] = True
     return out
+
+
+def form_batches(token_counts: list[int], max_prompts: int) -> list[tuple[int, int]]:
+    """Consecutive batches ``(start, stop)`` over the prompts of one unit, in pair order.
+
+    A batch holds at most ``max_prompts`` prompts and, padded to its longest prompt of ``L`` tokens,
+    obeys ``n * L * L <= BATCH_QUADRATIC_CAP``. Greedy: a batch closes when the next prompt does not fit.
+    """
+    if not slow._is_strict_int(max_prompts) or max_prompts < 1:
+        raise _refuse('the batch size must be an integer >= 1')
+    if not isinstance(token_counts, (list, tuple)):
+        raise _refuse('token counts for batching are missing')
+    counts = list(token_counts)
+    for c in counts:
+        if not slow._is_strict_int(c) or c <= 0:
+            raise _refuse('token counts for batching must be positive integers')
+        if c * c > BATCH_QUADRATIC_CAP:
+            raise _refuse(f'a prompt of {c} tokens does not fit the batch bound on its own')
+    batches: list[tuple[int, int]] = []
+    start = 0
+    while start < len(counts):
+        stop = start + 1
+        longest = counts[start]
+        while stop < len(counts) and (stop - start) < max_prompts:
+            grown = max(longest, counts[stop])
+            if (stop - start + 1) * grown * grown > BATCH_QUADRATIC_CAP:
+                break
+            longest = grown
+            stop += 1
+        batches.append((start, stop))
+        start = stop
+    return batches
+
+
+def plan_batches(token_counts: list[int], offsets: list[int], max_prompts: int) -> dict[str, Any]:
+    """The batches of every unit (absolute pair indices) and a summary that says how they were formed."""
+    if not isinstance(token_counts, (list, tuple)):
+        raise _refuse('token counts for batching are missing')
+    counts = list(token_counts)
+    offs = _checked_offsets(offsets, len(counts))
+    units: list[list[tuple[int, int]]] = []
+    n_batches = n_closed = n_units_closed = 0
+    max_n = max_padded = max_quadratic = 0
+    for u in range(len(offs) - 1):
+        lo, hi = offs[u], offs[u + 1]
+        unit_batches = [(lo + s, lo + e) for s, e in form_batches(counts[lo:hi], max_prompts)]
+        closed_here = 0
+        for s, e in unit_batches:
+            n, longest = e - s, max(counts[s:e])
+            max_n = max(max_n, n)
+            max_padded = max(max_padded, n * longest)
+            max_quadratic = max(max_quadratic, n * longest * longest)
+            if e < hi and n < max_prompts:  # closed by the token bound, not by the batch size or the unit end
+                closed_here += 1
+        n_batches += len(unit_batches)
+        n_closed += closed_here
+        n_units_closed += 1 if closed_here else 0
+        units.append(unit_batches)
+    return {
+        'units': units,
+        'summary': {
+            'max_prompts_per_batch': max_prompts,
+            'n_batches': n_batches,
+            'n_batches_closed_by_token_bound': n_closed,
+            'n_units_with_a_batch_closed_by_token_bound': n_units_closed,
+            'max_prompts_in_a_batch': max_n,
+            'max_padded_tokens_in_a_batch': max_padded,
+            'max_prompts_times_longest_squared': max_quadratic,
+        },
+    }
+
+
+def prompt_length_report(unit_checks: object) -> dict[str, Any]:
+    """The counts of prompts longer than 512 tokens, with their shares, from the unit checks of ``score``.
+
+    Descriptive: no verdict rule reads it. Fail-closed: a count that is missing, not a strict integer,
+    out of range or at odds with another count, or a share that does not follow from its counts, refuses.
+    """
+    def _bad(why: str) -> SystemExit:
+        return _refuse(f'prompt length counts of score_summary.json do not hold: {why}')
+
+    def _count(obj: dict[str, Any], key: str, where: str) -> int:
+        val = obj.get(key)
+        if not slow._is_strict_int(val) or val < 0:
+            raise _bad(f'{where}.{key} is not an integer >= 0')
+        return int(val)
+
+    def _share(obj: dict[str, Any], key: str, num: int, den: int, where: str) -> float | None:
+        val = obj.get(key)
+        if den == 0:
+            if val is not None:
+                raise _bad(f'{where}.{key} must be null without a denominator')
+            return None
+        if not g05._is_finite_num(val) or float(val) != num / den:
+            raise _bad(f'{where}.{key} does not follow from its counts')
+        return num / den
+
+    if not isinstance(unit_checks, dict) or set(unit_checks) != set(ROWS):
+        raise _bad('the unit checks of both rows are missing')
+    rows: dict[str, Any] = {}
+    for row in ROWS:
+        chk = unit_checks[row]
+        if not isinstance(chk, dict) or chk.get('ok') is not True:
+            raise _bad(f'{row} has no passed unit check')
+        if (
+            chk.get('max_prompt_tokens_allowed') != MAX_PROMPT_TOKENS
+            or isinstance(chk.get('max_prompt_tokens_allowed'), bool)
+            or chk.get('report_threshold_tokens') != REPORT_PROMPT_TOKENS
+            or isinstance(chk.get('report_threshold_tokens'), bool)
+        ):
+            raise _bad(f'{row} was checked against other bounds than the frozen ones')
+        if _count(chk, 'n_premises_over_550_whitespace_tokens', row) != 0:
+            raise _bad(f'{row} has a premise of more than one chunk')
+        n_units = _count(chk, 'n_units', row)
+        calls = chk.get('calls')
+        if not isinstance(calls, dict) or set(calls) != set(CALLS):
+            raise _bad(f'{row} does not give the three calls')
+        cells: dict[str, Any] = {}
+        n_prompts_row: int | None = None
+        for call in CALLS:
+            cell = calls[call]
+            where = f'{row}.{call}'
+            if not isinstance(cell, dict):
+                raise _bad(f'{where} is not an object')
+            n_prompts = _count(cell, 'n_prompts', where)
+            max_tokens = _count(cell, 'max_tokens', where)
+            n_over_stop = _count(cell, 'n_over_2048', where)
+            n_over = _count(cell, 'n_over_512', where)
+            n_units_over = _count(cell, 'n_units_with_a_prompt_over_512', where)
+            if n_prompts_row is None:
+                n_prompts_row = n_prompts
+            if n_prompts != n_prompts_row:
+                raise _bad(f'{where} counts another number of prompts than the other calls')
+            if n_over > n_prompts or n_over_stop > n_over:
+                raise _bad(f'{where} counts more long prompts than there are')
+            if n_units_over > n_units or n_units_over > n_over or (n_over > 0) != (n_units_over > 0):
+                raise _bad(f'{where} counts units that its prompts cannot touch')
+            if (
+                (n_over > 0) != (max_tokens > REPORT_PROMPT_TOKENS)
+                or (n_over_stop > 0) != (max_tokens > MAX_PROMPT_TOKENS)
+            ):
+                raise _bad(f'{where} max_tokens is at odds with its counts')
+            if call in TEMPLATE_CALLS and n_over_stop != 0:
+                raise _bad(f'{where} has prompts over {MAX_PROMPT_TOKENS} tokens; score must have refused')
+            cells[call] = {
+                'n_prompts': n_prompts,
+                'max_tokens': max_tokens,
+                'n_prompts_over_512': n_over,
+                'share_of_prompts_over_512': _share(cell, 'share_over_512', n_over, n_prompts, where),
+                'n_units': n_units,
+                'n_units_with_a_prompt_over_512': n_units_over,
+                'share_of_units_with_a_prompt_over_512': _share(
+                    cell, 'share_of_units_with_a_prompt_over_512', n_units_over, n_units, where,
+                ),
+                # The plain-pair call truncates at 512 tokens, as the audited calls did; the templates do not.
+                'n_prompts_truncated_in_this_call': n_over if call == PLAIN_CALL else 0,
+            }
+        rows[row] = {'unit': UNIT_NAMES[row], 'prompt': PROMPT_NAMES[row], 'calls': cells}
+    return {
+        'threshold_tokens': REPORT_PROMPT_TOKENS,
+        'stop_bound_tokens': MAX_PROMPT_TOKENS,
+        'read_by_a_verdict_rule': False,
+        'reading': PROMPT_LENGTH_READING,
+        'rows': rows,
+    }
 
 
 def summarize_latency(unit_ms: object, unit_pairs: object) -> dict[str, Any]:
@@ -924,7 +1152,10 @@ def _units_spec() -> dict[str, Any]:
                 'evidence sentences are taken out, joined by one space (MV-104 code)'
             ),
             'directions': 1,
-            'scoring_unit': 'one query; its pool (at most 40 pairs) is one batch',
+            'scoring_unit': (
+                'one query; its pool (at most 40 pairs) is one batch unless the token bound of '
+                'scoring_spec.batching closes a batch earlier'
+            ),
             'batch_size': MV115_BATCH_SIZE,
             'stated_from': 'experiments/d112_g07_zeroshot_nli_support_rescue.py and the MV-104 module; no data read',
         },
@@ -934,25 +1165,38 @@ def _units_spec() -> dict[str, Any]:
             'hypothesis_text_b': 'one sentence: the other of the two',
             'directions': 2,
             'direction_order': '[(target, s), (s, target)] for every other sentence s of the section',
-            'scoring_unit': 'one funnel candidate; the pairs of its one section, in batches of 32',
+            'scoring_unit': (
+                'one funnel candidate; the pairs of its one section, in batches of at most 32 under the token '
+                'bound of scoring_spec.batching'
+            ),
             'batch_size': MV121_BATCH_SIZE,
             'stated_from': 'experiments/d112_g05_nli_relocation_placement_rescue.py; no data read',
         },
         'unit_checks_in_score': {
             'when': 'after the control check, before any forward pass on real data; fail-closed',
             'prompt_tokens': (
-                f'0 prompts of either template may exceed {MAX_PROMPT_TOKENS} tokens (counted with the '
-                'tokenizer, special tokens included, no truncation); so nothing is truncated and the '
-                f'authors\' {AUTHORS_MAX_LENGTH} against the 512 of MV-115 and MV-121 makes no difference'
+                f'0 prompts of either template may exceed {MAX_PROMPT_TOKENS} tokens, the authors\' own '
+                'max_length (counted with the tokenizer, special tokens included, no truncation); at or under '
+                'it the authors\' call truncates nothing'
             ),
+            'stop_bound_tokens': MAX_PROMPT_TOKENS,
+            'prompts_over_512_tokens': (
+                f'not a stop condition: for each row and each call the prompts longer than '
+                f'{REPORT_PROMPT_TOKENS} tokens are counted, with their share of the prompts and the number '
+                'and share of units (queries of MV-115, candidates of MV-121) with at least one such prompt; '
+                'evaluate reports them and no verdict rule reads them'
+            ),
+            'report_threshold_tokens': REPORT_PROMPT_TOKENS,
             'premise_chunk': (
                 f'every premise has at most {MAX_PREMISE_WS_TOKENS} whitespace-separated tokens (one chunk)'
             ),
+            'premise_whitespace_tokens_allowed': MAX_PREMISE_WS_TOKENS,
             'plain_pair_tokens': 'counted and reported only (the audited call truncated at 512)',
         },
         'gpu_memory_bound': (
-            'one batch on the GPU at a time (at most 40 prompts of at most 512 tokens), plus the logits of '
-            'the unit in progress; never more than one section\'s pairs'
+            'one batch on the GPU at a time: at most 40 prompts, at most '
+            f'{BATCH_PADDED_TOKEN_CAP} padded tokens and n * L * L <= {BATCH_QUADRATIC_CAP} (n prompts padded '
+            'to L tokens), plus the logits of the unit in progress; never more than one section\'s pairs'
         ),
     }
 
@@ -1042,6 +1286,86 @@ def _reuse_spec() -> dict[str, Any]:
     }
 
 
+def _batching_spec() -> dict[str, Any]:
+    return {
+        'rule': (
+            'within one unit, consecutive prompts in pair order; a batch closes when the next prompt would '
+            'make it longer than max_prompts_per_batch or would make n * L * L exceed '
+            'max_prompts_times_longest_squared (n prompts, L tokens of the longest prompt of the batch, to '
+            'which the batch is padded); no sorting by length'
+        ),
+        'max_prompts_per_batch': dict(BATCH_SIZE),
+        'max_prompts_times_longest_squared': BATCH_QUADRATIC_CAP,
+        'max_padded_tokens_per_batch': BATCH_PADDED_TOKEN_CAP,
+        'max_prompts_of_2048_tokens_in_a_batch': BATCH_QUADRATIC_CAP // (AUTHORS_MAX_LENGTH * AUTHORS_MAX_LENGTH),
+        'basis': (
+            'the bound is the worst case of the frozen plain-pair call, 40 pairs of 512 tokens: '
+            '40 * 512 * 512. Attention memory grows with n * L * L, so the attention tensors of a batch of '
+            'long prompts are no larger than in that case; with n <= 40 the bound also keeps n * L <= 40 * 512 '
+            'padded tokens'
+        ),
+        'lengths_used': (
+            'the token counts of the unit check: the full prompt for the two templates (nothing is '
+            'truncated at or under 2048); min(count, 512) for the plain-pair call, which truncates at 512'
+        ),
+        'where_no_prompt_is_long': (
+            'a unit whose prompts all have at most 512 tokens gets the fixed-size batches of the superseded '
+            'freeze (40 for MV-115, 32 for MV-121); the plain-pair call always does'
+        ),
+        'control_check': 'the 24 synthetic control pairs of a call are one batch, as before',
+        'not_measured': (
+            'fixed without a GPU run: the memory of a batch at the bound is an analytic bound, not a '
+            'measurement; score reports peak_vram_mb for each row and call'
+        ),
+    }
+
+
+def _amendment_spec() -> dict[str, Any]:
+    return {
+        'what': (
+            'planner amendment before the D-034 audit (supervised round 257; delegated, D-031) to item 3 of '
+            f'ruling {FORMAT_RULING}, made from a residual of the superseded head'
+        ),
+        'supersedes': {
+            'freeze_sha256': SUPERSEDED_FREEZE_SHA256,
+            'head': SUPERSEDED_HEAD,
+            'version': SUPERSEDED_VERSION,
+            'audited': False,
+            'step2_run': False,
+        },
+        'changes': [
+            (
+                f'the length bound is the authors\' own: score refuses only if a prompt of either template '
+                f'exceeds {MAX_PROMPT_TOKENS} tokens; "0 prompts exceed {REPORT_PROMPT_TOKENS} tokens" is no '
+                'longer a stop condition'
+            ),
+            (
+                f'score counts, for each row and each call, the prompts longer than {REPORT_PROMPT_TOKENS} '
+                'tokens; evaluate reports the counts with the share of prompts and of units they touch; '
+                'descriptive, no verdict rule reads them; the results record of Step 2 states them beside the '
+                'verdicts'
+            ),
+            (
+                'batches are formed under a fixed bound (scoring_spec.batching), so a prompt of 2048 tokens '
+                'cannot exhaust a 24 GB card; the latency file says how the batches were formed'
+            ),
+            'the version is v2 and this block names the superseded freeze',
+        ],
+        'unchanged': (
+            'the check that every premise has at most 550 whitespace-separated tokens; both template arms '
+            'and the plain-pair call; the control check and its margin; the reuse and the parity lock; the '
+            'verdict rules; the seeds; the Step 2 commands; the pinned upstream files; the pinned code files '
+            'other than this module'
+        ),
+        'decided_with': {
+            'real_data_reads': 0,
+            'tokenizer_outputs_on_real_data': 0,
+            'model_weight_loads': 0,
+            'gpu_runs': 0,
+        },
+    }
+
+
 def _static_spec() -> dict[str, Any]:
     """Everything the freeze fixes that does not depend on a path or a hash; verify-freeze compares it."""
     return {
@@ -1070,6 +1394,7 @@ def _static_spec() -> dict[str, Any]:
             'precision_cuda': 'bfloat16_autocast',
             'calls_scored_on_real_pairs': list(CALLS),
             'batch_size': dict(BATCH_SIZE),
+            'batching': _batching_spec(),
             'runs_once': 'score refuses when score_summary.json already exists',
             'latency_spec': {
                 'units': {ROW_MV115: 'query', ROW_MV121: 'candidate'},
@@ -1078,6 +1403,11 @@ def _static_spec() -> dict[str, Any]:
                 'cuda_synchronize': True,
                 'budget_ms': LATENCY_BUDGET_MS,
                 'timing_scope': TIMING_SCOPE,
+                'batches': (
+                    'latency_benchmark.json repeats the batching rule and gives, for each row and call, the '
+                    'number of batches, how many the token bound closed early, in how many units, and the '
+                    'largest batch (prompts, padded tokens, n * L * L)'
+                ),
                 'reported': [
                     'median_ms', 'p95_ms', 'mean_ms', 'pct_under_250ms', 'ms_per_pair_total',
                     'ms_per_pair_median_of_units', 'median_pairs_per_unit', 'peak_vram_mb',
@@ -1106,12 +1436,27 @@ def _static_spec() -> dict[str, Any]:
             'audited_verdicts': AUDITED_VERDICTS,
             'negative_axes': {row: list(NEGATIVE_AXES[row]) for row in ROWS},
             'latency_axes': dict(LATENCY_AXES),
+            'prompt_length_report': {
+                'what': (
+                    f'for each row and each call: the prompts longer than {REPORT_PROMPT_TOKENS} tokens, their '
+                    'share of the prompts, and the number and share of units (queries of MV-115, candidates '
+                    'of MV-121) with at least one such prompt; taken from the unit checks of score and '
+                    'checked for consistency, fail-closed'
+                ),
+                'threshold_tokens': REPORT_PROMPT_TOKENS,
+                'units': dict(UNIT_NAMES),
+                'prompts': dict(PROMPT_NAMES),
+                'read_by_a_verdict_rule': False,
+                'reading': PROMPT_LENGTH_READING,
+                'results_record': 'the results record of Step 2 states these counts beside the verdicts',
+            },
         },
         'bootstrap_draws': BOOTSTRAP_DRAWS,
         'seeds': _seeds_dict(),
         'verdict_rules': VERDICT_RULES,
         'upstream_verdict_rules': UPSTREAM_VERDICT_RULES,
         'step2_preconditions': STEP2_PRECONDITIONS,
+        'amendment': _amendment_spec(),
     }
 
 
@@ -1436,18 +1781,20 @@ def score(
             counts.extend(int(len(x)) for x in ids)
         return counts
 
-    def _score_units(call: str, pairs: dict[str, Any], batch_size: int) -> tuple[np.ndarray, np.ndarray, float]:
+    def _score_units(
+        call: str, pairs: dict[str, Any], batch_size: int, token_counts: list[int],
+    ) -> tuple[np.ndarray, np.ndarray, float, dict[str, Any]]:
         prem, hyp, offs = pairs['premises'], pairs['hypotheses'], pairs['offsets']
         n_units = len(offs) - 1
         scores = np.full(len(prem), np.nan, dtype=np.float64)
         unit_ms = np.full(n_units, np.nan, dtype=np.float64)
         non_empty = [u for u in range(n_units) if offs[u + 1] > offs[u]]
+        # The plain-pair call truncates at 512 tokens, so that is the length its batches are padded to.
+        lengths = [min(c, mv115.MAX_LENGTH) for c in token_counts] if call == PLAIN_CALL else list(token_counts)
+        plan = plan_batches(lengths, offs, batch_size)
 
         def _pretokenize(u: int) -> list[Any]:
-            return [
-                _encode(call, prem[s:min(s + batch_size, offs[u + 1])], hyp[s:min(s + batch_size, offs[u + 1])])
-                for s in range(offs[u], offs[u + 1], batch_size)
-            ]
+            return [_encode(call, prem[s:e], hyp[s:e]) for s, e in plan['units'][u]]
 
         gc.collect()
         if on_cuda:
@@ -1468,7 +1815,7 @@ def score(
         if not np.all(np.isfinite(scores)):
             raise _refuse(f'{call}: a pair was left without a score')
         peak_mb = float(torch.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0) if on_cuda else 0.0
-        return scores, unit_ms, peak_mb
+        return scores, unit_ms, peak_mb, plan['summary']
 
     t_start = time.perf_counter()
     base_summary = {
@@ -1523,10 +1870,14 @@ def score(
     # 2. Real data, then the unit checks, before any forward pass on a real pair.
     units = _load_real_units(cfg115, cfg121)
     unit_checks: dict[str, Any] = {}
+    token_counts: dict[str, dict[str, list[int]]] = {}
     for row in ROWS:
         pairs = units[row]
-        counts = {call: _count_tokens(call, pairs['premises'], pairs['hypotheses']) for call in CALLS}
-        unit_checks[row] = check_units(counts, pairs['premises'])
+        token_counts[row] = {
+            call: _count_tokens(call, pairs['premises'], pairs['hypotheses']) for call in CALLS
+        }
+        unit_checks[row] = check_units(token_counts[row], pairs['premises'], pairs['offsets'])
+    prompt_length_report(json.loads(json.dumps(unit_checks)))  # what evaluate will read holds, or the run refuses
 
     # 3. Three calls over both rows, one unit at a time, every unit timed.
     scores: dict[str, dict[str, np.ndarray]] = {row: {} for row in ROWS}
@@ -1536,10 +1887,12 @@ def score(
         pairs = units[row]
         unit_pairs = np.diff(np.asarray(pairs['offsets'], dtype=np.int64))
         for call in CALLS:
-            sc, ms, peak_mb = _score_units(call, pairs, BATCH_SIZE[row])
+            sc, ms, peak_mb, batching = _score_units(call, pairs, BATCH_SIZE[row], token_counts[row][call])
             scores[row][call] = sc
             unit_ms[row][call] = ms
-            latency_rows[row][call] = {**summarize_latency(ms, unit_pairs), 'peak_vram_mb': peak_mb}
+            latency_rows[row][call] = {
+                **summarize_latency(ms, unit_pairs), 'peak_vram_mb': peak_mb, 'batching': batching,
+            }
 
     del model, tok_plain, tok_template
     gc.collect()
@@ -1609,6 +1962,7 @@ def score(
         'budget_ms': LATENCY_BUDGET_MS,
         'timing_scope': TIMING_SCOPE,
         'batch_size': dict(BATCH_SIZE),
+        'batching_rule': _batching_spec(),
         'units': {ROW_MV115: 'query', ROW_MV121: 'candidate'},
         'rows': latency_rows,
     }
@@ -1906,9 +2260,17 @@ def evaluate(
         'control_check': {'scores': control_scores, **control},
     }
     if control['run_stops']:
-        results = {**base, 'stopped_by_control': True, 'verdicts': evaluate_verdicts(control_scores, None)}
+        results = {
+            **base,
+            'stopped_by_control': True,
+            'prompt_length_report': None,  # no real data was opened, so nothing was counted
+            'verdicts': evaluate_verdicts(control_scores, None),
+        }
         ood._atomic_json(out / 'results.json', results)
         return results
+
+    # Descriptive counts of prompts over 512 tokens; checked before any replay, read by no verdict rule.
+    length_report = prompt_length_report(summary.get('unit_checks'))
 
     npz_path = out / 'factcg_rescore.npz'
     if summary.get('factcg_rescore_sha256') != mtm._sha256_file(npz_path):
@@ -1995,6 +2357,7 @@ def evaluate(
         'stopped_by_control': False,
         'score_lease_id': summary.get('lease_id'),
         'unit_checks': summary.get('unit_checks'),
+        'prompt_length_report': length_report,
         'plain_pair_replay': summary.get('plain_pair_replay'),
         'parity_lock': parity,
         'replays': {
@@ -2070,6 +2433,7 @@ def main(argv: list[str] | None = None) -> int:
             'row': ROW,
             'stopped_by_control': res['stopped_by_control'],
             'parity_lock': res.get('parity_lock'),
+            'prompt_length_report': res.get('prompt_length_report'),
             'verdicts': {k: v for k, v in res['verdicts'].items() if k != 'row_axes_reread'},
         }))
     return 0
