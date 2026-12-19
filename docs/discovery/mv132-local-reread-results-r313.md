@@ -58,7 +58,7 @@ The gutenberg sentences come from 7 chunks and the private ones from 1, so these
 
 - **Steadiness is not correctness.** An equal answer can be wrong twice, and a changed one can be better than the first.
 - **The cause is not only the neighbours.** With moved limits a sentence also stands at another place in the request, and the request often has another length: 18 of the 39 chunks have two sentences, and each of these was now read in one longer request, with up to 5 sentences before and up to 3 after them.
-- **Time is mixed in.** MV-127 read its repeat in the same run as its first reading; this reading came hours later, for Qwen beside another job on the same model.
+- **Time is mixed in.** MV-127 read its repeat in the same run as its first reading; this reading came hours later. Qwen also shared its server with lane A601's round 2. No text passes between the two lanes, but the server can compute their requests together, which can change the rounding and so flip a near tie. Single Qwen answers may have changed for that reason, here and in A601's round 2; this was not measured. Gemma shared its model with no other job.
 - It is a tenth of the chunks of one round and one wording. Nothing is said about M, C or C2.
 - It does not say how far the two readers agree with each other when limits move.
 - Sentences of one chunk are not independent, and no interval is given.
