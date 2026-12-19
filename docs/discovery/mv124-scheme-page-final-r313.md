@@ -137,3 +137,237 @@ it runs a private copy of that module with its prompt, parser, repeats and journ
   means the same label, not the right one.
 - **Time:** the estimate of the short page, unchanged: every word in sight without the click at 200 a minute, 15 seconds a
   question, at most 13 minutes.
+
+## 6. What was run, and what the rule chose
+
+**Code.** Red `d4d56441` (tests only); code, rule and sections 1 to 5 `e03a6a98`, pushed before anything below (111 tests
+OK, 0 skipped, lease `f6382a5804`). Corrections to the red tests, said here: one word was miscounted, one check did not
+allow an invented sentence that is plain by design, and a fake client always answered ten lines. The code was not
+changed for them.
+
+**The long form is unchanged.** The digest of an input in MV-43's form passes as before. The third build, made again in a
+scratch folder with the code of `e03a6a98`, is byte-identical: freeze `eaaeecb7…09a98e`, page `a2bf7572…943cdfe` (lease
+`2b8624d352`).
+
+**The candidate sections** (lease `617e9f2610`). Each section counts once, at the first reason that applies:
+
+| | Count |
+| --- | --- |
+| Sections of arXiv in the sample | 165 |
+| Too long | 11 |
+| A sentence not found in its paragraph | 0 |
+| A gap | 77 |
+| Under 60 words | 8 |
+| Side matter by its heading | 3 |
+| No licence | 0 |
+| **Pass** | 66 |
+| Documents | 25 |
+| Sentences to read | 689 |
+| Requests a reader | 222 |
+
+**The one new reading,** both readers at the same time on their own cards, `0.00` USD. No request was split or repeated.
+Both models were unloaded afterwards (leases `d14bb847d8`, `19d7ca1523`).
+
+| Reader | Jobs | Requests | `hedged`: yes or no | `quantified`: yes or no | Model | Lease |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gemma` | 222 | 222 | 689 of 689 | 689 of 689 | `c2.gemma-26b` | `52402af820` |
+| `qwen` | 222 | 222 | 689 of 689 | 689 of 689 | `c0.qwen3.8-27b-hq` | `2fd54cab12` |
+
+**The steps** (count-only, lease `84431c6cba`; the freeze gave the same). To choose from: 66 sections of 25 documents.
+
+| Words allowed | Sections | Words of text | Labels with an example, of 16 | … with two | Estimate (minutes) | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,000 to 1,200 | 6 | 1,000 | 16 | 16 | 15.3 | above 13 |
+| at most 1,000 | 5 | 734 | 16 | 16 | 13.81 | above 13 |
+| at most 800 | 5 | 734 | 16 | 16 | 13.81 | above 13 |
+| at most 600 | 4 | 578 | 16 | 14 | 12.89 | taken |
+
+**The examples,** over the 66 sections. "Both readers gave it" counts sentences; "may be an example" also needs
+Amendments 2 and 3:
+
+| Label | Both readers gave it | May be an example | In the sections taken | Shown |
+| --- | --- | --- | --- | --- |
+| `propose_or_recommend` | 17 | 17 | 1 | 1 |
+| `state_limitation_or_caveat` | 55 | 50 | 3 | 2 |
+| `compare_or_contrast` | 41 | 40 | 4 | 2 |
+| `define_or_classify` | 19 | 19 | 3 | 2 |
+| `describe_method_or_procedure` | 128 | 119 | 6 | 2 |
+| `report_finding_or_observation` | 87 | 80 | 8 | 2 |
+| `explain_mechanism_or_cause` | 39 | 39 | 1 | 1 |
+| `provide_background_or_context` | 127 | 111 | 2 | 2 |
+| `hedged` | 27 | 25 | 2 | 2 |
+| `cites_source` | 136 | 123 | 2 | 2 |
+| `quantified` | 139 | 129 | 5 | 2 |
+| `evaluative` | 47 | 46 | 2 | 2 |
+| `comparative_or_contrastive` | 64 | 64 | 2 | 2 |
+| `causal_or_explanatory` | 106 | 104 | 7 | 2 |
+| `signposting_or_metadiscourse` | 86 | 80 | 6 | 2 |
+| `states_own_conclusion` | 98 | 91 | 4 | 2 |
+
+The four sections have 180, 95, 131 and 172 words, of four documents, all with a licence. `epistemic_certainty` and the
+dropped `scope_or_limitation` stand by definition only, by the rule.
+
+**Freeze, build and rebuild** (once, lease `d3eada8fce`, `cpu:2`, thread cap 2, clean checkout at `e03a6a98`). Made again
+twice in a scratch folder, under hash seeds 1 and 77: every file byte for byte the same. The candidate files, made
+again, are the same too. `page_sha256`: `f6f825ada03f9b4b9c8eb8d959a2603a48858ced8c46ddacbf99757f356b4f0b`.
+
+| File, under `/work/embed-write/output/moves/mv124e-r313/` (private) | SHA-256 |
+| --- | --- |
+| `candidates.jsonl` | `f9dccb9648aa0bad56a5a5c97d2d767de7568c726990ee5cf37c060e3f9e6361` |
+| `candidates.json` | `3f6a20f78a8d022b95873198f0c906e3e669c0dc1196dff30e7ef1db3019fc57` |
+| `run/two-gemma.jsonl` | `26a4747b93a56492b8d0042bf442a655a355d56e1da3b27ab8738295a61e3055` |
+| `run/two-qwen.jsonl` | `5f5719552542e431118845ee96136536e2232be7199b430059e1e2aa4ba41283` |
+| `freeze.json` | `1e04672e759312884d14fa96845160da23560f7e57d7bbe5e46eb885aa685da3` |
+| `preview-root/pages/scheme-public-r313-e.html` | `84f800b1504ae34234b5140499ddf430f369a5721309f72d8bd9ce34c01b2d6c` |
+| `preview-root/pages.json` | `1522fee4a43894b51a289f26fd2aed846d088838c032af263f9f08321db14aad` |
+| `key-scheme-public-r313-e-f6f825ada03f.json` | `686a38b07fd16dea821a9bdf146e63bc869d8e7de215b942a605a6b10be87e7c` |
+| `look/look.mjs` | `43f2ac42854149dfaa04a60b66b676b2740f3d0522e1259e9b0dcecd7fe1b711` |
+| `look/look.json` | `3fc24c60bb009ce2f7e0f2e293c0cac13e372bbf12803af884ea27ac176c139c` |
+| `look/pagecheck.py` | `623263c3186d5b27cd92ff3d38bc70d00f8d8b6efbc8d896fd55e37f544aa41f` |
+| `look/figures.py` | `2dabbefb5b77fce8fe57868dd29788d1d575420768eb98b6e71ade438a3516ff` |
+| `look/scan.py` | `8d63c625b37a8e7cf99ce90536f80478a1e6a7983a28a31e2b6e53ac411519e8` |
+
+## 7. How firm each label is, as the page says it
+
+Agreement of the two local readers, beyond chance. Roles: the second test with its 95 % interval, then the first with its
+own. Marks: the latest test first. The candidate: all text, then research papers alone. `epistemic_certainty`: the
+share of 333 sentences on which the word list gave the readers' answer.
+
+| Label | The two readers’ kappa, the latest first | Words in the bubble |
+| --- | --- | --- |
+| `propose_or_recommend` | 0.683, 0.567, 0.786, 0.696, 0.577, 0.775 | Readers agree well enough. |
+| `state_limitation_or_caveat` | 0.646, 0.572, 0.709, 0.581, 0.503, 0.663 | Weak in one of two tests. |
+| `compare_or_contrast` | 0.586, 0.521, 0.652, 0.621, 0.565, 0.669 | Weak: readers often disagree. |
+| `define_or_classify` | 0.644, 0.585, 0.704, 0.606, 0.515, 0.676 | Readers agree well enough. |
+| `describe_method_or_procedure` | 0.683, 0.630, 0.731, 0.724, 0.673, 0.775 | Readers agree well enough. |
+| `report_finding_or_observation` | 0.632, 0.573, 0.685, 0.656, 0.609, 0.696 | Readers agree well enough. |
+| `explain_mechanism_or_cause` | 0.621, 0.569, 0.672, 0.627, 0.571, 0.684 | Readers agree well enough. |
+| `provide_background_or_context` | 0.557, 0.501, 0.610, 0.549, 0.489, 0.608 | Weak: readers often disagree. |
+| `hedged` | 0.742, 0.793, 0.751 | Readers agree well enough. |
+| `epistemic_certainty` | 0.988 | A word list, not a trained mark. |
+| `cites_source` | 0.876, 0.887, 0.520, 0.694 | Weak in one of four tests. |
+| `quantified` | 0.852, 0.868, 0.801 | Readers agree well enough. |
+| `evaluative` | 0.574, 0.597, 0.648, 0.625 | Weak: readers often disagree. |
+| `comparative_or_contrastive` | 0.620, 0.598, 0.592, 0.631 | Weak in two of four tests. |
+| `causal_or_explanatory` | 0.619, 0.644, 0.714, 0.722 | Readers agree well enough. |
+| `signposting_or_metadiscourse` | 0.790, 0.768, 0.778 | Readers agree well enough. |
+| `states_own_conclusion` | 0.642, 0.552 | Weak on research papers; one reader says yes far more often. |
+| `scope_or_limitation` | 0.442, 0.462, 0.398 | – |
+
+- The candidate's figure on research papers (0.552, 1,797 sentences that both readers answered for all three marks of MV-128)
+  is not in MV-128's result file, which has no such group. It was counted from the two journals, by the code and again
+  by the check of section 10; the same count over all text gives the stored 0.642.
+- `compare_or_contrast` was above the bar in the first test and is below it in the second;
+  `state_limitation_or_caveat` the other way round. The full wording of both says that the change is not shown to be
+  real.
+- `evaluative` is weak by the same rule. `comparative_or_contrastive` and `cites_source` were weak in two and one of four tests.
+
+## 8. The estimate, with its working
+
+| Kind | Words | Seconds at 200 a minute |
+| --- | --- | --- |
+| Text | 578 | 173.4 |
+| Plain definitions, with the words on agreement | 483 | 144.9 |
+| Names of labels on all items | 210 | 63.0 |
+| Introduction (title, subtitle, meta line) | 134 | 40.2 |
+| Answer labels | 118 | 35.4 |
+| Sources | 80 | 24.0 |
+| Headings and the lines without an example | 38 | 11.4 |
+| Questions | 37 | 11.1 |
+| **All words shown** | **1,678** | **503.4** |
+
+503.4 seconds of reading and 18 questions at 15 seconds (270.0) are 773.4 seconds = 12.89 minutes.
+
+The top line rounds up: "about 13 minutes". Behind a click: 3,715 words of full wording, not in the estimate; M's boundary
+rules make it three times as long as on the short page. A count written apart from the code gives the same number of
+words in sight.
+
+## 9. The example rules, checked on the built page (counts only)
+
+By regular expressions of the check's own (`look/pagecheck.py`, private): of the 23 highlighted sentences 0 have a gap,
+0 have fewer than 8 words, 0 start without an uppercase letter or an opening quote, 0 lack a stop, 0 are cut at an
+abbreviation and 0 follow a cut sentence. Of all 36 sentences, 0 have a gap. 18 questions on 18 labels, the question
+always at the first example, at most 2 examples a label. 17 sentences carry 1 label, 5 carry 2 and 1 carries 3. In sight
+without a click: 0 of "kappa", "arm", row numbers, reader names, names with underscores and figures such as 0.60;
+"trained again" stands once.
+
+## 10. Figures, privacy and secrets
+
+**Figures.** `look/figures.py` (private), written apart from the code that makes the page, reads the result files, the
+journals, the freeze and the look itself and compares every figure on the page and in sections 6 to 8, and every hash in
+this file, with them: 278 comparisons, 0 mismatches. 79 of them are the figures behind the click. The candidate's
+kappa and its shares of yes are counted anew from the two journals.
+
+**Signal gates.** `python -m analysis.signal_gates`: 6 kinds, 6 gates, 0 violations.
+
+**Privacy and secrets.** `look/scan.py` (private) compares every tracked file that this branch changes with the word
+6-grams, titles, headings and document ids of both public pools (OOD-01 and MV-127), of all rows of round 1 and of
+its private rows, and the page with the private rows. SCANRESULT
+
+
+## 11. The look in a real browser (D-079, D-080)
+
+Headless Chromium 141.0.7390.37 on a loopback `service.review_server`, port 8797, offline (system fonts), stopped at the end; lease
+`d1a9ec68b5` (`cpu:2`, thread cap 2, exit 0). The run before it (lease `2f22bb3858`) passed every check but one, which was the
+script's own: it looked for the word "summary" in the top line, which now says "summaries". One earlier submission was
+stopped in the queue by this session's time limit for background commands and never started.
+
+| Width | Anchors exact | Items opened | Overlaps (rest, selected, all answered) | Sideways scroll | Full wording opens / closes | Name under the status pill | One click answers | Count | Holds after reload | Console errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 390 | 54/54 | 54/54 (sheet) | n/a | 0 | 18/18, 18/18 (sheet) | 0 | 18/18 | 18 open, then 0 open | yes | 0 |
+| 1000 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 0 | 18/18 | 18 open, then 0 open | yes | 0 |
+| 1440 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 0 | 18/18 | 18 open, then 0 open | yes | 0 |
+
+- The 54 items are 18 questions, 18 full wordings, 14 further examples and 4 sources. At rest no full wording is in sight.
+- The candidate is titled "Candidate mark", has the answers "Leave out" and "Add", and nothing is preselected. There is
+  no button that keeps all.
+- The synthetic answers are removed; the preview root holds `pages.json` and `pages/`. 33 screenshots in `look/shots/`
+  (`{1440,1000,390}-{top,first-selected,first-wording-selected,again-selected,source-selected,middle-selected,`
+  `certainty-wording-selected,candidate-selected,only-selected,dropped-selected,all-answered}.png`).
+
+## 12. Read once as the expert would: what still reads badly
+
+An LLM's reading, after the freeze; nothing was changed for it.
+
+1. **`provide_background_or_context` is shown badly.** Both examples refer to other sections of the paper; neither
+   gives earlier literature or a setting, which is what the definition starts with. It is also the label with the
+   lowest agreement. A reader may judge it by its examples and not by its definition. The rule counts examples and not how typical they are.
+2. **Some examples are arguable.** Both of `define_or_classify` say what a kind of proof does, not what a term means.
+   One of the candidate `states_own_conclusion` is close to a plain finding. One of `hedged` rests on "approximate".
+   One of `evaluative` rests on a technical term ("tractable").
+3. **The first paragraph is crowded:** 12 of the 30 examples and 8 of the 18 questions stand in it, so its bubbles are
+   folded most of the time and stand lower than their lines.
+4. **The text is technical,** from four unrelated papers on computing, trading and mathematics, and two of the sections
+   lean on terms that their papers defined earlier.
+5. **The plain sentences are dense.** To lose no condition, six of them use all 25 words. "Outside scene-setting or
+   mere signposting" (background) is the hardest to read.
+6. **The words on agreement stand at the end of the definition's paragraph,** in the same type, before the question. They
+   are easy to miss. "Weak in two of four tests" does not say whether that is good or bad enough to act on.
+7. **The top line is dense,** six entries in one grey run; some readers will skip it, and it holds the only statement that
+   agreement is not correctness.
+8. **The full wording is long** (up to 1,455 px high at 1440 px) and is written for a language model: capitals, arrows,
+   names with underscores. It is shown word for word because it is the text to be frozen.
+9. **A trace of the conversion:** one paragraph ends in a stray note number. It is in no example.
+
+## 13. Residuals
+
+1. **D-151** was recorded on `main` after this lane's base: the operator accepts `provide_background_or_context` and
+   `compare_or_contrast` as M words them, and the page is to ask 16 questions instead of 18. Its text says that this
+   reaches the lane as an amendment after this first result. This build asks all 18, as its packet says, and should not
+   be shown as it is. Two questions fewer also give back about 30 seconds.
+2. **12.89 of 13 minutes:** there is no room for more words in sight. The text is 578 words, the last step of the rule.
+3. **Firm words are counts against one bar.** "Weak in one of four tests" for `cites_source` comes from one private set (0.520);
+   the two latest tests give 0.876 and 0.887. The tests differ in text, so a later one is no better measurement of the same thing.
+   `hedged`, `quantified` and `signposting_or_metadiscourse` have three tests and the other marks four.
+4. **The new reading of `hedged` and `quantified`** was used for examples only. No agreement was computed from it.
+5. **The packet's sentence** that the present models were trained on an earlier wording is true of the roles and of
+   `epistemic_certainty`, not of the other marks; the page says "an earlier wording of the roles".
+6. **Template,** as in PR #1663: at 390 px the full wording stands in the same sheet under the question; "Item n of 54" steps
+   through every item, not the 18 questions; the menu calls full wordings "sources"; with a tall full wording open,
+   bubbles that are not selected stand lower than their lines. The count in the top line is right.
+7. **The 15 seconds a question and 200 words a minute** are the ruling's figures, not measured on a reader.
+8. **Attribution:** title, address and licence, no authors (the manifest has none).
+9. **Web fonts** were not seen (offline look).
+
+seen: private `/work/embed-write/output/moves/mv124e-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313-e.html`, `…/look/look.json`.
