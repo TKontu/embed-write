@@ -450,7 +450,7 @@ byte-identical in freeze and page (lease `896012ca9f`). Targeted tests at `cffdf
 | `mv124f-r313/look/look.mjs` | `69ee20b76d30ce023af4f168d6a55f3c141f9e67cabcf83c60c0b86eb4b0043f` |
 | `mv124f-r313/look/look.json` | `5c9113a6b66892f2506c23c4c86d3cd14d03c004e7870a92c578bab4bf5b15dc` |
 | `mv124f-r313/look/pagecheck.py` | `8a10eb4d347f8b49bb0b7e3fc3a3ffbb4741de8e96cd240f183cc55a7cf6043d` |
-| `mv124f-r313/look/figures.py` | `a4526287f15a5b3949993c5d9788da20e858f354319f329a056924d8898d28cc` |
+| `mv124f-r313/look/figures.py` | `904f6bdb307d4d1a68dd5f57d484831ca739b91f2724b7b3309a501ae4a43157` |
 | `mv124f-r313/look/scan.py` | `a194ceb13ab0fd2e564acc52578b1704a789e2acee7f4f12b3e04f19f7eaa71e` |
 
 **The look** (headless Chromium 141.0.7390.37, offline, port 8797, stopped at the end; lease `cdce04d855`):
