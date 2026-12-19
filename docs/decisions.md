@@ -2220,3 +2220,14 @@ The audit found the freeze ready, with two weak points that a rule closes and no
 **Also noted:** DeepSeek failed the second trial (`13` of `16`, two replies cut at `1,024` tokens) and is out for MV-132 by D-149's own rule; Kimi is admitted. The panel is MiniMax and Kimi.
 
 **Overturn:** the loop-manager (D-031); the limit in item 5 is the operator's.
+
+## D-151 — Background and compare-or-contrast are accepted into the scheme as they stand in wording M (2026-12-19, operator ruling via loop-manager; under D-132 and D-133)
+
+- **Operator's words:** on the report that background stood at `0.56` and compare or contrast at `0.59`, both below the `0.60` bar: "Still above 50. I think we should fold in." Asked which were meant: "I mean 0.56 and 0.59 are above 0.50, should fold in".
+- **The loop-manager's reading, kept by the planner:**
+  1. `provide_background_or_context` and `compare_or_contrast` go into the frozen scheme as full roles, as M words them. They are not dropped, not merged into other roles and not reworded again.
+  2. Their being under `0.60` does not hold up the freeze of the scheme, the short page (MV-124) or the work after it.
+- **The condition for applying it is met.** The ruling was given on unaudited figures and holds only if both values stay above `0.50`. The D-023 audit of round 2 (`issuecomment-7873871934`, `0` values differ) confirms `0.557` (`0.501` to `0.610`) for background and `0.586` (`0.521` to `0.652`) for compare or contrast.
+- **What it does not say:** it names these two roles only. It sets no general bar of `0.50`, changes no frozen rule or result of MV-127, and does not decide `states_own_conclusion`, which stays a candidate for the page. Both measured values are still reported, with "weak" beside them as the frozen rule names it. MV-130 and MV-131 keep their order.
+- **What follows (planner, D-031):** the page shows both roles with their definition, their value and "weak", says that the operator has accepted them, and does not ask about them again. It asks `16` questions instead of `18`. This reaches lane R313/A605 as Planner Amendment 1 after its first result and before its audit.
+- **Overturn:** the operator.
