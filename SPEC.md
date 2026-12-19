@@ -15,7 +15,7 @@ target changes and reserved actions follow project policy.
 
 | Record | Contents | Owner |
 | --- | --- | --- |
-| `.agent-runs/ROUND/round.json` | Version, ID, pinned base, open/closed, assignments and outcomes | Coordinator |
+| `.agent-runs/ROUND/round.json` | Version, ID, pinned round base, open/closed, assignments (each with its pinned lane base, if it has one) and outcomes | Coordinator |
 | `prompts/A1.md` | Complete assignment with identity, scope, resources and acceptance | Planner, immutable after delivery |
 | `results/A1-1.json` | Assignment/base/packet identity and candidate evidence or blocker reason | Executor submits; coordinator imports |
 
@@ -27,8 +27,9 @@ local round artifacts use the fixed `.agent-runs/` convention.
 
 An assignment is `assigned`, `blocked`, `result-ready`, `merged` or `cancelled`. Review findings live
 in the PR at the actual head. A repair creates a new result, preserving earlier results and requiring fresh
-review. A scope change requires explicit cancellation and a new assignment/branch. A new base needs
-a later round, after reconciling this one. Terminal assignments
+review. A scope change requires explicit cancellation and a new assignment/branch. A new round base
+needs a later round, after reconciling this one; a lane that starts from a later commit pins it when
+it is assigned (`assign --lane-base`, below). Terminal assignments
 cannot be overwritten. A round remains `open` through planning, review and reconciliation; only
 successful closure makes it `closed`.
 
@@ -50,7 +51,14 @@ sections, size) without touching any round; it does not check that Main-SHA is t
 The CLI creates a self-contained packet and binds its exact UTF-8 bytes with one SHA-256. The packet
 contains the round, assignment, base and branch; results repeat the packet digest and use the packet
 base or a descendant commit, retaining the packet base and exposing a differing `lane_base_sha`
-on the assignment in `status`. It checks
+on the assignment in `status`. The packet base is the round base unless the lane is assigned with
+`assign --lane-base REF`: the ref must name a commit that is the round base or descends from it, else
+`assign` refuses and writes nothing. The packet header then names that commit as its one `Base-SHA`,
+the assignment keeps it as `pinned_base_sha` beside the round's `base_sha` (both in `status`), and a
+result for that assignment must use the pinned lane base or a descendant; one that names an older
+commit is refused, also when it descends from the round base. `lane_base_sha` keeps its meaning (the
+base the latest result names, when it differs from the round base). Without the option the packet
+and the ledger are as before, and manifests written before the option load unchanged. It checks
 those identities on import and retains each submitted result separately. Checks describe the candidate
 head at the top of the result; RED history belongs in linked evidence, not the candidate's final gates.
 
