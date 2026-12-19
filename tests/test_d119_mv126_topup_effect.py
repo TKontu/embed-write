@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -57,17 +58,17 @@ class FakeEngine:
         for h in out:
             k = len(self.plan.head_classes[h])
             for u in units:
-                rows = []
-                for i in range(len(u['marks'])):
-                    def draw(*key):
-                        digest = hashlib.sha256(repr((u['ids'], h, i, *key)).encode()).digest()
-                        return np.random.default_rng(int.from_bytes(digest[:8], 'little')).normal(size=k)
-                    z = 2.0 * draw() + 0.4 * draw(net['seed'])
-                    target = u['targets']['shared'][h][i] if self.agree and 'targets' in u else np.zeros(k)
-                    p = np.exp(z + 9.0 * target)
-                    rows.append(p / p.sum())
-                out[h].append(np.array(rows))
+                z = 2.0 * self.draw(u, h, k) + 0.4 * self.draw(u, h, k, net['seed'])
+                if self.agree and 'targets' in u:
+                    z = z + 9.0 * u['targets']['shared'][h]
+                p = np.exp(z)
+                out[h].append(p / p.sum(axis=1, keepdims=True))
         return out
+
+    @staticmethod
+    def draw(unit, *key):
+        digest = hashlib.sha256(repr((unit['ids'], key)).encode()).digest()
+        return np.random.default_rng(int.from_bytes(digest[:8], 'little')).normal(size=(len(unit['marks']), key[1]))
 
     def save(self, net, path):
         Path(path).write_text(json.dumps(net), encoding='utf-8')
@@ -280,10 +281,22 @@ class Step1Freeze(Base):
                  'fs = {Path(x.__file__).resolve() for x in list(sys.modules.values()) if getattr(x, "__file__", None)}\n'
                  'print("\\n".join(sorted(str(f.relative_to(m.REPO)) for f in fs if f.is_relative_to(m.REPO))))')
         done = subprocess.run([sys.executable, '-c', probe], cwd=mod.REPO, capture_output=True, text=True, check=True)
-        self.assertEqual(sorted(mod.code_files()), done.stdout.split())
+        self.assertEqual(list(mod.code_files()), done.stdout.split())
         self.assertIn('experiments/d119_mv126_topup_effect.py', mod.code_files())
         self.assertIn('service/network_guard.py', mod.code_files())
         self.assertFalse([f for f in mod.code_files() if f.startswith('tests/')])
+
+    def test_unpinned_repository_module_is_named_and_a_bare_name_is_not(self):
+        def module(name, file):
+            m = types.ModuleType(name)
+            m.__file__ = str(file)
+            return m
+        pinned = module('a', mod.REPO / 'experiments/move_tagger_multi.py')
+        loaded = {'a': pinned, 'torch._ops': module('torch._ops', '_ops.py')}
+        with mock.patch.object(mod, 'sys', types.SimpleNamespace(modules=loaded)):
+            self.assertEqual(mod._unpinned_modules(), [])
+            loaded['b'] = module('b', mod.REPO / 'experiments/runner.py')
+            self.assertEqual(mod._unpinned_modules(), ['experiments/runner.py'])
 
     def test_import_closure_follows_packages_and_relative_imports(self):
         repo = self.root / 'repo'
@@ -294,8 +307,8 @@ class Step1Freeze(Base):
                            'pkg/unused.py': ''}.items():
             (repo / name).write_text(text)
         got = mod.code_files(repo, 'pkg/a.py')
-        self.assertEqual(sorted(got), ['pkg/__init__.py', 'pkg/a.py', 'pkg/b.py', 'pkg/d.py', 'pkg/sub/__init__.py',
-                                       'pkg/sub/c.py'])
+        self.assertEqual(got, ('pkg/__init__.py', 'pkg/a.py', 'pkg/b.py', 'pkg/d.py', 'pkg/sub/__init__.py',
+                               'pkg/sub/c.py'))
 
 
 class Commands(unittest.TestCase):
