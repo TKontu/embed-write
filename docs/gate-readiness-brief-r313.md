@@ -10,9 +10,9 @@
 | --- | --- | --- | --- |
 | 1 | `MV-43-release`: show the scheme page? | Yes | "1 yes" or "1 no" |
 | 2 | Open the locked `test_half`, once? | Yes, on two conditions | "2 yes" or "2 no" |
-| 3 | Formal gate runs, G-03 to G-08 | G-03 can run on your word if it may precede G-01 and you name its baseline; G-04 and G-08 need your judgments first; three are not ready | "3 G-03 go", "3 G-04 page", "3 G-08 page" or "3 hold" |
+| 3 | Formal gate runs, G-03 to G-08 | G-03 can run on your word if it may precede G-01 and you name its baseline; G-04 and G-08 need your judgments first; three are not ready | "3 G-03 go, baseline <model>", "3 G-04 page", "3 G-08 page" or "3 hold" |
 | 4 | What you owe (D-110) | Nothing now | none |
-| 5 | Three runs on the way | For information | none |
+| 5 | Runs finished and on the way | For information | none |
 
 ## 1. `MV-43-release`: may the scheme page be shown now?
 
@@ -30,7 +30,7 @@
 
 ## 2. May the locked `test_half` be opened, once, for MV-123 Step 2?
 
-**Recommended:** yes, on two conditions in this order: (a) you have looked at the page of item 1 and changed no category; (b) the frozen plan for this run (MV-123, Step 1) has passed its independent audit and is merged. Its first audit asked for repairs, so that one failing request cannot spend the single run; they are being made. Until both conditions hold nothing is run.
+**Recommended:** yes, on two conditions in this order: (a) you have looked at the page of item 1 and changed no category; (b) the frozen plan for this run (MV-123, Step 1) has passed its independent audit and is merged. Its first audit asked for repairs, so that one request that always fails cannot leave the single run without a result; they are being made. Until both conditions hold nothing is run.
 
 **What is evaluated.** MV-122's bundle as trained (the `24` discovery documents, no public top-up), on the `29` locked documents, by OOD-01's public check protocol (decision D-126): `84` planned sentences per document, against a reference built in Step 2 by two local LLM readers under the scheme behind `59.9 %` of the training labels. Until you answer, this design can still be changed.
 
@@ -55,9 +55,9 @@ Thresholds are proposals until you confirm them. Readings use the `24` private d
 | **G-07** Is a conclusion supported? | Retrieval (MV-119): Recall@5 `0.6773` on `250` LLM-built queries, bar `0.80`, the third rescue below it. Unsupported claims (MV-118): ROC-AUC `0.8146` on `250` paragraph pairs | about 50 conclusions marked by you (G-07.1); threshold confirmed | **not ready:** retrieval at its bar is missing |
 | **G-08** Does a rewrite keep the meaning? | MV-107: balanced accuracy `0.9746` on `214` LLM-written rewrite pairs with LLM labels | your labels on about 200 pairs (G-08.1); threshold confirmed | **needs your labels first.** The records do not settle this: what "agreement ≥ 0.6" is measured in |
 
-For all six, the records do not settle whether a formal run may precede G-01, which blocks this track and reads "run, not passed".
+For all six, the records do not settle whether a formal run may precede G-01, the gate that asks whether the epistemic dimensions can be measured stably. It blocks this track and reads "run, not passed".
 
-**"G-03 go":** you confirm "winner beats the general-purpose baseline on both tasks, under 2 s per 1,000 words cold" and a run before G-01; the loop builds the runner, measures the missing candidates and reports the verdict.
+**"G-03 go":** you confirm "winner beats the general-purpose baseline on both tasks, under 2 s per 1,000 words cold" and a run before G-01; the loop builds the runner, measures the missing candidates and reports the verdict. Please name the baseline model in your reply.
 **"G-04 page" or "G-08 page":** the loop prepares that gate's page for your judgments first; the records give no time estimate.
 **"Hold":** nothing changes.
 
@@ -71,11 +71,11 @@ For all six, the records do not settle whether a formal run may precede G-01, wh
 
 **D-086:** one line agreeing that the embedding probe may be tested once as a warning (row MV-34). By the record the loop manager owes it; you may give it instead.
 
-## 5. For information: three runs on the way
+## 5. For information: runs finished and on the way
 
-**OOD-05 Step 2**, finished and audited: the paid run on public text kept `639` of `837` sentence roles on which one cloud model agreed with itself, for `2.85` USD (the line stands at `6.26` of your `50.00`). It gave no usable labels for the marks. Agreement with itself shows that the model is stable, not that the labels are right. Whether the set makes our model better is row MV-126, now being frozen.
+**OOD-05 Step 2**, finished and audited: the paid run on public text kept `639` of `837` sentence roles on which one cloud model agreed with itself, for `2.85` USD (the line stands at `6.26` of your `50.00`). It gave no usable labels for the marks. Agreement with itself shows that the model is stable, not that the labels are right. Whether the set makes our model better is row MV-126; the frozen plan for it is being written.
 
-**MV-125 Step 2**: re-checks two negative results with the support-checking model FactCG called in its published input format. Scored; its evaluation and audit are still to come.
+**MV-125 Step 2**: re-checks two negative results with the support-checking model FactCG called in its published input format. Finished and audited: both negative results hold. On real sentence pairs FactCG is at chance level for finding support, so nothing here speaks for using it in the fast layers of G-05 or G-07. This was read against LLM-built and code-planted labels, not yours.
 
 ## What the loop does meanwhile
 
@@ -116,7 +116,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | The two conditions and their order | the assignment packet of lane `R313/A581` (the planner's recommendation); `docs/decisions.md:1797`; `docs/decisions.md:1794` |
 | Step 2 runs only on the operator's word | `docs/todo-09-corpus.md:1265`; `docs/decisions.md:1768` |
 | MV-123 Step 1: lane `R313/A578` stopped with a blocked result and is cancelled; reissued as lane `R313/A582` | D-126 item 5, `docs/decisions.md:1879` at `952a999d`. The assignment packet of this brief still named `R313/A578` as in work |
-| MV-123's frozen plan: its first audit asked for repairs (one failing request could spend the single run); lane `R313/A582` is making them | PR #1655, audit comment `issuecomment-7862216531` (findings M1 and M2) |
+| MV-123's frozen plan: its first audit asked for repairs (one request that always fails could leave the single run without a result); lane `R313/A582` is making them | PR #1655, audit comment `issuecomment-7862216531` (findings M1 and M2) |
 | Whether the public top-up set makes the model better is open | row MV-126, `docs/todo-09-corpus.md:1289` at `08df1234` |
 | Bundle trained on the `24` discovery documents, without the public top-up; `29` locked documents | `docs/todo-09-corpus.md:1264`; `docs/todo-09-corpus.md:1265`; `docs/decisions.md:1828` |
 | Protocol of OOD-01; `84` planned sentences for each document; reference built in Step 2 by two local LLM readers under the scheme behind `59.9 %` of the training labels | D-126 items 1 and 2, `docs/decisions.md:1875` and `docs/decisions.md:1876` at `952a999d`; no person's judgment exists on the present scheme, `docs/decisions.md:1792` |
@@ -171,7 +171,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | --- | --- |
 | OOD-05 Step 2: `639` of `837` candidates kept, `2.85` USD, no usable mark labels, agreement is stability and not correctness | `docs/todo-01-experiments.md:545` at `08df1234`; PR #1652, audit comment `issuecomment-7862164709` |
 | The DeepSeek line stands at `6.26` of `50.00` USD (the provider's bill was not read) | `docs/todo.md:88` at `08df1234` |
-| MV-125 Step 2 (lane `R313/A575`) re-checks two negatives with FactCG in its published format; scored, not yet evaluated or audited | `docs/todo-09-corpus.md:1287`; `docs/todo-09-corpus.md:1280`; the lane's log, 2026-12-19 04:32Z |
+| MV-125 Step 2 (lane `R313/A575`): both negatives hold in FactCG's published format; alone it is at chance on real pairs (`Recall@5` `0.1210` against `0.1133` by chance, the auditor's own figure) | PR #1658, merge `25345dd4`, audit comment `issuecomment-7862348729`; `docs/discovery/d112-mv125-factcg-published-format-rescore-results-r313.md` |
 
 ### What the loop does meanwhile
 
