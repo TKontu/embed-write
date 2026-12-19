@@ -54,6 +54,8 @@ class Net:
         bad = self.fail(judge, prompt, k)
         if isinstance(bad, BaseException):
             raise bad
+        if isinstance(bad, bytes):
+            return base.Reply(bad)
         n = int(len(prompt.encode()) * self.tokens)
         data = dict(id='msg_1', type='message', role='assistant', model=body['model'], stop_reason='end_turn', stop_details=None,
                     content=[dict(type='text', text=self.answer(judge, prompt, k))], usage=dict(
@@ -232,7 +234,7 @@ class Client(World):
             net = Net()
             got = self.ask(net, judge)
             (_, body, headers, url), = net.sent
-            self.assertEqual(body, dict(model=x['model'], max_tokens=128, thinking=x['thinking'], cache_control={'type': 'ephemeral'},
+            self.assertEqual(body, dict(model=x['model'], max_tokens=1024, thinking=x['thinking'], cache_control={'type': 'ephemeral'},
                                         messages=[dict(role='user', content=self.prompt())]))
             self.assertEqual((url, headers['Anthropic-version']), ('https://api.anthropic.com/v1/messages', '2026-10-21'))
             self.assertNotIn('embed', json.dumps(headers).lower())
@@ -269,18 +271,55 @@ class Client(World):
             self.ask(net)
         self.assertEqual((net.sent, self.ledger.spent), ([], 0))
 
-    def test_a_cut_an_empty_a_thinking_and_a_refused_reply_are_no_answer(self):
-        said = dict(type='text', text='1: ' + ROLES[0])
-        thought = dict(input_tokens=1, output_tokens=9, output_tokens_details=dict(thinking_tokens=5))
-        for bad, error, final in ((CUT, 'cut', False), (dict(content=[]), 'empty', False), (dict(content=None), 'empty', False),
-                                  (dict(content=[dict(type='thinking', thinking=''), said]), 'thinking', False),
-                                  (dict(usage=thought), 'thinking', False), (REFUSAL, 'refusal', True),
-                                  (dict(stop_reason='refusal', stop_details=None, content=[said]), 'refusal', True)):
-            with self.subTest(error):
+    # D-149: each way in which a reply becomes an error, and whether it is the model's fault or ours.
+    SAID = dict(type='text', text='1: ' + ROLES[0])
+
+    @staticmethod
+    def thought(n):
+        return dict(usage=dict(input_tokens=1, output_tokens=9, output_tokens_details=dict(thinking_tokens=n)))
+
+    def test_every_way_in_which_a_reply_is_no_answer_and_whose_fault_it_is(self):
+        said = self.SAID
+        for bad, error, ours in (
+                (CUT, 'cut', True), (CUT | dict(content=[]), 'cut', True),
+                (dict(stop_reason='stop_sequence'), 'other stop', True), (dict(stop_reason='tool_use'), 'other stop', True),
+                (dict(stop_reason='pause_turn'), 'other stop', True), (dict(stop_reason=None), 'other stop', True),
+                (dict(stop_reason='model_context_window_exceeded'), 'other stop', True),
+                (b'<html>', 'unreadable', True), (b'[]', 'unreadable', True), (dict(content=None), 'unreadable', True),
+                (dict(content=[dict(type='thinking', thinking='Let me see.'), said]), 'thinking', True),
+                (dict(content=[dict(type='redacted_thinking', data='x'), said]), 'thinking', True),
+                (dict(content=[dict(type='text', text=f'<think>Hm.</think>1: {ROLES[0]}')]), 'thinking', True),
+                (self.thought(5), 'thinking', True),
+                (dict(content=[]), 'empty', False), (dict(content=[dict(type='text', text=' ')]), 'empty', False),
+                (REFUSAL, 'refusal', False), (dict(stop_reason='refusal', stop_details=None, content=[said]), 'refusal', False),
+                (http_error(400), 'http 400', True), (http_error(413), 'http 413', True)):
+            with self.subTest(f'{error}: {bad}'):
                 got = self.ask(Net(fail=lambda *a: bad))
-                self.assertEqual((got['text'], got['error'], got['final']), (None, error, final))
+                self.assertEqual((got['text'], got['error']), (None, error))
+                self.assertEqual(got['final'], error == 'refusal' or error.startswith('http'))
+                self.assertIs(exp.technical(error), ours)
+        self.assertIs(exp.technical(None), False)  # a whole reply without a plain label is the model's
         self.assertEqual(self.ask(Net(fail=lambda *a: REFUSAL))['category'], 'bio')
-        self.assertEqual(self.ask(Net(fail=lambda *a: dict(model='claude-sonnet-x')))['model'], 'claude-sonnet-x')  # stored
+
+    def test_what_looks_odd_but_is_a_good_reply(self):
+        said = self.SAID
+        for odd, count in ((dict(content=[dict(type='thinking', thinking='', signature='x'), said]), None),
+                           (dict(content=[dict(type='redacted_thinking', data=''), said]), None),
+                           (dict(content=[dict(type='text', text='1: '), dict(type='text', text=ROLES[0])]), None),
+                           (dict(content=[dict(type='something_new'), said]), None), (dict(model='claude-sonnet-x'), None),
+                           (dict(usage=None), None), (self.thought(0), 0), (self.thought(1), 1), (self.thought(4), 4)):
+            with self.subTest(str(odd)):
+                self.mine.ledger.unlink(missing_ok=True)
+                got = self.ask(Net(fail=lambda *a: odd))
+                self.assertIsNotNone(oj.parse_role(got['text']))
+                self.assertEqual((got['error'], got['thinking_tokens'], self.lines()[-1].get('thinking_tokens')), (None, count, count))
+
+    def test_replies_longer_than_128_tokens_and_with_thinking_tokens_are_counted(self):
+        for n, details in ((128, {}), (129, {}), (1024, dict(output_tokens_details=dict(thinking_tokens=3)))):
+            got = self.ask(Net(fail=lambda *a: dict(usage=dict(input_tokens=1, output_tokens=n, **details))))
+            self.assertIsNotNone(got['text'])
+        its = exp.money(self.mine)['tokens']['sonnet']
+        self.assertEqual((its['longer_than_128'], its['with_thinking_tokens']), (2, 1))
 
     def test_reserved_at_the_worst_case_before_it_is_sent_and_settled_at_the_reported_tokens(self):
         for judge, x in exp.JUDGES.items():
@@ -292,7 +331,7 @@ class Client(World):
             (reserved,), settled = seen[0], self.lines()[-1]
             self.assertEqual((reserved['event'], reserved['row'], reserved['model'], reserved['phase']),
                              ('reserve', 'MV-133', x['model'], 'admission'))
-            self.assertGreaterEqual(reserved['usd'], (size * usd['write'] + 128 * usd['output']) / 1e6)  # a token a byte
+            self.assertGreaterEqual(reserved['usd'], (size * usd['write'] + 1024 * usd['output']) / 1e6)  # a token a byte
             want = (100 * usd['input'] + 2000 * usd['write'] + 700 * usd['hit'] + 9 * usd['output']) / 1e6
             self.assertAlmostEqual(self.ledger.spent, want)
             self.assertEqual([settled[k] for k in exp.COUNTS], [100, 2000, 700, 9])
@@ -566,6 +605,10 @@ class Freeze(World):
             for x in its[phase].values():
                 self.assertAlmostEqual(x['cap_usd'], 3 * x['estimate_usd'], places=3)
         self.assertLess(its['if_the_cache_works_usd'], its['row_estimate_usd'])
+        self.assertLess(its['largest_reservation_usd'], 1)
+        self.assertGreater(its['all_reservations_usd'], its['row_estimate_usd'])
+        self.assertEqual(json.loads(text)['max_reply_tokens'], 1024)
+        self.assertIn('D-149', json.loads(text)['decision'])
         self.assertLess(its['row_estimate_usd'], its['if_the_cache_never_hits_usd'])
 
     def test_the_commands_name_their_condition_its_check_and_a_lease(self):
@@ -736,6 +779,86 @@ class Step2(World):
         with self.assertRaisesRegex(SystemExit, 'not finished'):
             self.command('score-admission')
         self.assertEqual(self.admit()['judges'], dict(sonnet='admitted', haiku='admitted'))
+
+    # --- a trial that fails for a technical reason (D-149) -----------------------------------------------------------
+
+    def test_a_trial_that_fails_for_technical_reasons_ends_in_a_state_of_its_own(self):
+        for cuts, mute, technical in ((2, 0, True), (16, 0, True), (1, 1, True), (2, 2, False), (0, 2, False), (1, 0, None)):
+            with self.subTest(cuts=cuts, mute=mute):
+                self.freeze()
+                seen = []
+
+                def place(prompt):
+                    seen.extend([prompt] if prompt not in seen else [])
+                    return seen.index(prompt)
+                net = Net(lambda j, p, k: 'I cannot say.' if j == 'sonnet' and cuts <= place(p) < cuts + mute else right(p),
+                          fail=lambda j, p, k: CUT if j == 'sonnet' and place(p) < cuts and k == 1 else None)
+                shown = self.command('admission', '--allow-cloud', net=net)
+                got = self.command('score-admission')
+                closed = (self.mine.out / 'admission.json').exists()
+                if technical:
+                    self.assertEqual((got['end'], got['technical'], closed), (
+                        'trial failed, technical', dict(sonnet=dict(cut=cuts)), False))
+                    self.assertEqual((shown['end'], shown['technical']), (got['end'], got['technical']))
+                    again = Net()
+                    self.command('admission', '--allow-cloud', net=again)
+                    self.assertEqual(again.sent, [])  # nothing is asked anew: what is done next is the planner's to say
+                    with self.assertRaisesRegex(SystemExit, 'not closed'):
+                        self.command('use-one', '--allow-cloud')
+                    got = self.command('score-admission', '--close', 'sonnet')
+                    self.assertEqual((got['judges'], got['stops']), (
+                        dict(sonnet='lost', haiku='admitted'), dict(sonnet='trial failed, technical')))
+                else:
+                    self.assertEqual((closed, 'end' in shown), (True, False))
+                    self.assertEqual(got['judges']['sonnet'], 'admitted' if technical is None else 'failed')
+                for p in sorted(self.mine.out.rglob('*'), reverse=True):
+                    p.rmdir() if p.is_dir() else p.unlink()
+                self.mine.ledger.unlink()
+
+    def test_both_models_can_be_given_up(self):
+        self.freeze()
+        net = Net(fail=lambda j, *a: CUT if j == 'sonnet' else http_error(404))
+        self.command('admission', '--allow-cloud', net=net)
+        self.assertEqual(self.command('score-admission')['technical'], dict(sonnet=dict(cut=16)))
+        with self.assertRaisesRegex(SystemExit, 'haiku is not finished'):
+            self.command('score-admission', '--close', 'sonnet')
+        got = self.command('score-admission', '--close', 'sonnet', '--close', 'haiku')
+        self.assertEqual(got['judges'], dict(sonnet='lost', haiku='lost'))
+
+    # --- MV-132 in two folders (D-149) -------------------------------------------------------------------------------
+
+    def test_the_judges_of_both_modules_of_mv132_are_read(self):
+        self.ready()
+        for name in ('use-one', 'use-two'):
+            self.command(name, '--allow-cloud')
+        self.panel()
+        self.command('score-uses')
+        whole = self.results()
+        first, second = self.paths.out, self.paths.out / 'second'
+        (second / 'run').mkdir(parents=True)
+        (second / 'plan.json').write_bytes((first / 'plan.json').read_bytes())  # the second module is frozen
+        for p in (self.mine.out / 'results.json', *(first / 'run').glob('one-*')):
+            if 'minimax' not in p.name:
+                p.unlink() if p.parent == self.mine.out else p.rename(second / 'run' / p.name)
+        with self.assertRaisesRegex(SystemExit, 'MV-132 has no result yet'):  # a result of the first module alone is not the row's
+            self.command('score-uses')
+        for name in ('results.json', 'use-two.json'):
+            (first / name).rename(second / name)
+        before = self.stored(first)
+        self.command('score-uses')
+        self.assertEqual((self.results(), self.stored(first)), (whole, before))
+        self.assertEqual(whole['mv132']['judges'], ['deepseek', 'minimax', 'kimi'])
+
+    def test_use_two_takes_the_pairs_of_either_module(self):
+        self.ready()
+        self.old('admission', '--allow-cloud')
+        self.old('score-admission')
+        self.old('use-two', '--allow-cloud', '--ruling', 'round-1-not-measured')
+        (self.paths.out / 'second').mkdir()
+        (self.paths.out / 'use-two.json').rename(self.paths.out / 'second' / 'use-two.json')
+        with self.assertRaisesRegex(SystemExit, 'round-1-not-measured'):
+            self.command('use-two', '--allow-cloud')
+        self.command('use-two', '--allow-cloud', '--ruling', 'round-1-not-measured')
 
     def test_limits_cut_replies_and_refusals_on_the_way(self):
         self.ready()
