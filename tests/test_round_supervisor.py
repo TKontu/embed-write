@@ -220,7 +220,7 @@ class PolicyTests(unittest.TestCase):
             out = rs.between_rounds(CFG, t, w, None, now=T0)
             self.assertEqual((out.kind, out.until), ("wait", T0 + CFG.lane_wait_max_s))
             self.assertFalse(t.diagnosing)
-            kind = rs.round_kind(t, T0, last_strategic=T0, cfg=CFG)
+            kind = rs.round_kind(t)
             self.assertEqual((kind, rs.model_args(kind, CFG)), ("normal", []))
         # every other wait, and a halt request, still lead to a diagnosing round
         for ended in (rs.Action("wait_requested", "codex", cause="executor-limit", until=T0 + 600),
@@ -238,7 +238,7 @@ class PolicyTests(unittest.TestCase):
         for _ in range(CFG.max_no_advance + 2):
             breaker = rs.after_round(CFG, t, recycled=False, main_sha="a")
             self.assertEqual(rs.between_rounds(CFG, t, w, breaker, now=T0).kind, "wait")  # never a halt
-            kinds.append(rs.round_kind(t, T0, last_strategic=T0, cfg=CFG))
+            kinds.append(rs.round_kind(t))
         self.assertEqual(kinds, ["normal", "normal", "diagnose", "diagnose", "diagnose"])
         self.assertEqual(t.diagnose_reason, "main unchanged across 5 rounds")
         # diagnosing rounds that then end without moving main still halt on the repeated cause
@@ -264,19 +264,53 @@ class PolicyTests(unittest.TestCase):
         out = rs.between_rounds(CFG, t, w, None, now=T0)
         self.assertEqual(out.until, T0 + CFG.wait_max_s)
 
-    def test_round_kind_puts_diagnosis_first_then_a_daily_strategic_round(self):
-        # D-014: Fable for diagnosing rounds and one strategic planning pass a day
-        day = CFG.strategic_every_s
-        self.assertEqual(rs.round_kind(tracker(diagnosing=True), T0, last_strategic=0.0, cfg=CFG), "diagnose")
-        self.assertEqual(rs.round_kind(tracker(), T0, last_strategic=0.0, cfg=CFG), "strategic")
-        self.assertEqual(rs.round_kind(tracker(), T0, last_strategic=T0 - day + 60, cfg=CFG), "normal")
-        self.assertEqual(rs.round_kind(tracker(), T0, last_strategic=T0 - day, cfg=CFG), "strategic")
+    def test_only_a_badly_stuck_loop_uses_the_strong_model(self):
+        # D-128: no scheduled strong rounds; a first diagnosis runs on the default model
+        cfg = rs.config_from({})
+        self.assertEqual(rs.round_kind(tracker()), "normal")
+        t = tracker(main_at_start="a")
+        kinds = []
+        for _ in range(CFG.max_no_advance + 1):
+            rs.between_rounds(CFG, t, rs.Action("next"),
+                              rs.after_round(CFG, t, recycled=False, main_sha="a"), now=T0)
+            kinds.append(rs.round_kind(t))
+        self.assertEqual(kinds, ["normal", "normal", "diagnose", "stuck"])
+        self.assertEqual([rs.model_args(k, cfg)[1] for k in ("normal", "diagnose", "stuck")],
+                         ["claude-opus-5-5", "claude-opus-5-5", "claude-fable-5-2"])
+        # main moved: the next diagnosis starts on the default model again
+        rs.between_rounds(CFG, t, rs.Action("next"),
+                          rs.after_round(CFG, t, recycled=False, main_sha="b"), now=T0)
+        self.assertEqual((rs.round_kind(t), t.stuck), ("normal", False))
 
-    def test_only_diagnosing_and_strategic_rounds_use_the_strong_model(self):
-        self.assertEqual(rs.model_args("normal", CFG), [])
-        for kind in ("diagnose", "strategic"):
-            self.assertEqual(rs.model_args(kind, CFG), ["--model", CFG.strong_model])
-        self.assertEqual(rs.model_args("strategic", rs.with_overrides(CFG, [])), ["--model", "claude-fable-5-2"])
+    def test_a_planner_that_gives_up_is_stuck_but_one_that_waits_is_not(self):
+        halt = rs.Action("halt_requested", "no way on", cause="other")
+        t, seen = tracker(), []
+        for _ in range(3):
+            route = rs.between_rounds(CFG, t, halt, None, now=T0).kind
+            seen.append((route, rs.round_kind(t)))
+        # the default model diagnoses first, then one strong round, then the operator
+        self.assertEqual(seen, [("diagnose", "diagnose"), ("diagnose", "stuck"), ("halt", "normal")])
+        # another cause from the strong round does not buy a second one
+        t = tracker(diagnosing=True, stuck=True, last_cause="other", repeats=1)
+        out = rs.between_rounds(CFG, t, rs.Action("halt_requested", "x", cause="new"), None, now=T0)
+        self.assertEqual(out.kind, "halt")
+        # a reached goal or an owed operator decision is no reason for the strong model
+        for cause in ("goal", "goal-reached", "blocked-on-operator"):
+            t = tracker()
+            owed = rs.Action("halt_requested", "x", cause=cause)
+            self.assertEqual(rs.between_rounds(CFG, t, owed, None, now=T0).kind, "diagnose")
+            self.assertEqual(rs.round_kind(t), "diagnose")
+            self.assertEqual(rs.between_rounds(CFG, t, owed, None, now=T0).kind, "halt")
+        t = tracker()
+        rs.between_rounds(CFG, t, rs.Action("wait_requested", "codex", cause="executor-limit"), None, now=T0)
+        self.assertEqual(rs.round_kind(t), "diagnose")
+
+    def test_repeated_lane_waits_with_a_frozen_main_are_not_stuck(self):
+        t = tracker(main_at_start="a")
+        w = rs.Action("wait_requested", "lane still running", cause="lane-running")
+        for _ in range(CFG.max_no_advance + 2):
+            rs.between_rounds(CFG, t, w, rs.after_round(CFG, t, recycled=False, main_sha="a"), now=T0)
+        self.assertEqual(rs.round_kind(t), "diagnose")
 
     def test_overrides_shorten_timers_and_reject_unknown_keys(self):
         self.assertEqual(rs.with_overrides(CFG, ["silence_s=60"]).silence_s, 60)
@@ -348,17 +382,16 @@ class StateTests(unittest.TestCase):
         sup = rs.Supervisor(rs.with_overrides(CFG, ["gap_s=0"]), (), Recording([]))
         sup.t = rs.Tracker(round=4, started=T0, last_progress=T0, main_at_start="{}")
         sup.wait_until = lambda route: waits.append(route.until - rs.time.time()) or True
-        rs._dump(self.tmp / "strategic.json", {"at": rs.time.time() - 60})  # no strategic round due
         with mock.patch.object(rs.time, "sleep"):
             for round_no in range(4, 4 + CFG.max_no_advance):  # main never moves
                 rs._dump(self.tmp / "complete.json", {
                     "round": round_no, "outcome": "wait", "cause": "lane-running", "reason": "A550"})
                 self.assertTrue(sup.step())
-        for prompt, args in zip(sent[:2], started[:2]):
+        for prompt in sent[:2]:
             self.assertFalse(prompt.startswith("DIAGNOSING ROUND"))
-            self.assertNotIn("--model", args)
         self.assertIn("because: main unchanged across 3 rounds", sent[2])
-        self.assertEqual(started[2][-2:], ["--model", CFG.strong_model])
+        for args in started:  # D-128: a first diagnosis stays on the default model
+            self.assertNotIn("--model", args)
         for waited in waits:
             self.assertAlmostEqual(waited, CFG.lane_wait_max_s, delta=5)
 
@@ -457,31 +490,6 @@ class StateTests(unittest.TestCase):
             self.assertFalse(sup.wait_until(route))
         self.assertIn("operator stop", (self.tmp / "HALT").read_text())
 
-    def test_a_strategic_round_launches_fable_with_its_preamble_and_is_remembered(self):
-        sent, started = [], []
-
-        class Recording(FakeHerdr):
-            def new_tab(self):
-                return "t", "p"
-
-            def start(self, pane, session, round_no, extra):
-                started.append(list(extra))
-
-            def prompt(self, text):
-                sent.append(text)
-                return 0, ""
-
-        sup = rs.Supervisor(CFG, (), Recording([]))
-        sup.t = rs.Tracker()
-        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: "a"):
-            sup.begin_round(1)  # no strategic round on record: this one is strategic
-            sup.begin_round(2)  # one already ran today: a normal round
-        self.assertIn("STRATEGIC ROUND", sent[0])
-        self.assertEqual(started[0][-2:], ["--model", CFG.strong_model])
-        self.assertNotIn("STRATEGIC ROUND", sent[1])
-        self.assertNotIn("--model", started[1])
-        self.assertTrue((self.tmp / "strategic.json").exists())
-
     def launcher(self, sent, started, fail_model=False, refuse_prompt=False):
         class Recording(FakeHerdr):
             def new_tab(self):
@@ -502,20 +510,21 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: "a"):
             sup.begin_round(round_no)
 
-    def test_f1_a_failed_strategic_launch_is_not_recorded(self):
-        sup = rs.Supervisor(CFG, (), self.launcher([], [], fail_model=True))
-        self.begin(sup, 1)  # falls back to a normal round, which is not recorded as strategic
-        self.assertFalse((self.tmp / "strategic.json").exists())
-        sup = rs.Supervisor(CFG, (), self.launcher([], [], refuse_prompt=True))
-        with self.assertRaises(RuntimeError):
-            self.begin(sup, 1)
-        self.assertFalse((self.tmp / "strategic.json").exists())
-
-    def test_f2_a_diagnosing_round_falls_back_to_the_default_model(self):
+    def test_a_stuck_round_says_it_is_the_one_strong_round(self):
         sent, started = [], []
-        (self.tmp / "strategic.json").write_text(json.dumps({"at": rs.time.time()}))
+        sup = rs.Supervisor(CFG, (), self.launcher(sent, started))
+        sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="main unchanged")
+        self.begin(sup, 3)
+        self.assertTrue(sent[0].startswith("STRONG-MODEL ROUND (D-128)"))
+        self.assertIn("DIAGNOSING ROUND", sent[0])
+        self.assertEqual(started[0][-2:], ["--model", CFG.strong_model])
+        self.assertTrue(sup.t.stuck)
+        self.assertIn("diagnosis failed: main unchanged", (self.tmp / "supervisor.log").read_text())
+
+    def test_f2_a_stuck_round_falls_back_to_the_default_model(self):
+        sent, started = [], []
         sup = rs.Supervisor(CFG, (), self.launcher(sent, started, fail_model=True))
-        sup.t = rs.Tracker(diagnosing=True, diagnose_reason="x")
+        sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="x")
         with mock.patch.object(rs, "log") as logged:
             self.begin(sup, 3)
         self.assertEqual(len(started), 2)
@@ -523,61 +532,11 @@ class StateTests(unittest.TestCase):
         self.assertIn("DIAGNOSING ROUND", sent[0])
         self.assertTrue(any("fall" in str(c) for c in logged.call_args_list))
 
-    def test_f3_a_non_numeric_strategic_at_counts_as_absent(self):
-        sent, started = [], []
-        (self.tmp / "strategic.json").write_text(json.dumps({"at": "yesterday"}))
-        sup = rs.Supervisor(CFG, (), self.launcher(sent, started))
-        with mock.patch.object(rs, "log") as logged:
-            self.begin(sup, 1)
-        self.assertIn("STRATEGIC ROUND", sent[0])
-        self.assertTrue(any("strategic.json" in str(c) for c in logged.call_args_list))
-
-    def test_f4_a_trial_never_reads_or_writes_the_strategic_slot(self):
-        sent, started = [], []
-        sup = rs.Supervisor(CFG, (), self.launcher(sent, started), prompt="trial {round}", trial=True)
-        with mock.patch.object(rs, "_load", wraps=rs._load) as loaded:
-            self.begin(sup, 1)
-        self.assertNotIn("STRATEGIC ROUND", sent[0])
-        self.assertNotIn("--model", started[0])
-        self.assertFalse((self.tmp / "strategic.json").exists())
-        self.assertFalse(any("strategic" in str(c) for c in loaded.call_args_list))
-
-    def test_a_strategic_start_failure_falls_back_to_a_normal_round(self):
-        sent, started = [], []
-        sup = rs.Supervisor(CFG, (), self.launcher(sent, started, fail_model=True))
-        with mock.patch.object(rs, "log") as logged:
-            self.begin(sup, 1)
-        self.assertEqual(len(started), 2)
-        self.assertNotIn("--model", started[1])
-        self.assertNotIn("STRATEGIC ROUND", sent[0])
-        self.assertFalse((self.tmp / "strategic.json").exists())
-        self.assertTrue(any("fall" in str(c) for c in logged.call_args_list))
-
-    def test_a_trial_is_normal_even_when_a_strategic_round_is_always_due(self):
-        sent, started = [], []
-        cfg = rs.with_overrides(CFG, ["strategic_every_s=0"])
-        sup = rs.Supervisor(cfg, (), self.launcher(sent, started), prompt="trial {round}", trial=True)
-        self.begin(sup, 1)
-        self.assertNotIn("--model", started[0])
-        self.assertNotIn("STRATEGIC ROUND", sent[0])
-        self.assertFalse((self.tmp / "strategic.json").exists())
-
-    def test_f3_a_non_finite_or_future_strategic_at_counts_as_absent(self):
-        for bad in ("nan", "inf", rs.time.time() + 10**7):
-            with self.subTest(at=bad):
-                sent, started = [], []
-                (self.tmp / "strategic.json").write_text(json.dumps({"at": bad}))
-                sup = rs.Supervisor(CFG, (), self.launcher(sent, started))
-                with mock.patch.object(rs, "log") as logged:
-                    self.begin(sup, 1)
-                self.assertIn("STRATEGIC ROUND", sent[0])
-                self.assertTrue(any("strategic.json" in str(c) for c in logged.call_args_list))
-
     def test_f5_strong_model_comes_from_the_project_config(self):
         self.assertEqual(rs.config_from({}).strong_model, "claude-fable-5-2")
         cfg = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
         self.assertEqual(cfg.strong_model, "claude-opus-5-5")
-        self.assertEqual(rs.model_args("diagnose", cfg), ["--model", "claude-opus-5-5"])
+        self.assertEqual(rs.model_args("stuck", cfg), ["--model", "claude-opus-5-5"])
 
     def test_every_round_names_its_model(self):
         # D-127: an unnamed model inherits the user's default, which was Fable on 2026-12-18
@@ -585,7 +544,7 @@ class StateTests(unittest.TestCase):
         self.assertEqual(rs.model_args("normal", cfg), ["--model", "claude-opus-5-5"])
         cfg = rs.config_from({"supervisor": {"default_model": "claude-sonnet-5-5"}})
         self.assertEqual(rs.model_args("normal", cfg), ["--model", "claude-sonnet-5-5"])
-        self.assertEqual(rs.model_args("strategic", cfg), ["--model", "claude-fable-5-2"])
+        self.assertEqual(rs.model_args("stuck", cfg), ["--model", "claude-fable-5-2"])
         self.assertEqual(rs.model_args("normal", rs.config_from({"supervisor": {"runner": "agy"}})), [])
         over = rs.config_from({"supervisor": {"runner": "agy", "default_model": "x"}}, runner_override="claude")
         self.assertEqual(over.default_model, "claude-opus-5-5")
@@ -610,7 +569,9 @@ class StateTests(unittest.TestCase):
             return real(pane, session, round_no, extra)
 
         herdr.start = start
-        self.begin(rs.Supervisor(rs.config_from({}), (), herdr), 1)
+        sup = rs.Supervisor(rs.config_from({}), (), herdr)
+        sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="x")
+        self.begin(sup, 1)
         self.assertEqual([c[-2:] for c in calls],
                          [["--model", "claude-fable-5-2"], ["--model", "claude-opus-5-5"]])
 
@@ -619,8 +580,9 @@ class StateTests(unittest.TestCase):
         text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
         self.assertIn("claude -p --model claude-opus-5-5", text)
         self.assertIn('Agent tool model "opus"', text)
-        self.assertNotIn("fable", text.lower())
-        self.assertIn('Agent tool model "fable"', rs.round_prompt(rs.ROUND_PROMPT, 3, rs.config_from({})))
+        text = rs.round_prompt(rs.ROUND_PROMPT, 3, rs.config_from({}))
+        self.assertIn('Agent tool model "fable"', text)
+        self.assertIn("never for reviews", text)
 
     def test_invalid_strong_model_warns_once_and_uses_the_default(self):
         for bad in (5, ["m"], ""):
@@ -677,7 +639,7 @@ class StateTests(unittest.TestCase):
             rs.config_from({"supervisor": {"strong_model": 5}})
         self.assertEqual(len(err.getvalue().splitlines()), 1)
 
-    def test_main_starts_a_strategic_round_with_the_configured_strong_model(self):
+    def test_main_starts_a_stuck_round_with_the_configured_strong_model(self):
         (self.tmp / ".agent").mkdir()
         (self.tmp / ".agent/config.toml").write_text('[supervisor]\nstrong_model = "claude-opus-5-5"\n')
         sent, started = [], []
@@ -685,13 +647,14 @@ class StateTests(unittest.TestCase):
         test = self
 
         def one_round(sup, *, allow_other):
+            sup.t = rs.Tracker(diagnosing=True, stuck=True, diagnose_reason="x")
             test.begin(sup, 1)
 
         with mock.patch.object(rs, "Herdr", lambda *a, **k: herdr), mock.patch.object(
             rs.Supervisor, "run", one_round
         ):
             self.assertEqual(rs.main(["run"]), 0)
-        self.assertIn("STRATEGIC ROUND", sent[0])
+        self.assertIn("DIAGNOSING ROUND", sent[0])
         self.assertEqual(started[0][-2:], ["--model", "claude-opus-5-5"])
 
     def open_round(self, started):
@@ -2132,7 +2095,6 @@ class AgyRunnerTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(rs, "STATE", Path(tmp)),
             mock.patch.object(rs, "main_sha", return_value="deadbeef"),
-            mock.patch.object(rs, "last_strategic", return_value=T0 + 100),
             mock.patch.object(rs.time, "time", return_value=T0 + 200),
             mock.patch.object(rs.time, "sleep"),
             mock.patch.object(rs, "news"),
@@ -2253,7 +2215,7 @@ class AgyLimitTests(unittest.TestCase):
             self.assertEqual(limit_on_screen(f'⚠ {bare} Resets in 900h', now), (True, None))
 
     def test_text_about_limits_is_not_an_agy_notice(self):
-        prompts = rs.AGY_RUNNER_PROMPT + rs.DIAGNOSE_PROMPT + rs.STRATEGIC_PROMPT + rs.ROUND_PROMPT
+        prompts = rs.AGY_RUNNER_PROMPT + rs.DIAGNOSE_PROMPT + rs.ROUND_PROMPT
         log_row = ("E1218 02:11:31.141830    5711 errorreport.go:271] agent executor error: "
                    "transport error (ResourceExhausted, HTTP 429): " + self.MESSAGES[2][0])
         copies = [form.format(text) for text, _ in self.MESSAGES

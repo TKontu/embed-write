@@ -27,7 +27,6 @@ import dataclasses
 import datetime
 import fcntl
 import json
-import math
 import os
 import re
 import select
@@ -300,9 +299,14 @@ decisions in HANDOFF.md.
   HANDOFF.md. Never close lane tabs, remove lane worktrees or delete branches by hand. round.py init
   refuses a new round while an earlier closed round has leftovers; --allow-leftovers is the
   operator's alone.
-- Independent reviews of high-risk PRs run on the strong model (D-014; Agent tool model "{strong_alias}"):
-  any PR touching scripts/round_supervisor.py, scripts/merge_guard.py, scripts/lane_cleanup.py,
-  .claude/ or gate code (experiments/gates/, the G-01/G-02 harnesses). Other reviews: default model.
+- The strong model (Agent tool model "{strong_alias}") is never for reviews, audits, lanes, fixers or
+  planned rounds (D-128), also where an older row says "strong-model audit": those run on the
+  default model. Use it for one bounded call only when an epistemic question, or a fundamentally
+  critical question or open design decision, affects much of the project downstream; record the
+  reason in one line. If its usage limit is out, use the default model; never wait for the reset.
+- High-risk PRs still need an independent review in a fresh session: any PR touching
+  scripts/round_supervisor.py, scripts/merge_guard.py, scripts/lane_cleanup.py, .claude/ or gate
+  code (experiments/gates/, the G-01/G-02 harnesses).
 - HANDOFF.md must name every carried lane: its tab, owner, what it is doing, how to check it, and
   that it carries over and must not be halted or duplicated.
 - While waiting on CI or subagents, keep a background wake-up armed so the session resumes.
@@ -337,14 +341,10 @@ are unavailable.
 - Independent reviews of high-risk PRs use the strong model ({strong_model}).
 
 """
-STRATEGIC_PROMPT = """STRATEGIC ROUND (D-014, once a day, on the strong model). Before planning:
-1. Re-read docs/architecture.md (goal, gates, phasing, risks) and docs/decisions.md, then compare
-   them with what main actually holds: rows done versus seen, gates run, and what is blocked.
-2. Check the current priority (D-009, D-011 and later rulings) still gives the earliest real
-   feedback. Re-rank docs/todo.md's critical path if it does not, and say why in HANDOFF.md.
-3. Name the single biggest risk to the project's goal that the loop can reduce now, and plan
-   this round's lanes against it. Raise anything only the operator can decide as an `open` note.
-Then continue with the normal round instructions below.
+STUCK_PROMPT = """STRONG-MODEL ROUND (D-128): a diagnosing round on the default model did not get the loop moving.
+This is the one strong-model round for this problem; if it fails too, the loop halts for the
+operator. Question the earlier diagnosis instead of repeating it. Record in HANDOFF.md, in one
+line, why this round was needed and which model ran it. Lanes and reviews keep the default model.
 
 """
 DIAGNOSE_PROMPT = """DIAGNOSING ROUND (D-012). The supervisor stopped normal planning because: {reason}.
@@ -401,8 +401,7 @@ class Config:
     max_same_cause: int = 2  # D-012: the same unresolved cause twice in a row is a real halt
     wait_max_s: int = 12 * 3600
     lane_wait_max_s: int = 3600  # a wait on running lanes; they also end it early by reporting
-    strategic_every_s: int = 24 * 3600  # D-014: one strategic planning pass a day
-    strong_model: str = "claude-fable-5-2"  # D-014: diagnosing and strategic rounds
+    strong_model: str = "claude-fable-5-2"  # D-128: only a round for a badly stuck loop
     default_model: str = ""  # D-127: every other round; empty passes no --model
     runner: str = "claude"  # claude or agy (D-108)
     gap_s: int = 60
@@ -435,6 +434,7 @@ class Tracker:
     recycles: int = 0
     no_advance: int = 0
     diagnosing: bool = False  # this round reconciles and diagnoses instead of planning (D-012)
+    stuck: bool = False  # a default-model diagnosis failed: one strong-model round (D-128)
     diagnose_reason: str = ""
     last_cause: str = ""
     repeats: int = 0
@@ -598,18 +598,16 @@ def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Ac
     return None
 
 
-def round_kind(t: Tracker, now: float, *, last_strategic: float, cfg: Config) -> str:
-    """D-014: a diagnosing round first; else a strategic round once per strategic_every_s."""
-    if t.diagnosing:
-        return "diagnose"
-    if now - last_strategic >= cfg.strategic_every_s:
-        return "strategic"
-    return "normal"
+def round_kind(t: Tracker) -> str:
+    """Nothing is scheduled (D-128): normal, diagnosing, or stuck after a failed diagnosis."""
+    if not t.diagnosing:
+        return "normal"
+    return "stuck" if t.stuck else "diagnose"
 
 
 def model_args(kind: str, cfg: Config) -> list[str]:
-    """The strong model only where judgment errors cost whole rounds (D-014); else the default."""
-    model = cfg.strong_model if kind in ("diagnose", "strategic") else cfg.default_model
+    """The strong model only for a badly stuck loop (D-128); else the default."""
+    model = cfg.strong_model if kind == "stuck" else cfg.default_model
     return ["--model", model] if model else []
 
 
@@ -650,9 +648,20 @@ def between_rounds(
         )
         if pending:
             t.last_cause = ended.cause
-        elif unresolved(ended.cause):
-            t.diagnosing = False
-            return Action("halt", f"unresolved after diagnosis: {ended.cause} ({ended.reason})")
+        else:
+            again = unresolved(ended.cause)
+            gave_up = ended.kind == "halt_requested"
+            # D-128: a default-model diagnosis that gives up earns one strong-model round, unless
+            # the goal is reached or the operator owes something.
+            if gave_up and t.diagnosing and not t.stuck and not any(
+                word in ended.cause for word in ("goal", "operator")
+            ):
+                t.stuck, t.diagnose_reason = True, ended.reason
+                return Action("diagnose", ended.reason, cause=ended.cause)
+            if again or (gave_up and t.stuck):
+                t.diagnosing = t.stuck = False
+                return Action("halt", f"unresolved after diagnosis: {ended.cause} ({ended.reason})")
+        t.stuck = False
         lane = ended.kind == "wait_requested" and "lane" in ended.cause
         # Running lanes are expected (D-017), so the round after such a wait is a normal one;
         # only the breaker (a frozen main, repeated recycles) still makes it a diagnosing round.
@@ -667,12 +676,15 @@ def between_rounds(
             return Action("wait", ended.reason, cause=ended.cause, until=until)
         return Action("diagnose", ended.reason, cause=ended.cause)
     if breaker is not None:
-        if t.diagnosing and unresolved(breaker.cause):
-            t.diagnosing = False
-            return Action("halt", f"unresolved after diagnosis: {breaker.cause} ({breaker.reason})")
+        if t.diagnosing:
+            again = unresolved(breaker.cause)
+            if t.stuck or again:
+                t.diagnosing = t.stuck = False
+                return Action("halt", f"unresolved after diagnosis: {breaker.cause} ({breaker.reason})")
+            t.stuck = True  # D-128: the default model's diagnosis did not help
         t.diagnosing, t.diagnose_reason = True, breaker.reason
         return breaker
-    t.diagnosing = False
+    t.diagnosing = t.stuck = False
     return Action("next", ended.reason)
 
 Run = Callable[[Sequence[str], float], tuple[int, str]]
@@ -821,20 +833,6 @@ def newest_activity(session: str, floor: float, *, runner: str = "claude") -> fl
     return max([floor, *(p.stat().st_mtime for p in paths if p.exists())])
 
 
-def last_strategic() -> float:
-    """When the last strategic round launched; 0 when absent or unreadable (logged)."""
-    at = (_load(STATE / "strategic.json") or {}).get("at", 0.0)
-    try:
-        value = float(at)
-    except (TypeError, ValueError):
-        log(f"strategic.json: non-numeric at={at!r}; treated as absent")
-        return 0.0
-    if not math.isfinite(value) or value > time.time():
-        log(f"strategic.json: non-finite or future at={at!r}; treated as absent")
-        return 0.0
-    return value
-
-
 def read_sentinel(round_no: int) -> dict[str, Any] | None:
     data = _load(STATE / "complete.json")
     return data if data and data.get("round") == round_no else None
@@ -850,7 +848,7 @@ class Supervisor:
         trial: bool = False,
     ) -> None:
         self.prompt = prompt
-        self.trial = trial  # a --prompt-file trial never touches the strategic slot (D-014)
+        self.trial = trial  # a --prompt-file trial
         perm = PERMISSION_ARGS if cfg.runner == "claude" else permission_args(CONFIG, cfg.runner)
         self.cfg, self.extra = cfg, (*perm, *extra)
         self.herdr = herdr or Herdr(runner=cfg.runner)
@@ -902,19 +900,16 @@ class Supervisor:
         )  # fmt: skip
         self.t = Tracker(**keep)
         time.sleep(2)  # the new tab's shell must reach its prompt
-        if self.trial:  # a trial never reads the strategic slot; only diagnosis escalates
-            kind = "diagnose" if self.t.diagnosing else "normal"
-        else:
-            kind = round_kind(self.t, now, last_strategic=last_strategic(), cfg=self.cfg)
+        kind = round_kind(self.t)
+        if kind == "stuck":
+            log(f"round {round_no}: strong model {self.cfg.strong_model}, diagnosis failed: {self.t.diagnose_reason}")
         try:
             self.herdr.start(pane, self.session, round_no, [*self.extra, *model_args(kind, self.cfg)])
         except RuntimeError as exc:
-            if kind not in ("diagnose", "strategic"):
+            if kind != "stuck":
                 raise
             log(f"round {round_no}: strong-model launch failed, falling back to default: {exc}")
             self.herdr.start(pane, self.session, round_no, [*self.extra, *model_args("normal", self.cfg)])
-            if kind == "strategic":  # no preamble, no strategic slot: the next round is normal
-                kind = "normal"
         if self.cfg.runner == "agy":
             live = self.herdr.agent()
             conv = ((live or {}).get("agent_session") or {}).get("value") if isinstance(live, dict) else None
@@ -929,15 +924,13 @@ class Supervisor:
             text = AGY_RUNNER_PROMPT.format(
                 lane_prefix=LANE_PREFIX, strong_model=self.cfg.strong_model
             ) + text
-        if kind == "diagnose":
+        if kind in ("diagnose", "stuck"):
             text = DIAGNOSE_PROMPT.format(reason=self.t.diagnose_reason, script=SELF) + text
-        elif kind == "strategic":
-            text = STRATEGIC_PROMPT + text
+        if kind == "stuck":
+            text = STUCK_PROMPT + text
         rc, out = self.herdr.prompt(text)
         if rc:
             raise RuntimeError(f"round prompt refused: {out[:300]}")
-        if kind == "strategic" and not self.trial:  # recorded only once the round really launched
-            _dump(STATE / "strategic.json", {"at": now, "round": round_no})
         news("round", f"Round {round_no} started")
         log(f"round {round_no} started session={self.session} tab={self.tab} main={sha[:8]}")
 

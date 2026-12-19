@@ -78,12 +78,11 @@ dry run.
 | A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result (a file under `.agent-runs/*/results/` or `.agent-runs/*/incoming/*.json`, name or mtime; never `.tmp` files or lane logs), lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again. After a wait on running lanes the next round is a normal one on the default model, unless the breaker (2 consecutive recycles, or the default branch unchanged over 3 rounds) tripped: then it diagnoses for that reason |
 | The same cause unresolved by 2 diagnosing rounds in a row (a planner's halt or wait cause, or the breaker's own `no-advance`/`recycled` when a diagnosing round left main unmoved). A wait on running lanes never counts: it waits up to 1 h and ends early when a lane reports (writes its `incoming/*.json` or `results/` file) | | HALT and notify, with that cause |
 
-**Round kinds and models (D-014).**
-- **Diagnosing rounds** (below) and one **strategic round** every 24 h launch the planner on the strong model (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). If the strong-model start fails, the round restarts on the default model: a diagnosing round keeps its preamble, a strategic round runs as a normal one and the strategic slot stays open (R197, PR #494).
-- A strategic round starts with a preamble: re-read the architecture and decisions, check the priority still gives the earliest real feedback, and plan against the biggest reducible risk.
-- The last strategic round's time is kept in `.agent-runs/supervisor/strategic.json`.
+**Round kinds and models (D-128).**
+- No round is scheduled on the strong model. **Normal** and **diagnosing** rounds (below) use the default model.
+- A **stuck** round is the one use of the strong model by the supervisor (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
 - Every other round uses `[supervisor] default_model` (default `claude-opus-5-5`), passed as `--model` (D-127). The round prompt names it for Claude lanes too: a session started without a model inherits the user's own default.
-- Independent reviews of high-risk PRs (the supervisor, merge guard, lane cleanup, `.claude/`, gate code) also run on the strong model.
+- Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. The planner may make one bounded strong-model call for an epistemic or fundamentally critical question that affects much of the project downstream, with its reason recorded.
 
 **Diagnosing rounds (D-012).** No progress and failed rounds are solved by reconciliation, not by
 retry. When the breaker trips, the next round gets a diagnosing preamble before the normal
