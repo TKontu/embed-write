@@ -5532,8 +5532,18 @@ class TestBuildDevLog(unittest.TestCase):
         rows_by_run: dict[str, list[tuple[str, str]]] = {}
         for row in rows_html:
             cells = re.findall(r"<td([^>]*)>(.*?)</td>", row, flags=re.DOTALL)
-            self.assertEqual(len(cells), 5, f"Expected 5 columns in #tab-trajectory row: {row}")
+            spans = [int(m.group(1)) if (m := re.search(r"colspan=(\d+)", attrs)) else 1 for attrs, _ in cells]
+            self.assertEqual(sum(spans), 5, f"Expected 5 columns in #tab-trajectory row: {row}")
             rows_by_run[cells[0][1]] = cells
+            # A row without Role and Mark values starts its result in the third column, so a phone
+            # shows it without a sideways scroll; no row carries an empty or placeholder cell.
+            for attrs, text in cells:
+                self.assertNotIn(text.strip(), ("", "-"), f"Empty or placeholder cell in #tab-trajectory row: {row}")
+            self.assertIn(spans, ([1, 1, 1, 1, 1], [1, 1, 3]), f"Unexpected cell layout in #tab-trajectory row: {row}")
+        for run_label in ("MV-83–108/OOD-02", "MV-109/110/112", "MV-111/113", "MV-114–116", "MV-117", "MV-118", "MV-119", "MV-121"):
+            self.assertIn(run_label, rows_by_run, f"Missing row {run_label!r}")
+            self.assertEqual(len(rows_by_run[run_label]), 3, f"{run_label}: the result spans the three value columns")
+            self.assertIn("colspan=3", rows_by_run[run_label][2][0])
 
         # M1: Multi-value rolled-up Role/Mark cells drop class="n" and use space-separated values.
         multi_value_cells = {
