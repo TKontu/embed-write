@@ -302,7 +302,10 @@ kappa and its shares of yes are counted anew from the two journals.
 
 **Privacy and secrets.** `look/scan.py` (private) compares every tracked file that this branch changes with the word
 6-grams, titles, headings and document ids of both public pools (OOD-01 and MV-127), of all rows of round 1 and of
-its private rows, and the page with the private rows. SCANRESULT
+its private rows, and the page with the private rows. Private sequences, titles and ids: 0 in the files, 0 on the page.
+Secrets: 0. What the patterns did find was read one by one and is harmless: the words "secrets" (in this section) and
+`max_tokens`, "tokens" per second on the page, one everyday phrase of six words in a docstring that a public paper has
+too, and one generic heading of side matter in a test.
 
 
 ## 11. The look in a real browser (D-079, D-080)
