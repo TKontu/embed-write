@@ -49,7 +49,8 @@ chosen: an exact search over every set of whole sections of different documents,
 (``SHORT_STEPS``); the next step is taken only if the page would take longer than the builder allows. ``PLAIN`` holds the
 one plain sentence that stands for each label, ``firmness`` the few words on how far the two readers agree.
 ``FINAL_AMENDMENT_1`` (the planner's, after the first build) adds to the rule: the two roles of ``ACCEPTED`` are shown
-and ask nothing, so the page has 18 labels and 16 questions.
+and ask nothing, so the page has 18 labels and 16 questions. ``FINAL_AMENDMENT_2`` (the planner's, after the audit of
+the second build) changes words on the page only.
 """
 from __future__ import annotations
 
@@ -461,8 +462,17 @@ FINAL_AMENDMENT_1 = (
     'provide_background_or_context name a numbered or lettered section, appendix, table, figure or equation, its bubble '
     'says that they are signposting and what the role mainly is. Sections, examples, steps, seed and labels follow from '
     'the rule as before, with no new reading by a model and nothing swapped by hand.')
+FINAL_AMENDMENT_2 = (
+    'Planner Amendment 2 to packet R313/A605, added after the D-023 audit of the second build and before the page was '
+    'made again. It changes words on the page and nothing else. BACKGROUND: where Amendment 1 lets its bubble say that '
+    'both examples are signposting, it says that neither is typical and what the role mainly is, because an example may '
+    'name a section and do something else; its plain sentence says "general scene-setting", which cannot be read as '
+    '"except scene-setting". HEDGED: the plain sentence names "approximately" in place of "suggests". FIRST SCREEN: no '
+    'person has checked a label on a sentence (two roles are accepted as roles); some examples fit badly, so the '
+    'definition is judged; the time does not count the full wordings. Rule, sections, examples, steps, seed and '
+    'questions stay as they are, no example is swapped, and no model reads anything again.')
 BACKGROUND = 'provide_background_or_context'
-SIGNPOSTING_ONLY = 'The examples here are signposting; the role is mainly earlier work and setting.'
+SIGNPOSTING_ONLY = 'Neither example is typical; the role is mainly earlier work and setting.'
 _POINTS = re.compile(r'\b(?:Sections?|Sec\.|Appendix|Appendices|Tables?|Figures?|Figs?\.|Equations?|Eqs?\.)\s+'
                      r'\(?(?:\d|[A-Z]\b)')
 _SIDE = re.compile(
@@ -487,10 +497,10 @@ PLAIN = {  # one plain sentence for each label, beside the full wording it sums 
     'explain_mechanism_or_cause': 'Explicitly explains why or how something happens by its cause or mechanism; never a '
                                   'bare finding (even of a change), a definition or a limitation.',
     'provide_background_or_context': 'Gives earlier literature, even its findings, historical or regulatory setting, '
-                                     'outside scene-setting or mere signposting; never this work’s findings or '
+                                     'general scene-setting or mere signposting; never this work’s findings or '
                                      'methods, nor mechanisms or limitations.',
     'hedged': 'Softens a claim with an explicit word of uncertainty or possibility, such as “may”, “likely” or '
-              '“suggests”.',
+              '“approximately”.',
     'epistemic_certainty': 'Contains one of a fixed list of certainty phrases, such as “undoubtedly” or “clearly '
                            'shows”, unless a denial stands just before it.',
     'cites_source': 'Credits a claim, method, dataset or finding to an outside source: a citation, reference number, '
@@ -529,12 +539,12 @@ FINAL_NO_EXAMPLE = 'No example is shown: in this short text no whole sentence go
 TOO_FEW = 'No example is shown: one of the readers answered fewer than 95 % of the sentences for this mark.'
 FINAL_DROPPED_REASON = 'two language models kept disagreeing on it'
 FINAL_META = {
-    'Labels': CAVEAT,
+    'Labels': 'LLM-built; no person has checked a label on a sentence',
     'Definitions': 'one-sentence summaries; “Full wording” opens the text to be frozen. The present models learned an '
                    'earlier wording of the roles and are trained again only after this page',
     'Kinds': 'a role is what a sentence does, a mark is something true of it',
-    'Examples': 'two language models, the readers, both gave the sentence this label; “Again” marks a second one and '
-                'asks nothing',
+    'Examples': 'two language models, the readers, both gave the sentence this label; some examples fit badly, so '
+                'judge the definition; “Again” marks a second one and asks nothing',
     'Agreement': 'says that the readers gave the same label, not that the label is right'}
 
 
@@ -1183,7 +1193,7 @@ def final_freeze(out, seed, *, source=None, count_only=False, steps=None) -> dic
     sha = lambda name: hashlib.sha256((out/name).read_bytes()).hexdigest()
     frozen = dict(
         row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, amendment_3=AMENDMENT_3, short_rule=SHORT_RULE,
-        final_rule=FINAL_RULE, final_amendment_1=FINAL_AMENDMENT_1,
+        final_rule=FINAL_RULE, final_amendment_1=FINAL_AMENDMENT_1, final_amendment_2=FINAL_AMENDMENT_2,
         parameters=dict(seed=seed, examples=SHORT_EXAMPLES, steps=[list(step) for step in steps]),
         inputs=FINAL_SHA | {name: sha(name) for name in (CANDIDATES, *(f'run/{mv124_two_marks.STAGE}-{who}.jsonl'
                                                                        for who in d132.READERS))},

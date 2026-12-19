@@ -84,6 +84,7 @@ ONLY_HEADING = 'Shown by definition only'
 PARTS = ('name', 'definition', 'test', 'question')
 DROPPED_PARTS = ('name', 'definition', 'test', 'reason')
 SOURCE_PARTS = ('title', 'url', 'licence')
+SHORT_TIME = 'about {minutes} minutes, full wordings not counted'
 SHORT_LIMIT = 13 * 60  # seconds, for reading and answering; the ruling (D-130) is at most 15 minutes for the whole
 WORDS_A_MINUTE, SECONDS_A_QUESTION, PLAIN_WORDS, FIRM_WORDS, ASIDE_WORDS = 200, 15, 25, 12, 15
 SHORT_SUBTITLE = ('Language models proposed these {count} labels{accepted}. Click a highlighted sentence to see its '
@@ -462,12 +463,12 @@ def _page_data(data) -> tuple[dict, dict, dict, dict, dict | None, dict]:
         first = dict(list(meta.items())[:1])
         subtitle = SHORT_SUBTITLE.format(count=len(questions) + len(settled), accepted=said)
         view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': subtitle,
-                'meta': {**first, 'Time': 'about 0 minutes', **meta},
+                'meta': {**first, 'Time': SHORT_TIME.format(minutes=0), **meta},
                 'option_hints': dict(HINTS) | ({'Leave dropped': _dropped_hints(by)['Leave dropped']} if dropped
                                                else {}),
                 'blocks': blocks + more, 'annotations': items + sources}
         took = _estimate(view, questions)
-        view['meta']['Time'] = f'about {math.ceil(took["seconds"] / 60)} minutes'
+        view['meta']['Time'] = SHORT_TIME.format(minutes=math.ceil(took['seconds'] / 60))
         return view, asked, dropped_asked, only_asked, took, settled
     items = []
     for place in places:
