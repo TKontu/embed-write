@@ -32,6 +32,7 @@ DEFAULT_OUT = d132.MOVES / 'mv128-r313'
 DEFAULT_RECORD = d132.REPO / 'experiments' / 'preregistration' / 'd135_own_conclusion.json'
 SAMPLE, SAMPLE_SHA256 = 'round-1.jsonl', d132.HELD_SHA256['round-1.jsonl']
 SEED = dict(order=128001, bootstrap=128002)
+CARD = dict(gemma='c2', qwen='c0')  # D-142: a reader is claimed on a named card and stays on it
 STAGES = ('check', 'main')  # the rule check first
 VIEW = {'doc': 'd', 'section': 's', 'heading': 'Invented', 'paragraphs': [
     {'text': 'The valve opened. It closed later.', 'frame': ['The valve opened.', 'It closed later.']}]}
@@ -122,6 +123,8 @@ def check_share(answers) -> dict:
 BAR = {  # figure -> its bar and the values it can have
     'answered': dict(least=0.95, range=[0, 1]),
     **{f'repeat_{who}_{m}': dict(least=0.90, range=[0, 1]) for who in d132.READERS for m in (CANDIDATE, *PRESENT)},
+    **{f'repeat_answered_{who}_{m}': dict(least=0.95, range=[0, 1])  # D-143
+       for who in d132.READERS for m in (CANDIDATE, *PRESENT)},
     'kappa': dict(least=0.60, range=[-1, 1]), 'low': dict(least=0.50, range=[-1, 1]),
     'agreed_yes': dict(least=0.03, range=[0, 1]),
     **{f'check_{who}': dict(least=0.85, range=[0, 1]) for who in d132.READERS},
@@ -195,7 +198,13 @@ def round_1_ended(mv127: Path = d132.DEFAULT_OUT) -> bool:
 
 
 def read(out: Path, sample: Path, reader: str, model: str, *, client=None, pause: float = 2.0) -> list[dict]:
-    """Every open request of one reader, the rule check first. Resumable."""
+    """Every open request of one reader, the rule check first. Resumable, on the same card only (D-142 item 2)."""
+    for stage in STAGES:
+        path = d132._journal_path(out, stage, reader)
+        jobs, heads = d132.load_journal(path)
+        other = {r['model'] for r in (*jobs.values(), *heads)} - {model}
+        if other:
+            raise SystemExit(f'refused: {path.name} names {sorted(other)}, not {model}; a reader stays on its card')
     m = _reader(sample)
     return [m.read_stage(out, stage, reader, model, {}, client=client, pause=pause) for stage in STAGES]
 
@@ -272,10 +281,12 @@ def score(out: Path, mv127: Path = d132.DEFAULT_OUT, *, draws: int = d132.DRAWS,
         repeat[who] = {}
         for name in (CANDIDATE, *PRESENT):
             pairs = [(x, y) for u, its in again.items() for x, y in zip(first[u][name], its[name]) if x >= 0 and y >= 0]
-            repeat[who][name] = dict(sentences=len(pairs),
+            of = sum(len(its[name]) for its in again.values())
+            repeat[who][name] = dict(sentences=len(pairs), of=of, answered=len(pairs) / of if of else None,
                                      share=sum(x == y for x, y in pairs) / len(pairs) if pairs else None)
     facts = {'answered': sample.coverage,
-             **{f'repeat_{who}_{name}': x['share'] for who, its in repeat.items() for name, x in its.items()}}
+             **{f'repeat_{who}_{name}': x['share'] for who, its in repeat.items() for name, x in its.items()},
+             **{f'repeat_answered_{who}_{name}': x['answered'] for who, its in repeat.items() for name, x in its.items()}}
     head = dict(row='MV-128', basis='Two local language models; no expert or operator judgment.', answered=sample.coverage,
                 repeated=repeat)
     decision = decide(facts)
@@ -349,11 +360,14 @@ def freeze(out: Path = DEFAULT_OUT, record: Path = DEFAULT_RECORD, mv127: Path =
                         'marks. Unsure is no answer.',
             'repeat': 'For each reader and mark: the sentences of the tenth of the chunks read twice that have yes or no both '
                       'times.',
+            'repeat_answered': 'For each reader and mark: all sentences of that tenth, the share that has yes or no both '
+                               'times (D-143).',
             'kappa, low, agreed_yes': 'The sentences answered as above, private and public together.',
             'share': 'The sentences answered as above on which both readers gave the candidate yes: the share on which both '
                      'also gave the present mark yes.',
             'kappa between marks': 'The sentences answered as above on which the two readers agree on the candidate and also '
-                                   'agree on the present mark, yes or no: the agreed answer to one against the other.',
+                                   'agree on the present mark, yes or no: the agreed answer to one against the other. This '
+                                   'one decides. Beside it, deciding nothing: the same with a disagreement counted as no.',
             'check': 'The check sentences, each reader apart; no answer is wrong.'},
         'reported_beside': 'Private and public apart; the roles both readers gave in round 1 of MV-127, for each of its three '
                            'wordings, only if that round has a valid score. They decide nothing.',
@@ -386,8 +400,8 @@ def verify_freeze(out: Path = DEFAULT_OUT, record: Path = DEFAULT_RECORD, mv127:
 # --- the commands -------------------------------------------------------------------------------------------------
 
 def step2_commands(minutes: dict | None = None) -> dict[str, str]:
-    """Every command of Step 2 in its order. ``merged`` and ``ready`` are the two conditions. The readers claim a model,
-    not a card."""
+    """Every command of Step 2 in its order. ``merged`` and ``ready`` are the two conditions. The readers claim a model
+    on a named card, because ``check_model`` refuses the plain name that a plain claim puts in $GQ_MODEL (D-142)."""
     minutes = minutes or dict.fromkeys(d132.READERS, 40)
     gq, run = '/work/gpuqueue/bin/gq run', '/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion'
     pinned = 'experiments/d135_own_conclusion.py experiments/preregistration/d135_own_conclusion.json'
@@ -398,8 +412,8 @@ def step2_commands(minutes: dict | None = None) -> dict[str, str]:
            'ready': f'{run} ready',
            'verify': f'{gq} -c cpu:1 -e 2m -n "embed-write MV-128 verify" -- env {env(1)} {run} verify-freeze'}
     for r, model in d132.READERS.items():  # MV-78's seconds a job, 30 % more, and ten minutes for the load
-        out[f'read_{r}'] = (f'{gq} -c llm={model} -e {int(minutes[r] * 1.3) + 10}m -n "embed-write MV-128 read {r}" -- bash '
-                            f'-c \'{env(1)} {run} read --reader {r} --model "$GQ_MODEL"\'')
+        out[f'read_{r}'] = (f'{gq} -c llm={CARD[r]}.{model} -e {int(minutes[r] * 1.3) + 10}m -n "embed-write MV-128 read '
+                            f'{r}" -- bash -c \'{env(1)} {run} read --reader {r} --model "$GQ_MODEL"\'')
     out['score'] = f'{gq} -c cpu:2 -e 5m -n "embed-write MV-128 score" -- env {env(2)} {run} score'
     theirs = d132.step2_commands()  # the unload that checks for other leases (D-089), for our own journals
     return out | {f'unload_{r}': theirs[f'unload_{r}'].replace('d132_definition_round', 'd135_own_conclusion').replace(
@@ -436,7 +450,7 @@ def main(argv=None) -> int:
         elif a.command == 'score':
             res = score(a.out, a.mv127)
             got = dict(file='results.json', sha256=d132.put(a.out / 'results.json', d132._json_bytes(res)),
-                       valid=res['valid'], decision=res['decision'])
+                       valid=res['valid'], repeated=res['repeated'], decision=res['decision'])
     print(json.dumps(got, indent=2, ensure_ascii=False))
     return 0 if got != dict(ready=False) else 1
 

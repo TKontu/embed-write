@@ -474,16 +474,16 @@ class Score(unittest.TestCase):
         self.assertEqual((got['valid'], got['decision']['outcome'], len(got['decision']['failed'])), (False, WITHOUT, 6))
 
     def test_a_sentence_without_an_answer_is_not_counted_as_repeated(self):
-        silent, other = self.twice()[:2]
+        silent, late, other = self.twice()[:3]  # never answered; only the second time; another answer
 
         def first(who, mark, i):
-            return 'unsure' if (who, mark, i) == ('qwen', OWN, silent) else self.good(who, mark, i)
+            return 'unsure' if (who, mark) == ('qwen', OWN) and i in (silent, late) else self.good(who, mark, i)
 
         def again(who, mark, i):
-            was = first(who, mark, i)
+            was = self.good(who, mark, i) if i == late else first(who, mark, i)
             return {'yes': 'no', 'no': 'yes'}[was] if (who, mark, i) == ('qwen', OWN, other) else was
         got = self.score(first, again=again)['repeated']['qwen'][OWN]
-        self.assertEqual(got, dict(sentences=29, of=30, answered=29 / 30, share=28 / 29))
+        self.assertEqual(got, dict(sentences=28, of=30, answered=28 / 30, share=27 / 28))
 
     def test_agreed_answers_count_only_on_fully_answered_sentences(self):
         yes = [i for i in range(300) if i % 8 == 0 and i not in self.twice()]  # yes to the candidate and to evaluative
