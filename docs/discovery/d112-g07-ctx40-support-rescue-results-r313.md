@@ -165,3 +165,11 @@
 - **Frozen Step-1 code & preregistration (strictly unmodified):**
   - `experiments/d112_g07_ctx40_support_rescue.py`: `24c98834d86f979df62919d9713f2e3ac47f45c2b6cacedc21712ce9c73cc9f4`
   - `experiments/preregistration/d112_g07_ctx40_support_rescue.json`: `479f1d164472cf349522873493f272e9635c131e8742843f94f65e2fc24c862c`
+
+## Note of 2026-12-19: a test of this row was edited after the run and its audit (LP-20, R313/A573, PR #1646)
+
+- **What changed:** `tests/test_d112_g07_ctx40_support_rescue.py`, test `test_d089_unload_command_escapes_dot_in_qwen38_model_name`. One expression: the `bash -c` script that the test executes ran `/work/embed-write/.venv/bin/python`; it now runs the interpreter that runs the tests, `shlex.quote(sys.executable)` (with `import shlex` and `import sys` added). The escaped `grep` matcher, the synthetic `gq status` lines and the expected count `3` are the same.
+- **Why:** the nightly workflow failed at `main` `68632e2b` (run `50266821360`, 2026-12-18) with `/work/embed-write/.venv/bin/python: No such file or directory`: CI has no such path.
+- **SHA-256 of the test file:** before `6a82d624bc27bed1a450a4434be7faab96f4a0843c77a88d791fe43942b3124d` (as at this row's run, at the audited head `fab6a433` and at merge `1cbae11a`), after `937ae5c21c18378182d16294df0fe4090790fda6bc08ca96b2a72ff3d10ca2ce` (commit `fa79b004`).
+- **What did not change:** no module under `experiments/`, no preregistration record, no file of the private output folder and no figure of this record. The disclaimer's "tests ... remain strictly unmodified" holds for the run and its audit; this edit came after both.
+- **`verify-freeze`:** the freeze's `code_sha256` lists `18` modules under `experiments/` and no test file (checked in the tracked record and in the private `freeze.json`, key lists only). The edit therefore does not change what `verify-freeze` reads: with `--allow-step2-outputs` it reads `ok = true`, `7` files, on the tree with this edit (commit `fa79b004`, lease `9d5cf7cbe3`, `cpu:2`, thread cap 2), as it did on combined `main` `1cbae11a`. Row LP-20 and its assignment expected "code has changed" after this edit; that was measured and is not the case.
