@@ -13,7 +13,7 @@
 - **Where Gemma and Qwen differ, Sonnet sides with Qwen more often:** 24 of 40 sentences, against 10 for Gemma. MV-132's two judges lean the same way. This does not show that Qwen is right.
 - **No difference between the wordings is shown.** Every measured difference reads "cannot tell". Sonnet is not independent on this question: Claude Opus wrote the wording advice and Claude lanes wrote the candidates.
 - **Haiku failed the repeat check by two sentences, and the two cut reads did not decide it.** It had 51 equal of 60 and needed 53.
-- **For later rows:** Sonnet is the best supported outside judge for comparing groups of sentences in MV-131, after a repeat check of its own there. No judge is supported for a verdict on a single sentence, and none yet for MV-130.
+- **For later rows:** Sonnet is the first outside judge to try in MV-131, for comparing two ways of asking over many sentences, after a repeat check of its own there. How steady it is on a window of two to four sentences, or in such a comparison, has not been measured: every read here had one target sentence. No judge is supported for a verdict on a single sentence, and none yet for MV-130.
 
 ## 1. Which end applies, and why
 
@@ -42,7 +42,7 @@ For comparison, MiniMax repeated 0.883 and Kimi 0.917 of their votes on the same
 
 - 25 of Haiku's 360 reads in the repeat check have no label: the 2 cut ones and 23 whole replies without a plain label. They fall on 6 sentences.
 - Of the 9 sentences that were not equal, 4 have no vote in either set, the cut one among them. On 3 Haiku gave two different roles, and on 2 one set had three different answers.
-- So the failure hangs largely on how the replies were written, not on the roles in them. If two of the other three sentences without a vote had been answered and equal, Haiku would have passed. The freeze counts a whole reply without a plain label as the model's fault, so the failure stands.
+- So the form of the replies was enough to make the difference, but not the only cause: 4 of the 9 sentences have no vote, and on the other 5 the roles themselves changed. If two of the other three sentences without a vote had been answered and equal, Haiku would have passed. The freeze counts a whole reply without a plain label as the model's fault, so the failure stands.
 - Why those replies held no label is not known: the program does not store their text. A new reading would be a decision of the planner's.
 
 ## 3. How many answers, and how steady
@@ -66,7 +66,7 @@ All 1,800 reads of use one and all 240 of use two gave an answer at the first re
 | Same vote in use one (M) and use two, the 40 disputed | 31 | 31 | 27 |
 | Same vote in use one (M) and use two, 35 agreed ones | 30 | 30 | 30 |
 
-- **Within one question Sonnet had more equal reads than both judges,** and as large a share on the disputed sentences as on the others.
+- **Within one question Sonnet had more equal reads than both judges under M.** On the disputed sentences its share was as large as on the others under M, but lower under P (32 of 40 against 145 of 160) and C (34 of 40 against 151 of 160). Neither drop is shown to be real (own count).
 - **When two sentences of the question change, it is not.** Its vote changed on 9 of the 40 disputed sentences, as often as MiniMax's. Use two also allows "two functions" as an answer, which use one does not. This is not a repeat check: the same question was not voted on twice on these sentences.
 - **Steadiness is not correctness.** Sonnet answers only at temperature 1, so the three reads do show how far its answers move.
 
@@ -145,15 +145,15 @@ Sonnet never enters the panel's mean. The panel stays MiniMax and Kimi.
 
 ## 7. What it means for MV-130 and MV-131
 
-| | For groups of sentences | For a single sentence |
+| | For a comparison over many sentences (not measured here) | For a single sentence |
 | --- | --- | --- |
-| **MV-131,** hard cases asked again | **Sonnet, with conditions.** MiniMax beside it | nobody |
+| **MV-131,** hard cases asked again | Sonnet is the first to try, with the conditions below. MiniMax beside it | nobody |
 | **MV-130,** are grounds stated | nobody yet; Sonnet is the first to try | nobody |
 
-- **Why Sonnet for MV-131:** it passed the repeat bar with room (57 of 60, bar 53), where MiniMax stood exactly at it, and it did not get less steady on the disputed sentences.
+- **Why Sonnet for MV-131:** it passed the repeat bar with room (57 of 60, bar 53), where MiniMax stood exactly at it (4 sentences of 60, a difference that is not shown to be real), and under M it had more equal reads than both judges, also on the disputed sentences. Under P and C its own share was lower there than on the other sentences, so its steadiness on hard ones is open.
 - **The conditions:**
   1. A repeat check of its own first, on hard sentences and with MV-131's own questions. A small change of the question moved 9 of 40 votes here. Without that check such a move could be taken for an effect of the window.
-  2. Enough sentences. Here 200 gave intervals of about 0.05 to 0.07 to each side for a difference between two wordings. A smaller effect needs more.
+  2. Enough sentences. Here 200 sentences, most of them not disputed, gave intervals of about 0.05 to 0.08 to each side for a difference between two wordings. A smaller effect needs more.
   3. If a Claude model writes MV-131's questions, Sonnet is again not independent on which of them is better. MiniMax, reported apart, is then the check that is not a Claude model.
 - **Why nobody for a single sentence:** the vote on a hard sentence still depends on how it is asked, and nothing here measures whether a label is right. Outside models gave another role than the one both local readers shared on 5 (Sonnet, MiniMax) and 6 (Kimi) of 40 sentences, and nobody knows who is right there.
 - **MV-130 asks another question.** Steadiness on roles does not carry over. It needs an admission check of its own.
@@ -189,7 +189,7 @@ Sonnet never enters the panel's mean. The panel stays MiniMax and Kimi.
 
 ## 9. Stored figures of use one
 
-Kappa, or the difference of two kappas, with the ends of its interval, as stored. The row "Gemma with Qwen" is the same as in MV-132's record.
+Kappa, or the difference of two kappas, with the ends of its interval, as stored. The row "Gemma with Qwen" is the same as in MV-132's record. Sonnet is not independent on which wording is better (section 4).
 
 | Pair | Figure | Sentences | Value | Lower | Upper |
 | --- | --- | ---: | ---: | ---: | ---: |
