@@ -2,7 +2,8 @@
 """Which model each role of the loop may run on: one table, used at launch and checked afterwards.
 
 Optional add-on for round_supervisor.py; no phase depends on it. A CLI started without a model
-takes the user's own default, whatever that is at the time, so the loop names one at every launch. The table is ``[supervisor.models.<harness>]`` in .agent/config.toml:
+takes the user's own default, whatever that is at the time, so the loop names one at every launch.
+The table is ``[supervisor.models.<harness>]`` in .agent/config.toml:
 
     [supervisor.models.claude]
     planner = "claude-opus-5-5"

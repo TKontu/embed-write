@@ -8,13 +8,12 @@ orchestrator it starts.
 
 Requirements: a POSIX system, Python 3.11+, `herdr`, `claude` and an authenticated `gh`, with the
 project bootstrapped (`.agent/config.toml` present with a model table, see [Models](#models);
-`.agent-runs/` ignored). Commands run from a
-Herdr pane (`HERDR_ENV=1`) in the project root.
+`.agent-runs/` ignored). Commands run from a Herdr pane (`HERDR_ENV=1`) in the project root.
 
 ## How a round turns over
 
-1. The supervisor opens tab `round-planner-<repo>`, starts `claude --model <planner model> --session-id <new uuid>` as Herdr
-   agent `round-planner-<repo>`, and submits the round prompt: takeoff, then one full round.
+1. The supervisor opens tab `round-planner-<repo>`, starts
+   `claude --model <planner model> --session-id <new uuid>` as Herdr agent `round-planner-<repo>`, and submits the round prompt: takeoff, then one full round.
 2. The orchestrator's last action is `round_supervisor.py complete --outcome continue`. It refuses
    unless `HANDOFF.md` was written this round and passes `python3 scripts/round.py check-handoff`.
    Herdr's `idle` is never taken as completion, because an orchestrator waiting on CI is idle too.
@@ -276,9 +275,8 @@ therefore names a model at every launch, from one table in `.agent/config.toml`
   lane worktrees since the last check and posts one `issue` naming any model outside the table.
   Not reported: the planner's own `fable-consult` calls, and the strong model in a stuck round's main
   transcript (label `planner`). Any other subagent on it is reported as `planner subagent`: it
-  inherits the round's model when its call names none. A restarted supervisor still knows the kind of
-  the round it adopts.
-  `scripts/loop_models.py audit --hours 24` does the same by hand for lanes.
+  inherits the round's model when its call names none. `scripts/loop_models.py audit --hours 24` does
+  the same by hand for lanes. A restarted supervisor still knows the kind of the round it adopts.
 
 Limits: codex, agy and opencode have no allow-list here, so a session of theirs could still switch
 model; the audit reads Claude and Codex transcripts only, and of a planner only a Claude one. It
