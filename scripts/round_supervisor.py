@@ -26,6 +26,7 @@ import contextlib
 import dataclasses
 import datetime
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -108,6 +109,18 @@ BRANCH = project_section(CONFIG).get("default_branch", "main")
 # Unattended sessions cannot answer approval dialogs; `auto` lets the round run. Set
 # [supervisor] permission_mode in .agent/config.toml to choose another mode.
 
+
+def _load_loop_models() -> Any:
+    """scripts/loop_models.py, beside this file: the role/model table and its checks."""
+    path = Path(__file__).resolve().with_name("loop_models.py")
+    spec = importlib.util.spec_from_file_location("loop_models", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+loop_models = _load_loop_models()
 
 RUNNERS = ("claude", "agy")
 DEFAULT_STRONG_MODEL = {"claude": "claude-fable-5-2", "agy": "gemini-4-neon-high"}
@@ -281,8 +294,8 @@ decisions in HANDOFF.md.
   maps the label to the round ledger). A lane is a tab in this round's workspace, opened in its own
   worktree: herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <lane worktree> --label
   {lane_prefix}r<N>-a<M>. Never start a lane from the main checkout or with --add-dir. A Claude
-  lane names its model and passes its prompt after --:
-  claude -p --model {default_model} <flags> -- "<the lane's full task>";
+  lane gets its model from the table and passes its prompt after a second --:
+  python3 scripts/loop_models.py run claude --role increment -- -p <flags> -- "<the lane's full task>";
   never create a Herdr workspace. Never block the session on a lane: carry it in HANDOFF.md and
   end the round. Probe before starting; never duplicate. Never halt, relaunch or take over a carried
   lane; each continues across rounds until it completes.
@@ -299,7 +312,7 @@ decisions in HANDOFF.md.
   HANDOFF.md. Never close lane tabs, remove lane worktrees or delete branches by hand. round.py init
   refuses a new round while an earlier closed round has leftovers; --allow-leftovers is the
   operator's alone.
-- The strong model (Agent tool model "{strong_alias}") is never for reviews, audits, lanes, fixers or
+- The strong model ({strong_call}) is never for reviews, audits, lanes, fixers or
   planned rounds (D-128), also where an older row says "strong-model audit": those run on the
   default model. Use it for one bounded call only when an epistemic question, or a fundamentally
   critical question or open design decision, affects much of the project downstream; record the
@@ -612,12 +625,31 @@ def model_args(kind: str, cfg: Config) -> list[str]:
 
 
 def round_prompt(prompt: str, round_no: int, cfg: Config) -> str:
-    """The round prompt with its names filled in; the Agent tool takes a model's family alias."""
+    """The round prompt with its names filled in. The Agent tool takes a model's family alias, but a
+    Claude planner reaches a consult model of the table only through the fable-consult agent."""
+    table = loop_models.parse_table(CONFIG)
     alias = next((a for a in ("opus", "sonnet", "haiku", "fable") if a in cfg.strong_model), cfg.strong_model)
-    return prompt.format(
+    call = f'Agent tool model "{alias}"'
+    if cfg.runner == "claude" and cfg.strong_model in table.get("claude", {}).get("consult", []):
+        call = "the fable-consult agent"
+    text = prompt.format(
         round=round_no, script=SELF, lane_prefix=LANE_PREFIX,
-        default_model=cfg.default_model or "<model>", strong_alias=alias,
+        default_model=cfg.default_model or "<model>", strong_call=call,
     )  # fmt: skip
+    rules = loop_models.prompt_rules(table)
+    return text + "".join(f"{line}\n" for line in rules)
+
+
+def pinned_models(cfg: Config, extra: Sequence[str]) -> tuple[Config, tuple[str, ...]]:
+    """The config with its models checked against `[supervisor.models]`, and the flags that keep a
+    Claude planner's subagents on them. ModelError when the planner's model is not listed."""
+    table = loop_models.parse_table(CONFIG)
+    named, rest = loop_models.take_model(extra)
+    model = loop_models.resolve(table, cfg.runner, "planner", named or cfg.default_model)
+    known = [*loop_models.loop_models(table, cfg.runner), *table.get(cfg.runner, {}).get("consult", [])]
+    strong = cfg.strong_model if not table or cfg.strong_model in known else model
+    limits = loop_models.launch_args(table, cfg.runner, model, "planner")[2:]
+    return dataclasses.replace(cfg, default_model=model, strong_model=strong), (*rest, *limits)
 
 
 def between_rounds(
@@ -858,6 +890,39 @@ class Supervisor:
         self.print_last = ""
         self.fp: str | None = None
         self.fp_at = 0.0
+
+    def pin_model(self) -> None:
+        """Settle the models before anything starts; never the CLI's own default."""
+        strong = self.cfg.strong_model
+        try:
+            self.cfg, self.extra = pinned_models(self.cfg, self.extra)
+        except loop_models.ModelError as exc:
+            sys.exit(f"refusing: {exc}")
+        if self.cfg.strong_model != strong:
+            log(f"strong model {strong} is not in the table; using {self.cfg.strong_model}")
+
+    def audit_models(self, now: float) -> None:
+        """After a round: one dashboard issue when a loop session ran on a model no role lists.
+
+        Covers the time since the previous audit, so lanes that ran between two rounds count too.
+        """
+        path = STATE / "models_audit.json"
+        since = float((_load(path) or {}).get("at") or self.t.started)
+        try:
+            table = loop_models.parse_table(CONFIG)
+            found = loop_models.audit(
+                table, since, lanes=loop_models.lane_paths(ROOT), root=ROOT, session=self.session
+            )
+        except Exception as exc:  # noqa: BLE001 - a check after the fact must not stop the loop
+            log(f"model audit failed: {exc!r}")
+            return
+        _dump(path, {"at": now})
+        if round_kind(self.t) == "stuck":  # D-128: this round was started on the strong model
+            found = [row for row in found if row[:2] != (self.cfg.strong_model, "planner")]
+        if found:
+            detail = ", ".join(f"{model} x{count} in {where}" for model, where, count in found)
+            log(f"round {self.t.round}: models outside the table: {detail}")
+            news("issue", f"Models outside the table: {detail}"[:NOTE_MAX], "models")
 
     def preflight(self, *, allow_other: bool) -> None:
         if os.environ.get("HERDR_ENV") != "1":
@@ -1142,6 +1207,7 @@ class Supervisor:
             if action.kind == "recycle":
                 news("watchdog", f"Replaced the planner session: {action.reason}")
             self.end_session()
+            self.audit_models(now)
             sha = main_sha(self.herdr.run)
             breaker = after_round(self.cfg, self.t, recycled=action.kind == "recycle", main_sha=sha)
             route = between_rounds(self.cfg, self.t, action, breaker)
@@ -1160,6 +1226,7 @@ class Supervisor:
         return True
 
     def run(self, *, allow_other: bool) -> None:
+        self.pin_model()
         self.preflight(allow_other=allow_other)
         STATE.mkdir(parents=True, exist_ok=True)
         with (STATE / "lock").open("w") as lock:
@@ -1537,6 +1604,10 @@ def dry_run(cfg: Config) -> int:
     print(f"root={ROOT}\nstate={STATE}\nrunner={cfg.runner}\ntranscripts={logs_dir} exists={logs_dir.is_dir()}")
     print(f"config={dataclasses.asdict(cfg)}")
     print(f"agent args={permission_args(CONFIG, cfg.runner)}")
+    try:
+        print(f"pinned: {pinned_models(cfg, ())}")
+    except loop_models.ModelError as exc:
+        print(f"REFUSED: {exc}")
     agents = Herdr(runner=cfg.runner).agents()
     print("named agents:", [a.get("name") for a in agents if a.get("name")])
     holder = next((a for a in agents if a.get("name") == AGENT), None)

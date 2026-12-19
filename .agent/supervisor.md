@@ -244,6 +244,39 @@ supervisor refuses to adopt a planner agent whose working directory is another c
 created with `--workspace "$HERDR_WORKSPACE_ID"` (the supervisor's own workspace), never the
 focused one, and `run` refuses without that variable. `ROUND_SUPERVISOR_ROOT` points the supervisor at another checkout.
 
+## Models
+
+A CLI started without a model takes the user's own default, whatever it is that day. The loop
+therefore names a model at every launch, from one table in `.agent/config.toml`
+(`[supervisor.models.<harness>]`):
+
+| Role | Used for |
+|---|---|
+| `planner` | the round's orchestrator, every round, diagnosing ones included; a stuck round (D-128) runs on `strong_model` |
+| `increment` | executor lanes, fixes, reviews |
+| `watch` | CI polling, lookups, small chores |
+| `consult` | one deliberate question when the loop is badly stuck or a critical question is open; never a round, a lane, a review or anything scheduled |
+
+- **At launch.** The supervisor refuses a planner model the table does not list. A `strong_model`
+  outside it is replaced by the planner's model. Start headless lanes with
+  `scripts/loop_models.py run <harness> --role <role> -- <flags>`, which pins them to the role.
+- **Inside Claude sessions.** `loop_models.py run claude` passes
+  `availableModels` and a denial of the `fable-consult` agent through `--settings`, so a lane and its
+  subagents cannot select the consult model. The planner can start `fable-consult`, and nothing else
+  on that model: it is denied as an Agent parameter. A hand-written `claude -p --model X`
+  does not get this; the tracked settings below still apply to it.
+- **Tracked `.claude/settings.json`.** Set `model` to the planner's model and deny
+  `Agent(model:fable)` and `Agent(model:claude-fable*)`. This covers the manager's session and every
+  lane worktree. The `fable-consult` agent pins its own model, so it stays available to the manager and the planner.
+- **After each round.** The supervisor reads the transcripts of the planner, its subagents and the
+  lane worktrees since the last check and posts one `issue` naming any model outside the table (the
+  planner's own `fable-consult` calls and a stuck round's strong model are not reported).
+  `scripts/loop_models.py audit --hours 24` does the same by hand for lanes.
+
+Limits: codex, agy and opencode have no allow-list here, so a session of theirs could still switch
+model; the audit reads Claude and Codex transcripts only. A running supervisor keeps its old settings until it is
+restarted.
+
 ## Operating it
 
 State lives in `.agent-runs/supervisor/` (`supervisor.log`, `news.jsonl`, `current.json`,
