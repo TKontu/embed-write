@@ -4656,13 +4656,13 @@ class TestBuildDevLog(unittest.TestCase):
 
             # 2) Table 1 keeps one row per newest result with its verdict identifier and exact figures.
             rows = self._table_rows(html_text)
-            self.assertEqual(rows["MV-117"], "RD-02 |  |  | clears_rd02_bar_cross_model 0.9924 [0.9837, 0.9984]")
+            self.assertEqual(rows["MV-117"], "RD-02 | clears_rd02_bar_cross_model 0.9924 [0.9837, 0.9984]")
             self.assertEqual(
                 rows["MV-118"],
-                "G-07.3 |  |  | fast_sec_clears_ablation_and_len_ctrl_bar 0.8146 [0.7092, 0.8908] B1 14.4583→8.8333FF",
+                "G-07.3 | fast_sec_clears_ablation_and_len_ctrl_bar 0.8146 [0.7092, 0.8908] B1 14.4583→8.8333FF",
             )
-            self.assertEqual(rows["MV-119"], "G-07.2 |  |  | no_gain_over_mv110_and_mv112 0.6773 [0.6167, 0.7476] vs 0.6863/0.6930")
-            self.assertEqual(rows["MV-121"], "G-05 |  |  | no_gain_over_mv108_and_mv111 P@R50 0.7834 1.4167FF hit 0.3768")
+            self.assertEqual(rows["MV-119"], "G-07.2 | no_gain_over_mv110_and_mv112 0.6773 [0.6167, 0.7476] vs 0.6863/0.6930")
+            self.assertEqual(rows["MV-121"], "G-05 | no_gain_over_mv108_and_mv111 P@R50 0.7834 1.4167FF hit 0.3768")
             self.assertEqual(list(rows)[-4:], ["MV-117", "MV-118", "MV-119", "MV-121"])
             self.assertNotIn("n/a", html_text)
             self.assertNotIn("Step 1 blind freezes in progress", html_text)
@@ -4727,13 +4727,13 @@ class TestBuildDevLog(unittest.TestCase):
                 " negative, below its bar.",
             )
             mutated_rows = self._table_rows(mutated_html)
-            self.assertEqual(mutated_rows["MV-117"], "RD-02 |  |  | partial_signal_below_bar 0.7811 [0.7402, 0.8177]")
+            self.assertEqual(mutated_rows["MV-117"], "RD-02 | partial_signal_below_bar 0.7811 [0.7402, 0.8177]")
             self.assertEqual(
                 mutated_rows["MV-118"],
-                "G-07.3 |  |  | fast_sec_clears_ablation_and_len_ctrl_bar 0.8411 [0.7305, 0.9012] B1 13.2050→7.1250FF",
+                "G-07.3 | fast_sec_clears_ablation_and_len_ctrl_bar 0.8411 [0.7305, 0.9012] B1 13.2050→7.1250FF",
             )
-            self.assertEqual(mutated_rows["MV-119"], "G-07.2 |  |  | rescues_g07_2_bar 0.8350 [0.7811, 0.8802] vs 0.6555/0.6930")
-            self.assertEqual(mutated_rows["MV-121"], "G-05 |  |  | clears_g05_placement_bar P@R50 0.7455 0.9150FF hit 0.4396")
+            self.assertEqual(mutated_rows["MV-119"], "G-07.2 | rescues_g07_2_bar 0.8350 [0.7811, 0.8802] vs 0.6555/0.6930")
+            self.assertEqual(mutated_rows["MV-121"], "G-05 | clears_g05_placement_bar P@R50 0.7455 0.9150FF hit 0.4396")
             for stale in ("0.9924", "0.8146", "8.83", "0.6773", "0.7834", "1.4167", "0.3768", "5,208", "523 sentence"):
                 self.assertNotIn(stale, mutated_html, f"Figure {stale!r} of the unmutated record survived the mutation")
             # Everything outside the four sentences and the four rows is untouched by the mutation.
