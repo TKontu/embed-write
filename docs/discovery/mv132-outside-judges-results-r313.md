@@ -27,14 +27,14 @@
 
 Neither failure is an outage: all 32 calls were answered, with no http error, no timeout and no http 429.
 
-- **DeepSeek: 2 of 16 replies were cut** at the reply limit of 128 tokens. The other 14 parsed. The cause of the two long replies is not known, because the code stores no text of a failed reply.
+- **DeepSeek: 2 of 16 replies were cut** at the reply limit of 128 tokens. The other 14 parsed. All three judges had this limit; none of MiniMax's 628 replies was cut. The cause of the two long replies is not known, because the code stores no text of a failed reply.
 - **Kimi: all 16 replies were marked "thinking".** Each came whole and was not empty. The code gives this mark for any one of three signs: a filled `reasoning_content` field, a reported count of reasoning tokens, or a thinking tag in the text. It does not store which one. The replies had 9.75 tokens on average, which leaves little room for real thinking. The loop-manager then sent three synthetic sentences by hand, outside this row's ledger: Kimi gave the plain label, an empty reasoning text and a count of one reasoning token (D-149). So the likely cause is that one counted token, not thinking. This lane did not make or check that probe, and the stored files do not show the sign for the 16 replies themselves. The frozen rule was followed as it stands.
 
 **Was thinking really off?**
 
 | Judge | What the replies show |
 | --- | --- |
-| MiniMax | Yes, by all three signs: 0 of 628 replies were marked |
+| MiniMax | Yes, as far as the replies show: none of the three signs in 628 replies, and no reply longer than 11 tokens. The code does not store whether a count of reasoning tokens was given |
 | DeepSeek | No mark on the 14 whole replies. For the 2 cut ones it is not known: the code tests for a cut first |
 | Kimi | Not shown: 16 of 16 were marked, with the field for "off" sent |
 
@@ -78,7 +78,7 @@ The first 200 sentences of the frozen order, wordings P, M and C, three reads ea
 - The command was started once and ended by itself with exit 0 and no stop. It ends so only when every planned read is stored, and that is how "done" is known here: the journal was not opened.
 - One request more than planned was sent: one read was asked a second time.
 - The two judges that failed admission were not asked.
-- `score-uses` was not run, and no file under `run/` was opened. The figures wait until MV-127's wording is final (D-146 item 5).
+- `score-uses` was not run, and the journal of use one was not opened. Only `score-admission` read files under `run/`: the three admission journals. The figures wait until MV-127's wording is final (D-146 item 5).
 - **The row has cost 1.392921 USD so far,** by this ledger, which does not hold the loop-manager's probe. The freeze estimated 47.88 for the whole row with three judges and no cache.
 
 ## 5. What this does not show
