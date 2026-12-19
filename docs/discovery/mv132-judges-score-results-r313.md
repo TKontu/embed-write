@@ -180,7 +180,7 @@ Two judges are no majority. Where they differ, the panel says nothing.
 - **The two judges had different reply limits.** No reply of either was cut.
 - **Judges and local readers were asked differently:** one sentence against a chunk, three reads against one.
 - **The two uses are not independent.** 75 of the 80 sentences of use two are also in use one, all 40 disputed ones among them.
-- **Papers and books are not given apart.** The module has no such figure. The 200 sentences are 150 from arXiv and 50 from Gutenberg (own count).
+- **arXiv and Gutenberg are not given apart.** The module has no such figure. The 200 sentences are 150 from arXiv and 50 from Gutenberg (own count).
 - Nothing is said about private text.
 
 ## 9. Stored figures of use one
