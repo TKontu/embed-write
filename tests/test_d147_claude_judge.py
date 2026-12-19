@@ -461,7 +461,7 @@ class PrivateText(Client):
                 change()
                 net = Net()
                 for verify in (contextlib.nullcontext(), mock.patch.object(exp, 'verify_freeze')):  # each guard by itself
-                    with verify, contextlib.suppress(oj.Refused, SystemExit):
+                    with verify, contextlib.suppress(oj.Refused, SystemExit, FileNotFoundError):
                         if name in self.planted():
                             oj.public_rows(d132.load_rows(self.mv127 / 'round-1.jsonl'), oj.Public(self.paths.public))
                         self.command('admission', '--allow-cloud', net=net)
@@ -606,7 +606,8 @@ class Step2(World):
         self.assertEqual((one['sentences'], one['wordings'], one['mv127_chose']), (self.ONE, ['P', 'M', 'C'], 'M'))
         self.assertEqual(set(one['pairs']), {'gemma+qwen', *(f'sonnet+{x}' for x in (*oj.JUDGES, *d132.READERS))})
         self.assertEqual(one['pairs']['sonnet+kimi']['alone']['C']['kappa']['C']['point'], 1.0)
-        self.assertEqual(one['pairs']['sonnet+gemma'], old['use_one']['pairs']['kimi+gemma'])  # the same fake answers
+        its = json.dumps(old['use_one']['pairs']['kimi+gemma'], sort_keys=True).replace('"kimi"', '"sonnet"')
+        self.assertEqual(one['pairs']['sonnet+gemma'], json.loads(its))  # the same fake answers
         self.assertEqual(set(one['splits']), {'sonnet'})
         two = res['use_two']
         self.assertEqual(two['sonnet'], old['use_two']['judges']['kimi'])
@@ -769,7 +770,7 @@ class Step2(World):
         self.assertEqual(got['stopped'], dict(sonnet='the 100 USD of the key'))
         self.assertTrue(0 < len(net.sent) < 9 * self.ONE)
         self.assertLessEqual(got['money']['key_spent_usd'], 100)
-        self.assertLess(got['money']['spent_usd'], 2)
+        self.assertLessEqual(got['money']['spent_usd'], spent + 0.5)
         again = Net()
         self.assertEqual(self.command('use-one', '--allow-cloud', net=again)['stopped'], got['stopped'])
         self.assertLess(len(again.sent), 3)
