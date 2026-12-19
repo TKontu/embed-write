@@ -21,6 +21,16 @@ def scheme():
     return json.loads(FIXTURE.read_text(encoding='utf-8'))
 
 
+def public(data):
+    """The invented input as one of public text: no document kept away, every section names its source, and the
+    record of the freeze names its inputs."""
+    data.update(not_shown=[], public_text=True, frozen={'inputs': {'sections.jsonl': 'a' * 64}})
+    for n, section in enumerate(data['sections'], 1):
+        section['source'] = {'title': f'Invented work {n}', 'url': f'https://x.invalid/work/{n}',
+                             'licence': 'CC BY 4.0', 'note': 'excerpt, converted; formulas dropped'}
+    return data
+
+
 class PageTest(unittest.TestCase):
     def setUp(self):
         self.data = scheme()
@@ -185,7 +195,7 @@ class PublicPageTest(unittest.TestCase):
             rs.page_data(data)
 
     def test_public_text_may_have_no_document_to_keep_away(self):
-        self.data.update(not_shown=[], public_text=True)
+        public(self.data)
         view, shows = rs.page_data(self.data)
         self.assertEqual((len(shows), len(view['blocks'])), (6, len(rs.page_data(scheme())[0]['blocks'])))
         for wrong in ('yes', False, 1):
@@ -239,6 +249,56 @@ class PublicPageTest(unittest.TestCase):
         self.assertNotIn('MV-42', json.dumps(view, ensure_ascii=False))
         self.refuses('dropped_by', lambda d: d.update(dropped_by=' '))
         self.refuses('dropped_by', lambda d: d.update(dropped_by=7))
+
+    def test_a_section_names_its_source_in_the_left_margin_beside_its_heading(self):
+        plain, plain_shows = rs.page_data(scheme())
+        view, shows = rs.page_data(public(self.data))
+        self.assertEqual(view['blocks'], plain['blocks'])  # nothing is added to the paper
+        self.assertEqual(shows, plain_shows)  # a source is no question: it has no place in the key
+        left = [a for a in view['annotations'] if a['side'] == 'left']
+        self.assertEqual([a for a in view['annotations'] if a['side'] != 'left'], plain['annotations'])
+        self.assertEqual(left, [
+            {'id': f'src{n:03d}', 'block': f's{n}-heading', 'side': 'left', 'kind': 'source',
+             'title': f'Invented work {n}', 'body': 'excerpt, converted; formulas dropped',
+             'fields': {'URL': f'https://x.invalid/work/{n}', 'Licence': 'CC BY 4.0'}} for n in (1, 2)])
+        self.assertEqual(len({a['id'] for a in view['annotations']}), len(view['annotations']))
+        del self.data['sections'][0]['source']['note']  # the words beside the title are the input's to give
+        self.assertNotIn('body', rs.page_data(self.data)[0]['annotations'][-2])
+        data = scheme()  # an input of MV-43's form may name a source too, and need not
+        data['sections'][1]['source'] = {'title': 'A work', 'url': 'http://x.invalid/a', 'licence': 'CC0'}
+        self.assertEqual([a['block'] for a in rs.page_data(data)[0]['annotations'] if a['side'] == 'left'],
+                         ['s2-heading'])
+
+    def test_public_text_is_checked_from_the_input_itself(self):
+        """The claim alone opens nothing: an input of public text says where each section is published and under
+        which licence, and which files its freeze was made from."""
+        source = lambda d: d['sections'][1]['source']
+        for pattern, change in (
+                ('section 2.*source', lambda d: d['sections'][1].pop('source')),
+                ('frozen.*inputs', lambda d: d.pop('frozen')),
+                ('frozen.*inputs', lambda d: d['frozen'].pop('inputs')),
+                ('frozen.*inputs', lambda d: d['frozen'].update(inputs={})),
+                ('frozen.*inputs', lambda d: d['frozen'].update(inputs=['a' * 64])),
+                ('frozen.*inputs', lambda d: d['frozen'].update(inputs={'sections.jsonl': 'a' * 63})),
+                ('frozen.*inputs', lambda d: d['frozen'].update(inputs={'sections.jsonl': 'A' * 64})),
+                ('frozen.*inputs', lambda d: d['frozen'].update(inputs={' ': 'a' * 64})),
+                ('source', lambda d: source(d).pop('licence')),
+                ('source', lambda d: source(d).pop('title')),
+                ('source', lambda d: source(d).update(author='N. N.')),  # an unknown key loses nothing silently
+                ('title', lambda d: source(d).update(title=' ')),
+                ('licence', lambda d: source(d).update(licence=7)),
+                ('note', lambda d: source(d).update(note='')),
+                ('url', lambda d: source(d).update(url='x.invalid/work/2')),
+                ('url', lambda d: source(d).update(url='file:///work/private.txt')),
+                ('url', lambda d: source(d).update(url='https://x.invalid/a b')),
+                ('source', lambda d: d['sections'][1].update(source='https://x.invalid/work/2'))):
+            with self.subTest(pattern):
+                data = public(scheme())
+                change(data)
+                with self.assertRaisesRegex(Refusal, pattern):
+                    rs.page_data(data)
+        self.refuses('url', lambda d: d['sections'][0].update(  # a source is well formed wherever it stands
+            source={'title': 'A work', 'url': 'nowhere', 'licence': 'CC0'}))
 
     def test_an_input_in_the_form_of_mv43_gives_the_page_of_the_base_commit(self):
         """The digest is of this page as the builder of base 0ea716fc made it, before MV-124 touched the builder:
@@ -361,12 +421,13 @@ class BuildTest(unittest.TestCase):
 
 
     def test_build_and_summary_count_a_candidate_shown_by_definition_only(self):
-        data = scheme()
+        data = public(scheme())
         data['candidates'].append(dict(PublicPageTest.ONLY))
-        data.update(not_shown=[], public_text=True)
         (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
         got, doc = self.built()
         self.assertEqual((got['candidates'], got['examples'], got['definition_only']), (4, 6, 1))
+        self.assertEqual(got['sources'], 2)
+        self.assertEqual([a['id'] for a in doc['annotations'] if a['side'] == 'left'], ['src001', 'src002'])
         key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
         self.assertEqual(key['definition_only'], {'q007': 'delta'})
         before = rs.summary(self.out, self.root / 'answers.json')
@@ -382,6 +443,21 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(s['choices'], {'Keep': 3, 'Rename': 1, 'Merge with another': 0, 'Split': 0, 'Drop': 0})
         with self.assertRaises(Refusal):
             rs.summary(self.out, self.save(doc, {'q007': {'choice': 'Leave dropped'}}))
+        with self.assertRaises(Refusal):  # a source takes no answer
+            rs.summary(self.out, self.save(doc, {'src001': {'choice': 'Keep'}}))
+
+    def test_a_build_of_mv43s_form_counts_no_source(self):
+        got, doc = self.built()
+        self.assertNotIn('sources', got)
+        self.assertEqual({a['side'] for a in doc['annotations']}, {'right'})
+
+    def test_a_build_refuses_public_text_that_is_only_claimed(self):
+        data = scheme()
+        data.update(not_shown=[], public_text=True)
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaisesRegex(Refusal, 'source|inputs'):
+            rs.build(self.out, self.root)
+        self.assertFalse(self.root.exists() or list(self.out.glob('key-*')))
 
 
 if __name__ == '__main__':
