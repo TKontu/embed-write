@@ -17,7 +17,7 @@
     "best": "M"
   },
   "amendment": {
-    "why": "Round 1 asked for round 2 with limitation against finding as the named pair. C2 is C with six changes in these two roles: a negation alone is no limit, a caveat on a result is one, and the two rules that Gemma missed (what this work proves is a finding; a sign read as evidence is no causal link) are said in the text of finding itself. Written knowing the nine 1(c) cases and both misses, so the share of C2 on the nine cases is weaker evidence than that of C (D-148).",
+    "why": "Round 1 asked for round 2 with limitation against finding as the named pair. C2 is C with six changes in these two roles: a negation alone is no limit, a caveat on a result is one, and the two rules that Gemma missed (what this work proves is a finding; a sign read as evidence is no causal link) are said in the text of finding itself. Written knowing the nine 1(c) cases and both misses, so the share of C2 on the nine cases is weaker evidence than that of C (D-148); the same holds for its share on all 84. Repaired once after the D-034 audit: three phrases in changes 2 and 5.",
     "changes": [
       {
         "role": "state_limitation_or_caveat",
@@ -33,10 +33,10 @@
         "field": "contrastive_boundaries",
         "against": "report_finding_or_observation",
         "old": "That a method, model, tool or claim does not hold, cannot be used or cannot be generalized is state_limitation_or_caveat.",
-        "new": "That a method, model, tool or claim does not hold or cannot be used, or what a result does not show or guarantee, is state_limitation_or_caveat. That something studied does not happen, differ or depend on something else is report_finding_or_observation.",
-        "reason": "Says both sides of the pair: a caveat on a result is a limit, which Gemma misses; a negative result is a finding, which Qwen misses. \"Cannot be generalized\" already stands in the first sentence of this rule.",
+        "new": "That a method, model, tool or claim does not hold or cannot be used, or what a result does not prove or guarantee, is state_limitation_or_caveat. That something studied does not happen, change or depend on something else is report_finding_or_observation.",
+        "reason": "Says both sides of the pair: a caveat on a result is a limit, which Gemma misses; a negative result is a finding, which Qwen misses. \"Cannot be generalized\" was dropped: the first sentence of the rule says it of a result, and for a method, model, tool or claim the definition's \"scope restriction\" covers it.",
         "aims_at": "limitation against finding, both directions",
-        "risk": "\"Differ\" may pull a comparison into finding. A negative fact taken as known may become finding instead of background."
+        "risk": "A negative fact taken as known may become finding instead of background. A caveat worded \"does not show\" is not named and may be read either way."
       },
       {
         "role": "state_limitation_or_caveat",
@@ -61,10 +61,10 @@
         "role": "report_finding_or_observation",
         "field": "test",
         "old": "if it gives an explicit causal/mechanistic link for *why*, use explain_mechanism_or_cause.)",
-        "new": "if it gives an explicit causal/mechanistic link for *why*, use explain_mechanism_or_cause; a sign that something is so (\"suggests that\", \"shows that\"), with no process named, is not such a link.)",
+        "new": "if it gives an explicit causal/mechanistic link for *why*, use explain_mechanism_or_cause; a sign that something is so (\"suggests that\", \"shows that\") is not such a link by itself.)",
         "reason": "C says it only in the boundary rule, which both readers passed over.",
         "aims_at": "finding against explanation, both readers on explanation (missed rule b)",
-        "risk": "A sentence that names a cause after \"suggests that\" may become finding instead of explanation."
+        "risk": "A real cause stated after \"suggests that\" may still be read as finding if a reader passes over \"by itself\"."
       },
       {
         "role": "report_finding_or_observation",
@@ -77,6 +77,6 @@
       }
     ]
   },
-  "arm_c2_sha256": "3389d5022382f859ff89d24cfac72be79ab5a4db376b57b265da7572bcfe26a2",
+  "arm_c2_sha256": "602842039edfe1b3a3abb3a37901c88750de33494b2b6cad40d29adefbe91ffb",
   "results_round_1_sha256": "b81be386a9d28701bb78acb68f14f645365a454cf7b648bba5648d955f51d6cd"
 }
