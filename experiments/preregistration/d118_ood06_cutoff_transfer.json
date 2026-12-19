@@ -1,0 +1,178 @@
+{
+  "cloud_spend_usd": 0.0,
+  "code_sha256": {
+    "experiments/__init__.py": "d4b1271070ed50649e17d0888e43afbe6a57942f252fbfc1ebd1ecf281f47892",
+    "experiments/d118_ood06_cutoff_transfer.py": "b752b87b6ae7e9aacca96c6709d0ad454536a4c8701b1fb7c593b50a4eccc199"
+  },
+  "cutoffs": {
+    "bge_cosine": {
+      "branch": "youden_j",
+      "cutoff": 0.8466656620643117,
+      "cutoff_hex": "0x1.b17e29626cc09p-1",
+      "mv117_at_cutoff": {
+        "n": {
+          "intentional_recap": 60,
+          "planted_repetition": 318,
+          "topical_overlap": 145
+        },
+        "non_paraphrase_specificity": 0.8390243902439024,
+        "recall_paraphrase": 0.9182389937106918,
+        "recap_specificity": 0.75,
+        "topical_overlap_specificity": 0.8758620689655172,
+        "youden_j": 0.7572633839545944
+      },
+      "where": "mv117/fast_scores.npz, all pairs once"
+    },
+    "deberta_nli_bidir_min": {
+      "branch": "youden_j",
+      "cutoff": 5.5625,
+      "cutoff_hex": "0x1.6400000000000p+2",
+      "mv117_at_cutoff": {
+        "n": {
+          "intentional_recap": 60,
+          "planted_repetition": 318,
+          "topical_overlap": 145
+        },
+        "non_paraphrase_specificity": 0.9804878048780488,
+        "recall_paraphrase": 0.9433962264150944,
+        "recap_specificity": 0.9833333333333333,
+        "topical_overlap_specificity": 0.9793103448275862,
+        "youden_j": 0.9238840312931431
+      },
+      "where": "mv117/fast_scores.npz, all pairs once"
+    },
+    "factcg_bidir_min": {
+      "branch": "youden_j",
+      "cutoff": 1.197265625,
+      "cutoff_hex": "0x1.3280000000000p+0",
+      "mv117_at_cutoff": {
+        "n": {
+          "intentional_recap": 60,
+          "planted_repetition": 318,
+          "topical_overlap": 145
+        },
+        "non_paraphrase_specificity": 0.3902439024390244,
+        "recall_paraphrase": 0.6949685534591195,
+        "recap_specificity": 0.35,
+        "topical_overlap_specificity": 0.4068965517241379,
+        "youden_j": 0.08521245589814397
+      },
+      "where": "mv117/fast_scores.npz, all pairs once"
+    }
+  },
+  "cutoffs_fit_started_at_utc": "2026-12-19T03:32:09Z",
+  "cutoffs_sha256": "7963f35d0f0fab18b76b6843528d642695b97340ebc0945f5b01b04c8f9f8987",
+  "decision": "D-118",
+  "freeze_sha256": "2abd0e7334ebf0597fffad521acc2e672d6a5f95fcafbd3439bc00a72c63239b",
+  "frozen_at_utc": "2026-12-19T03:32:22Z",
+  "gate": "d118_ood06_cutoff_transfer",
+  "gpu_runs": 0,
+  "llm_built": true,
+  "model_runs": 0,
+  "not_g04_pass": true,
+  "numpy_version": "2.5.5",
+  "ood04_files_parsed": false,
+  "private_text_opened": false,
+  "provisional": true,
+  "python_version": "3.12.3",
+  "requests_sent": 0,
+  "row": "OOD-06",
+  "rule": {
+    "arms": [
+      "deberta_nli_bidir_min",
+      "bge_cosine",
+      "factcg_bidir_min"
+    ],
+    "arms_left_out": {
+      "fast_rd_oof": "MV-117 fitted this logistic model inside its evaluate stage and stored neither the model, nor fold models, nor its out-of-fold scores (results.json holds summaries only); it also takes mv84_role_cosine, which OOD-04 does not have. It cannot be formed without a refit.",
+      "slow_rd02_2m": "Its operating point in MV-117 is the judge's own label (for slow_rd02_2m: that label on planted pairs and a mean score >= 0.5 on the others), fixed in frozen code and not fit on private labels. OOD-04 already applied it unchanged, so there is no cut-off to transfer; forming the arm would also open MV-117's verify journals, which hold model replies about private text.",
+      "slow_rd02_qwen38": "Its operating point in MV-117 is the judge's own label (for slow_rd02_2m: that label on planted pairs and a mean score >= 0.5 on the others), fixed in frozen code and not fit on private labels. OOD-04 already applied it unchanged, so there is no cut-off to transfer; forming the arm would also open MV-117's verify journals, which hold model replies about private text.",
+      "slow_rd02_qwen4": "Its operating point in MV-117 is the judge's own label (for slow_rd02_2m: that label on planted pairs and a mean score >= 0.5 on the others), fixed in frozen code and not fit on private labels. OOD-04 already applied it unchanged, so there is no cut-off to transfer; forming the arm would also open MV-117's verify journals, which hold model replies about private text.",
+      "two_layer_rd_oof": "MV-117 fitted this logistic model inside its evaluate stage and stored neither the model, nor fold models, nor its out-of-fold scores (results.json holds summaries only); it also takes mv84_role_cosine, which OOD-04 does not have. It cannot be formed without a refit."
+    },
+    "bars": {
+      "recall_paraphrase_min": 0.8,
+      "recap_specificity_min": 0.8,
+      "source": "recap and topical-overlap specificity: OOD-04's frozen bars, unchanged (docs/discovery/d118-ood04-redundancy-generalization-r313.md, line 38). Recall on paraphrases: OOD-04 froze no such bar; set here at the level of its two rate bars, before MV-117's scores were opened.",
+      "topical_overlap_specificity_min": 0.8
+    },
+    "bootstrap": {
+      "draws": 2000,
+      "seed": 606100,
+      "unit": "whole document"
+    },
+    "cutoff_rule": {
+      "branch_1": "if MV-117's frozen record or its audited results.json names an operating cut-off for the arm, that value unchanged. Mechanically: a number stored under a key that matches \"cut-off\" or \"threshold\", on a path that also names the arm. Two different values, or a named value that is not a finite number, are refused.",
+      "branch_2": "otherwise the cut-off that maximizes Youden's J (recall on paraphrase pairs plus specificity on all non-paraphrase pairs minus one) on MV-117's stored scores for the arm against MV-117's own labels, all pairs once, ties to the higher cut-off, stored to full precision. Candidates are the observed scores; J is compared exactly, in integers.",
+      "inputs": [
+        "mv117/fast_scores.npz",
+        "mv117/results.json",
+        "experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json"
+      ],
+      "labels": "the class letter MV-117's own code wrote into each pair key of fast_scores.npz (A planted repetition, label 1; B intentional recap and C topical overlap, label 0)",
+      "order": "for each arm, branch_1; if it gives nothing, branch_2",
+      "out_of_fold": "not applicable: the arms are stored scores that nothing was fit to produce; MV-117 stored no out-of-fold score and no fitted model"
+    },
+    "population": {
+      "expected": {
+        "all": {
+          "docs": 40,
+          "intentional_recap": 108,
+          "planted_repetition": 480,
+          "topical_overlap": 240
+        },
+        "gutenberg_prose": {
+          "docs": 10,
+          "intentional_recap": 12,
+          "planted_repetition": 120,
+          "topical_overlap": 60
+        },
+        "stem_arxiv": {
+          "docs": 30,
+          "intentional_recap": 96,
+          "planted_repetition": 360,
+          "topical_overlap": 180
+        }
+      },
+      "ood04_freeze_sha256": "a5dec943a3ab0796846af8575d5632a6a32bb1b42736de7a449c6b7dad2b3c08",
+      "rule": "every pair of OOD-04's fast_scores.npz once; apply refuses any other count"
+    },
+    "primary_arm": "deberta_nli_bidir_min",
+    "score_direction": "a pair is flagged as a repetition when its score >= the cut-off",
+    "verdict_rule": {
+      "axis": "ood06_cutoff_transfer_verdict",
+      "cutoff_does_not_transfer": "otherwise",
+      "cutoff_transfers": "recall >= bar AND recap specificity >= bar AND topical-overlap specificity >= bar",
+      "cutoff_transfers_in_part": "recall >= bar AND exactly one of the two specificities >= its bar",
+      "fail_closed": "a figure that is None, NaN, infinite, a bool, not a number or outside [0, 1] gives cutoff_does_not_transfer",
+      "other_arms": "the same readings are reported for the other arms; the summary never reads them",
+      "reads": "the primary arm only, all 40 public documents, point estimates at the frozen cut-off",
+      "recap_in_prose": "unmeasured whatever the figures (2 documents, 12 pairs): the figure is printed, tagged unmeasured, and no reading takes it as an input of its own. The summary reads recap specificity over all 108 recap pairs, as OOD-04's bar did; what it would read on the 96 arXiv pairs alone is reported beside it and is not a rule.",
+      "stratum_readings": {
+        "gutenberg_prose": "recall and topical-overlap specificity only, on the 10 Gutenberg documents: transfers_against_topical_overlap_recap_unmeasured when both clear their bars, else does_not_transfer_against_topical_overlap_recap_unmeasured",
+        "stem_arxiv": "the same three-way reading on the 30 arXiv documents"
+      }
+    }
+  },
+  "status": "frozen",
+  "step2_commands": {
+    "apply": "/work/gpuqueue/bin/gq run -c cpu:2 -e 3m -n \"embed-write OOD-06 Step 2 apply (thread cap 2)\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d118_ood06_cutoff_transfer apply --out /work/embed-write/output/public-ood/ood06-r313 --record experiments/preregistration/d118_ood06_cutoff_transfer.json",
+    "verify-freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write OOD-06 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d118_ood06_cutoff_transfer verify-freeze --out /work/embed-write/output/public-ood/ood06-r313 --record experiments/preregistration/d118_ood06_cutoff_transfer.json"
+  },
+  "step2_run": false,
+  "test_half_touched": false,
+  "upstream_sha256": {
+    "mv117": {
+      "fast_scores.npz": "5431a5e2f533b67204c7f8d6879a52d1db28cbbd339ee096a2aeab9614436e79",
+      "results.json": "8bd2b132fddfa5baf5dcb9922b06d390bebc5187aa1e652db0deff6731f008b3"
+    },
+    "mv117_record": {
+      "d112_rd02_redundancy_vs_recap_discovery.json": "a0e444b4dabdf824ed558525d30d5cbf277e7e62e09bddced85af1acecbd88c4"
+    },
+    "ood04": {
+      "fast_scores.npz": "bea4585fcd40e1a0f7d4147f03992aa445b4e8a0e1a04bb6e04e9a123158a8ef",
+      "pairs_manifest.json": "4bb081cee2dc739a74bc507229ea9b0bd4971f6b04e25f6dd3923a8142f5ed51"
+    }
+  },
+  "version": "d118-ood06-cutoff-transfer-v1"
+}
