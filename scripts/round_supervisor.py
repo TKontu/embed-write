@@ -598,6 +598,8 @@ def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Ac
     """Circuit breaker between rounds: a frozen main or repeated recycles call for a diagnosing
     reconcile round (D-012), never a blind retry. An advance of main resets every counter."""
     advanced = bool(main_sha) and main_sha != t.main_at_start
+    if advanced and t.main_at_start:  # an unknown start proves no advance (D-128)
+        t.strong_used = False
     # A stated reset that lay ahead bounds its own wait, so such a round never counts. A notice
     # with no future reset may be stale: only the first such recycle is exempt.
     exempt = t.had_limit and (t.limit_stated or not t.limited_recycle)
@@ -606,12 +608,11 @@ def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Ac
     if exempt:
         if advanced:
             t.recycles, t.no_advance, t.last_cause, t.repeats = 0, 0, "", 0
-            t.strong_used = False
         return None
     t.no_advance = 0 if advanced else t.no_advance + 1
     t.recycles = t.recycles + 1 if recycled else 0
     if advanced:
-        t.last_cause, t.repeats, t.strong_used = "", 0, False
+        t.last_cause, t.repeats = "", 0
     if t.recycles >= cfg.max_recycles:
         return Action("diagnose", f"{t.recycles} consecutive failed (recycled) rounds", cause="recycled")
     if t.no_advance >= cfg.max_no_advance:
@@ -985,15 +986,17 @@ class Supervisor:
         if others and not allow_other:
             sys.exit(f"refusing: other agent sessions are working in {ROOT}: {others}")
 
-    def begin_round(self, round_no: int) -> None:
+    def begin_round(self, round_no: int, seen: str = "") -> None:
+        """Start a round; ``seen`` is main as step() found it when the last round ended."""
         (STATE / "complete.json").unlink(missing_ok=True)
         self.session = str(uuid.uuid4())
         self.tab, pane = self.herdr.new_tab()
         now = time.time()
-        sha = main_sha(self.herdr.run)
+        # A failed look-up keeps the last known main: an empty one would look like an advance later.
+        sha = main_sha(self.herdr.run) or seen or self.t.main_at_start
         # Main may have moved since after_round looked (a wait between rounds): then the strong round
         # is free again, unless it is this one.
-        moved = bool(sha and self.t.main_at_start) and sha != self.t.main_at_start
+        moved = bool(self.t.main_at_start) and sha != self.t.main_at_start
         self.t.strong_used = self.t.stuck or (self.t.strong_used and not moved)
         _dump(
             STATE / "current.json",
@@ -1050,6 +1053,11 @@ class Supervisor:
         """A restarted supervisor resumes the live round instead of duplicating it."""
         cur = _load(STATE / "current.json")
         agent = self.herdr.agent()
+        # D-128: between rounds too the strong round stays spent until main has moved (begin_round
+        # compares). A file that does not say counts as spent; no file, as no round yet.
+        known = cur or {}
+        self.t.strong_used = bool(known.get("strong_used", (STATE / "current.json").exists()))
+        self.t.main_at_start = known.get("main_at_start") or ""
         if not cur:
             return False
         if agent and agent.get("cwd") not in (None, str(ROOT)):
@@ -1271,7 +1279,7 @@ class Supervisor:
             if route.kind == "wait" and not self.wait_until(route):
                 return False
             time.sleep(self.cfg.gap_s)
-            self.begin_round(self.t.round + 1)
+            self.begin_round(self.t.round + 1, sha)
         return True
 
     def run(self, *, allow_other: bool) -> None:
@@ -1647,11 +1655,11 @@ def status() -> int:
     return 0
 
 
-def dry_run(cfg: Config) -> int:
+def dry_run(cfg: Config, extra: Sequence[str]) -> int:
     """Show the policy and the read-only preconditions; start and change nothing. Refuses what
     `run` refuses, without the note in the news."""
     try:
-        pinned, flags = pinned_models(cfg, ())
+        pinned, flags = pinned_models(cfg, extra)
     except loop_models.ModelError as exc:
         sys.exit(f"refusing: {exc}")
     logs_dir = PROJECT_LOGS if cfg.runner == "claude" else AGY_BRAIN
@@ -1754,7 +1762,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "run":
         cfg = with_overrides(cfg, args.set)
         if args.dry_run:
-            return dry_run(cfg)
+            return dry_run(cfg, args.claude_arg)
         prompt = args.prompt_file.read_text() if args.prompt_file else ROUND_PROMPT
         Supervisor(cfg, args.claude_arg, prompt=prompt, trial=bool(args.prompt_file)).run(allow_other=args.allow_other)
         return 0
