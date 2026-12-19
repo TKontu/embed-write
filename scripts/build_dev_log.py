@@ -10,19 +10,22 @@ and `report.js` copied verbatim), following D-113's concise TL;DR academic layou
 strictly synthetic illustrative examples and collapsible Appendix provenance.
 
 Every build ends with one line, `dev-log built <UTC time> covers-through <row id>`, and writes
-the same two values to `build.json` beside `index.html` and into the page's meta row, so the
-state of the log can be read from the build itself.
+the same two values to `build.json` beside `index.html` and onto the page (the row in the title,
+the time in the meta row), so the state of the log can be read from the build itself.
 
 The page claims to cover every record of `_READING_CATALOG`. A build stops, naming the file and
 the line it wanted, when such a record is absent or, for the newest rows, when a verdict or
 figure line is; no placeholder and no remembered value is shown instead (D-122, D-123).
+
+The page keeps inside its length caps (`PAGE_CAPS`, D-113 addendum) by itself: the in-progress
+line names fewer rows when the page would pass a cap, and a build that is still too long stops.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 import hashlib
 import html
 import json
@@ -569,7 +572,7 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "path": "docs/discovery/d112-g07-ctx40-support-rescue-results-r313.md",
         "kind": "mv119_g07_ctx40_support",
         "gate": "G-07.2",
-        "lead": "Finding the support for a claim, 40 candidates reranked by LLMs",
+        "lead": "Support for a claim, 40 candidates reranked by LLMs",
         "bar_reached": "rescues_g07_2_bar",
         "bar_below": "beats_mv110_and_mv112_below_bar no_gain_over_mv110_and_mv112",
         "scope": "D-112 G-07.2 symmetric top-40 + section-heading listwise local-LLM support retrieval rescue",
@@ -583,6 +586,36 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "bar_reached": "clears_g05_placement_bar",
         "bar_below": "beats_mv108_and_mv111_below_bar no_gain_over_mv108_and_mv111",
         "scope": "D-112 G-05 placement rescue with cross-paragraph discourse-NLI & FactCG relocation margins",
+    },
+    {
+        "item": "MV-120",
+        "path": "docs/discovery/d112-g06-cross-family-and-corpus-ff-audit-results-r313.md",
+        "kind": "mv120_g06_cross_family_ff_audit",
+        "gate": "G-06",
+        "lead": "Spotting model-default style on two unseen model families",
+        "bar_reached": "qwen_transfers_cross_family",
+        "bar_below": "partial_cross_family_transfer qwen_family_overfit_or_null",
+        # The volume axis has a third pre-registered verdict, for a pass at a stricter threshold
+        # only. The page has no words for it, so it is left out here and such a record stops the build.
+        "volume_reached": "actionable_corpus_ff_volume",
+        "volume_below": "corpus_ff_volume_too_high",
+        # The limit its D-023 audit named (PR #1643, finding M1), in plain words; it carries no figure.
+        "limit": "imprecise (audit)",
+        "scope": "D-112 G-06 register-fit cross-family generalization & full-corpus unperturbed false-flag audit",
+    },
+    {
+        "item": "MV-122",
+        "path": "docs/discovery/d119-mv122-production-checkpoint-results-r313.md",
+        "kind": "mv122_production_checkpoint",
+        "gate": "D-119",
+        "lead": "Trained checkpoint for the one-shot test-half evaluation",
+        "bar_reached": "production_bundle_ready",
+        "bar_below": "production_bundle_not_ready",
+        # The limit its D-023 audit named (PR #1645, finding M1). The count of positives read under
+        # the new definition is the audit's and stands in no tracked record, so it is typed here;
+        # the total beside it is parsed from the record.
+        "audit_new_definition_positives": "5",
+        "scope": "D-119 production full-data ModernBERT-large checkpoint & calibrated serve bundle",
     },
     {
         "item": "IR-03",
@@ -953,44 +986,62 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
 # Rows in progress are named on the page without any figure, and their state is parsed at every
 # build: the checkbox of the row in the tracked `docs/todo*.md` (`parse_row_states`) and the kind
 # of record `docs/discovery/` holds for it (`parse_record_index`). A row is in progress while its
-# checkbox is open and it has no results record; it reads "frozen" once its freeze record exists.
-# Three things stay typed, and nothing else: the first row of each family the line looks at,
-# rows that are open but held by a ruling, and the note of a row that has no record yet.
+# checkbox is not ticked (`[ ]` or `[~]`) and it has no results record. It reads "Step 2 running or
+# queued" only when its record is a Step 1 freeze; a record of another kind is named as that kind.
+# Two things stay typed, and nothing else: the first row of each family the line looks at, and
+# rows that are open but held by a ruling.
 _WATCH_FROM: dict[str, int] = {"MV": 119, "OOD": 4}
 _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
-_NO_RECORD_NOTES: dict[str, str] = {
-    "OOD-05": "Step 1 audited, held for repair",
-    "MV-124": "started",
-    "MV-125": "new row",
-}
 
-# The course line: rulings in force that set what runs next, each shown only while
-# `docs/decisions.md` holds the decision. The clauses are typed; they carry no figure.
-_COURSE: tuple[tuple[str, str], ...] = (
-    ("D-122", "this log is rebuilt as results merge"),
-    (
-        "D-123",
-        "MV-122 trains without the public top-up, OOD-05 is repaired before any spend, "
-        "a freeze runs from the tree it pinned",
-    ),
-)
+# The course line names the newest rulings of `docs/decisions.md`, by id only. Nothing about a
+# ruling is typed here, so the line cannot go stale: a new decision moves it at the next build.
+_COURSE_NEWEST = 3
 # The TL;DR says in plain words what the newest strictly parsed results show; older ones keep
 # their table row only.
 _TLDR_NEWEST = 4
-# How many rows the in-progress line names before it counts the rest ("+2 more").
+# How many rows the in-progress line names over all its groups before it counts the rest
+# ("+2 more"), and how many merged results it names that the page does not show yet.
 _MAX_ROWS_NAMED = 6
 _MAX_MERGED_NAMED = 3
 
+# Groups of the in-progress line, in the order they are shown, each with its label.
+_PROGRESS_GROUPS: tuple[tuple[str, str], ...] = (
+    ("frozen", "Step 2 running or queued"),
+    ("page", "Page record, no Step 2 run"),
+    ("other", "Record of another kind"),
+    ("open", "No record yet"),
+)
+_MERGED_LABEL = "Merged, not yet on this page"
+
 _RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
-_ROW_RE = re.compile(r"^- \[([ xX])\] \*\*((?:MV|OOD)-\d+)\*\*", re.MULTILINE)
+_RESULTS_H1_RE = re.compile(r"\bresults\b", re.IGNORECASE)
+_FREEZE_H1_RE = re.compile(r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b", re.IGNORECASE)
+_PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
+_RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
+_ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:MV|OOD)-\d+)\*\*", re.MULTILINE)
 _ROW_ID_RE = re.compile(r"(MV|OOD)-(\d+)")
 
 
-def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
-    """Map each MV-/OOD- row to the newest kind of record `main` holds for it.
+def _record_kind(file_name: str, heading: str) -> str:
+    """Kind of one record, from its file name and the heading after the row id.
 
-    Reads only the first line of every tracked `docs/discovery/*.md`: `results` when a record
-    headed with the row is a results record (heading or file name), else `freeze`.
+    `results`: a results record. `freeze`: a Step 1 freeze, the preregistration of a Step 2.
+    `page`: the record of a built page or preview, which has no Step 2. `other`: anything else.
+    """
+    if "-results-" in file_name or _RESULTS_H1_RE.search(heading):
+        return "results"
+    if _FREEZE_H1_RE.search(heading):
+        return "freeze"
+    if _PAGE_H1_RE.search(heading):
+        return "page"
+    return "other"
+
+
+def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
+    """Map each MV-/OOD- row to the kind of record `main` holds for it.
+
+    Reads only the first line of every tracked `docs/discovery/*.md`. When a row has several
+    records the furthest one counts: results, then a Step 1 freeze, then a page record.
     """
     index: dict[str, str] = {}
     discovery = repo_root / "docs" / "discovery"
@@ -1001,21 +1052,22 @@ def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
             m = _RECORD_H1_RE.match(handle.readline())
         if not m:
             continue
-        is_results = "-results-" in path.name or re.search(r"\bresults\b", m.group(2), re.IGNORECASE)
-        if is_results or m.group(1) not in index:
-            index[m.group(1)] = "results" if is_results else "freeze"
+        kind = _record_kind(path.name, m.group(2))
+        if m.group(1) not in index or _RECORD_RANK[kind] > _RECORD_RANK[index[m.group(1)]]:
+            index[m.group(1)] = kind
     return index
 
 
 def parse_row_states(repo_root: pathlib.Path) -> dict[str, bool]:
     """Checkbox of every MV-/OOD- row in the tracked `docs/todo*.md`: True when it is ticked.
 
-    Only the checkbox and the row id are read; no text of a row reaches the page.
+    A row marked `[~]` (partly done) is not ticked. Only the checkbox and the row id are read;
+    no text of a row reaches the page.
     """
     states: dict[str, bool] = {}
     for path in sorted((repo_root / "docs").glob("todo*.md")):
         for m in _ROW_RE.finditer(path.read_text(encoding="utf-8")):
-            states[m.group(2)] = m.group(1) != " "
+            states[m.group(2)] = m.group(1) in "xX"
     return states
 
 
@@ -1033,46 +1085,94 @@ def in_progress_rows(
     row_states: dict[str, bool] | None,
     record_index: dict[str, str] | None,
     covered: frozenset[str] | set[str] = frozenset(),
-) -> dict[str, list[tuple[str, str]]]:
-    """Sort the watched rows by what the tracked docs say about them, each as (item, note).
+) -> dict[str, list[str]]:
+    """Sort the watched rows by what the tracked docs say about them.
 
-    `frozen`: open row with a freeze record and no results record. `open`: open row without any
-    record (the only rows that carry a typed note). `uncovered`: a results record exists that
-    this page does not show yet. A row with a results record is never in progress.
+    `frozen`: open row whose record is a Step 1 freeze, with no results record. `page`, `other`:
+    open row whose record is of that kind. `open`: open row without any record. `uncovered`: a
+    results record exists that this page does not show yet. A row with a results record is
+    never in progress, and a row is in one group at most.
     """
     states = row_states or {}
     index = record_index or {}
-    out: dict[str, list[tuple[str, str]]] = {"frozen": [], "open": [], "uncovered": []}
+    out: dict[str, list[str]] = {"frozen": [], "page": [], "other": [], "open": [], "uncovered": []}
     for item in sorted(set(states) | set(index), key=_row_key):
         if not _watched(item):
             continue
         kind = index.get(item, "")
         if kind == "results":
             if item not in covered:
-                out["uncovered"].append((item, ""))
+                out["uncovered"].append(item)
         elif item in states and not states[item] and item not in _HELD_ROWS:
-            if kind == "freeze":
-                out["frozen"].append((item, ""))
-            else:
-                out["open"].append((item, _NO_RECORD_NOTES.get(item, "")))
+            out[{"freeze": "frozen", "page": "page", "other": "other"}.get(kind, "open")].append(item)
     return out
 
 
-def _join_rows(rows: list[tuple[str, str]], limit: int) -> str:
-    """Join at most `limit` (item, note) rows, naming a shared note once: `A, B (note); C; +2 more`.
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
-    The limit bounds the line, so the page stays inside its caps however many rows are open.
+
+def _join_rows(rows: list[str], limit: int) -> str:
+    """Name at most `limit` rows and count the rest: `A, B; +2 more`, or `3 rows` when none is named."""
+    shown = rows[: max(0, limit)]
+    if not shown:
+        return _count(len(rows), "row")
+    rest = f"; +{len(rows) - len(shown)} more" if len(rows) > len(shown) else ""
+    return ", ".join(shown) + rest
+
+
+def progress_line(progress: dict[str, list[str]], names: int = _MAX_ROWS_NAMED) -> str:
+    """The in-progress part of the TL;DR: each group that holds a row, with its label.
+
+    The groups of open rows share one budget of `names`; merged results that the page does not
+    show have their own, never larger. With no budget at all the line only counts, in one
+    sentence: that is the shortest form, for a page that would otherwise pass a length cap.
     """
-    groups: list[tuple[list[str], str]] = []
-    for item, note in rows[: max(0, limit)]:
-        if groups and groups[-1][1] == note:
-            groups[-1][0].append(item)
-        else:
-            groups.append(([item], note))
-    parts = [", ".join(items) + (f" ({note})" if note else "") for items, note in groups]
-    if len(rows) > max(0, limit):
-        parts.append(f"+{len(rows) - max(0, limit)} more")
-    return "; ".join(parts)
+    n_open = sum(len(progress[group]) for group, _label in _PROGRESS_GROUPS)
+    n_merged = len(progress["uncovered"])
+    if names <= 0:
+        counts = [f"{_count(n_open, 'row')} in progress"] if n_open else []
+        counts += [_count(n_merged, "merged result")] if n_merged else []
+        return f" Not named here: {', '.join(counts)}." if counts else ""
+    parts: list[str] = []
+    left = names
+    for group, label in _PROGRESS_GROUPS:
+        if progress[group]:
+            parts.append(f" {label}: {_join_rows(progress[group], left)}.")
+            left = max(0, left - len(progress[group]))
+    if n_merged:
+        parts.append(f" {_MERGED_LABEL}: {_join_rows(progress['uncovered'], min(names, _MAX_MERGED_NAMED))}.")
+    return "".join(parts)
+
+
+# The length caps of the page (D-113 addendum): bytes of `index.html`, rendered words of the
+# body, and visible prose words of the main view (the collapsed provenance and the plots apart).
+PAGE_CAPS: dict[str, int] = {"bytes": 12400, "words": 1200, "prose": 500}
+
+
+def _rendered_words(fragment: str, *, include_svg: bool = True) -> int:
+    cleaned = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", fragment, flags=re.DOTALL | re.IGNORECASE)
+    if not include_svg:
+        cleaned = re.sub(r"<svg\b[^>]*>.*?</svg>", " ", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    return len(re.findall(r"\S+", html.unescape(re.sub(r"<[^>]+>", " ", cleaned))))
+
+
+def page_counts(html_text: str) -> dict[str, int]:
+    """Bytes, rendered words and visible prose words of a built page, as `PAGE_CAPS` names them."""
+    body_m = re.search(r"<body\b[^>]*>(.*)</body>", html_text, flags=re.DOTALL)
+    main_m = re.search(r'<main class="paper doc">(.*?)</main>', html_text, flags=re.DOTALL)
+    main_visible = re.sub(r"<details\b[^>]*>.*?</details>", " ", main_m.group(1) if main_m else "", flags=re.DOTALL)
+    return {
+        "bytes": len(html_text.encode("utf-8")),
+        "words": _rendered_words(body_m.group(1) if body_m else html_text),
+        "prose": _rendered_words(main_visible, include_svg=False),
+    }
+
+
+def over_caps(html_text: str) -> list[str]:
+    """What of a built page passes a length cap, as `<what> <count> > <cap>`; empty when it fits."""
+    counts = page_counts(html_text)
+    return [f"{what} {counts[what]} > {cap}" for what, cap in PAGE_CAPS.items() if counts[what] > cap]
 
 
 def covers_through(readings: list[dict[str, str]]) -> str:
@@ -1110,21 +1210,45 @@ class _Record:
             )
         return m.group(1)
 
-    def bar(self, axis: str, entry: dict[str, str]) -> tuple[str, str]:
-        """Verdict of the row's bar axis and what it means in plain words.
+    def bar(self, axis: str, entry: dict[str, str], key: str = "bar") -> tuple[str, bool]:
+        """Verdict of a bar axis and whether it says the bar was reached.
 
-        The outcome follows the parsed verdict and the pre-registered vocabulary of the axis
-        (catalog: `bar_reached`, `bar_below`); a verdict outside it stops the build.
+        The answer follows the parsed verdict and the pre-registered vocabulary of the axis
+        (catalog: `<key>_reached`, `<key>_below`); a verdict outside it stops the build.
         """
         verdict = self.verdict(axis)
-        if verdict == entry["bar_reached"]:
-            return verdict, "reached its bar"
-        if verdict in entry["bar_below"].split():
-            return verdict, "negative, below its bar"
+        reached, below = entry[f"{key}_reached"], entry[f"{key}_below"]
+        if verdict in reached.split():
+            return verdict, True
+        if verdict in below.split():
+            return verdict, False
         raise SystemExit(
             f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ... with one of "
-            f"{entry['bar_reached']} {entry['bar_below']}; found {verdict!r}. The build stops."
+            f"{reached} {below}; found {verdict!r}. The build stops."
         )
+
+    def bar_note(self, pattern: str, group: int = 1) -> str:
+        """A bar with the side that counts as reached, as the record's own rule states it.
+
+        `pattern` captures the comparison (`>=` or `<=`) at `group` and the value after it:
+        `bar ≥ 0.80` for a figure that must reach its bar, `bar ≤ 1.0` for one that must stay
+        under it.
+        """
+        return f"bar {_BAR_SIDE[self.fig(pattern, group)]} {self.fig(pattern, group + 1)}"
+
+
+# How a record's rule reads on the page, and the two outcomes of a bar axis. "Missed" holds for
+# a figure that had to reach its bar and for one that had to stay under it.
+_BAR_SIDE = {">=": "≥", "<=": "≤"}
+_BAR_OUTCOME = {True: "bar reached", False: "negative, bar missed"}
+# A result with two bar axes (signal, flag volume): what the pair of outcomes reads.
+_TWO_BAR_OUTCOME = {
+    (True, True): "both bars reached",
+    (True, False): "bar reached on signal, missed on flag volume",
+    (False, True): "bar missed on signal, reached on flag volume",
+    (False, False): "negative, both bars missed",
+}
+_CMP = r"(>=|<=)"
 
 
 def _fmt_fig(value: str, places: int, signed: bool = False) -> str:
@@ -3952,8 +4076,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
 
     if kind == "mv117_rd02_redundancy_recap":
         rec = _Record(rel_path, text)
-        v_bar, outcome = rec.bar("rd02_repetition_bar_verdict", entry)
-        bar = rec.fig(r"`repetition_roc_auc = [0-9.]+ >= ([0-9.]+)`")
+        v_bar, reached = rec.bar("rd02_repetition_bar_verdict", entry)
+        bar = rec.bar_note(r"`repetition_roc_auc = [0-9.]+ %s ([0-9.]+)`" % _CMP)
         v_fs = rec.verdict("rd02_fast_vs_slow_verdict")
         v_vol = rec.verdict("rd01_unperturbed_volume_verdict")
         v_lat = rec.verdict("fast_rd_latency_viability_verdict")
@@ -3992,15 +4116,15 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": f"{two_layer} {two_layer_ci}",
-            "tldr": f"ROC-AUC {_fmt_fig(two_layer, 2)} (bar {bar}), {n_pairs} sentence pairs",
+            "tldr": f"ROC-AUC {_fmt_fig(two_layer, 2)} ({bar}), {n_pairs} sentence pairs",
             "docs": n_docs,
-            "outcome": outcome,
+            "outcome": _BAR_OUTCOME[reached],
         }
 
     if kind == "mv118_g07_sec_context_unsupported":
         rec = _Record(rel_path, text)
-        v_abl, outcome = rec.bar("g07_3_sec_ablation_verdict", entry)
-        bar = rec.fig(r"clear `ablation_roc_auc >= ([0-9.]+)`")
+        v_abl, reached = rec.bar("g07_3_sec_ablation_verdict", entry)
+        bar = rec.bar_note(r"clear `ablation_roc_auc %s ([0-9.]+)`" % _CMP)
         v_b1 = rec.verdict("g07_3_sec_b1_volume_verdict")
         v_vs = rec.verdict("g07_3_sec_vs_mv103_and_mv114_verdict")
         v_lat = rec.verdict("trained_latency_viability_verdict")
@@ -4045,16 +4169,16 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "lead": entry["lead"],
             "row": f"{auc_all} {auc_all_ci} B1 {b1_mv114}→{b1_ff}FF",
             "tldr": (
-                f"ROC-AUC {_fmt_fig(auc_all, 2)} (bar {bar}), {n_all} paragraphs; "
+                f"ROC-AUC {_fmt_fig(auc_all, 2)} ({bar}), {n_all} paragraphs; "
                 f"false flags on untouched text {_fmt_fig(b1_mv114, 2)}→{_fmt_fig(b1_ff, 2)} per document"
             ),
             "docs": n_docs,
-            "outcome": outcome,
+            "outcome": _BAR_OUTCOME[reached],
         }
 
     if kind == "mv119_g07_ctx40_support":
         rec = _Record(rel_path, text)
-        v_bar, outcome = rec.bar("g07_2_ctx40_rescue_bar_verdict", entry)
+        v_bar, reached = rec.bar("g07_2_ctx40_rescue_bar_verdict", entry)
         v_vs = rec.verdict("g07_2_ctx40_vs_bare_top20_verdict")
         v_b2 = rec.verdict("g07_2_ctx40_b2_slice_verdict")
         best_re = (
@@ -4065,7 +4189,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         ref_re = r"\|\s*`g07_2_ctx40_rescue_bar_verdict`\s*\|.*?`%s` \(`([0-9.]+)`;"
         mv110 = rec.fig(ref_re % "mv110_two_layer_evprior_qwen38_oof")
         mv112 = rec.fig(ref_re % "mv112_two_layer_evprior_xenc_qwen2m_oof")
-        bar = rec.fig(r"`%s` \(`Recall@5 >= ([0-9.]+)`" % re.escape(entry["bar_reached"]))
+        bar_re = r"`%s` \(`Recall@5 %s ([0-9.]+)`" % (re.escape(entry["bar_reached"]), _CMP)
+        bar = rec.fig(bar_re, 2)
         vs_re = r"\|\s*`g07_2_ctx40_vs_bare_top20_verdict`\s*\|[^|]*\|[^|]*`Δ Recall@5 = ([+-][0-9.]+)` `(\[[^\]]+\])`"
         d_bare, d_bare_ci = rec.fig(vs_re), rec.fig(vs_re, 2)
         b2_re = r"\|\s*`g07_2_ctx40_b2_slice_verdict`\s*\|[^|]*\|\s*Max primary `Recall@5 = ([0-9.]+)` `(\[[^\]]+\])`"
@@ -4097,14 +4222,14 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": f"{r5} {r5_ci} vs {mv110}/{mv112}",
-            "tldr": f"Recall@5 {_fmt_fig(r5, 2)} (bar {bar}), {n_q} paragraphs",
+            "tldr": f"Recall@5 {_fmt_fig(r5, 2)} ({rec.bar_note(bar_re)}), {n_q} paragraphs",
             "docs": n_docs,
-            "outcome": outcome,
+            "outcome": _BAR_OUTCOME[reached],
         }
 
     if kind == "mv121_g05_nli_relocation_placement":
         rec = _Record(rel_path, text)
-        v_bar, outcome = rec.bar("mv121_placement_g05_rescue_verdict", entry)
+        v_bar, reached = rec.bar("mv121_placement_g05_rescue_verdict", entry)
         v_fast = rec.verdict("mv121_fast_nli_vs_stage1_verdict")
         v_hit = rec.verdict("mv121_target_para_hit_verdict")
         v_lat = rec.verdict("nli_relocation_latency_viability_verdict")
@@ -4114,9 +4239,10 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         )
         arm, p50, r50, ff = rec.fig(arm_re), rec.fig(arm_re, 2), rec.fig(arm_re, 3), rec.fig(arm_re, 4)
         bar_re = (
-            r"`precision_at_r50 >= ([0-9.]+)`, `recall_at_r50 >= ([0-9.]+)`, `unperturbed_ff_per_doc_at_r50 <= ([0-9.]+)`"
+            r"`precision_at_r50 %s ([0-9.]+)`, `recall_at_r50 %s ([0-9.]+)`, `unperturbed_ff_per_doc_at_r50 %s ([0-9.]+)`"
+            % (_CMP, _CMP, _CMP)
         )
-        bar_p, bar_r, bar_ff = rec.fig(bar_re), rec.fig(bar_re, 2), rec.fig(bar_re, 3)
+        bars = " / ".join(f"{rec.fig(bar_re, g)} {rec.fig(bar_re, g + 1)}" for g in (1, 3, 5))
         fast_re = r"\|\s*`mv121_fast_nli_vs_stage1_verdict`\s*\|[^|]*\|[^|]*`delta_pr_auc = ([+-][0-9.]+)` `(\[[^\]]+\])`"
         d_fast, d_fast_ci = rec.fig(fast_re), rec.fig(fast_re, 2)
         hit_re = r"\|\s*`mv121_target_para_hit_verdict`\s*\|[^|]*\|[^|]*is `(\d+) / (\d+) = ([0-9.]+)`"
@@ -4135,7 +4261,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "reading": (
                 f"{entry['scope']}: {v_bar}, {v_fast}, {v_hit}, {v_lat} "
                 f"(primary arm {arm} precision_at_r50 {p50}, recall_at_r50 {r50}, unperturbed_ff_per_doc_at_r50 {ff} "
-                f"vs bar >= {bar_p} / >= {bar_r} / <= {bar_ff}; fast NLI vs stage 1 delta_pr_auc {d_fast} {d_fast_ci}; "
+                f"vs bar {bars}; fast NLI vs stage 1 delta_pr_auc {d_fast} {d_fast_ci}; "
                 f"home-paragraph hit {rec.fig(hit_re)}/{rec.fig(hit_re, 2)} = {hit}; deberta_nli {med_ms} ms median) "
                 "(D-023 audited; negative result; not a G-05 pass)."
             ),
@@ -4151,10 +4277,116 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "row": f"P@R50 {p50} {ff}FF hit {hit}",
             "tldr": (
                 f"precision {_fmt_fig(p50, 2)} at recall {_fmt_fig(r50, 2)}, {_fmt_fig(ff, 2)} false flags per document "
-                f"(bar {bar_ff}), {n_items} items"
+                f"({rec.bar_note(bar_re, 5)}), {n_items} items"
             ),
             "docs": n_docs,
-            "outcome": outcome,
+            "outcome": _BAR_OUTCOME[reached],
+        }
+
+    if kind == "mv120_g06_cross_family_ff_audit":
+        rec = _Record(rel_path, text)
+        v_tr, tr_reached = rec.bar("g06_cross_family_transfer_verdict", entry)
+        v_vol, vol_reached = rec.bar("g06_unperturbed_ff_volume_verdict", entry, "volume")
+        v_lofo = rec.verdict("g06_lofo_multifamily_gain_verdict")
+        v_topic = rec.verdict("g06_topic_confound_cross_family_verdict")
+        tr_re = r"\|\s*`g06_cross_family_transfer_verdict`\s*\|[^|]*\|[^|]*?`roc_auc = ([0-9.]+)`, `ci_lo = ([0-9.]+)`"
+        roc = rec.fig(tr_re)
+        roc_ci = rec.fig(r"pooled `roc_auc = %s` `(\[[^\]]+\])`" % re.escape(roc))
+        tr_bar_re = r"\|\s*`g06_cross_family_transfer_verdict`\s*\|.*?\|\s*`roc_auc %s ([0-9.]+)`" % _CMP
+        vol_re = (
+            r"\|\s*`g06_unperturbed_ff_volume_verdict`\s*\|[^|]*\|[^|]*?`([a-z0-9_]+)` \(`[0-9.]+` vs `[0-9.]+`\): "
+            r"`unperturbed_ff_per_doc_at_p050 = ([0-9.]+)`, `recall_at_5ff_per_doc = ([0-9.]+)`"
+        )
+        arm, ff, rec_lofo = rec.fig(vol_re), rec.fig(vol_re, 2), rec.fig(vol_re, 3)
+        qwen_re = r"`modernbert_qwen_only` fails the same conditions \(`([0-9.]+)`, `([0-9.]+)`,"
+        ff_qwen, rec_qwen = rec.fig(qwen_re), rec.fig(qwen_re, 2)
+        vol_bar_re = r"needs `ff_per_doc_at_p050 %s ([0-9.]+)` or `recall_at_5ff_per_doc %s ([0-9.]+)`" % (_CMP, _CMP)
+        lofo_re = r"`delta_roc_auc = ([+-][0-9.]+)`, `ci_lo = ([+-][0-9.]+)`, `ci_hi = ([+-][0-9.]+)`"
+        pop_re = (
+            r"plus all `([0-9,]+)` unperturbed natural sentences of the `(\d+)` non-MV-33 discovery documents, "
+            r"in the `(\d+)` verbatim"
+        )
+        n_src = rec.fig(r"`(\d+)` `n_both_valid` source sentences")
+        n_nat, n_docs = rec.fig(pop_re), rec.fig(pop_re, 2)
+        spend = rec.fig(r"\*\*`\$([0-9.]+)` USD\*\* cloud spend")
+        # The audit's limit on the recall at the volume bar: it is quoted as a range of one decimal.
+        recalls = sorted(Decimal(r) for r in (rec_lofo, rec_qwen))
+        tenth = Decimal("0.1")
+        lo, hi = recalls[0].quantize(tenth, rounding=ROUND_FLOOR), recalls[-1].quantize(tenth, rounding=ROUND_CEILING)
+        about = f"about {lo}" if lo == hi else f"about {lo} to {hi}"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_tr}, {v_lofo}, {v_vol}, {v_topic} "
+                f"(modernbert_qwen_only pooled unseen-family ROC-AUC {roc} {roc_ci} vs {rec.bar_note(tr_bar_re)}; "
+                f"leave-one-family-out delta_roc_auc {rec.fig(lofo_re)} [{rec.fig(lofo_re, 2)}, {rec.fig(lofo_re, 3)}]; "
+                f"{arm} unperturbed_ff_per_doc_at_p050 {ff}, recall_at_5ff_per_doc {rec_lofo} vs "
+                f"{rec.bar_note(vol_bar_re)} or {rec.bar_note(vol_bar_re, 3)}; modernbert_qwen_only {ff_qwen}, {rec_qwen}) "
+                "(D-023 audited; recall at 1 to 5 false flags per document is imprecise; not a G-06 pass)."
+            ),
+            "population": (
+                f"{n_src} source sentences with rewrites by two unseen model families + {n_nat} unperturbed natural sentences across "
+                f"{n_docs} disjoint non-MV-33 docs / {rec.fig(pop_re, 3)} MV-84 folds ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; LLM rewrites as positives, every flag on a natural sentence counted as false by construction; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_tr,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{roc} {roc_ci}; {v_vol} {ff}FF",
+            "tldr": (
+                f"ROC-AUC {_fmt_fig(roc, 2)} ({rec.bar_note(tr_bar_re)}), {n_src} rewritten sentences; on untouched text "
+                f"{_fmt_fig(ff, 2)} false flags per document ({rec.bar_note(vol_bar_re)}), recall at that bar {about}, "
+                f"{entry['limit']}"
+            ),
+            "docs": n_docs,
+            "outcome": _TWO_BAR_OUTCOME[tr_reached, vol_reached],
+        }
+
+    if kind == "mv122_production_checkpoint":
+        rec = _Record(rel_path, text)
+        v_bundle, ready = rec.bar("production_bundle_verdict", entry)
+        stages = [
+            rec.verdict(axis)
+            for axis in ("isolation_verdict", "training_verdict", "calibration_verdict", "serve_verdict")
+        ]
+        pop_re = r"- (\d+) non-MV-33 discovery documents, (\d+) sections, (\d+) units, ([0-9,]+) labelled sentences"
+        n_docs, n_sent = rec.fig(pop_re), rec.fig(pop_re, 4)
+        new_def_re = r"Only \*\*([0-9,]+) of ([0-9,]+) sentences \(([0-9.]+)%\)\*\*"
+        n_pos = rec.fig(r"There are only (\d+) agreed positives")
+        kappa_re = r"kappa \*\*([0-9.]+)\*\*, below the ([0-9.]+) bar"
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        rec.fig(r"\*\*(No figure here estimates how well this checkpoint generalises)\*\*")
+        n_new = entry["audit_new_definition_positives"]
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_bundle} ({', '.join(stages)}); trained on all {n_sent} labelled sentences, one seed, "
+                f"no public top-up; epistemic_certainty: {rec.fig(new_def_re)} of {rec.fig(new_def_re, 2)} sentences read under the "
+                f"new definition, {n_pos} agreed positives of which {n_new} under the new definition (audit), "
+                f"MV-84 kappa {rec.fig(kappa_re)} below the {rec.fig(kappa_re, 2)} bar "
+                "(D-023 audited; no generalisation estimate; the one-shot test_half evaluation is not run; not a gate result)."
+            ),
+            "population": (
+                f"{n_sent} labelled sentences ({rec.fig(pop_re, 2)} sections) across "
+                f"{n_docs} disjoint non-MV-33 docs ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; reference labels by two local LLM readers, agreement with the training labels only; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_bundle,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{n_sent}s",
+            "tldr": (
+                f"{n_sent} LLM-labelled sentences; evaluation not run, the operator’s to open; "
+                f"only {n_new} of {n_pos} agreed certainty-mark positives read under the new definition (audit)"
+            ),
+            "docs": n_docs,
+            "outcome": "not a gate result" if ready else "bundle not ready, not a gate result",
         }
 
     if kind == "mv112_g07_modernbert_xenc_rescue":
@@ -4939,14 +5171,27 @@ def render_html(
     built_at: str = "",
     record_index: dict[str, str] | None = None,
     row_states: dict[str, bool] | None = None,
+    rows_named: int | None = None,
 ) -> str:
     """Render the concise D-113 Addendum report HTML using /work/reviewserver/templates/report/.
 
-    `built_at` (UTC, ISO) and the newest audited row are shown in the title block's meta row.
-    `row_states` (`parse_row_states`) and `record_index` (`parse_record_index`) decide which rows
-    are in progress; without them the page names none. A newest result is shown only when its
-    reading was parsed: there is no placeholder and no remembered figure.
+    `built_at` (UTC, ISO) is shown in the title block's meta row; the newest audited row is in
+    the title. `row_states` (`parse_row_states`) and `record_index` (`parse_record_index`) decide
+    which rows are in progress; without them the page names none. A newest result is shown only
+    when its reading was parsed: there is no placeholder and no remembered figure.
+
+    `rows_named` is the budget of row names of the in-progress line. Left out, the page names
+    as many rows as `PAGE_CAPS` leaves room for, down to the counting form (`progress_line`).
     """
+    if rows_named is None:
+        page = ""
+        for budget in range(_MAX_ROWS_NAMED, -1, -1):
+            page = render_html(
+                todo_data, decisions, readings, backlog_history, built_at, record_index, row_states, rows_named=budget
+            )
+            if not over_caps(page):
+                break
+        return page
     total_gates = len(todo_data["gates"]) or 12
     passed_gates = sum(
         1
@@ -5125,10 +5370,19 @@ def render_html(
         f'{html.escape(r["lead"])} ({html.escape(r["item"])}): {html.escape(r["tldr"])}; {html.escape(r["outcome"])}.'
         for r in reversed(shown)
     )
+    # Table 1: one row for each shown result; the older ones share one row, without their intervals.
+    older = newest[: -len(shown)] if shown else []
+    table_rows = [(r["item"], r["gate"], f'{r["verdict"]} {r["row"]}') for r in shown]
+    if older:
+        ids = [older[0]["item"]] + [
+            r["item"].split("-")[-1] if r["item"].split("-")[0] == older[0]["item"].split("-")[0] else r["item"]
+            for r in older[1:]
+        ]
+        cells = "; ".join(re.sub(r" \[[^\]]*\]", "", f'{r["verdict"]} {r["row"]}') for r in older)
+        table_rows.insert(0, ("/".join(ids), "/".join(r["gate"] for r in older), cells))
     newest_rows = "".join(
-        f'<tr><td>{html.escape(r["item"])}</td><td>{html.escape(r["gate"])}</td>'
-        f'<td colspan=3>{html.escape(r["verdict"])} {html.escape(r["row"])}</td></tr>'
-        for r in newest
+        f"<tr><td>{html.escape(item)}</td><td>{html.escape(gate)}</td><td colspan=3>{html.escape(cell)}</td></tr>"
+        for item, gate, cell in table_rows
     )
 
     covers = html.escape(covers_through(readings) or "none")
@@ -5136,22 +5390,12 @@ def render_html(
     shown_date = built[:10] or html.escape(latest_date)
     built_meta = f"<div><dt>Built</dt><dd>{built}</dd></div>" if built else ""
 
-    decisions_by_id = {d["id"]: d for d in decisions}
-
-    course = "; ".join(f"{dec_id} {clause}" for dec_id, clause in _COURSE if dec_id in decisions_by_id)
-    course_p = f"\n<p><strong>Course:</strong> {course}.</p>" if course else ""
+    course = ", ".join(html.escape(d["id"]) for d in decisions[-_COURSE_NEWEST:])
+    course_p = f"\n<p><strong>Course:</strong> newest rulings {course}.</p>" if course else ""
     last_decision = decisions[-1]["id"] if decisions else "D-111"
     progress = in_progress_rows(row_states, record_index, {r["item"] for r in readings})
-    in_progress = "".join(
-        f" {label}: {html.escape(_join_rows(progress[group], limit))}."
-        for label, group, limit in (
-            ("Step 2 running or queued", "frozen", _MAX_ROWS_NAMED),
-            ("No record yet", "open", _MAX_ROWS_NAMED - len(progress["frozen"])),
-            ("Merged, not yet on this page", "uncovered", _MAX_MERGED_NAMED),
-        )
-        if progress[group]
-    )
-    n_in_progress = len(progress["frozen"]) + len(progress["open"])
+    in_progress = html.escape(progress_line(progress, rows_named))
+    n_in_progress = sum(len(progress[group]) for group, _label in _PROGRESS_GROUPS)
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -5177,12 +5421,12 @@ def render_html(
 <p class="kicker">Dev log</p>
 <h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
-<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div>{built_meta}<div><dt>Covers</dt><dd>{covers}</dd></div><div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
+<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div>{built_meta}<div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
 <p><strong>Newest results</strong> (LLM-built, provisional: cases planted or LLM-labelled, no expert judgment{same_docs}; no gate pass). {newest_tldr}</p>{course_p}
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress} No unaudited figure is shown.</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress}</p>
 </section>
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
@@ -5208,7 +5452,7 @@ def render_html(
 </section>
 <section id="sec-backlog">
 <h2>Backlog</h2>
-<p>{passed_gates}/{total_gates} gates. <a href="#fig-burndown">Fig. 2</a>.</p>
+<p><a href="#fig-burndown">Fig. 2</a>.</p>
 <figure id="fig-burndown" data-nonum>{burndown_svg}<figcaption><span class="lbl">Figure 2.</span> docs/todo.md ({done_tasks} done, {open_tasks} open / {total_tasks}).</figcaption></figure>
 </section>
 <details id="provenance">
@@ -5271,6 +5515,12 @@ def build_dev_log(
         row_states=parse_row_states(repo),
     )
     check_privacy(html_text)
+    over = over_caps(html_text)
+    if over:
+        raise SystemExit(
+            f"dev-log: the page passes its length cap ({'; '.join(over)}) with the in-progress line at its "
+            "shortest; wanted a shorter newest-results paragraph or table. The build stops."
+        )
 
     target.mkdir(parents=True, exist_ok=True)
     css_dst = target / "report.css"
