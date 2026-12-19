@@ -793,10 +793,11 @@ class PublicAmendment2Tests(Rough):
 
 class Rougher(Rough):
     """The rough pool with what Planner Amendment 3 is about. By its number modulo 32 a sentence starts with a
-    citation number (16) or with an opening quote (30); 27, the unlabelled last sentence of a first paragraph, is
+    citation number (29) or with an opening quote (30); 27, the unlabelled last sentence of a first paragraph, is
     cut at an abbreviation, and 28, the first of the next paragraph, is plain. Modulo 16, 10 is plain and stands
     directly after a sentence cut at an abbreviation (9); 0 opens a section, after the unlabelled last sentence of
-    the section before, which is cut where its number is 15 modulo 16."""
+    the section before, which is cut where its number is 15 modulo 16. (A section is drawn only if it gives an
+    example, so each of these stands in a section that still gives one.)"""
 
     def sentence(self, i, doc, name) -> str:
         stem = f'Sentence {i} of {doc} {name}'
@@ -804,7 +805,7 @@ class Rougher(Rough):
             return super().sentence(i, doc, name)
         if i % 16 == 15 or i % 32 == 27:
             return f'{stem} stands here as said by Roe et al.'
-        return {16: f'[3] {stem} stands here in plain words.', 30: f'“{stem} stands here in plain words.',
+        return {29: f'[3] {stem} stands here in plain words.', 30: f'“{stem} stands here in plain words.',
                 28: f'{stem} stands here in plain words.'}.get(i % 32, super().sentence(i, doc, name))
 
 
@@ -818,7 +819,7 @@ class PublicAmendment3Tests(Rougher):
         seen = {i for c in data['candidates'] for i in self.examples(data, c['name'])}
         self.assertTrue(seen)
         for i in seen:
-            self.assertNotEqual(i % 32, 16, i)  # starts with a citation number
+            self.assertNotEqual(i % 32, 29, i)  # starts with a citation number
             self.assertNotEqual(i % 16, 10, i)  # the second half of a sentence cut at "(cf."
             self.assertNotEqual(i % 32, 28, i)  # the same, where the cut sentence ends the paragraph before
             self.assertTrue(i % 32 == 28 or i % 16 not in self.BAD, i)  # and Amendment 2 holds as before

@@ -32,6 +32,8 @@ its pinned hash (I9), and the scheme's wording from two pinned tracked files. It
 builder's form with the record of the freeze under ``frozen``, and prints counts only; ``--count-only`` writes nothing.
 ``AMENDMENT_2`` (the planner's, after the first build's audit) adds to the rule: a section with a gap where the
 conversion dropped something is passed over, only a whole sentence is an example, and each section names its source.
+``AMENDMENT_3`` (the planner's, before the second build's audit) adds: an example starts with an uppercase letter or an
+opening quote, and does not stand directly after a sentence cut at an abbreviation.
 """
 from __future__ import annotations
 
@@ -330,6 +332,16 @@ AMENDMENT_2 = (
     'title, the address and the licence of its document as manifest.json gives them (abs_url where the entry has '
     'one, else url; the manifest names no authors) and the words "excerpt, converted; formulas dropped". PARAMETERS: '
     'by the amended rule of the record, unchanged, over the sections and examples that pass.')
+AMENDMENT_3 = (
+    'Planner Amendment 3 (supervised round 257), added to the two rules above before the third session counted or '
+    'built anything. EXAMPLE, besides the rules above: the sentence, as the page would show it, starts with an '
+    'uppercase letter or an opening quotation mark (D-047 item 1, "shown placement sentences must be whole"; the '
+    'opening quotes are those of D-047\'s code in service/review_placement.py); and the sentence before it in the '
+    'same section, if there is one, does not end in one of the abbreviations of Amendment 2, read as there (the '
+    'sentence directly before it in the section\'s reading order, labelled or not, also where it ends the paragraph '
+    'before; the first sentence of a section has none), so the second half of a cut sentence is no example. A '
+    'sentence that is no example stays in the text of its section. Nothing else changes: the section rule, the '
+    'rest of the example rule, the source of each section, the parameter rule.')
 _GAP = re.compile(r'\s[,.;:)]|\((?:\s|\))')
 _CUT = re.compile(r'(?<![^\W\d_])(?:fig|eq|sec|ref|tab|e\.g|i\.e|cf|vs|al)\.$', re.IGNORECASE)
 SOURCE_NOTE = 'excerpt, converted; formulas dropped'
@@ -371,6 +383,26 @@ def whole_sentence(text) -> bool:
     shown = rp.show(text)
     return (rp.words(shown) >= rp.SENTENCE_MIN_WORDS and not (shown[0].islower() or shown[0] == '(')
             and shown[-1] in '.?!' and not _CUT.search(shown))
+
+
+def cut_at_abbreviation(text) -> bool:
+    """Whether a sentence, as the page would show it, ends in one of the ten abbreviations of Amendment 2, read on
+    its last word: the mark of a sentence that the pool's splitter cut in two. Caller: ``may_be_example``."""
+    return bool(_CUT.search(rp.show(text)))
+
+
+def starts_whole(text) -> bool:
+    """Whether a sentence, as the page would show it, starts with an uppercase letter or an opening quotation mark,
+    by D-047's own code (Amendment 3, first half). Caller: ``may_be_example``."""
+    return rp._opens(rp.show(text))
+
+
+def may_be_example(frame, i) -> bool:
+    """Whether sentence ``i`` of a section may be an example by Amendments 2 and 3; ``frame``: the section's
+    sentences in reading order, across its paragraphs. It is whole, starts whole, and the sentence directly before
+    it in the section, if there is one, is not cut at an abbreviation. Caller: ``public_freeze``."""
+    return (whole_sentence(frame[i]) and starts_whole(frame[i])
+            and not (i > 0 and cut_at_abbreviation(frame[i - 1])))
 
 
 def _pool_file(root, name) -> Path:
@@ -549,7 +581,12 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
     order = {key: n for n, key in enumerate(views)}
     frames = {key: [sentence for p in view['paragraphs'] for sentence in p['frame']] for key, view in views.items()}
     agreed = {c: [x for x in given[c] if x[0] in views] for c in page}
-    fits = {c: [(key, i) for key, i in its if whole_sentence(frames[key][i])] for c, its in agreed.items()}
+    whole = {c: [(key, i) for key, i in its if whole_sentence(frames[key][i])] for c, its in agreed.items()}
+    fits = {c: [(key, i) for key, i in its if may_be_example(frames[key], i)] for c, its in whole.items()}
+    took = Counter()  # what Amendment 3 took from the whole sentences; a sentence counts once for each label
+    for key, i in (x for its in whole.values() for x in its):
+        start, after = not starts_whole(frames[key][i]), i > 0 and cut_at_abbreviation(frames[key][i - 1])
+        took.update(start=start, after_a_cut=after, both=start and after)
     taken, picked = choose(fits, {key: key[0] for key in views}, sections, examples, seed,
                            groups={key: views[key]['source'] for key in views})
     taken.sort(key=order.get)
@@ -577,6 +614,7 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
         candidates.append(its)
         counts.append(dict(kind=x['kind'], name=x['name'], nearest=near, agreed_on_file=len(given.get(c, ())),
                            agreed_in_sections_that_fit=len(agreed.get(c, ())),
+                           whole_in_sections_that_fit=len(whole.get(c, ())),
                            in_sections_that_fit=len(fits.get(c, ())),
                            in_sections_taken=sum(key in carried for key, _ in fits.get(c, ())), shown=shown))
     dropped = []
@@ -611,7 +649,7 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
             licence=documents[key[0]]['license'], note=SOURCE_NOTE)) for key in taken])
     without = [c['name'] for c in counts if not c['shown'] and c['name'] != NEW_NAME]
     data['frozen'] = dict(
-        row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, parameters=arguments,
+        row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, amendment_3=AMENDMENT_3, parameters=arguments,
         inputs={name: PUBLIC_SHA[name] for name in files},
         wording=dict(files=dict(WORDING), **{NEW_NAME: next(x['source'] for x in wording['marks'] if 'source' in x)}),
         population=population | dict(labelled_sections=seen, sections_that_fit=len(views),
@@ -619,7 +657,9 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
                                      documents_that_fit_by_group=dict(documents_by_group),
                                      passed_over_for_a_gap=gaps.total(), passed_over_for_a_gap_by_group=dict(gaps)),
         teacher_kappa={name: round(value, 4) for name, value in kept.items()},
-        candidates=counts, definition_only_by_rule=[NEW_NAME], without_example=without,
+        candidates=counts, no_example_by_amendment_3={name: int(took[name]) for name in
+                                                      ('start', 'after_a_cut', 'both')},
+        definition_only_by_rule=[NEW_NAME], without_example=without,
         old_labels_not_shown={NEW_NAME: len(given['mark', OLD_NAME]), DROPPED_NAME: len(given['mark', DROPPED_NAME])},
         too_few_examples=[c['name'] for c in counts if 0 < c['shown'] < examples],
         sections=[dict(group=views[key]['source'], words=section_words(views[key]),
