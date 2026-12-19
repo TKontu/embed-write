@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 import contextlib
 import copy
 import hashlib
@@ -25,6 +26,7 @@ from experiments import d138_outside_judges as exp
 
 ROLES = d132.ROLES
 PRIVATE = 'Zebra ledger copper anvil thirteen willow quartz.'
+PRIVATE_2 = 'Marble otter lantern sixty velvet harbour plum.'  # a sentence of round 2
 KEY = 'test-key-0123456789'
 
 
@@ -59,8 +61,8 @@ def _row(section, source=None):
     return d132._row(section, (0, 20), source or section['source'])
 
 
-def _private_row():
-    frame = [PRIVATE] + [f'Hidden line {i} of the secret report stays at home.' for i in range(19)]
+def _private_row(first=PRIVATE):
+    frame = [first] + [f'Hidden line {i} of the secret report stays at home.' for i in range(19)]
     return {'doc': 'secret-doc', 'section': 's', 'area': 'x', 'use': 'main', 'heading': 'Secret', 'stretch': [0, 20],
             'paragraphs': [{'text': ' '.join(frame), 'frame': frame}], 'source': 'private'}
 
@@ -153,9 +155,12 @@ class World(unittest.TestCase):
 
     def write_rows(self):
         self.mv127.mkdir(exist_ok=True)
-        data = d132.row_bytes(self.rows)
-        (self.mv127 / 'round-1.jsonl').write_bytes(data)
-        self.paths.d132_record.write_text(json.dumps({'sha256': {'round-1.jsonl': hashlib.sha256(data).hexdigest()}}))
+        files = {'round-1.jsonl': d132.row_bytes(self.rows),
+                 'round-2.jsonl': d132.row_bytes([self.rows[0], _private_row(PRIVATE_2)])}
+        for name, data in files.items():
+            (self.mv127 / name).write_bytes(data)
+        self.paths.d132_record.write_text(json.dumps({'sha256': {
+            name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}))
 
     def command(self, name, *args, net=None):
         screen, net = io.StringIO(), net or Net()
@@ -346,6 +351,41 @@ class PrivateText(World):
     def test_an_instruction_that_holds_private_words_is_refused(self):
         with self.assertRaises(exp.Refused):
             exp.Gate([f'Read. {PRIVATE}\n\n'], [], [], [_private_row()])
+
+    def test_an_amended_wording_with_a_private_sentence_of_either_round_sends_nothing(self):
+        # D-145, M1: the auditor's case. Nothing is sent, no money is reserved, and the choice is not fixed by it.
+        self.freeze()
+        self.admit()
+        self.local_round(frozen=None, status='round_2', best='C')
+        self.decide('results-round-2.json', status='frozen', frozen='C2')
+        ledger, before = self.paths.out / 'ledger.jsonl', (self.paths.out / 'ledger.jsonl').read_bytes()
+        for private in (PRIVATE, PRIVATE_2):
+            with self.subTest(private):
+                arms, net = d132.build_arms(), Net()
+                arms['C2'] = copy.deepcopy(arms['C'])
+                arms['C2']['roles'][0]['definition'] += ' ' + private
+                with mock.patch.object(d132, '_arms_for', return_value=(arms, 'C')), self.assertRaises(exp.Refused):
+                    self.command('uses', '--allow-cloud', net=net)
+                self.assertEqual(net.sent, [])
+                self.assertEqual(ledger.read_bytes(), before)
+                self.assertFalse((self.paths.out / 'choice.json').exists())
+
+    def test_a_missing_or_altered_file_of_either_round_stops_before_anything_is_sent(self):
+        self.freeze()
+        for name in ('round-1.jsonl', 'round-2.jsonl'):
+            path = self.mv127 / name
+            held = path.read_bytes()
+            for what, data in (('missing', None), ('altered', held + d132.row_bytes([_private_row('Other words.')]))):
+                with self.subTest(f'{name} {what}'):
+                    path.unlink() if data is None else path.write_bytes(data)
+                    net = Net()
+                    with self.assertRaises(SystemExit):
+                        exp.build_gate(self.paths, d132.build_arms())
+                    with mock.patch.object(exp, 'verify_freeze'), self.assertRaises(SystemExit):
+                        self.command('admission', '--allow-cloud', net=net)
+                    self.assertEqual(net.sent, [])
+                    self.assertFalse((self.paths.out / 'ledger.jsonl').exists())
+                    path.write_bytes(held)
 
     def test_nothing_private_leaves_in_the_whole_of_step_2(self):
         self.freeze()
@@ -750,6 +790,18 @@ class Freeze(World):
                                       'row_total_for_200_usd'})
             self.assertGreaterEqual(x['use_one_fits'], 0)
 
+    def test_the_record_names_the_guards_files_the_limits_left_and_what_binds_the_next_steps(self):
+        self.freeze()
+        held = json.loads(self.paths.record.read_text())
+        self.assertIn('D-145', held['decision'])
+        guard = held['private_text_guard']
+        self.assertEqual(guard['private_rows'], {'round-1.jsonl': 1, 'round-2.jsonl': 1})
+        self.assertEqual(guard['sha256'], json.loads(self.paths.d132_record.read_text())['sha256'])
+        self.assertEqual(len(held['limits_left_by_d145']), 3)
+        self.assertEqual(set(held['binds']), {'step_2a', 'step_2b', 'local'})
+        tracked = json.loads(exp.Paths().record.read_text())
+        self.assertEqual(tracked['private_text_guard']['private_rows'], {'round-1.jsonl': 24, 'round-2.jsonl': 26})
+
     def test_the_tracked_record_fits_200_sentences_with_both_judges(self):
         held = json.loads(exp.Paths().record.read_text())
         self.assertEqual((list(held['judges']), held['ends']), (['deepseek', 'minimax'], list(exp.ENDS)))
@@ -789,6 +841,63 @@ class Freeze(World):
             self.assertEqual(d132.check_model(who, model), model)
             with self.assertRaises(SystemExit):
                 d132.check_model(who, d132.READERS[who])
+
+
+# --- an agreement needs answers behind it (D-145, M2) -----------------------------------------------------------------
+
+class Answers(unittest.TestCase):
+    """``score_one`` on invented answers: ``n`` sentences that every judge has read, some of them without a role."""
+
+    def score(self, n=100, judge=None, local=None):
+        """``judge`` / ``local``: {(name, wording): sentences without a role}; a judge is unclear there, a reader silent."""
+        places = [[f'd{i % 10}', 's', i] for i in range(n)]
+        blocks = [exp._jobs('one', [p], 'P', range(3)) + exp._jobs('one', [p], 'M', range(3)) for p in places]
+        done = {j: {x['job_key']: dict(label=x['read'] + 1 if x['place'][2] in (judge or {}).get((j, x['wording']), ())
+                                       else x['place'][2] % 8 + 1) for b in blocks for x in b} for j in exp.JUDGES}
+        held = {w: {who: {tuple(p): -1 if p[2] in (local or {}).get((who, w), ()) else p[2] % 8 + 1 for p in places}
+                    for who in d132.READERS} for w in 'PM'}
+        with mock.patch.object(exp, 'DRAWS', 20):
+            return exp.score_one({p[0]: 'arxiv' for p in places}, blocks, done, dict(chosen='M'), held)
+
+    def figures(self, got):
+        its = dict(got['pairs'], each_other=got['judges_with_each_other'], beside=got['judges_with_local_readers'])
+        for x in its.values():  # the counts always, the figure only if it is measured
+            self.assertEqual('kappa' in json.dumps(x), x['measured'])
+            self.assertTrue(x['measured'] or x['why'].startswith('not measured'))
+            self.assertEqual(x['sentences'] + x['without_a_role'], got['sentences'])
+        return {k for k, x in its.items() if not x['measured']}
+
+    def test_the_bar_for_a_judge_just_below_at_and_above(self):
+        for missing, out in ((6, {'deepseek+minimax', 'minimax+gemma', 'minimax+qwen', 'each_other', 'beside'}), (5, set()),
+                             (4, set())):
+            for wording in 'PM':
+                got = self.score(judge={('minimax', wording): range(missing)})
+                self.assertEqual(self.figures(got), out, (missing, wording))
+                self.assertEqual(got['pairs']['deepseek+minimax']['answered'], dict(deepseek=100, minimax=100 - missing))
+                self.assertTrue(got['measured'])  # the other judge's figures stand
+
+    def test_the_bar_for_a_local_reader_just_below_at_and_above(self):
+        for missing, out in ((6, {'deepseek+gemma', 'minimax+gemma', 'gemma+qwen', 'beside'}), (5, set()), (4, set())):
+            got = self.score(local={('gemma', 'M'): range(missing)})
+            self.assertEqual(self.figures(got), out, missing)
+            self.assertEqual(got['judges_with_local_readers']['answered']['gemma'], 100 - missing)
+
+    def test_a_rater_needs_its_roles_under_both_wordings_that_are_compared(self):
+        got = self.score(judge={('minimax', 'P'): range(3), ('minimax', 'M'): range(3, 6)})
+        self.assertIn('each_other', self.figures(got))
+
+    def test_the_floor_is_counted_on_the_sentences_with_a_role_from_every_rater(self):
+        # 41 of 43 each is above 95 %, but only 39 sentences are common.
+        got = self.score(43, judge={('deepseek', 'P'): (0, 1), ('minimax', 'P'): (2, 3)})
+        self.assertEqual(self.figures(got), {'deepseek+minimax', 'each_other', 'beside'})
+        self.assertEqual(got['judges_with_each_other']['sentences'], 39)
+        self.assertEqual(self.figures(self.score(42, judge={('minimax', 'P'): (2, 3)})), set())
+
+    def test_the_bar_and_what_it_is_counted_on_stand_in_the_record(self):
+        held = json.loads(exp.Paths().record.read_text())['uses']
+        self.assertEqual((held['one_sentences_least'], held['one_roles_least_percent']), (40, 95))
+        for said in ('every rater', 'unclear', 'sentences that every judge has read', 'not measured'):
+            self.assertIn(said, held['one_figure_needs'])
 
 
 # --- the whole of Step 2 -------------------------------------------------------------------------------------------
@@ -1004,6 +1113,156 @@ class Step2(World):
         self.assertNotIn('panel', json.dumps(res).lower())
         self.assertEqual(res['use_one']['sentences'], self.ONE)
         self.assertNotIn('minimax', json.dumps([res['use_one'], res['use_two']]))
+
+    # --- D-145: the minor points -------------------------------------------------------------------------------------
+
+    def ready(self):
+        self.freeze()
+        self.admit()
+        self.local_round()
+
+    def gone(self, *judges, after=20):
+        """Both judges answer ``after`` requests; then the provider of each of ``judges`` refuses for good."""
+        calls = Counter()
+
+        def fail(judge, prompt, k):
+            calls[judge] += 1
+            return http_error(404) if judge in judges and calls[judge] > after else None
+        return Net(fail=fail)
+
+    def stops(self):
+        return self.paths.out / 'run' / 'stops.jsonl'
+
+    def test_three_of_thirteen_answered_gives_no_agreement(self):
+        self.ready()  # the auditor's case: three attempts a silent sentence, so the money ends after 13
+        rows = exp.Public(self.paths.public).sections
+        order = json.loads((self.paths.out / 'plan.json').read_text())['order'][:self.ONE]
+        silent = {d132._frames(rows[d, s])[i] for d, s, i in order[3:]}
+        self.command('uses', '--allow-cloud', net=Net(
+            lambda judge, prompt, k: 'I cannot say.' if target(prompt) in silent else right(prompt)))
+        self.command('score-uses')
+        one = self.results()['use_one']
+        self.assertEqual((one['sentences'], one['measured']), (13, False))
+        both = one['judges_with_each_other']
+        self.assertEqual((both['measured'], both['sentences'], both['answered']), (False, 3, dict(deepseek=3, minimax=3)))
+        self.assertNotIn('kappa', json.dumps([both, one['judges_with_local_readers']]))
+
+    def test_a_cut_last_line_of_the_stops_is_dropped_and_said(self):
+        self.ready()
+        self.command('uses', '--allow-cloud', net=self.gone('minimax'))
+
+        def tear():
+            with self.stops().open('a') as f:
+                f.write('{"phase": "one", "judge": "mini')
+        tear()
+        with self.assertWarnsRegex(UserWarning, 'stops.jsonl'), self.assertRaisesRegex(SystemExit, 'not finished'):
+            self.command('score-uses')
+        with self.assertWarnsRegex(UserWarning, 'stops.jsonl'):
+            self.command('uses', '--allow-cloud', '--lost', 'minimax')
+        self.assertTrue(all(json.loads(x) for x in self.stops().read_text().splitlines()))  # nothing was glued to it
+        tear()
+        with self.assertWarnsRegex(UserWarning, 'stops.jsonl'):
+            self.command('uses', '--allow-cloud')
+        tear()
+        with self.assertWarnsRegex(UserWarning, 'stops.jsonl'):
+            self.command('score-uses')
+        self.assertEqual((self.results()['end'], self.results()['lost']), ('one judge, reported alone', ['minimax']))
+
+    def test_a_judge_that_stopped_does_not_count_after_close(self):
+        self.ready()
+        self.command('uses', '--allow-cloud', net=self.gone('minimax', after=70))
+        self.command('score-uses', '--close')
+        res = self.results()
+        self.assertEqual((res['end'], res['judges'], res['lost']), ('one judge, reported alone', ['deepseek'], ['minimax']))
+        self.assertNotIn('panel', json.dumps(res).lower())
+        self.assertNotIn('minimax', json.dumps([res['use_one'], res['use_two']]))
+        self.assertEqual(res['use_one']['stopped_by'], 'given up')
+
+    def test_close_after_a_kill_keeps_both_judges(self):
+        self.ready()
+
+        class Kill(BaseException):
+            pass
+        net = Net()
+        net.fail = lambda *a: (_ for _ in ()).throw(Kill()) if len(net.sent) > 150 else None
+        with self.assertRaises(Kill):
+            self.command('uses', '--allow-cloud', net=net)
+        self.command('score-uses', '--close')  # nobody's provider stopped: an even, smaller sample of both
+        self.assertEqual((self.results()['end'], self.results()['lost']), ('a panel of two', []))
+
+    def test_both_judges_lost_still_writes_a_result_with_the_money(self):
+        for way in ('close', 'lost'):
+            with self.subTest(way):
+                self.tearDownFiles()
+                self.ready()
+                self.command('uses', '--allow-cloud', net=self.gone('minimax', 'deepseek'))
+                if way == 'close':
+                    self.command('score-uses', '--close')
+                else:
+                    self.command('uses', '--allow-cloud', '--lost', 'minimax', net=self.gone('deepseek', after=0))
+                    net = Net()
+                    with self.assertRaisesRegex(SystemExit, 'score-uses'):
+                        self.command('uses', '--allow-cloud', '--lost', 'deepseek', net=net)
+                    self.assertEqual(net.sent, [])
+                    self.command('score-uses')
+                res = self.results()
+                self.assertEqual((res['end'], res['judges'], res['lost']), ('no usable panel', [], list(exp.JUDGES)[:2]))
+                self.assertEqual((res['use_one']['measured'], res['use_two']['measured']), (False, False))
+                self.assertGreater(res['money']['by_phase']['one'], 0)
+                self.assertEqual(res['money']['spent_usd'], round(
+                    exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent, 6))
+
+    def test_lost_is_refused_for_a_judge_that_came_back(self):
+        self.ready()
+        self.command('uses', '--allow-cloud', net=self.gone('minimax'))
+
+        class Kill(BaseException):
+            pass
+        net = Net()
+        net.fail = lambda *a: (_ for _ in ()).throw(Kill()) if len(net.sent) > 30 else None
+        with self.assertRaises(Kill):  # its last run was cut, it did not end in a stop
+            self.command('uses', '--allow-cloud', net=net)
+        with self.assertRaisesRegex(SystemExit, 'minimax'):
+            self.command('uses', '--allow-cloud', '--lost', 'minimax')
+        self.command('uses', '--allow-cloud')  # it finishes
+        with self.assertRaisesRegex(SystemExit, 'minimax'):
+            self.command('uses', '--allow-cloud', '--lost', 'minimax')
+        self.command('score-uses')
+        self.assertEqual((self.results()['end'], self.results()['lost']), ('a panel of two', []))
+
+    def test_lost_waits_for_a_run_that_is_still_going(self):
+        self.ready()
+        self.command('uses', '--allow-cloud', net=self.gone('minimax'))
+        before = self.stops().read_bytes()
+        with exp._alone(self.paths), self.assertRaises(SystemExit):
+            self.command('uses', '--allow-cloud', '--lost', 'minimax')
+        self.assertEqual(self.stops().read_bytes(), before)
+
+    def test_a_resumed_local_reading_stays_on_its_card(self):
+        self.freeze()
+        self.local_round()
+        for who, model in exp.LOCAL_CLAIMS.items():
+            other = ('c0.' if model.startswith('c2.') else 'c2.') + model[3:]
+            self.assertEqual(self.used(who), model)  # no line yet: the claimed name, so the unload works
+            broken = LocalFake()
+            broken.probe_model = mock.Mock(side_effect=SystemExit('the gateway is silent'))
+            with mock.patch.object(d114, 'LocalClient', return_value=broken), self.assertRaises(SystemExit):
+                self.command('local', '--reader', who, '--model', model)
+            self.assertEqual(self.used(who), model)
+            client = LocalFake()
+            with mock.patch.object(d114, 'LocalClient', return_value=client):
+                self.command('local', '--reader', who, '--model', model)
+                asked = len(client.calls)
+                with self.assertRaisesRegex(SystemExit, re.escape(model)):
+                    self.command('local', '--reader', who, '--model', other)
+            self.assertEqual(len(client.calls), asked)
+            self.assertEqual(self.used(who), model)
+
+    def used(self, who):
+        screen = io.StringIO()
+        with contextlib.redirect_stdout(screen):
+            exp.main(['used-model', '--reader', who])
+        return screen.getvalue().strip()
 
     def test_five_dead_requests_in_a_row_stop_a_judge_without_a_verdict(self):
         self.freeze()
