@@ -70,7 +70,7 @@ class Reply(io.BytesIO):
 
 
 class Net:
-    """Stands where the network is. Records every byte that would leave and answers for the three judges."""
+    """Stands where the network is. Records every byte that would leave and answers for both judges."""
 
     def __init__(self, answer=None, *, fail=None, tokens=0.25, cached=0):
         self.answer = answer or (lambda judge, prompt, k: right(prompt))
@@ -193,16 +193,15 @@ class World(unittest.TestCase):
 # --- settings ------------------------------------------------------------------------------------------------------
 
 class Settings(unittest.TestCase):
-    def test_three_judges_with_host_key_price_and_dated_source(self):
-        self.assertEqual(list(exp.JUDGES), ['deepseek', 'minimax', 'kimi'])
+    def test_two_judges_with_host_key_price_and_dated_source(self):
+        self.assertEqual(list(exp.JUDGES), ['deepseek', 'minimax'])
         for x in exp.JUDGES.values():
             self.assertTrue(x['url'].startswith('https://' + x['host'] + '/'))
             self.assertEqual(x['body']['thinking'], {'type': 'disabled'})
             self.assertTrue(0 < x['usd']['hit'] < x['usd']['input'] < x['usd']['output'])
             self.assertTrue(x['sources'] and x['open'])
         self.assertEqual(exp.LOOKED_UP, '2026-12-19')
-        self.assertEqual(exp.JUDGES['kimi']['model'], 'kimi-k2.6')
-        self.assertEqual(exp.JUDGES['kimi']['body']['temperature'], 0.6)
+        self.assertEqual(exp.JUDGES['deepseek']['model'], 'deepseek-flash')
         self.assertEqual(exp.JUDGES['minimax']['model'], 'MiniMax-M3')
         self.assertNotIn('temperature', exp.JUDGES['minimax']['body'])  # documented as fixed, not settable
 
@@ -338,10 +337,10 @@ class PrivateText(World):
         with mock.patch.object(urllib.request.OpenerDirector, 'open', lambda o, r, data=None, timeout=None: net.open(o, r)):
             for prompt in forged:
                 with self.assertRaises(exp.Refused):
-                    cloud.ask('kimi', 'admission', prompt)
+                    cloud.ask('minimax', 'admission', prompt)
             self.assertEqual(net.sent, [])
             self.assertEqual(ledger.requests, 0)  # nothing is even reserved
-            self.assertIsNotNone(cloud.ask('kimi', 'admission', good)['text'])
+            self.assertIsNotNone(cloud.ask('minimax', 'admission', good)['text'])
         self.assertEqual(len(net.sent), 1)
 
     def test_an_instruction_that_holds_private_words_is_refused(self):
@@ -440,16 +439,16 @@ class Client(World):
         seen = []
         net = Net(cached=1000)
         net.fail = lambda *a: seen.append([json.loads(x) for x in (self.paths.out / 'ledger.jsonl').read_text().splitlines()])
-        got = self.ask(net, 'kimi')
+        got = self.ask(net, 'minimax')
         self.assertEqual([r['event'] for r in seen[0]], ['reserve'])
-        size, usd = got['prompt_bytes'], exp.JUDGES['kimi']['usd']
-        self.assertAlmostEqual(seen[0][0]['usd'], exp.worst_usd('kimi', size))
+        size, usd = got['prompt_bytes'], exp.JUDGES['minimax']['usd']
+        self.assertAlmostEqual(seen[0][0]['usd'], exp.worst_usd('minimax', size))
         tokens = int(size * 0.25)
         want = ((tokens - 1000) * usd['input'] + 1000 * usd['hit'] + 9 * usd['output']) / 1e6
         self.assertAlmostEqual(self.ledger.spent, want)
         last = json.loads((self.paths.out / 'ledger.jsonl').read_text().splitlines()[-1])
         self.assertEqual((last['judge'], last['phase'], last['prompt_tokens'], last['cached_tokens'],
-                          last['completion_tokens']), ('kimi', 'admission', tokens, 1000, 9))
+                          last['completion_tokens']), ('minimax', 'admission', tokens, 1000, 9))
 
     def test_what_stays_reserved_and_what_is_given_back(self):
         for bad, kept in ((TimeoutError(), True), (http_error(500), True), (http_error(429), False),
@@ -457,8 +456,8 @@ class Client(World):
             with self.subTest(repr(bad)):
                 (self.paths.out / 'ledger.jsonl').unlink(missing_ok=True)
                 with contextlib.suppress(exp.Stopped):
-                    self.ask(Net(fail=lambda *a: bad), 'kimi')
-                self.assertEqual(self.ledger.spent > 0.005, kept)
+                    self.ask(Net(fail=lambda *a: bad), 'minimax')
+                self.assertEqual(self.ledger.spent > 0.001, kept)
 
     def test_a_cut_an_empty_and_a_thinking_reply_are_no_answer(self):
         said = '1: ' + ROLES[0]
@@ -485,22 +484,22 @@ class Client(World):
     def test_the_ledger_survives_a_kill_and_never_forgets_a_reservation(self):
         path = self.paths.out / 'ledger.jsonl'
         a = exp.Ledger(path, {})
-        rid = a.reserve(1.0, 'admission', 'kimi')
+        rid = a.reserve(1.0, 'admission', 'deepseek')
         a.settle(rid, 0.25)
         a.reserve(2.0, 'one', 'minimax')
         with path.open('a') as f:
             f.write('{"event": "settle", "id": 2, "us')  # the kill
         b = exp.Ledger(path, {})
-        self.assertEqual((b.spent, b.spent_in('one'), b.spent_in('admission', 'kimi')), (2.25, 2.0, 0.25))
+        self.assertEqual((b.spent, b.spent_in('one'), b.spent_in('admission', 'deepseek')), (2.25, 2.0, 0.25))
         b.settle(2, 0.5)
         self.assertEqual(exp.Ledger(path, {}).spent, 0.75)
 
     def test_one_ledger_for_all_judges(self):
         a = exp.Ledger(self.paths.out / 'ledger.jsonl', {})
         for judge in exp.JUDGES:
-            a.reserve(3.0, 'one', judge)
+            a.reserve(4.5, 'one', judge)
         with self.assertRaises(exp.OutOfMoney):
-            a.reserve(1.01, 'two', 'kimi')
+            a.reserve(1.01, 'two', 'minimax')
 
 
 # --- the end -------------------------------------------------------------------------------------------------------
@@ -512,38 +511,40 @@ class Outcome(unittest.TestCase):
     def end(self, *facts, lost=()):
         return exp.outcome(dict(zip(exp.JUDGES, facts)), lost)
 
-    def test_none_one_two_three(self):
+    def test_none_one_two(self):
         bad = {**GOOD, 'repeat_share': 0.87}
-        for facts, end in (((bad, bad, bad), 'no usable panel'), ((GOOD, bad, bad), 'one judge, reported alone'),
-                           ((GOOD, bad, GOOD), 'a panel of two'), ((GOOD, GOOD, GOOD), 'a panel of three')):
+        for facts, end in (((bad, bad), 'no usable panel'), ((GOOD, bad), 'one judge, reported alone'),
+                           ((bad, GOOD), 'one judge, reported alone'), ((GOOD, GOOD), 'a panel of two')):
             got = self.end(*facts)
             self.assertEqual(got['end'], end)
             self.assertEqual(got['judges'], [j for j, f in zip(exp.JUDGES, facts) if f is GOOD])
+        self.assertEqual(exp.ENDS, ('no usable panel', 'one judge, reported alone', 'a panel of two'))  # and no other end
 
     def test_each_check_alone_fails_a_judge(self):
         for key, value, name in (('trial_parsed', 14, 'trial'), ('rule_share', 71 / 84, 'rule check'),
                                  ('repeat_share', 52 / 60, 'repeat check')):
-            got = self.end({**GOOD, key: value}, GOOD, GOOD)
-            self.assertEqual((got['end'], got['failed']), ('a panel of two', {'deepseek': [name]}))
+            got = self.end({**GOOD, key: value}, GOOD)
+            self.assertEqual((got['end'], got['failed']), ('one judge, reported alone', {'deepseek': [name]}))
         for key, value in (('trial_parsed', 15), ('rule_share', 72 / 84), ('repeat_share', 53 / 60)):
-            self.assertEqual(self.end({**GOOD, key: value}, GOOD, GOOD)['end'], 'a panel of three')
+            self.assertEqual(self.end({**GOOD, key: value}, GOOD)['end'], 'a panel of two')
 
     def test_a_figure_that_cannot_be_computed_fails_the_judge(self):
         for key in GOOD:
             for value in (None, float('nan'), float('inf'), 'x', True):
-                got = self.end({**GOOD, key: value}, GOOD, GOOD)
-                self.assertEqual(got['judges'], ['minimax', 'kimi'], (key, value))
-        self.assertEqual(self.end({}, {}, {})['end'], 'no usable panel')
+                got = self.end({**GOOD, key: value}, GOOD)
+                self.assertEqual(got['judges'], ['minimax'], (key, value))
+        self.assertEqual(self.end({}, {})['end'], 'no usable panel')
         self.assertEqual(exp.outcome({})['end'], 'no usable panel')
-        self.assertEqual(self.end({**GOOD, 'trial_parsed': 15, 'trial_calls': 15}, GOOD, GOOD)['end'], 'a panel of two')
+        self.assertEqual(self.end({**GOOD, 'trial_parsed': 15, 'trial_calls': 15}, GOOD)['end'],
+                         'one judge, reported alone')
 
     def test_a_judge_lost_after_admission_no_longer_counts(self):
-        got = self.end(GOOD, GOOD, GOOD, lost=['kimi'])
-        self.assertEqual((got['end'], got['lost']), ('a panel of two', ['kimi']))
-        self.assertEqual(self.end(GOOD, GOOD, GOOD, lost=list(exp.JUDGES))['end'], 'no usable panel')
+        got = self.end(GOOD, GOOD, lost=['minimax'])
+        self.assertEqual((got['end'], got['lost']), ('one judge, reported alone', ['minimax']))
+        self.assertEqual(self.end(GOOD, GOOD, lost=list(exp.JUDGES))['end'], 'no usable panel')
 
     def test_it_names_no_wording(self):
-        text = json.dumps([self.end(GOOD, GOOD, GOOD), self.end({}, {}, {})])
+        text = json.dumps([self.end(GOOD, GOOD), self.end({}, {})])
         for word in ('wording', 'frozen', 'arm'):
             self.assertNotIn(word, text)
 
@@ -743,11 +744,30 @@ class Freeze(World):
     def test_the_cost_table_says_what_200_would_cost(self):
         self.freeze()
         table = json.loads(self.paths.record.read_text())['budget']['if_admitted']
-        self.assertEqual(len(table), 7)  # every set of judges
+        self.assertEqual([x['judges'] for x in table], [['deepseek', 'minimax'], ['deepseek'], ['minimax']])
         for x in table:
             self.assertEqual(set(x), {'judges', 'left_after_admission_usd', 'use_one_fits', 'use_one_200_usd', 'use_two_usd',
                                       'row_total_for_200_usd'})
             self.assertGreaterEqual(x['use_one_fits'], 0)
+
+    def test_the_tracked_record_fits_200_sentences_with_both_judges(self):
+        held = json.loads(exp.Paths().record.read_text())
+        self.assertEqual((list(held['judges']), held['ends']), (['deepseek', 'minimax'], list(exp.ENDS)))
+        both = held['budget']['if_admitted'][0]
+        self.assertEqual((both['judges'], both['use_one_fits']), (['deepseek', 'minimax'], 200))
+        self.assertLessEqual(both['row_total_for_200_usd'], exp.ROW_USD)
+
+    def test_kimi_is_left_out_and_the_record_says_why_and_what_is_lost(self):
+        # D-144: no request, no key looked up, no price, cap or command.
+        with mock.patch.object(exp.tb, '_load_api_key', return_value=KEY) as looked:
+            exp.load_keys(self.paths)
+        self.assertEqual([c.args[0] for c in looked.call_args_list], ['DEEPSEEK_API_KEY', 'MINIMAX_API_KEY'])
+        self.freeze()
+        held = json.loads(self.paths.record.read_text())
+        why = held.pop('left_out')
+        for said in ('kimi-k2.6', 'D-144', 'USD', 'retire', 'one judge pair', 'DeepSeek labelled the public top-up'):
+            self.assertIn(said, why)
+        self.assertIsNone(re.search('kimi|moonshot', json.dumps(held), re.I))
 
     def test_the_commands_name_their_condition_its_check_and_a_lease(self):
         its = exp.step2_commands()
@@ -789,25 +809,25 @@ class LocalFake:
 
 
 class Step2(World):
-    def test_a_panel_of_three_to_the_end(self):
+    def test_a_panel_of_two_to_the_end(self):
         self.freeze()
         net = Net()
         got = self.admit(net)
-        self.assertEqual((got['end'], got['judges']), ('a panel of three', list(exp.JUDGES)))
-        self.assertEqual(len(net.sent), 3 * (16 + 84 * 3 + self.REPEAT * 6))
+        self.assertEqual((got['end'], got['judges']), ('a panel of two', list(exp.JUDGES)))
+        self.assertEqual(len(net.sent), 2 * (16 + 84 * 3 + self.REPEAT * 6))
         self.assertTrue(all('How to label:' in p for p in net.prompts()))  # admission uses wording C
         self.local_round()
         net = Net()
         self.command('uses', '--allow-cloud', net=net)
-        self.assertEqual(len(net.sent), 3 * 3 * (self.ONE * 2 + self.PAIRS * 2))
+        self.assertEqual(len(net.sent), 2 * 3 * (self.ONE * 2 + self.PAIRS * 2))
         self.command('score-uses')
         res = self.results()
-        self.assertEqual(res['end'], 'a panel of three')
+        self.assertEqual(res['end'], 'a panel of two')
         one = res['use_one']
         self.assertEqual((one['sentences'], one['below_200']), (self.ONE, True))
-        self.assertEqual(sorted(one['pairs']), sorted(['deepseek+minimax', 'deepseek+kimi', 'minimax+kimi', 'gemma+qwen',
-                                                       *(f'{j}+{r}' for j in exp.JUDGES for r in d132.READERS)]))
-        self.assertEqual(one['pairs']['deepseek+kimi']['present']['kappa'], 1.0)
+        self.assertEqual(sorted(one['pairs']), sorted([
+            'deepseek+minimax', 'gemma+qwen', *(f'{j}+{r}' for j in exp.JUDGES for r in d132.READERS)]))
+        self.assertEqual(one['pairs']['deepseek+minimax']['present']['kappa'], 1.0)
         self.assertEqual(one['judges_with_each_other']['difference'], 0.0)
         for j in exp.JUDGES:
             two = res['use_two']['judges'][j]
@@ -815,7 +835,7 @@ class Step2(World):
             self.assertEqual(sum(two['agreed'].values()), self.PAIRS)
         self.assertGreater(res['money']['spent_usd'], 0)
         self.assertEqual(set(res['tokens']), set(exp.JUDGES))
-        self.assertGreater(res['tokens']['kimi']['prompt_tokens'], 0)
+        self.assertGreater(res['tokens']['minimax']['prompt_tokens'], 0)
         for limit in ('not the truth', 'private text', 'steadiness'):
             self.assertIn(limit, ' '.join(res['limits']))
 
@@ -841,27 +861,27 @@ class Step2(World):
         net = Net(lambda *a: 'I cannot say.')
         got = self.admit(net)
         self.assertEqual(got['end'], 'no usable panel')
-        self.assertEqual(len(net.sent), 48)  # a judge that fails a check is asked nothing more
-        self.assertEqual(got['figures']['kimi']['trial_parsed'], 0)
+        self.assertEqual(len(net.sent), 32)  # a judge that fails a check is asked nothing more
+        self.assertEqual(got['figures']['minimax']['trial_parsed'], 0)
         self.local_round()
         with self.assertRaises(SystemExit):
             self.command('uses', '--allow-cloud')
 
     def test_the_rule_check_fails_a_judge_and_its_repeat_is_not_asked(self):
         self.freeze()
-        net = Net(lambda judge, prompt, k: f'1: {ROLES[0]}' if judge == 'kimi' else right(prompt))
+        net = Net(lambda judge, prompt, k: f'1: {ROLES[0]}' if judge == 'minimax' else right(prompt))
         got = self.admit(net)
-        self.assertEqual((got['end'], got['failed']), ('a panel of two', {'kimi': ['rule check', 'repeat check']}))
-        self.assertEqual(len(net.prompts('kimi')), 16 + 84 * 3)
-        self.assertIsNone(got['figures']['kimi']['repeat_share'])
-        self.assertIn('single_read_share', got['figures']['minimax'])
+        self.assertEqual((got['end'], got['failed']), ('one judge, reported alone', {'minimax': ['rule check', 'repeat check']}))
+        self.assertEqual(len(net.prompts('minimax')), 16 + 84 * 3)
+        self.assertIsNone(got['figures']['minimax']['repeat_share'])
+        self.assertIn('single_read_share', got['figures']['deepseek'])
 
     def test_resume_after_a_kill_asks_only_what_is_open(self):
         self.freeze()
 
         class Kill(BaseException):
             pass
-        lock, left = threading.Lock(), [700]
+        lock, left = threading.Lock(), [450]
 
         def die(*a):
             with lock:
@@ -884,24 +904,24 @@ class Step2(World):
                 f.write('{"event": "job", "key": "rep')
         second, third = Net(), Net()
         self.command('admission', '--allow-cloud', net=second)
-        done = 3 * (16 + 84 * 3 + self.REPEAT * 6)
-        self.assertTrue(done <= len(second.sent) + 700 <= done + 3)
+        done = 2 * (16 + 84 * 3 + self.REPEAT * 6)
+        self.assertTrue(done <= len(second.sent) + 450 <= done + 2)
         self.command('admission', '--allow-cloud', net=third)
         self.assertEqual(third.sent, [])
-        self.assertEqual(self.command('score-admission')['end'], 'a panel of three')
+        self.assertEqual(self.command('score-admission')['end'], 'a panel of two')
 
     def test_a_cut_reply_is_asked_again_and_counts_as_a_failed_trial_call(self):
         self.freeze()
         cut = {'choices': [dict(finish_reason='length', message=dict(content='1: '))]}
         net = Net(fail=lambda judge, prompt, k: cut if k == 1 else None)
         got = self.admit(net)
-        self.assertEqual(got['figures']['kimi']['trial_parsed'], 0)  # one attempt each, no second chance
+        self.assertEqual(got['figures']['minimax']['trial_parsed'], 0)  # one attempt each, no second chance
         only_rule = Net(fail=lambda judge, prompt, k: cut if k == 1 and target(prompt) in RIGHT else None)
         self.tearDownFiles()
         self.freeze()
         got = self.admit(only_rule)
-        self.assertEqual(got['end'], 'a panel of three')
-        self.assertEqual(len(only_rule.sent), 3 * (16 + 84 * 4 + self.REPEAT * 6))
+        self.assertEqual(got['end'], 'a panel of two')
+        self.assertEqual(len(only_rule.sent), 2 * (16 + 84 * 4 + self.REPEAT * 6))
 
     def tearDownFiles(self):
         for p in sorted(self.paths.out.rglob('*'), reverse=True):
@@ -910,27 +930,27 @@ class Step2(World):
     def test_money_gone_in_admission_fails_the_judge_and_the_others_go_on(self):
         self.freeze()
         held = json.loads(self.paths.record.read_text())
-        held['budget']['admission']['kimi']['cap_usd'] = 0.5
+        held['budget']['admission']['minimax']['cap_usd'] = 0.2
         with mock.patch.object(exp, 'verify_freeze', return_value={'ok': True}):
             self.paths.record.write_text(json.dumps(held))
             got = self.admit()
-        self.assertEqual((got['end'], got['judges']), ('a panel of two', ['deepseek', 'minimax']))
-        self.assertEqual(got['stops'], {'kimi': 'money'})
+        self.assertEqual((got['end'], got['judges']), ('one judge, reported alone', ['deepseek']))
+        self.assertEqual(got['stops'], {'minimax': 'money'})
 
     def test_money_gone_in_the_middle_of_use_one_keeps_the_even_start(self):
         self.freeze()
         self.admit()
         self.local_round()
         spent = exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent
-        with mock.patch.object(exp, 'ROW_USD', spent + 1.0), mock.patch.object(exp, 'verify_freeze'):
+        with mock.patch.object(exp, 'ROW_USD', spent + 0.5), mock.patch.object(exp, 'verify_freeze'):
             self.command('uses', '--allow-cloud')
             again = Net()
             self.command('uses', '--allow-cloud', net=again)
             self.assertEqual(again.sent, [])  # ended, not open
             self.command('score-uses')
-            self.assertLessEqual(exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent, spent + 1.0)
+            self.assertLessEqual(exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent, spent + 0.5)
         res = self.results()
-        self.assertEqual(res['end'], 'a panel of three')
+        self.assertEqual(res['end'], 'a panel of two')
         self.assertTrue(0 < res['use_one']['sentences'] < self.ONE)
         self.assertEqual(res['use_one']['stopped_by'], 'money')
         self.assertGreater(res['use_two']['pairs'], 0)  # a fifth is kept for it
@@ -944,19 +964,19 @@ class Step2(World):
             self.command('uses', '--allow-cloud')
             self.command('score-uses')
         res = self.results()
-        self.assertEqual(res['end'], 'a panel of three')
+        self.assertEqual(res['end'], 'a panel of two')
         self.assertEqual((res['use_one']['measured'], res['use_two']['measured']), (False, False))
         self.assertNotIn('kappa', json.dumps(res['use_one']))
 
     def test_a_judge_the_provider_refuses_stops_and_can_be_closed(self):
         self.freeze()
-        net = Net(fail=lambda judge, prompt, k: http_error(404) if judge == 'kimi' else None)
+        net = Net(fail=lambda judge, prompt, k: http_error(404) if judge == 'minimax' else None)
         self.command('admission', '--allow-cloud', net=net)
-        self.assertEqual(len(net.prompts('kimi')), 1)
+        self.assertEqual(len(net.prompts('minimax')), 1)
         with self.assertRaises(SystemExit):
             self.command('score-admission')
         got = self.command('score-admission', '--close')
-        self.assertEqual((got['end'], got['stops']), ('a panel of two', {'kimi': 'provider: http 404'}))
+        self.assertEqual((got['end'], got['stops']), ('one judge, reported alone', {'minimax': 'provider: http 404'}))
         with self.assertRaises(SystemExit):  # a closed admission is not opened again
             self.command('admission', '--allow-cloud')
 
@@ -967,39 +987,40 @@ class Step2(World):
         calls = []
 
         def gone(judge, prompt, k):
-            if judge == 'kimi':
+            if judge == 'minimax':
                 calls.append(1)
                 return http_error(404) if len(calls) > 20 else None
         self.command('uses', '--allow-cloud', net=Net(fail=gone))
         with self.assertRaises(SystemExit):
             self.command('score-uses')
         with self.assertRaises(SystemExit):  # only a judge that its provider stopped can be given up
-            self.command('uses', '--allow-cloud', '--lost', 'minimax')
+            self.command('uses', '--allow-cloud', '--lost', 'deepseek')
         net = Net()
-        self.command('uses', '--allow-cloud', '--lost', 'kimi', net=net)
-        self.assertNotIn('kimi', {j for j, _, _ in net.sent})
+        self.command('uses', '--allow-cloud', '--lost', 'minimax', net=net)
+        self.assertNotIn('minimax', {j for j, _, _ in net.sent})
         self.command('score-uses')
         res = self.results()
-        self.assertEqual((res['end'], res['lost']), ('a panel of two', ['kimi']))
+        self.assertEqual((res['end'], res['lost']), ('one judge, reported alone', ['minimax']))
+        self.assertNotIn('panel', json.dumps(res).lower())
         self.assertEqual(res['use_one']['sentences'], self.ONE)
-        self.assertNotIn('kimi', json.dumps([res['use_one'], res['use_two']]))
+        self.assertNotIn('minimax', json.dumps([res['use_one'], res['use_two']]))
 
     def test_five_dead_requests_in_a_row_stop_a_judge_without_a_verdict(self):
         self.freeze()
-        net = Net(fail=lambda judge, prompt, k: socket.gaierror() if judge == 'kimi' else None)
+        net = Net(fail=lambda judge, prompt, k: socket.gaierror() if judge == 'minimax' else None)
         self.command('admission', '--allow-cloud', net=net)
-        self.assertEqual(len(net.prompts('kimi')), 1)  # this machine is offline: no call of the trial is spent
+        self.assertEqual(len(net.prompts('minimax')), 1)  # this machine is offline: no call of the trial is spent
         got = self.admit(Net())
-        self.assertEqual(got['end'], 'a panel of three')
+        self.assertEqual(got['end'], 'a panel of two')
 
     def test_one_refused_sentence_is_unanswered_and_does_not_stop_the_judge(self):
         self.freeze()
         one = next(iter(RIGHT))
         net = Net(fail=lambda judge, prompt, k: http_error(400) if target(prompt) == one else None)
         got = self.admit(net)
-        self.assertEqual(got['end'], 'a panel of three')
-        self.assertEqual(got['figures']['kimi']['rule_right'], 83)
-        self.assertEqual(sum(target(p) == one for p in net.prompts('kimi')), 3)  # one attempt a read
+        self.assertEqual(got['end'], 'a panel of two')
+        self.assertEqual(got['figures']['minimax']['rule_right'], 83)
+        self.assertEqual(sum(target(p) == one for p in net.prompts('minimax')), 3)  # one attempt a read
 
     def test_uses_wait_for_admission_and_for_mv127s_choice(self):
         self.freeze()
@@ -1019,7 +1040,7 @@ class Step2(World):
         self.local_round(frozen='P')
         net = Net()
         self.command('uses', '--allow-cloud', net=net)
-        self.assertEqual(len(net.sent), 3 * 3 * self.PAIRS * 2)
+        self.assertEqual(len(net.sent), 2 * 3 * self.PAIRS * 2)
         self.command('score-uses')
         res = self.results()
         self.assertEqual(res['use_one'], {'measured': False, 'why': 'the present wording was chosen: nothing to compare'})
@@ -1039,9 +1060,9 @@ class Step2(World):
             self.command('score-uses')
         res = self.results()
         self.assertTrue(any('Invented addition.' in p for p in net.prompts()))
-        self.assertIsNone(res['use_one']['pairs']['kimi+gemma']['chosen'])
-        self.assertIsNotNone(res['use_one']['pairs']['kimi+gemma']['present'])
-        self.assertIsNotNone(res['use_one']['pairs']['minimax+kimi']['chosen'])
+        self.assertIsNone(res['use_one']['pairs']['minimax+gemma']['chosen'])
+        self.assertIsNotNone(res['use_one']['pairs']['minimax+gemma']['present'])
+        self.assertIsNotNone(res['use_one']['pairs']['deepseek+minimax']['chosen'])
         self.assertEqual(res['mv127'], dict(chosen='C2', read_on_round_1='C', status='frozen'))
         self.assertFalse(any('Invented addition.' in p and 'two functions' in p for p in net.prompts()))
 
@@ -1058,7 +1079,7 @@ class Step2(World):
             self.assertIsNone(exp.TELLS.search(head))
             self.assertNotIn('disputed', prompt)
         by = {j: sorted(net.prompts(j)) for j in exp.JUDGES}
-        self.assertEqual(by['deepseek'], by['kimi'])  # the same prompts for every judge
+        self.assertEqual(by['deepseek'], by['minimax'])  # the same prompts for every judge
         self.assertTrue(all(len(b['messages']) == 1 for _, b, _ in net.sent))
 
     def test_the_result_says_nothing_about_which_wording_to_take(self):
