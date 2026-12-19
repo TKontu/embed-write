@@ -1,8 +1,8 @@
 # MV-128 Step 2: the candidate mark `states_own_conclusion` passes its bar and goes to the operator as a candidate
 
 - **Outcome, verbatim from the stored result:** `shown_to_the_operator_as_a_candidate`, `measured: true`, `failed: []`.
-- **In short:** two local readers agree on the candidate with a kappa of 0.6419 (95 % interval 0.5931 to 0.6851, bar 0.60 with a lower end of 0.50). Both say yes on 21.1 % of the sentences. It is not a copy of either present mark.
-- **The main weakness:** the readers differ in how often they say yes. Gemma does on 909 of the 2,614 answered sentences, Qwen on 582. Of the 389 sentences they disagree on, 358 are a yes from Gemma alone.
+- **In short:** two local readers agree on the candidate with a kappa of 0.6419 (95 % interval 0.5931 to 0.6851, bar 0.60 with a lower end of 0.50). Both say yes on 21.1 % of the sentences. It is not a copy of either present mark. On the arXiv papers alone kappa is 0.552, below the bar; the bar was set for all sentences together.
+- **The main weakness:** the readers differ in how often they say yes. Gemma does on 909 of the 2,614 answered sentences, Qwen on 582. Of the 389 sentences they disagree on, 358 are a yes from Gemma alone. Qwen confirms 61 % of Gemma's yes, Gemma 95 % of Qwen's. The agreement is 0.74 on yes and 0.90 on no. If the mark is adopted, someone must decide whose yes counts: it would stand on 35 % of the sentences with Gemma, on 22 % with Qwen and on 21 % where both agree.
 - **Who judged what:** LLM-built and provisional, two local readers. No expert and no operator judged anything. Agreement is not correctness. Not a gate pass.
 - **What follows:** nothing is added to the scheme and nothing is trained on the mark. The operator decides on the page (D-135 item 6).
 - **Run:** lane R313/A595, 2026-12-19, base `124d131d51a6165d5ee5b6643e9f6906c103bf10`, `$0.00` USD. One reading and one score; no repair, no second wording, no journal edited or deleted.
@@ -66,7 +66,8 @@ The candidate, and beside it the two present marks in their present wording on t
 | `causal_or_explanatory` | private | 224 | 0.5529 | 0.0000 to 0.6709 | 33 | 32 | 4 |
 | `causal_or_explanatory` | public | 2390 | 0.6252 | 0.5705 to 0.6733 | 385 | 258 | 60 |
 
-- **The private part is 229 sentences in 3 documents,** 224 of them answered. Its kappa for the candidate is higher, but no lower end is stored for it, because some draws of so few documents have no kappa. The interval shown covers only the draws that have one, so it looks narrower than the evidence is.
+- **The private part is 229 sentences in 3 documents,** 224 of them answered; one of the three has only 15 of these and no yes at all, so the figure rests on two documents. Its kappa for the candidate is higher, but no lower end is stored for it, because some draws of so few documents have no kappa. The interval shown covers only the draws that have one, so it looks narrower than the evidence is.
+- **The public part is two kinds of text, and they differ (counted by the D-023 audit, after the fact, deciding nothing).** On the 30 arXiv papers alone kappa is 0.552 (0.479 to 0.615), below 0.60; on the 10 Gutenberg books it is 0.636 (0.555 to 0.701). The books hold 23 % of the sentences and 52 % of the agreed yes. The pooled figure is higher than both, partly because the books have many more yes than the papers. On the papers the candidate agrees less well than `causal_or_explanatory` (0.604) and `evaluative` (0.598).
 - **The two present marks have no bar here.** Pooled, `evaluative` is at 0.5744 and `causal_or_explanatory` at 0.6189, both below the candidate. MV-127 decides about them, not this row.
 
 Agreed yes of the candidate:
@@ -105,7 +106,7 @@ The share says how much of the candidate's agreed yes also carries the present m
 
 ## 6. Beside, deciding nothing: the eight roles
 
-Where the agreed yes fall. A role counts where both readers gave the same one in round 1 of MV-127, for each of its three wordings apart. That round has a valid stored score; its own audit was still open when this was written.
+Where the agreed yes fall. A role counts where both readers gave the same one in round 1 of MV-127, for each of its three wordings apart. That round has a valid stored score; its audit found no differing value (PR #1672).
 
 | Role both readers gave | P | M | C |
 | --- | --- | --- | --- |
@@ -123,7 +124,7 @@ Where the agreed yes fall. A role counts where both readers gave the same one in
 | share of the agreed yes inside `report_finding_or_observation` | 0.1597 | 0.1742 | 0.2305 |
 | share of `report_finding_or_observation` that is agreed yes | 0.2167 | 0.2264 | 0.2867 |
 
-- **D-135 expected the argued sentences inside `report_finding_or_observation`.** Between 16.0 % and 23.0 % of the agreed yes lie there. The largest single role is `explain_mechanism_or_cause` in all three wordings.
+- **D-135 saw the gap in `report_finding_or_observation`, which holds both measured and argued sentences.** The mark divides that role: 22 % to 29 % of its sentences are agreed yes, about as many as among all sentences (21 %). Only 16.0 % to 23.0 % of all agreed yes lie there. The mark is most frequent in `explain_mechanism_or_cause`, where about 65 % of the sentences carry it.
 - On about a third of the agreed yes the readers gave different roles or none.
 
 ## 7. The run
@@ -162,5 +163,6 @@ Private files (sha256), in `output/moves/mv128-r313/`:
 1. That the marked sentences really are the author's own conclusions. No person has looked at them, and two models can share one wrong reading.
 2. That the yes of one reader can be taken alone. Gemma's yes is much wider than Qwen's.
 3. Anything about private text alone: 3 documents.
-4. That a conclusion whose source is named further away is kept out. The readers see one sentence before and one after.
-5. That the mark is useful to a writer, or that a model could learn it. Neither was tested.
+4. That the readers agree at 0.60 on scientific papers alone: there kappa is 0.552.
+5. That a conclusion whose source is named further away is kept out. The readers see one sentence before and one after.
+6. That the mark is useful to a writer, or that a model could learn it. Neither was tested.
