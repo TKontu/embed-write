@@ -5,13 +5,14 @@ Caller: its own command line (unwired in product code by design, D-138 item 2)::
 
     python -m experiments.d147_claude_judge freeze | verify-freeze              (Step 1, no request)
     python -m experiments.d147_claude_judge admission --allow-cloud             (Step 2, after audit and merge)
-    python -m experiments.d147_claude_judge score-admission [--close sonnet|haiku]
+    python -m experiments.d147_claude_judge score-admission [--close sonnet] [--close haiku]
     python -m experiments.d147_claude_judge use-one --allow-cloud               (once the admission is closed)
     python -m experiments.d147_claude_judge use-two --allow-cloud               (once MV-127's round 1 has its score)
     python -m experiments.d147_claude_judge score-uses [--close] [--without-mv132]   (once MV-127's wording is final)
 
 Guard, prompts, samples, votes, checks and figures are MV-132's own, imported from ``d138_outside_judges`` and not changed.
-New here: the client for one provider, the ledger of the key, and what is shown and reported. Private text never leaves
+New here: the client for one provider, the ledger of the key, and what is shown and reported. After MV-132's first trial D-149
+says what counts as thinking and how long a reply may be. Private text never leaves
 (I9): MV-132's ``Gate`` looks at every finished prompt before money is reserved. LLM-built and provisional.
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import fcntl
 import hashlib
 import itertools
@@ -76,7 +77,11 @@ JUDGES = {
 SETTINGS = (
     'Temperature: both models accept only the default, 1; any other value returns a 400, and with this API version the field '
     'itself does. So it is not sent, and both answer at the documented default, not near 0.',
-    'The same 128 tokens for a reply as MV-132. No system prompt, no tools, one message.',
+    'At most 1024 tokens for a reply (D-149), where MV-132\'s first module has 128; the parser is the same, so a reply without a '
+    'plain label is still no answer. Replies longer than 128 tokens are counted. No system prompt, no tools, one message.',
+    'Thinking (D-149): a thinking block with text in it, also a redacted one, a thinking tag in the reply, or more than 4 thinking '
+    'tokens. An empty block is none. The provider leaves the text out of such blocks by default, so the count decides; it is '
+    'stored for every reply that has one.',
     'Cache: the request asks for the five-minute cache of the whole prompt. The text stays the same, and the provider documents '
     'that the cache has no effect on the answer. Equal reads follow each other, so two of three can be read from it.',
     'No fallback to another model after a refusal: only two ids are allowed. A refused read has no answer and is not sent again.',
@@ -85,8 +90,9 @@ SETTINGS = (
 SOURCES = tuple('https://platform.claude.com/docs/en/' + x for x in (
     'about-claude/pricing', 'models/overview', 'build-with-claude/thinking-troubleshooting', 'models/sonnet-5-5/migration-guide',
     'models/haiku-5-5/migration-guide', 'build-with-claude/prompt-caching', 'build-with-claude/refusals-and-fallback',
-    'api/errors', 'api/rate-limits'))
+    'build-with-claude/handling-stop-reasons', 'build-with-claude/thinking-steering-and-cost', 'api/errors', 'api/rate-limits'))
 
+REPLY_LIMIT, FIRST_LIMIT, THINKING_MOST = 1024, oj.MAX_TOKENS, 4  # tokens (D-149)
 KEY_USD, CAP_TIMES, BLOCKED_USD = 100.00, 3.0, 70.00
 KEY_STOP = 'the 100 USD of the key'
 EST_TOKENS_PER_BYTE = 0.40
@@ -95,6 +101,17 @@ ESTIMATE_BASIS = ('The provider says that 1 million tokens are about 2.5 million
 LONGEST_BYTES = 99_000  # a token is at least a byte, so no prompt reaches Haiku's higher price
 WAIT_ALL, BROKEN = 3600.0, 5  # seconds that one request waits on http 429 or 529; tries of one that breaks in another way
 PHASES = dict(admission=('sonnet', 'haiku'), one=('sonnet',), two=('sonnet',))
+TECHNICAL = 'trial failed, technical'
+# Every way in which a reply is no answer: (whose fault it is, why). Http errors that are no stop count as ours.
+ERRORS = {
+    'cut': ('ours', 'the reply limit is ours'),
+    'other stop': ('ours', 'nothing in the request asks for a stop sequence, a tool or a pause, and the freeze checks the length'),
+    'unreadable': ('ours', 'no reply in the documented form came back'),
+    'thinking': ('ours', 'the setting that turns thinking off did not work'),
+    'http': ('ours', 'the provider calls the request bad'),
+    'empty': ('the model', 'it ended its turn without a word; the provider documents that this happens'),
+    'refusal': ('the model', 'it or its safety check declined; no setting of ours changes that'),
+    'no plain label': ('the model', 'a whole reply came back and the parser finds no label; stored without an error')}
 COUNTS = ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')
 
 BASIS = ('Two Claude models on public and synthetic text; LLM-built and provisional. It decides nothing about the wording: MV-127 '
@@ -117,12 +134,16 @@ SEALED = ('Before MV-127\'s wording is final, round 2 included, no command print
 BINDS = (
     'Merge the audited head only, and run every command from one worktree whose base passes verify-freeze.',
     'Nobody opens a file under run/ before MV-127\'s wording is final, and no one who writes or audits a wording ever does.',
-    'After the admission, report the tokens a byte and the tokens read from the cache. If none were, the two uses cost up to a '
+    f'If score-admission ends with "{TECHNICAL}", nothing is closed and nothing is asked anew: the planner decides. One repair at '
+    'most, by a module of its own, or that model is given up with --close.',
+    'After the admission, report the replies longer than 128 tokens, the tokens a byte and the tokens read from the cache. If '
+    'nothing was read from the cache, the two uses cost up to a '
     'quarter more than the estimate: tell the planner before use-one.',
     'No score command runs beside a reading command. End a run with SIGTERM; the same command resumes.',
     'Give a ruling of the planner on round 1 of MV-127 to use-two here as it was given to MV-132.',
     'Sonnet reads P, M and C. If MV-127 ends with C2, Sonnet has no figure for it; that would need a ruling and money.',
-    'score-uses waits for MV-132\'s result. --without-mv132 only if the planner says so: the result is written once.',
+    'MV-132 has two modules (D-149). Its result is the one in its folder second/ once that module is frozen. score-uses waits for '
+    'it. --without-mv132 only if the planner says so: the result is written once.',
     'Every later row that uses this key spends through KeyLedger and this one file.')
 
 
@@ -188,7 +209,8 @@ class KeyLedger:
             self.spending[key] += usd - self.amounts.get(rid, 0.0)
             self.amounts[rid] = usd
             self.counts[key].update({k: r.get(k, 0) for k in COUNTS} | {
-                'requests': not known, **{f'http_{x}': r.get('http') == x for x in (429, 529)}})
+                'requests': not known, **{f'http_{x}': r.get('http') == x for x in (429, 529)},
+                'longer_than_128': r.get('output_tokens', 0) > FIRST_LIMIT, 'with_thinking_tokens': r.get('thinking_tokens', 0) > 0})
         self.seen += len(data)
 
     def _write(self, event: str, rid: int, usd: float, key: tuple, **counts) -> None:
@@ -217,7 +239,7 @@ class KeyLedger:
 def worst_usd(judge: str, prompt_bytes: int) -> float:
     """A token a byte, all of it written to the cache, and the longest reply. 256: what the provider adds around a message."""
     usd = JUDGES[judge]['usd']
-    return ((prompt_bytes + 256) * usd['write'] + oj.MAX_TOKENS * usd['output']) / 1e6
+    return ((prompt_bytes + 256) * usd['write'] + REPLY_LIMIT * usd['output']) / 1e6
 
 
 def estimated_usd(judge: str, prompt_bytes: float, requests: int, price: str = 'input') -> float:
@@ -250,6 +272,11 @@ def _reason(exc: urllib.error.HTTPError) -> str | None:
     return None
 
 
+def technical(error: str | None) -> bool:
+    """Whether a reply is no answer for a reason that lies with us and says nothing about the model."""
+    return error is not None and ERRORS['http' if error.startswith('http') else error][0] == 'ours'
+
+
 class Claude:
     """Sends one checked prompt to one of the two models, through the ledger. No redirects, no proxy, no other host."""
 
@@ -270,9 +297,10 @@ class Claude:
         if model not in ALLOWED:
             raise oj.Refused(f'this key asks {" and ".join(ALLOWED)} only')
         check_url(URL, NetworkPolicy.allow_remote([HOST]))
-        body = json.dumps(dict(model=model, max_tokens=oj.MAX_TOKENS, thinking=JUDGES[judge]['thinking'],
+        body = json.dumps(dict(model=model, max_tokens=REPLY_LIMIT, thinking=JUDGES[judge]['thinking'],
                                cache_control={'type': 'ephemeral'}, messages=[dict(role='user', content=prompt)])).encode('utf-8')
-        out = dict(text=None, error=None, final=False, prompt_bytes=size, finish_reason=None, category=None, model=None)
+        out = dict(text=None, error=None, final=False, prompt_bytes=size, finish_reason=None, category=None, model=None,
+                   thinking_tokens=None)
         waited, broken = 0.0, 0
         for tries in itertools.count(1):
             request = urllib.request.Request(URL, data=body, headers={
@@ -317,22 +345,25 @@ class Claude:
             data = None
         data = data if isinstance(data, dict) else {}
         usage = data.get('usage') if isinstance(data.get('usage'), dict) else {}
+        detail = usage.get('output_tokens_details')
+        thought = tp._count(detail.get('thinking_tokens')) if isinstance(detail, dict) else None
         counts = {k: tp._count(usage.get(k)) for k in COUNTS}
         if counts['input_tokens'] is not None and counts['output_tokens'] is not None:  # else the reservation stays in full
             counts = {k: n or 0 for k, n in counts.items()}
             usd = sum(n * JUDGES[judge]['usd'][p] for n, p in zip(counts.values(), ('input', 'write', 'hit', 'output'))) / 1e6
-            self.ledger.settle(rid, usd, **counts)
-        blocks = [b for b in data.get('content') or [] if isinstance(b, dict)] if isinstance(data.get('content'), list) else []
+            self.ledger.settle(rid, usd, **counts, **({} if thought is None else dict(thinking_tokens=thought)))
+        stop, why, blocks = data.get('stop_reason'), data.get('stop_details'), data.get('content')
+        whole = isinstance(blocks, list)
+        blocks = [b for b in blocks if isinstance(b, dict)] if whole else []
         text = ''.join(b['text'] for b in blocks if b.get('type') == 'text' and isinstance(b.get('text'), str))
-        detail, stop = usage.get('output_tokens_details'), data.get('stop_reason')
-        thought = any('thinking' in str(b.get('type')) for b in blocks) or bool(
-            isinstance(detail, dict) and detail.get('thinking_tokens'))
-        why = data.get('stop_details')
-        category = str(why.get('category')) if stop == 'refusal' and isinstance(why, dict) else None
-        error = ('refusal' if stop == 'refusal' else 'empty' if not text.strip() else 'cut' if stop != 'end_turn' else
-                 'thinking' if thought or tp._THINK.search(text) else None)
-        return dict(text=None if error else text, error=error, final=stop == 'refusal', finish_reason=tp._safe_token(stop, self._key),
-                    category=tp._safe_token(category, self._key), model=tp._safe_token(data.get('model'), self._key))
+        thinks = (thought or 0) > THINKING_MOST or tp._THINK.search(text) or any(
+            b.get('thinking') or b.get('data') for b in blocks if b.get('type') in ('thinking', 'redacted_thinking'))
+        error = ('refusal' if stop == 'refusal' else 'unreadable' if not whole else 'cut' if stop == 'max_tokens' else
+                 'other stop' if stop != 'end_turn' else 'thinking' if thinks else 'empty' if not text.strip() else None)
+        category = str(why.get('category')) if error == 'refusal' and isinstance(why, dict) else None
+        return dict(text=None if error else text, error=error, final=error == 'refusal', thinking_tokens=thought,
+                    finish_reason=tp._safe_token(stop, self._key), category=tp._safe_token(category, self._key),
+                    model=tp._safe_token(data.get('model'), self._key))
 
 
 # --- the reading -----------------------------------------------------------------------------------------------------
@@ -372,7 +403,24 @@ def admission(paths: Paths, *, allow_cloud: bool) -> dict:
     if (paths.out / 'admission.json').exists():
         raise SystemExit('refused: the admission is closed')
     with oj._alone(paths):
-        return oj.ask_three(_reading(paths, 'admission', d132.build_arms()), oj.admission_jobs(d132._load(paths.out / 'plan.json')))
+        shown = oj.ask_three(_reading(paths, 'admission', d132.build_arms()), oj.admission_jobs(d132._load(paths.out / 'plan.json')))
+    ours = _technical(paths)
+    return shown | (dict(end=TECHNICAL, technical=ours) if ours else {})
+
+
+def _technical(paths: Paths) -> dict[str, dict]:
+    """The models whose trial misses its bar only because of faults of ours, each with those faults by kind: had these calls
+    been answered, it would have held."""
+    trial, out = oj.admission_jobs(d132._load(paths.out / 'plan.json'))['trial'], {}
+    for j in JUDGES:
+        done = oj._done(paths, 'admission', j)
+        its = [done[k['job_key']] for k in trial if k['job_key'] in done]
+        ours = Counter(r['error'] for r in its if r['label'] is None and technical(r['error']))
+        parsed = sum(r['label'] is not None for r in its)
+        if not oj._passed(dict(trial_parsed=parsed, trial_calls=len(its)))['trial'] and oj._passed(
+                dict(trial_parsed=parsed + ours.total(), trial_calls=len(its)))['trial']:
+            out[j] = dict(ours)
+    return out
 
 
 def _facts(paths: Paths) -> dict[str, dict]:
@@ -387,18 +435,23 @@ def outcome(facts: dict[str, dict], lost=()) -> dict:
                 failed={j: f for j, f in failed.items() if f and j not in lost})
 
 
-def score_admission(paths: Paths, *, close: str | None = None) -> dict:
-    """Close the admission. It says which checks were passed and gives no figure (D-147 item 4). An open model is refused,
-    unless ``--close`` gives up that one by name."""
+def score_admission(paths: Paths, *, close=()) -> dict:
+    """Close the admission. It says which checks were passed and gives no figure (D-147 item 4). A trial that failed for
+    technical reasons only is a state of its own: nothing is written, the planner decides (D-149). An open model is refused.
+    ``--close`` gives up a model of either kind by name."""
     verify_freeze(paths)
-    facts, stops = _facts(paths), {}
+    close, facts, ours = close or (), _facts(paths), _technical(paths)
+    if set(ours) - set(close):
+        return dict(row=ROW, end=TECHNICAL, technical=ours, written=False, **money(paths),
+                    next='the planner decides: one repair by a module of its own, or --close gives the model up')
+    stops = dict.fromkeys(ours, TECHNICAL)
     for j, f in facts.items():
         ended = next((s for s in oj.STAGES if not oj._passed(f)[s]), None)
         if ended and f[{'trial': 'trial_calls', 'rule': 'rule_share', 'repeat': 'repeat_share'}[ended]] is None:
             stops[j] = why = oj._last_stop(paths, 'admission', j) or 'not finished'
-            if close != j:
+            if j not in close:
                 raise SystemExit(f'refused: {j} is not finished ({why}); run admission again, or give it up with --close {j}')
-    result = dict(row=ROW, basis=BASIS, independence=INDEPENDENCE, **outcome(facts, stops), stops=stops,
+    result = dict(row=ROW, basis=BASIS, independence=INDEPENDENCE, **outcome(facts, stops), stops=stops, technical=ours,
                   replies=_replies(paths, 'admission'), **money(paths))
     d132.put(paths.out / 'admission.json', d132._json_bytes(result))
     return result
@@ -444,9 +497,18 @@ def use_one(paths: Paths, *, allow_cloud: bool) -> dict:
         return _read_use(paths, 'one', oj._one_blocks(paths, oj.WORDINGS))
 
 
+def _theirs(paths: Paths, name: str, judge: str | None = None) -> oj.Paths:
+    """Where MV-132 holds a file: its second module (D-149, ``d149_judges_second_trial``) writes in the folder ``second`` of the
+    first. A result counts from there as soon as that module is frozen, since it gives the row's one score over both; the
+    pairs and the answers of a judge are taken from where they are. The only place that knows this."""
+    second = replace(paths.mv132, out=paths.mv132.out / 'second')
+    sign = oj._journal(second, 'one', judge) if judge else second.out / (name if name == 'use-two.json' else 'plan.json')
+    return second if sign.is_file() else paths.mv132
+
+
 def _mv132s_two(paths: Paths, two: dict) -> bool | None:
     """Whether MV-132 reads the same pairs in the same wording; None if it has not begun."""
-    held = paths.mv132.out / 'use-two.json'
+    held = _theirs(paths, 'use-two.json').out / 'use-two.json'
     return d132._load(held) == json.loads(d132._json_bytes(two)) if held.is_file() else None
 
 
@@ -455,8 +517,8 @@ def use_two(paths: Paths, *, allow_cloud: bool, ruling: str | None = None) -> di
     _ready(paths, allow_cloud)
     two = oj._two(paths, ruling)
     if _mv132s_two(paths, two) is False:
-        raise SystemExit(f"refused: MV-132 reads other pairs (its status: {d132._load(paths.mv132.out / 'use-two.json')['status']}); "
-                         'give the ruling that it was given')
+        status = d132._load(_theirs(paths, 'use-two.json').out / 'use-two.json')['status']
+        raise SystemExit(f'refused: MV-132 reads other pairs (its status: {status}); give the ruling that it was given')
     with oj._alone(paths):
         d132.put(paths.out / 'use-two.json', d132._json_bytes(two))
         return _read_use(paths, 'two', oj._two_blocks(two))
@@ -467,7 +529,7 @@ def use_two(paths: Paths, *, allow_cloud: bool, ruling: str | None = None) -> di
 def _mv132(paths: Paths, without: bool) -> tuple[dict, dict]:
     """(its end as it stands in its own file, its result). An admission that kept nobody is an end too."""
     for name in ('results.json', 'admission.json'):
-        path = paths.mv132.out / name
+        path = _theirs(paths, name).out / name
         if path.is_file() and (name == 'results.json' or not d132._load(path)['judges']):
             held = d132._load(path)
             return dict(end=held['end'], judges=held['judges'], results_sha256=d132._sha(path.read_bytes())), held
@@ -489,7 +551,7 @@ def _score_one(paths: Paths, blocks: list, judges: list[str], chosen: str, sourc
     del got['judges_with_each_other']
     got['sonnet_with_local_readers'] = got.pop('judges_with_local_readers')
     for j in judges:
-        its = score(**{j: oj._done(paths.mv132, 'one', j)})
+        its = score(**{j: oj._done(_theirs(paths, 'run', j), 'one', j)})
         got['pairs'][f'sonnet+{j}'] = its['pairs'][f'sonnet+{j}'] if 'pairs' in its else its
     return got
 
@@ -549,7 +611,7 @@ def joint_sha(prompts) -> str:
 
 def _budget(prompts: dict[str, list[str]]) -> dict:
     """What every phase costs each model, with no cache, and its stop; beside it the same with and without hits of the cache."""
-    out, cached, missed = {}, 0.0, 0.0
+    out, cached, missed, held, largest, at_limit = {}, 0.0, 0.0, 0.0, 0.0, 0.0
     for phase, its in prompts.items():
         sizes = [len(p.encode('utf-8')) for p in its]
         if max(sizes) > LONGEST_BYTES:
@@ -560,6 +622,9 @@ def _budget(prompts: dict[str, list[str]]) -> dict:
             e = round(estimated_usd(j, sum(sizes), len(its)), 4)
             out[phase][j] = dict(requests=len(its), prompt_bytes=sum(sizes), longest_prompt_bytes=max(sizes), estimate_usd=e,
                                  cap_usd=round(CAP_TIMES * e, 4))
+            worst = [worst_usd(j, n) for n in sizes]
+            held, largest = held + sum(worst), max(largest, *worst)
+            at_limit += len(its) * (REPLY_LIMIT - oj.EST_REPLY_TOKENS) * JUDGES[j]['usd']['output'] / 1e6
             missed += estimated_usd(j, sum(sizes), len(its), 'write')
             cached += estimated_usd(j, sum(sizes) - hits, len(its), 'write') + estimated_usd(j, hits, 0, 'hit')
     total = round(sum(x['estimate_usd'] for its in out.values() for x in its.values()), 2)
@@ -567,11 +632,14 @@ def _budget(prompts: dict[str, list[str]]) -> dict:
         raise SystemExit(f'refused: the estimate is {total} USD, above {BLOCKED_USD}')
     return out | dict(
         row_estimate_usd=total, if_the_cache_works_usd=round(cached, 2), if_the_cache_never_hits_usd=round(missed, 2),
-        key_stop_usd=KEY_USD, stop_times_the_estimate=CAP_TIMES, tokens_per_byte=EST_TOKENS_PER_BYTE,
+        every_reply_at_the_limit_adds_usd=round(at_limit, 2), largest_reservation_usd=round(largest, 4),
+        all_reservations_usd=round(held, 2), key_stop_usd=KEY_USD, stop_times_the_estimate=CAP_TIMES, tokens_per_byte=EST_TOKENS_PER_BYTE,
         reply_tokens=oj.EST_REPLY_TOKENS, basis=ESTIMATE_BASIS,
         rule='key_stop_usd holds for every row that uses the key, counted in one ledger before each request. cap_usd is a stop '
              'against a runaway for each model and phase of this row. A request is reserved at one token a byte at the price of '
-             'writing the cache, which no bill can pass, and settled at the reported tokens.')
+             'writing the cache, which no bill can pass, and settled at the reported tokens. Each model has one request '
+             'open at a time, so never more than its largest reservation is held above what was spent: all_reservations_usd is never held at once, and no model '
+             'is stopped for money in an ordinary run.')
 
 
 def _build(paths: Paths) -> tuple[bytes, bytes]:
@@ -592,12 +660,16 @@ def _build(paths: Paths) -> tuple[bytes, bytes]:
                    # MV-127's answers pick the places; as in MV-132's budget, the first ones in M, the longest, stand for them
                    two=finished(oj._jobs('two', plan['order'][:2 * oj.PAIRS], 'M', range(oj.READS), True)))
     record = {
-        'status': 'frozen', 'row': ROW, 'decision': 'D-147 (D-138, D-139, D-145, D-146)', 'gate': 'd147_claude_judge',
+        'status': 'frozen', 'row': ROW, 'decision': 'D-147, D-149 (D-138, D-139, D-145, D-146)', 'gate': 'd147_claude_judge',
         'provisional': True, 'not_a_gate_pass': True, 'basis': BASIS, 'independence': INDEPENDENCE, 'limits': list(LIMITS),
         'requests_sent': 0, 'gpu_used': False, 'cloud_spend_usd': 0.0, 'step2_run': False,
         'judges': JUDGES, 'allowed_models': list(ALLOWED), 'settings': list(SETTINGS), 'url': URL, 'api_version': VERSION,
         'looked_up': LOOKED_UP, 'sources': list(SOURCES), 'phases': {p: list(x) for p, x in PHASES.items()},
-        'reads': oj.READS, 'max_reply_tokens': oj.MAX_TOKENS, 'attempts_a_read': dict(trial=1, other=oj.ATTEMPTS),
+        'reads': oj.READS, 'max_reply_tokens': REPLY_LIMIT, 'thinking_tokens_most': THINKING_MOST,
+        'errors': {k: dict(fault=a, why=b) for k, (a, b) in ERRORS.items()}, 'technical_end': TECHNICAL,
+        'changed_after': 'The reply limit and what counts as thinking were set by D-149 after the first trial of two judges of MV-132 '
+                         'had failed, and before any request to Claude.',
+        'attempts_a_read': dict(trial=1, other=oj.ATTEMPTS),
         'waits': dict(on_429_and_529_seconds_most=WAIT_ALL, tries_of_another_failure=BROKEN,
                       then='a stop; nothing is stored as an answer, and the same command resumes'),
         'bars': oj.BARS, 'admission_wording': 'C', 'seeds': oj.SEED, 'ends': ENDS, 'sealed': SEALED,
@@ -644,7 +716,8 @@ def step2_commands() -> list[dict]:
         ('the D-034 audit of this freeze is posted and the pull request is merged; MV-132 need not have run',
          'gh pr view <the pull request of lane A596> --json state,comments', cpu(90, 'admission --allow-cloud')),
         ('the admission has ended for both models; give up one that will not answer again with --close <model>',
-         'the command refuses and names the model that is open', cpu(5, 'score-admission')),
+         'the command refuses and names the model that is open; if it ends with "trial failed, technical", the planner decides',
+         cpu(5, 'score-admission')),
         ('the admission is closed and Sonnet was admitted; MV-127 need not have ended',
          f'ls {real.out}/admission.json; the command refuses without it', cpu(180, 'use-one --allow-cloud')),
         ("MV-127's round 1 has its final score, and the planner has stated D-143's count for it; if the round is ruled not measured, "
@@ -653,7 +726,7 @@ def step2_commands() -> list[dict]:
          'reads other pairs', cpu(45, 'use-two --allow-cloud')),
         ("MV-127's wording is final, round 2 included; both uses have ended, or what is open is given up with --close; MV-132 has its "
          f"result or kept no judge. Where the planner rules on a round, add --ruling with one of {', '.join(oj.RULINGS)}",
-         f'ls {real.mv132.out}/results.json; the command refuses and names what is open', cpu(10, 'score-uses', 2)))]
+         f'ls {real.mv132.out}/second/results.json; the command refuses and names what is open', cpu(10, 'score-uses', 2)))]
 
 
 def main(argv=None) -> int:
@@ -664,7 +737,7 @@ def main(argv=None) -> int:
         if name in ('admission', 'use-one', 'use-two'):
             p.add_argument('--allow-cloud', action='store_true')
         if name == 'score-admission':
-            p.add_argument('--close', choices=list(JUDGES))
+            p.add_argument('--close', action='append', choices=list(JUDGES))
         if name == 'score-uses':
             p.add_argument('--close', action='store_true')
             p.add_argument('--without-mv132', action='store_true')
