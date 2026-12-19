@@ -20,7 +20,14 @@ Optional, for MV-124's public input; an input without them reads as before: ``"p
 public, so ``not_shown`` may be empty); on a candidate ``"definition_only": true`` with a ``note`` that says why (no
 sentence may carry it; it stands under "Shown by definition only" after the text, with the same answers);
 ``"dropped_by"`` (who dropped the candidates of ``dropped``, MV-42 if left out); ``"frozen"`` (the record of the
-freeze: rule, parameters, counts, hashes; it rides along and nothing of it is shown).
+freeze: rule, parameters, counts, hashes; it rides along and nothing of it is shown); on a section ``"source":
+{"title", "url", "licence", "note" (optional)}``, shown as the template's ``source`` item in the left margin beside
+the section's heading.
+
+``public_text`` is not taken on its word alone. What the input itself can show is asked of it: every section names
+its source (an http or https address and a licence), and ``frozen`` names the files the freeze was made from, each
+with its sha256. That the address holds this text, and that the hashes are those of a public pool, is not checked
+here: the builder reads no data but its input (the freeze that wrote the input reads the pool and pins it).
 
 A sentence that carries a role or mark is an example of it and gets one bubble for each; the others are plain text.
 Which sections and sentences those are is the input's choice, made by the row's freeze. Words of a paragraph in no
@@ -61,6 +68,9 @@ DROPPED_BY = 'MV-42'  # unless the input names another
 ONLY_HEADING = 'Shown by definition only'
 PARTS = ('name', 'definition', 'test', 'question')
 DROPPED_PARTS = ('name', 'definition', 'test', 'reason')
+SOURCE_PARTS = ('title', 'url', 'licence')
+_ADDRESS = re.compile(r'https?://\S+')
+_SHA256 = re.compile(r'[0-9a-f]{64}')
 
 
 def _keys(value, what, required, optional=()) -> dict:
@@ -152,6 +162,32 @@ def _meta(data, candidates, dropped=()) -> dict:
     return meta
 
 
+def _source(value, what) -> dict:
+    """Where a section is published: title, address and licence, and the note to stand beside them if one is given."""
+    _keys(value, f'{what}: source', SOURCE_PARTS, ('note',))
+    got = {k: _text(value[k], f'{what}: source: {k}') for k in (*SOURCE_PARTS, 'note') if k in value}
+    if not _ADDRESS.fullmatch(got['url']):
+        raise Refusal(f'refused: {what}: source: url is not an http or https address')
+    return got
+
+
+def _public(data) -> bool:
+    """Whether the input says its text is public. If it does, ``frozen`` names the inputs of its freeze, each with
+    its sha256; the sections are asked for their sources where they are read."""
+    if data.get('public_text', True) is not True:
+        raise Refusal('refused: public_text is true or is left out')
+    if not isinstance(data.get('frozen', {}), dict):
+        raise Refusal('refused: frozen is not an object')
+    if 'public_text' not in data:
+        return False
+    inputs = data.get('frozen', {}).get('inputs')
+    if not (isinstance(inputs, dict) and inputs and all(
+            isinstance(name, str) and name.strip() and isinstance(sha, str) and _SHA256.fullmatch(sha)
+            for name, sha in inputs.items())):
+        raise Refusal('refused: public_text is true, so frozen names the inputs of the freeze, each with its sha256')
+    return True
+
+
 def _carried(sentence, candidates, where) -> list[str]:
     """The role, then the marks, that the sentence is an example of."""
     marks = _list(sentence.get('marks', []), f'{where}: marks')
@@ -196,21 +232,25 @@ def _page_data(data) -> tuple[dict, dict, dict, dict]:
     first that stand by definition only."""
     _keys(data, 'the input', ('candidates', 'not_shown', 'sections'),
           ('meta', 'dropped', 'public_text', 'dropped_by', 'frozen'))
-    if data.get('public_text', True) is not True:
-        raise Refusal('refused: public_text is true or is left out')
-    if not isinstance(data.get('frozen', {}), dict):
-        raise Refusal('refused: frozen is not an object')
+    public = _public(data)
     by = _text(data['dropped_by'], 'dropped_by') if 'dropped_by' in data else DROPPED_BY
     candidates = _candidates(data)
     dropped = _dropped(data, candidates)
     hidden = {_text(d, 'a document of not_shown') for d in _list(data['not_shown'], 'not_shown')}
-    if not hidden and 'public_text' not in data:
+    if not hidden and not public:
         raise Refusal('refused: not_shown is empty')
-    blocks, places, shows = [], [], {}
+    blocks, places, shows, sources = [], [], {}, []
     for n, section in enumerate(_list(data['sections'], 'sections'), 1):
-        _keys(section, f'section {n}', ('document', 'heading', 'paragraphs'))
+        _keys(section, f'section {n}', ('document', 'heading', 'paragraphs'), ('source',))
         if _text(section['document'], f'section {n}: document') in hidden:
             raise Refusal(f'refused: section {n} is from a document not to be shown')
+        if 'source' in section:
+            s = _source(section['source'], f'section {n}')
+            sources.append({'id': f'src{n:03d}', 'block': f's{n}-heading', 'side': 'left', 'kind': 'source',
+                            'title': s['title'], **({'body': s['note']} if 'note' in s else {}),
+                            'fields': {'URL': s['url'], 'Licence': s['licence']}})
+        elif public:
+            raise Refusal(f'refused: public_text is true, so section {n} names its source: title, url and licence')
         blocks.append({'id': f's{n}-heading', 'type': 'h2',
                        'text': rp.show(_text(section['heading'], f'section {n}: heading'))})
         for k, paragraph in enumerate(_list(section['paragraphs'], f'section {n}: paragraphs'), 1):
@@ -277,7 +317,8 @@ def _page_data(data) -> tuple[dict, dict, dict, dict]:
             items.append(item)
     option_hints = dict(HINTS) | ({'Leave dropped': dropped_hints['Leave dropped']} if dropped else {})
     return ({'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SUBTITLE, 'meta': _meta(data, candidates, dropped),
-             'option_hints': option_hints, 'blocks': blocks, 'annotations': items}, shows, dropped_shows, only_shows)
+             'option_hints': option_hints, 'blocks': blocks, 'annotations': items + sources},
+            shows, dropped_shows, only_shows)
 
 
 def page_data(data) -> tuple[dict, dict]:
@@ -321,6 +362,9 @@ def build(out, root, page=PAGE) -> dict:
         result['dropped'] = len(dropped_shows)
     if only:
         result['definition_only'] = len(only)
+    sources = sum(a['side'] == 'left' for a in view['annotations'])
+    if sources:
+        result['sources'] = sources
     return result
 
 

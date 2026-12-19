@@ -30,6 +30,8 @@ MV-124 (D-121) makes the same input from public text, for the scheme MV-122 trai
 It reads the public pool of OOD-01 (``PUBLIC``, D-116) and nothing else, each file resolved, inside the pool and with
 its pinned hash (I9), and the scheme's wording from two pinned tracked files. It writes ``freeze.json`` once, in the
 builder's form with the record of the freeze under ``frozen``, and prints counts only; ``--count-only`` writes nothing.
+``AMENDMENT_2`` (the planner's, after the first build's audit) adds to the rule: a section with a gap where the
+conversion dropped something is passed over, only a whole sentence is an example, and each section names its source.
 """
 from __future__ import annotations
 
@@ -317,8 +319,29 @@ PUBLIC_RULE = (
     'candidate in the sections taken, a seeded draw keeps at most the examples asked for; too few are counted and '
     'never filled. A candidate left with none is shown by definition only, and counted. Sections stand in the order '
     'of sections.jsonl.')
-CERTAINTY_NOTE = ('No example is shown: the examples on file follow an older, looser wording, and of the eight marks '
-                  'kept this is the one on which the two models agreed least')
+AMENDMENT_2 = (
+    'Planner Amendment 2 (supervised round 257), added to the rule above before the repair looked at any text. '
+    'SECTION: a section is passed over if any of its sentences, as the page would show it, has whitespace before one '
+    'of , . ; : ) or has ( before whitespace or before ). EXAMPLE, besides the rule above: the sentence, as the page '
+    'would show it, has at least 8 words, does not start with a lowercase letter or with (, ends in . or ? or !, and '
+    'does not end in one of the abbreviations Fig. Eq. Sec. Ref. Tab. e.g. i.e. cf. vs. al. (read on its last word: '
+    'no letter stands directly before the abbreviation; upper and lower case alike). A sentence that is no example '
+    'stays in the text of its section. SOURCE: each section carries, in the left margin beside its heading, the '
+    'title, the address and the licence of its document as manifest.json gives them (abs_url where the entry has '
+    'one, else url; the manifest names no authors) and the words "excerpt, converted; formulas dropped". PARAMETERS: '
+    'by the amended rule of the record, unchanged, over the sections and examples that pass.')
+_GAP = re.compile(r'\s[,.;:)]|\((?:\s|\))')
+_CUT = re.compile(r'(?<![^\W\d_])(?:fig|eq|sec|ref|tab|e\.g|i\.e|cf|vs|al)\.$', re.IGNORECASE)
+SOURCE_NOTE = 'excerpt, converted; formulas dropped'
+# Audit M3: what labels stand behind this mark in training, in the figures of MV-122's merged record
+# (docs/discovery/d119-mv122-production-checkpoint-results-r313.md) and of its D-023 audit (PR #1645, finding M1).
+CERTAINTY_NOTE = ('The trained tagger learned this mark under its older name, boosted, from labels made by two '
+                  'language models: of its 6,037 training sentences 1,201 were read under a newer definition, and '
+                  'only 5 of the 53 sentences that both models marked lie among those. No example is shown, because '
+                  'no sentence on file was read under the wording shown here; of the eight marks kept this is the '
+                  'one on which the two models agreed least.')
+HOW_TO_ANSWER = ('click or tap a highlighted sentence, read the label and its definition in the margin beside it, '
+                 'and choose one answer: {answers}; a note is optional')
 NO_EXAMPLE_NOTE = ('No example is shown: in the sections drawn no sentence got this label from both models and the '
                    'tagger')
 DROPPED_REASON = ('the two models kept disagreeing on this mark, in five runs and after two rewordings; the role '
@@ -326,6 +349,28 @@ DROPPED_REASON = ('the two models kept disagreeing on this mark, in five runs an
 DROPPED_BY = 'the last revision of the scheme'
 CAVEAT = 'LLM-built; no person has confirmed any label'
 GROUPS = {'arxiv': 'arXiv:', 'gutenberg': 'Project Gutenberg '}
+
+
+def has_gap(text) -> bool:
+    """Whether a sentence, as the page would show it, has whitespace before one of , . ; : ) or has ( before
+    whitespace or before ): the trace of something the conversion dropped (Amendment 2, section rule). Caller:
+    ``clean_section``."""
+    return bool(_GAP.search(rp.show(text)))
+
+
+def clean_section(section) -> bool:
+    """Whether no sentence of the section has such a gap, the unlabelled ones included. Caller: the public freeze
+    (``_public_sections``)."""
+    return not any(has_gap(sentence) for p in section['paragraphs'] for sentence in p['frame'])
+
+
+def whole_sentence(text) -> bool:
+    """Whether a sentence, as the page would show it, may be an example (Amendment 2, example rule): at least 8
+    words (D-047 rule 2), no lowercase letter or ( at its start, a . ? or ! at its end, and not cut at one of the
+    ten abbreviations. Caller: ``public_freeze``."""
+    shown = rp.show(text)
+    return (rp.words(shown) >= rp.SENTENCE_MIN_WORDS and not (shown[0].islower() or shown[0] == '(')
+            and shown[-1] in '.?!' and not _CUT.search(shown))
 
 
 def _pool_file(root, name) -> Path:
@@ -457,18 +502,21 @@ def _public_labels(files, roles, marks) -> dict:
                 population=dict(sentences=len(table), both_teachers=whole))
 
 
-def _public_sections(path, labelled, longest_words) -> tuple[dict, int]:
-    """{section: its row} of the labelled sections that may be shown, in the file's order, read as a stream; and how
-    many labelled sections the file holds."""
-    views, seen = {}, 0
+def _public_sections(path, labelled, longest_words) -> tuple[dict, int, Counter]:
+    """{section: its row} of the labelled sections that may be shown, in the file's order, read as a stream; how
+    many labelled sections the file holds; and, by group, those passed over only for a gap in a sentence."""
+    views, seen, gaps = {}, 0, Counter()
     for row in _lines(path):
         key = (row['doc'], row['section'])
         if key not in labelled:
             continue
         seen += 1
         if section_words(row) <= longest_words and all(sentence_spans(p) is not None for p in row['paragraphs']):
-            views[key] = row
-    return views, seen
+            if clean_section(row):
+                views[key] = row
+            else:
+                gaps[row['source']] += 1
+    return views, seen, gaps
 
 
 def public_freeze(out, sections, examples, longest_words, seed, *, source=None, count_only=False) -> dict:
@@ -495,11 +543,13 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
         raise Refusal(f'refused: {NEW_NAME} is not the kept mark on which the teachers agreed least; its note would '
                       'be false')
     page = [('role', r) for r in roles] + [('mark', m) for m in passing]
-    views, seen = _public_sections(files['sections.jsonl'], held['sections'], longest_words)
+    views, seen, gaps = _public_sections(files['sections.jsonl'], held['sections'], longest_words)
     if not views:
         raise Refusal('refused: no section may be shown')
     order = {key: n for n, key in enumerate(views)}
-    fits = {c: [x for x in given[c] if x[0] in views] for c in page}
+    frames = {key: [sentence for p in view['paragraphs'] for sentence in p['frame']] for key, view in views.items()}
+    agreed = {c: [x for x in given[c] if x[0] in views] for c in page}
+    fits = {c: [(key, i) for key, i in its if whole_sentence(frames[key][i])] for c, its in agreed.items()}
     taken, picked = choose(fits, {key: key[0] for key in views}, sections, examples, seed,
                            groups={key: views[key]['source'] for key in views})
     taken.sort(key=order.get)
@@ -526,6 +576,7 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
             its |= dict(note=CERTAINTY_NOTE if x['name'] == NEW_NAME else NO_EXAMPLE_NOTE, definition_only=True)
         candidates.append(its)
         counts.append(dict(kind=x['kind'], name=x['name'], nearest=near, agreed_on_file=len(given.get(c, ())),
+                           agreed_in_sections_that_fit=len(agreed.get(c, ())),
                            in_sections_that_fit=len(fits.get(c, ())),
                            in_sections_taken=sum(key in carried for key, _ in fits.get(c, ())), shown=shown))
     dropped = []
@@ -538,21 +589,35 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
     licences = '; '.join(f"{GROUPS[d['source']]}{d['source_id']}, {d['license']}"
                          for d in map(documents.__getitem__, shown_documents))
     by_group = Counter(views[key]['source'] for key in taken)
+    fit_by_group = Counter(view['source'] for view in views.values())
+    documents_by_group = Counter(group for _, group in {(key[0], view['source']) for key, view in views.items()})
+    kinds = Counter(c['kind'] for c in candidates)
+    only = sum('definition_only' in c for c in candidates)
+    *answers, last = review_scheme.HINTS
     data = dict(
         candidates=candidates, not_shown=[], public_text=True, dropped_by=DROPPED_BY, dropped=dropped,
         meta={'Labels': CAVEAT,
+              'How to answer': HOW_TO_ANSWER.format(answers=f"{', '.join(answers)} or {last}"),
+              'Scheme': f"{len(candidates)} labels: {kinds['role']} roles (what a sentence does for the reader) and "
+                        f"{kinds['mark']} marks (what can be true of a sentence); {len(candidates) - only} are shown "
+                        f"on example sentences, {only} by {'its' if only == 1 else 'their'} definition only; "
+                        f"{len(dropped)} dropped candidate{'s' * (len(dropped) != 1)} at the end",
               'Highlights': 'a highlighted sentence got the same label from two language models and from the trained '
                             'tagger',
               'Reading time': '30 to 45 minutes',
               'Text': f'public documents, each section whole. {licences}'},
-        sections=[_section(views[key], key, carried[key]) for key in taken])
+        sections=[_section(views[key], key, carried[key]) | dict(source=dict(
+            title=documents[key[0]]['title'], url=documents[key[0]].get('abs_url') or documents[key[0]]['url'],
+            licence=documents[key[0]]['license'], note=SOURCE_NOTE)) for key in taken])
     without = [c['name'] for c in counts if not c['shown'] and c['name'] != NEW_NAME]
     data['frozen'] = dict(
-        row='MV-124', rule=PUBLIC_RULE, parameters=arguments,
+        row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, parameters=arguments,
         inputs={name: PUBLIC_SHA[name] for name in files},
         wording=dict(files=dict(WORDING), **{NEW_NAME: next(x['source'] for x in wording['marks'] if 'source' in x)}),
         population=population | dict(labelled_sections=seen, sections_that_fit=len(views),
-                                     sections_that_fit_by_group=dict(Counter(v['source'] for v in views.values()))),
+                                     sections_that_fit_by_group=dict(fit_by_group),
+                                     documents_that_fit_by_group=dict(documents_by_group),
+                                     passed_over_for_a_gap=gaps.total(), passed_over_for_a_gap_by_group=dict(gaps)),
         teacher_kappa={name: round(value, 4) for name, value in kept.items()},
         candidates=counts, definition_only_by_rule=[NEW_NAME], without_example=without,
         old_labels_not_shown={NEW_NAME: len(given['mark', OLD_NAME]), DROPPED_NAME: len(given['mark', DROPPED_NAME])},
@@ -566,12 +631,15 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
     data['frozen']['words'] = sum(rp.words(b['text']) for b in view['blocks'])
     if not count_only:
         rp.write_freeze(out, data)
-    kinds = Counter(c['kind'] for c in candidates)
     return dict(candidates=len(candidates), roles=kinds['role'], marks=kinds['mark'], dropped=len(dropped),
-                definition_only=sum('definition_only' in c for c in candidates), without_example=len(without),
+                definition_only=only, without_example=len(without),
                 too_few_examples=len(data['frozen']['too_few_examples']), examples=sum(c['shown'] for c in counts),
                 sections=len(taken), documents=len(shown_documents), arxiv_sections=by_group['arxiv'],
-                gutenberg_sections=by_group['gutenberg'], words=data['frozen']['words'])
+                gutenberg_sections=by_group['gutenberg'], words=data['frozen']['words'],
+                sections_that_fit_arxiv=fit_by_group['arxiv'], sections_that_fit_gutenberg=fit_by_group['gutenberg'],
+                documents_that_fit_arxiv=documents_by_group['arxiv'],
+                documents_that_fit_gutenberg=documents_by_group['gutenberg'], passed_over_for_a_gap=gaps.total(),
+                fewest_eligible_examples=min(len(fits[c]) for c in page))
 
 
 def main(argv=None) -> int:
