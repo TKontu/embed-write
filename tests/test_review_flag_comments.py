@@ -7,6 +7,7 @@ import unittest
 
 from experiments import trial_provider as tp
 from service import review_flags as rf
+from service import review_template
 from service.review_calibration import Refusal
 
 try:
@@ -174,7 +175,11 @@ class CommentPageTest(unittest.TestCase):
         fc.comment(self.out, model=FakeModel(), **self.args)
         got = fc.build(self.out, root=self.root, **self.args)
         html = (self.root / 'pages' / f'{fc.PAGE}.html').read_text()
-        data = json.loads(html.split('const initial=', 1)[1].split(';\n', 1)[0])
+        page = review_template.data_of(html)
+        frozen, key, units, items = fc.check_frozen(self.out, self.key, self.corpus, 'Synthetic title', self.sha)
+        data = fc.page_data(fc.PAGE, 'Synthetic title', units, items,
+                            {i: r['comment'] for i, r in fc.comments_of(self.out).items()})
+        self.assertEqual(page, fc.doc_review(data))  # the page shows exactly page_data, as doc-review/1
         return got, html, data
 
     def test_page_data_blind_and_identical(self):
@@ -204,8 +209,11 @@ class CommentPageTest(unittest.TestCase):
         for word in ('"kind"', '"row"', '"grounds"', 'not given', 'flag', 'control', 'critic', 'verdict', 'deepseek',
                      'FL-02', 'EP-46'):
             self.assertNotIn(word, json.dumps({k: v for k, v in data.items() if k != 'page'}))  # page id is given
-        for word in ('"kind"', '"row"', '"grounds"', 'not given', 'deepseek', 'innerHTML'):
+        for word in ('"row"', '"grounds"', 'not given', 'deepseek', 'innerHTML', 'flag', 'control'):
+            self.assertNotIn(word, json.dumps(review_template.data_of(html)).replace(fc.PAGE, ''))
+        for word in ('"row"', '"grounds"', 'not given', 'deepseek', 'innerHTML'):
             self.assertNotIn(word, html)
+        self.assertEqual({a['kind'] for a in review_template.data_of(html)['annotations']}, {'question'})
         self.assertTrue(any(b['gap'] for b in data['blocks']))
         self.assertFalse(list(self.root.rglob('key*')))
         with self.assertRaises(Refusal):  # saved answers: a new page name
@@ -245,3 +253,43 @@ class CommentPageTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DocReviewPageTest(unittest.TestCase):
+    """The doc-review/1 page: valid data, anchors on the target sentences, the stored answer shape unchanged."""
+    DATA = {'page': 'p1', 'page_sha256': 'ab' * 32, 'title': 'T', 'top': fc.TOP if fc else '', 'reviewer': 'R',
+            'choices': ['useful', 'not useful', 'unsure'],
+            'blocks': [{'heading': 'H', 'gap': False, 'sentences': [{'text': 'One.', 'item': ''},
+                                                                    {'text': 'Two </script> & <b>.', 'item': 'i01'}]},
+                       {'heading': '', 'gap': True, 'sentences': [{'text': 'Three.', 'item': 'i02'}]}],
+            'items': [{'id': 'i01', 'comment': 'C1'}, {'id': 'i02', 'comment': 'C2'}]}
+
+    def test_anchors_ids_and_sha(self):
+        page = fc.doc_review(self.DATA)
+        self.assertEqual((page['schema'], page['id'], page['options']), ('doc-review/1', 'p1', self.DATA['choices']))
+        self.assertEqual(page['embed_write'], {'page_sha256': 'ab' * 32})
+        blocks = {b['id']: b for b in page['blocks']}
+        self.assertEqual([a['id'] for a in page['annotations']], ['i01', 'i02'])  # answer keys = item ids
+        for a, want in zip(page['annotations'], ('Two </script> & <b>.', 'Three.')):
+            self.assertEqual(blocks[a['block']]['text'][a['start']:a['end']], want)
+        self.assertEqual([b['type'] for b in page['blocks']], ['h2', 'p', 'caption', 'p'])
+
+    def test_filled_page_is_one_valid_block_and_keeps_template(self):
+        html = fc.render_page(self.DATA)
+        self.assertEqual(review_template.data_of(html), fc.doc_review(self.DATA))
+        tpl = (review_template.TEMPLATES / 'doc-review.html').read_text()
+        self.assertEqual(html.count('</script>'), tpl.count('</script>') + 1)  # data cannot close its block; +adapter
+        self.assertIn("'/api/answer/'+m[2]", html)
+        self.assertIn('{version:1,page_sha256:E.page_sha256,marks:marks,notes:notes}', html)
+        tpl = (review_template.TEMPLATES / 'doc-review.html').read_text()
+        self.assertTrue(html.endswith(tpl[tpl.index('</script>', tpl.index('type="application/json" id="review-data"')) + 9:]))
+
+    def test_vendored_template_is_verbatim(self):
+        import hashlib
+        for name, sha in review_template.VENDORED.items():
+            got = hashlib.sha256((review_template.TEMPLATES / f'{name}.html').read_bytes()).hexdigest()
+            self.assertEqual(got, sha, name)
+
+    def test_negative_control_other_template_refused(self):
+        with self.assertRaises(KeyError):
+            review_template.fill('no-such-template', {})
