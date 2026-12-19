@@ -42,11 +42,11 @@ The same 16 prompts, one call each.
 
 Neither trial was an outage: every call was answered, with no http error.
 
-**DeepSeek: the limit was not the cause.**
+**DeepSeek: raising the limit from 128 to 1024 did not repair it.**
 
 - Both sentences that were cut at 128 tokens failed again: one reply ended by itself after 949 tokens without a plain label, the other was cut at 1024. A third sentence, which had a label in the first trial, was now cut at 1024 too.
 - The other 13 replies have 7 to 9 tokens, with the same labels as in the first trial.
-- So on a few sentences DeepSeek writes a long text instead of the label it is asked for. What it writes is not known: no text of a failed reply is stored. The model name and the fingerprint are the same in both trials.
+- So on a few sentences DeepSeek writes a long text where a label is asked for. One such text ended without a plain label; two were cut at 1024, so it is not known whether a label would have followed. What it writes is not known: no text of a failed reply is stored. The model name and the fingerprint are the same in both trials.
 - This still says nothing about how well DeepSeek labels.
 
 **Kimi: the loop-manager's explanation was right.** Every one of its 628 replies in this admission counted exactly 1 reasoning token, and none had another sign of thinking. Under the first rule all of them would have been refused. For the 16 replies of the first trial the count was not stored, so there it is an inference, from the same prompts and the same model.
@@ -64,7 +64,7 @@ Neither trial was an outage: every call was answered, with no http error.
 | More than 4 counted | 0 | 0 |
 | No count given by the provider | 16 | 0 |
 
-- **The longer limit let no label in.** All 3 long replies gave none, so the change of the limit made no difference to who was admitted. The change of the thinking rule did.
+- **In the admission the longer limit let no label in.** All 3 long replies gave none, so the change of the limit made no difference to who was admitted. The change of the thinking rule did.
 - **For DeepSeek "thinking off" rests on the two other signs alone,** because it gives no count. None of its 14 whole replies showed one. For a cut reply the code tests for the cut first.
 
 ## 4. What the providers returned in the second admission
@@ -105,6 +105,7 @@ Neither trial was an outage: every call was answered, with no http error.
 - **MiniMax's use one** was read in lane A599 and is repeated here from the first ledger.
 - **"Done" means that the command ended by itself with exit 0 and no stop.** It ends so only when every planned read is stored. The journals were not opened.
 - **More requests than planned:** 1 in MiniMax's use one and 5 in Kimi's use two. All were answered, with no http error, so a reply could not be used and the read was asked again, at most three times in all. Which reads these are stands only in the journals.
+- **Two of Kimi's 245 replies in use two were longer than 128 tokens,** none in use one. At MiniMax's limit they would have been cut. Whether they gave an answer stands only in the journals.
 - **"None" in the row of errors does not say that every read has an answer.** A whole reply without a usable answer is not counted as an error there.
 - Use one is the first 200 sentences with wordings P, M and C; use two is 40 pairs of sentences. Each is read three times. The module refuses other pairs for Kimi than MiniMax had.
 - DeepSeek was not asked.
