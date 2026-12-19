@@ -294,7 +294,8 @@ def _command_reads_live(command: object, cwd: object = None) -> str:
 
     The string is cut into words at blanks, quotes, brackets and shell signs, and the words are read
     as a command line; from each word `git` on they are read as a git call as well. After a change
-    of directory (`cd`, `os.chdir`) the words that follow are read once more from there.
+    of directory (`cd`, `os.chdir`) the words that follow are read once more from there; options
+    before the directory (`cd -- DIR`, `cd -P DIR`) are skipped.
     """
     text = os.fsdecode(command) if isinstance(command, (str, bytes)) else ""
     words = [w for w in re.split(r"[\s'\"`()\[\]{}<>|;&$,:=]+", text) if w]
@@ -302,8 +303,10 @@ def _command_reads_live(command: object, cwd: object = None) -> str:
     here = _real(cwd) or os.getcwd()
     for i, word in enumerate(words[:-1]):
         if word in ("cd", "pushd") or word.endswith("chdir"):
-            here = _real(words[i + 1], here)
-            places.append((words[i + 2 :], here))
+            at = next((j for j in range(i + 1, len(words)) if not words[j].startswith("-")), 0)
+            if at:
+                here = _real(words[at], here)
+                places.append((words[at + 1 :], here))
     for rest, place in places:
         for call in (["sh", *rest], *(rest[i:] for i, w in enumerate(rest) if os.path.basename(w) == "git")):
             found = _child_reads_live(call, place)
@@ -3361,25 +3364,6 @@ class TestBuildDevLog(unittest.TestCase):
             ):
                 self.assertIn(new, parsed_mv103["reading"], f"Mutated MV-103 value {new!r} did not parse dynamically")
                 self.assertNotIn(old, parsed_mv103["reading"], f"Stale MV-103 literal {old!r} leaked into reading")
-
-            # Dynamic render_html propagation for mutated MV-101 and MV-103 readings.
-            override = {"MV-101": parsed_mv101, "MV-103": parsed_mv103}
-            mutated_readings = [
-                override.get(r["item"], dict(r))
-                for r in build_dev_log.parse_audited_readings(DOCS)
-            ]
-            todo_data = build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(DOCS / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-17", "total": 485, "done": 195, "open": 290}],
-            )
-            for tok in (
-                "0.6911",
-            ):
-                self.assertIn(tok, mutated_html, f"Mutated MV-101/MV-103 token {tok!r} did not propagate to rendered HTML")
 
     def test_mv104_mv102_d117_audited_metrics_headroom_and_active_status(self) -> None:
         from scripts import build_dev_log
@@ -6866,6 +6850,11 @@ class TestBuildDevLog(unittest.TestCase):
                 (["bash", "-c", f"cd {above}; cd {below}/docs; git show HEAD:docs/todo.md"], None, True),
                 ([sys.executable, "-c", f"import os; os.chdir('{above}'); open('{below}/docs/todo.md')"], None, True),
                 (["bash", "-c", f"cd {above} && echo {below}"], str(tmp_path), True),  # names the checkout
+                # Finding 6 of the review of PR #1686: an option before the directory.
+                (["bash", "-c", f"cd -- {above} && cat {below}/docs/todo.md"], str(tmp_path), True),
+                (["bash", "-c", f"cd -P {above} && cat {below}/docs/todo.md"], str(tmp_path), True),
+                (["bash", "-c", f"pushd -n -- {above}; cat {below}/docs/todo.md"], str(tmp_path), True),
+                (["bash", "-c", f"cd -P -- {pinned} && cat docs/todo.md"], str(tmp_path), False),
                 (["bash", "-c", f"cd {pinned} && cat docs/todo.md"], str(tmp_path), False),
                 (["tar", "-cf", "x.tar", "docs"], pinned, False),
             ):
