@@ -7,6 +7,14 @@ Everything here is LLM-built; no person has confirmed any label. This file holds
 hashes only: no sentence, heading, title or document id of the pool is quoted. The page is a private preview and is
 linked nowhere (D-110 item 1; dashboard item `MV-43-release`).
 
+**Two builds.** Sections 1 to 7 are the record of the first build (head `3994e865`). Its D-023 audit (PR #1644,
+issuecomment-7857621721; LLM-built, no person's judgment) read needs-fix: the builder, the freeze and the browser
+checks held, the page as a picture of the scheme did not, and this record stated an order that was wrong. The first
+build is **superseded and never shown**; its files stay untouched under `/work/embed-write/output/moves/mv124-r313/`
+and its hashes stay in sections 4 to 6. Section 8 is the repair: what the planner ruled (supervised round 257,
+delegated, D-031; D-124 at that round's reconcile), the correction of the order (8.1), the note on Amendment 1 (8.2)
+and Planner Amendment 2 (8.3), all three committed before any count, grid, freeze or build of the repair ran.
+
 ## 1. Premises, checked at the base before any code
 
 | Premise | Outcome | Evidence |
@@ -50,12 +58,14 @@ at `0ea716fc`; `bbc5b9d2` is an ancestor of it.
   module's command line with `--public`, run by this lane. The page they lead to is unwired by design; MV-124's
   release (`MV-43-release`) wires it.
 
-## 3. The rule of the freeze, written before any count or text
+## 3. The rule of the freeze, written before any text was read (not before any count: see 8.1)
 
 ### 3.1 What is shown and what counts as an example
 
-The rule is the constant `PUBLIC_RULE` of `service/scheme_inputs.py` at `345e7eca`, committed before the pool's text
-or labels were read by this lane for anything but hashes, key names, array shapes and whole-pool counts. In short:
+The rule is the constant `PUBLIC_RULE` of `service/scheme_inputs.py` at `345e7eca`, committed before any text of the
+pool was read by this lane. It was **not** committed before any count: one probe had printed whole-pool counts by
+label, the teachers' kappas and section lengths before it (8.1 lists every line and says what that could and could
+not have influenced). In short:
 
 - **Scheme.** The 8 roles and the 7 passing marks, name and definition word for word as `build_v3_scheme()` gives
   them. `epistemic_certainty` (the renamed `boosted` head) with the Operational Definition and the One-Line Binary
@@ -96,10 +106,11 @@ and no candidate is without an example: the fewest candidates with too few examp
 the smaller longest section; then the fewer sections. If no point qualifies, the lane returns a blocked result and
 changes nothing.
 
-Known when this was written (whole-pool counts from the premise check, lease `4ce981eb3f`, no text): 433 sections
-(193 arXiv, 240 Gutenberg) of 40 documents (30, 10); 3,360 labelled sentences, 3,322 with both teachers, in 259
-sections; the labelled Gutenberg sections are long (median 1,051 words), so the cap decides how many of them can be
-shown whole (1 at 400 words, 3 at 500, 4 at 600, 8 at 750).
+Known when this was written (lease `4ce981eb3f`, no text): 433 sections (193 arXiv, 240 Gutenberg) of 40 documents
+(30, 10); 3,360 labelled sentences, 3,322 with both teachers, in 259 sections; the labelled Gutenberg sections are
+long (median 1,051 words), so the cap decides how many of them can be shown whole (1 at 400 words, 3 at 500, 4 at
+600, 8 at 750). This paragraph was incomplete as first written: the same probe had also printed the counts by label
+and the kappas, which 8.1 gives in full.
 
 ### 3.3 Amendment 1 to 3.2, made from counts only, before any text was read and before the freeze
 
@@ -128,10 +139,11 @@ Among that number's points, as before: the fewest candidates with too few exampl
 the smaller longest section; then the fewer sections. If no number up to 8 has such a point, the lane returns a
 blocked result.
 
-**What was known when this was written.** The table above and the whole-pool counts of 3.2. No sentence, heading or
-document of the pool had been read by the lane, and no freeze existed.
+**What was known when this was written.** The table above and everything the probe of lease `4ce981eb3f` had
+printed (8.1). No sentence, heading or document of the pool had been read by the lane, and no freeze existed.
+Whether the amendment stands: 8.2.
 
-## 4. The freeze (made once, before the build; nothing in it was changed afterwards)
+## 4. The freeze of the first build (superseded, never shown; made once, before its build, and not changed)
 
 - **Chosen by the amended 3.2** (lease `32237aad2a`, `cpu:4`, thread cap 4; count-only, numbers only). At 4 examples
   a candidate, 5 of the 24 points have 2,500 to 3,500 words and no candidate without an example: longest section
@@ -190,7 +202,7 @@ The reworded mark is the lowest, so the sentence in its bubble holds; the freeze
 | 5 | gutenberg | 733 | 26 | 7 |
 | 6 | gutenberg | 492 | 15 | 8 |
 
-## 5. The build (from the frozen record, unchanged)
+## 5. The first build (superseded, never shown; from its frozen record, unchanged)
 
 - **Command** (lease `4fb407f4da`, `cpu:4`, thread cap 4, exit 0; clean checkout at `ff348949`):
   `python -m service.review_scheme build --out /work/embed-write/output/moves/mv124-r313
@@ -208,7 +220,7 @@ The reworded mark is the lowest, so the sentence in its bubble holds; the freeze
 - **Not done, on purpose:** no `review link`, no change to `output/review-server/pages.json`, no restart of the
   review server. The preview root holds `pages.json` and `pages/` and nothing else.
 
-## 6. The look in a real browser (D-079, D-080)
+## 6. The look at the first build in a real browser (D-079, D-080)
 
 Headless Chromium 141.0.7390.37 against a loopback `service.review_server` on the preview root, started and stopped
 by the look's own process ids; lease `ecd4643dd9` (`cpu:4`, thread cap 4, exit 0). Script and output are private:
@@ -243,7 +255,7 @@ resolver, so the page was measured in system fonts (the template's stated fallba
   dense mode folds unselected bubbles to one line; nothing stands above the text but title, subtitle and the meta
   line. The rough spots are listed under residuals.
 
-## 7. Residuals and what the review should decide
+## 7. Residuals of the first build, as written at `3994e865` (what the audit and the planner made of them: 8)
 
 1. **Amendment 1 (3.3)** changed this lane's own parameter rule after the first count-only grid and before any text
    was read. It needs the planner's and the audit's acceptance; refused, the outcome is a blocked result on 3.2.
@@ -279,5 +291,148 @@ resolver, so the page was measured in system fonts (the template's stated fallba
 11. **Owed after this lane (D-023, D-034, D-110 item 1):** the planner's review, a clean-room audit, the loop
     manager's judgment from the screenshots, and the operator's answer on `MV-43-release`. Nothing is linked live.
 
-seen: private `/work/embed-write/output/moves/mv124-r313/freeze.json`,
+seen (first build): private `/work/embed-write/output/moves/mv124-r313/freeze.json`,
 `…/preview-root/pages/scheme-public-r313.html`, `…/look/look.json`.
+
+## 8. Repair 1: the planner's rulings after the D-023 audit, fixed before the repair counted or built anything
+
+The audit of head `3994e865` (PR #1644, issuecomment-7857621721): needs-fix, 0 blocking, 3 material, 4 minor. Held:
+the freeze and the page rebuilt byte-identically, 60 of 60 examples follow the rule of 3.1, 62 of 62 anchors exact.
+Did not hold: M1, the page as a picture of the scheme (3 of the 4 arXiv sections have dropped formulas, all 4
+examples of `define_or_classify` are damaged, 15 of 47 highlighted sentences fail a rule of well-formedness); M2,
+the order this record stated; M3, the bubble of `epistemic_certainty` does not say what labels stand behind that
+head. Minor: m1 (a name runs under the status pill), m2 (no document title), m3 (the first screen does not say how
+to answer or that there are 16 labels), m4 (`build` takes `public_text` unchecked).
+
+This section was committed alone, as a change of this record only, **before** any count, grid, freeze or build of
+the repair, and before this session of the lane opened any text of the pool or any file of the first build. What
+the lane knew when it wrote it: the audit comment and the planner's rulings under it, sections 1 to 7 above, the
+output of lease `4ce981eb3f` quoted in 8.1, and from the lane's first session the six sections of the first build
+as its screenshots showed them (that is how residual 3 of section 7 came to be written). The rules of 8.3 are the
+planner's, made from the audit's findings; the lane did not choose them.
+
+### 8.1 Correction of the order (audit M2): what was printed before the rule was committed
+
+Sections 3 and 3.1 said "before any count". That was wrong, and so is the subject of commit `dece62d9` ("before any
+count or text"), which cannot be reworded without rewriting the branch. What happened:
+
+- **22:53:13Z** (2026-12-18) the lane sent a probe under lease `4ce981eb3f` (`cpu:2`, thread cap 2); its output came
+  back at **22:58:58Z**. It read the six files of the pool and printed numbers and key names only.
+- **23:34:36Z** `345e7eca` committed `PUBLIC_RULE`; **23:35:25Z** `dece62d9` committed sections 1 to 3.2 of this
+  record: 42 minutes after the probe was sent (the audit's figure), 36 minutes after its output.
+
+**Everything the probe printed** (the whole output; no sentence, heading, title or id):
+
+1. Structure: 433 sections (240 Gutenberg, 193 arXiv) of 40 documents (10, 30); the key names of a paragraph, of a
+   label item and of a manifest entry; 0 doubled section keys, 0 empty headings; a label item carries no text.
+2. Labels: 3,360 rows in the table, 3,322 with both teachers; 3,342 items of teacher A; 259 labelled sections, all
+   present in `sections.jsonl`, every index in range.
+3. Section lengths, for the labelled sections of each group. arXiv: 188, every sentence found in its paragraph in
+   188; words at the quartiles 244, 494, 883, shortest 15, longest 2,084. Gutenberg: 71, found in 71; 925, 1,051,
+   1,136, shortest 399, longest 1,251. For each cap, the sections under it, their documents and the labelled
+   sentences in them:
+
+   | Cap (words) | arXiv sections / documents / labelled sentences | Gutenberg sections / documents / labelled sentences |
+   | --- | --- | --- |
+   | 300 | 58 / 23 / 495 | 0 / 0 / 0 |
+   | 400 | 77 / 25 / 768 | 1 / 1 / 12 |
+   | 500 | 98 / 26 / 1,085 | 3 / 3 / 32 |
+   | 600 | 112 / 28 / 1,292 | 4 / 4 / 44 |
+   | 750 | 126 / 29 / 1,515 | 8 / 5 / 92 |
+
+   The labelled share of a labelled section: median 0.69 (arXiv; 58 sections labelled in full) and 0.36
+   (Gutenberg; 3 in full).
+4. Agreement by label, whole pool, on the sentences that both teachers labelled. Sentences on which the
+   teachers' agreed role is also the tagger's: `report_finding_or_observation` 337,
+   `describe_method_or_procedure` 332, `provide_background_or_context` 311, `explain_mechanism_or_cause` 270,
+   `define_or_classify` 141, `state_limitation_or_caveat` 117, `compare_or_contrast` 95, `propose_or_recommend` 55,
+   `other` 22. For each of the nine marks: both teachers yes / of those the tagger at 0.50 or more / the teachers'
+   kappa: `hedged` 196 / 157 / 0.7421; `boosted` 22 / 4 / 0.4618; `cites_source` 422 / 360 / 0.8869; `quantified`
+   272 / 260 / 0.8525; `evaluative` 395 / 290 / 0.5966; `comparative_or_contrastive` 268 / 200 / 0.5978;
+   `scope_or_limitation` 72 / 21 / 0.442; `causal_or_explanatory` 561 / 460 / 0.6443;
+   `signposting_or_metadiscourse` 458 / 372 / 0.7904.
+5. Licences of the manifest: CC BY 4.0 29, CC BY-SA 4.0 1, Public Domain (Project Gutenberg) 10.
+
+**What this could have influenced** (the rule and its grid were written by a lane that knew these numbers):
+
+- The example rule, "both teachers and the tagger, the tagger at 0.50": the lane knew that under it every one of
+  the 15 candidates shown on examples has at least 55 sentences in the whole pool. A stricter or looser rule was
+  never weighed against a candidate's count on the record, but the choice was not blind to the counts.
+- The note on `epistemic_certainty` and the freeze's refusal "if it is not the kept mark with the lowest kappa":
+  the lane knew the nine kappas. It knew that `boosted` (0.4618) is the lowest of the eight kept marks and that
+  `scope_or_limitation` (0.442) is lower still, which is why the note says "of the eight marks kept". The refusal
+  is therefore a guard for a changed input, not a test that could have failed here.
+- The grid of the longest section (400 to 750 words) and the rule that the second section is of the Gutenberg
+  group: the lane knew that 1, 3, 4 and 8 Gutenberg sections fit under those caps (3.2 said this much).
+- 3 examples a candidate, fixed in 3.2 and given up in Amendment 1: chosen knowing the counts by label.
+
+**What it could not have influenced:** which sections and which sentences were drawn and what they say. The probe
+printed no sentence, heading, title or id, no count for a single section or document, and no count by label under
+a cap; the draw is seeded with a number taken from the row (124001); every definition and test comes word for word
+from two tracked files with pinned hashes. The audit found none of the pool's 293,211 six-word sequences in the
+commands, outputs or messages of the lane's session before the freeze.
+
+### 8.2 Amendment 1 (3.3): accepted by the planner, with a note
+
+The planner accepted Amendment 1 (round 257, ruling 1). The note: it was made from counts only (the grid table of
+3.3 and the output of 8.1) and committed (`69e8f318`, 23:38:09Z) before its own grid ran (lease `32237aad2a`,
+started in the same command directly after the commit). Row
+MV-124 says that what step 1 fixes is fixed "before the build (review-gated, D-034)"; no review stood between the
+freeze and the first build: the planner's review and the D-023 audit both came after the build. The order that
+the row names was not kept, and the first build is not shown.
+
+### 8.3 Planner Amendment 2 (round 257, ruling 3): fixed by rule before the lane looks at any text again
+
+The planner's rules, with the exact reading the code will give each. Where a reading is the lane's, it says so.
+Nothing in 3.1 is taken back: these rules are added to it.
+
+**(a) Section rule.** A section is passed over if any of its sentences, as the page would show it, has whitespace
+before one of `, . ; : )` or has `(` before whitespace or before `)`. Reading: every sentence of the section (the
+labelled and the unlabelled ones), in the builder's display form (`review_placement.show`, which the anchors use:
+whitespace collapsed); the section is passed over if one of them matches `\s[,.;:)]|\((?:\s|\))`. The test is on
+the sentences, as the rule says; the heading and words that stand between two sentences are not tested. A section
+passed over is out before the draw, like one over the longest.
+
+**(b) Example rule,** added to the frozen one (both local teachers of OOD-01 and the stored MV-84 prediction give
+the same label). The sentence, in the same display form:
+
+1. has at least 8 words (D-047 rule 2; words as `review_placement.words` counts them, split at whitespace);
+2. does not start with a lowercase letter or with `(` (its first character);
+3. ends in `.`, `?` or `!` (its last character; a closing quote or bracket after the stop does not pass);
+4. does not end in one of `Fig.` `Eq.` `Sec.` `Ref.` `Tab.` `e.g.` `i.e.` `cf.` `vs.` `al.`. Reading (the lane's):
+   the planner's ruling on the PR calls these abbreviations, so the test is on the last word: the sentence is
+   passed over if it ends in one of the ten with no letter directly before it, upper and lower case alike. A
+   sentence that ends in an ordinary word with the same last letters is not passed over by this test. The check of
+   the built page reports the count under the bare reading "the string ends in" too.
+
+A sentence that fails (b) is no example; it stays in the text if its section is shown. (b) does not pass a section
+over.
+
+**(c) Attribution.** Each section shown carries one item of the template's left margin, `side: "left"`, `kind:
+"source"`, anchored to the section's heading: the document's title as the item's title, the words "excerpt,
+converted; formulas dropped" as its body, and its URL and licence as `fields`. All three come from the pool's
+`manifest.json` (URL: `abs_url` where the entry has one, else `url`; licence: `license`). **The manifest has no
+authors**, so the item names none; whether title, URL and licence are enough attribution for CC BY text is still
+for the release. Only the template's JSON is generated; the template is not changed. The licence line in `meta`
+stays.
+
+**(d) Parameters.** Amended 3.2 (3.3), unchanged, over the sections that pass (a) and the examples that pass (b):
+for 4, 5, 6, 7, 8 examples a candidate in this order (3 is not run, as 3.3 says), the grid longest section ∈ {400,
+500, 600, 750} words × sections ∈ {5, 6, 7, 8, 9, 10}, `--count-only`, numbers only; the smallest number of
+examples at which a point has 2,500 to 3,500 words and no candidate without an example; among that number's
+points the fewest candidates with too few examples, then the most examples, then the smaller longest section,
+then the fewer sections. Seed 124001. If no number up to 8 has such a point, or a candidate other than
+`epistemic_certainty` is left without an example at the point the rule gives, the lane writes a blocked result
+and relaxes nothing. The audit's count says the rules can be met: 56 arXiv sections of 19 documents and 8
+Gutenberg sections of 5 documents remain, and every candidate keeps at least 13 eligible examples. The lane has
+not checked that count; the repair's own counts are given in 9.
+
+**(e) Where.** A new private folder `/work/embed-write/output/moves/mv124b-r313/` (`freeze.json`,
+`preview-root/`, `look/`) and the page name `scheme-public-r313-b`. Nothing under
+`/work/embed-write/output/moves/mv124-r313/` is touched.
+
+**Also ruled, and done in code after this commit (tests first):** the bubble of `epistemic_certainty` says what
+labels stand behind that head in training, from MV-122's merged record and its audit (M3); the first screen says
+how to answer and that there are 16 labels, in `meta` (m3); `build` checks what it can of `public_text` from the
+input itself (m4); m1 is reported to the template's owner and not patched. Not required: a second Gutenberg book;
+a plainer wording of the tests.
