@@ -75,11 +75,11 @@ For all six, the records do not settle whether a formal run may precede G-01, th
 
 **OOD-05 Step 2**, finished and audited: the paid run on public text kept `639` of `837` sentence roles on which one cloud model agreed with itself, for `2.85` USD (the line stands at `6.26` of your `50.00`). It gave no usable labels for the marks. Agreement with itself shows that the model is stable, not that the labels are right. Whether the set makes our model better is row MV-126; the frozen plan for it is being written.
 
-**MV-125 Step 2**: re-checks two negative results with the support-checking model FactCG called in its published input format. Finished and audited: both negative results hold. On real sentence pairs FactCG is at chance level for finding support, so nothing here speaks for using it in the fast layers of G-05 or G-07. This was read against LLM-built and code-planted labels, not yours.
+**MV-125 Step 2**: re-checks two negative results with the support-checking model FactCG called in its published input format. Finished and audited: both negative results hold. On real sentence pairs FactCG is at chance level for finding support (the auditor's own after-the-fact comparison), so these data give no reason to keep it as a candidate for the fast layers of G-05 or G-07.2. This does not show that it fails in general, and one other G-07 run (MV-116) was not re-checked. This was read against LLM-built and code-planted labels, not yours.
 
 ## What the loop does meanwhile
 
-It finishes and audits the runs of item 5, repairs and audits the plan of item 2, and applies the private repetition cut-off to public text unchanged (OOD-06). It shows no page, opens nothing of `test_half` and starts no formal gate run without your answer.
+It brings the frozen plan of MV-126 (item 5) to its audit, repairs and audits the plan of item 2, and applies the private repetition cut-off to public text unchanged (OOD-06). It shows no page, opens nothing of `test_half` and starts no formal gate run without your answer.
 
 ## Appendix: Sources
 
@@ -171,7 +171,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | --- | --- |
 | OOD-05 Step 2: `639` of `837` candidates kept, `2.85` USD, no usable mark labels, agreement is stability and not correctness | `docs/todo-01-experiments.md:545` at `08df1234`; PR #1652, audit comment `issuecomment-7862164709` |
 | The DeepSeek line stands at `6.26` of `50.00` USD (the provider's bill was not read) | `docs/todo.md:88` at `08df1234` |
-| MV-125 Step 2 (lane `R313/A575`): both negatives hold in FactCG's published format; alone it is at chance on real pairs (`Recall@5` `0.1210` against `0.1133` by chance, the auditor's own figure) | PR #1658, merge `25345dd4`, audit comment `issuecomment-7862348729`; `docs/discovery/d112-mv125-factcg-published-format-rescore-results-r313.md` |
+| MV-125 Step 2 (lane `R313/A575`): both negatives hold in FactCG's published format; alone it is at chance on real pairs (`Recall@5` `0.1210` against `0.1133` by chance, the auditor's own figure, post hoc) | PR #1658, merge `25345dd4`, audit comment `issuecomment-7862348729`; `docs/discovery/d112-mv125-factcg-published-format-rescore-results-r313.md` |
 
 ### What the loop does meanwhile
 
