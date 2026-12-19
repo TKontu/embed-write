@@ -6,17 +6,21 @@
 
 ## Reply sheet
 
+**Answered 2026-12-19, 07:44Z (decision D-130):** 1 yes, as a short page of at most 15 minutes; 2 not now; 3 on hold. The text below is what was asked; what the answers changed is marked.
+
 | # | Item | Recommended answer | How to reply |
 | --- | --- | --- | --- |
-| 1 | `MV-43-release`: show the scheme page? | Yes | "1 yes" or "1 no" |
-| 2 | Open the locked `test_half`, once? | Yes, on two conditions | "2 yes" or "2 no" |
-| 3 | Formal gate runs, G-03 to G-08 | G-03 can run on your word if it may precede G-01 and you name its baseline; G-04 and G-08 need your judgments first; three are not ready | "3 G-03 go, baseline <model>", "3 G-04 page", "3 G-08 page" or "3 hold" |
+| 1 | `MV-43-release`: show the scheme page? | Yes | **answered: yes, at most 15 minutes** |
+| 2 | Open the locked `test_half`, once? | Yes, on two conditions | **not authorized; asked again after item 1 and the audit of the new plan** |
+| 3 | Formal gate runs, G-03 to G-08 | G-03 can run on your word if it may precede G-01 and you name its baseline; G-04 and G-08 need your judgments first; three are not ready | **on hold**; later "3 G-03 go, baseline <model>", "3 G-04 page" or "3 G-08 page" |
 | 4 | What you owe (D-110) | Nothing now | none |
 | 5 | Runs finished and on the way | For information | none |
 
 ## 1. `MV-43-release`: may the scheme page be shown now?
 
 **Recommended:** yes.
+
+**Changed by your answer.** The page described here is not shown. A shorter one is being built: `1,000` to `1,200` words from arXiv sections only, at most `2` examples a label, one question a label. It is audited and looked at by the loop manager before you get the link.
 
 **The page.** The production checkpoint (row MV-122) was trained on `8` roles and `8` marks, a scheme no person has seen since it was widened. The page (row MV-124) shows it on public text only: `7` sections of `7` documents (`5` arXiv, `2` Gutenberg), `2,621` words, `60` examples on `49` sentences. `15` labels are shown with examples from stored LLM-built labels, and `epistemic_certainty` with its definition only. You can also ask to keep `scope_or_limitation`, the candidate that was dropped.
 
@@ -26,7 +30,7 @@
 
 **Yes:** the planner sends you the page's address. If you change a category, the scheme is revised before item 2.
 **No:** the page stays offline, and item 2's first condition cannot be met.
-**Your time:** 30 to 45 minutes.
+**Your time:** at most 15 minutes, reading and answering together (your limit; the page described above would have taken 30 to 45).
 
 ## 2. May the locked `test_half` be opened, once, for MV-123 Step 2?
 
@@ -36,7 +40,7 @@
 
 **Three limits named by MV-122's audits.** (1) `epistemic_certainty`: only `5` of its `53` agreed training positives were read under the new definition. (2) The temperatures were fitted on other models, the earlier cross-validation models (row MV-84). (3) The role cutoff accepts `63.0 %` of role-agreed out-of-fold predictions at `10.14 %` error measured on held-out folds, above the 10 % it aims at.
 
-**What cannot be repeated.** This is the first score on private documents the model was not trained on. Afterwards a changed category or a retrained checkpoint has no such set left. One open run bears on this: whether the public top-up set of item 5 makes the model better (row MV-126). The loop brings you that answer before the run is started. `test_half` was never used for training or calibration, but it is not unread: row MV-42 had two LLM readers label `2,502` of its sentences, in all `29` documents, and those readings shaped the scheme. The primary reading uses the planned sentences MV-42 did not read.
+**What cannot be repeated.** This is the first score on private documents the model was not trained on. Afterwards a changed category or a retrained checkpoint has no such set left. One open run bears on this: whether the public top-up set of item 5 makes the model better (row MV-126). The loop brings you that answer before the run is started. `test_half` was never used for training or calibration, but it is not unread: row MV-42 had two LLM readers label `2,502` of its sentences, in all `29` documents, and those readings shaped the scheme. The verdicts are read on all planned sentences, because those MV-42 did not read are too few to answer on their own; they are reported beside it, with a warning if the model does better on the sentences that had been read (decision D-129).
 
 **Yes:** once (a) and (b) hold, there is one frozen run and its independent audit, and then the result comes to you. It is not a gate pass.
 **No:** the checkpoint stays without an estimate on new private text.
@@ -65,7 +69,7 @@ For all six, the records do not settle whether a formal run may precede G-01, th
 
 **MV-33:** your blind move choices on `152` sentences, 45 to 60 minutes; a touchpoint on the old `8` moves. Its page was withdrawn as stale; the row stays open.
 
-**MV-43:** your edits to the proposed scheme, 30 to 45 minutes. Its page shows `5` roles and `4` marks; item 1 overtakes it.
+**MV-43:** your edits to the proposed scheme. Its page shows `5` roles and `4` marks and is overtaken by the short page of item 1, at most 15 minutes.
 
 **CE-04:** your review of `EVIDENCE.md` before any gated feature ships. No cost is recorded, and nothing ships while no gate has passed.
 
@@ -91,7 +95,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | --- | --- |
 | `0` of `12` gates read `passed` | `docs/todo.md:90`; `docs/decisions.md:1790`; the `12` rows of the gate table, `docs/todo.md:71` to `docs/todo.md:82` |
 | Recommendations are the planner's; the brief is ordered by D-118 item 4 and D-121 item 2 | `docs/decisions.md:1757`; `docs/decisions.md:1797` |
-| Dashboard item `MV-43-release` is open | `docs/decisions.md:1800`; `docs/todo-09-corpus.md:1273` |
+| Dashboard item `MV-43-release` was open, and is answered | `docs/decisions.md`, D-121 and D-130 |
 
 ### 1. The scheme page (MV-124)
 
@@ -105,7 +109,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | Third build: audit `ready-with-nits`, `0` blocking, `0` material, `6` minor | `docs/todo-09-corpus.md:1278`; PR #1644, audit comment `issuecomment-7859246061` |
 | `9` of `60` examples doubtful, `2` wrong (the auditor's reading, an LLM's); rough text; no authors shown | `docs/todo-09-corpus.md:1278`; PR #1644, audit comment `issuecomment-7859246061` (finding m4 and the planner's note under it) |
 | A touchpoint at about `60 %` certainty, not ground truth; decides nothing alone | `docs/decisions.md:1488`; `docs/todo-09-corpus.md:1274` |
-| 30 to 45 minutes | `docs/todo-09-corpus.md:1270`; `docs/decisions.md:1794` |
+| 30 to 45 minutes for the page that is not shown; at most 15 for the short one | row MV-124 of `docs/todo-09-corpus.md`; `docs/decisions.md`, D-130 |
 | Held offline until the operator answers | `docs/todo-09-corpus.md:1273`; `docs/decisions.md:1621` |
 | If you change a category, the scheme is revised before item 2 (the planner's reading) | `docs/decisions.md:1794` (the risk D-121 names) |
 
