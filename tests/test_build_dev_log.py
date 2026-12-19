@@ -5095,7 +5095,7 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertNotIn(unaudited, moved_html, "A result without a parser must not reach the page")
 
     def test_page_follows_a_moving_main_only_where_expected(self) -> None:
-        """The failure that caused the revert of PR #1642, as a test: `main` moves, nothing goes red."""
+        # The failure that caused the revert of PR #1642, as a test: `main` moves, nothing goes red.
         from scripts import build_dev_log
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -5279,12 +5279,10 @@ class TestBuildDevLog(unittest.TestCase):
         )
 
     def test_live_build_holds_what_stays_true_when_main_moves(self) -> None:
-        """The one test that builds from the live checkout (D-123 item 6).
-
-        It asserts shape, caps, privacy and agreement of the page with the parser at this moment.
-        It holds no literal of the docs' state: a later merge of a result, a row note or a decision
-        cannot fail it unless the builder is wrong.
-        """
+        # The one test that builds from the live checkout (D-123 item 6). It asserts shape, caps,
+        # privacy and agreement of the page with the parser at this moment. It holds no literal of
+        # the docs' state: a later merge of a result, a row note or a decision cannot fail it
+        # unless the builder is wrong.
         from scripts import build_dev_log
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -5353,7 +5351,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(index.get(item), "results")
 
     def test_live_docs_are_read_only_where_allowed(self) -> None:
-        """Guard for D-123 item 6: no other test may read the live docs, so none can pin their state."""
+        # Guard for D-123 item 6: no other test may read the live docs, so none can pin their state.
         import ast
 
         tree = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
