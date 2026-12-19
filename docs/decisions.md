@@ -1880,3 +1880,14 @@ expert judged anything; none is gate evidence.
 - **Not consulted:** the global rule names an outside advisory model for evaluation design; its quota is exhausted until 2026-12-21 (D-120). The strong-model D-034 audit of the freeze reads this design.
 - **Whose this is:** the planner's (D-031). **Unchanged:** I1–I9, D-023, D-034, D-069, D-081, D-089, D-110, D-116, D-119, D-120, D-121, and the rule that nothing of `test_half` is read before the operator's word.
 - **Overturn:** the operator any item; the loop manager any planner choice (D-031).
+
+## D-127 — Every round, lane and subagent names its model; Fable only where it is chosen (2026-12-19, operator ruling via loop-manager, 06:06Z)
+
+- **Ruling (operator's words):** "Ensure we are not using fable nondeliberatly in the loop."
+- **Context (observed 2026-12-19 06:06Z, from the session transcripts since 2026-12-18 22:10Z):** normal rounds 257 and 258 and most Claude lanes ran on `claude-fable-5-2` although D-014 gives them the default model. They were started without `--model` and inherited the user's own default, which was Fable. Only lanes started with `--model claude-opus-5-5` ran on Opus. The Fable limit was reached at 04:27Z (resets `2026-12-25 14:00 UTC`): lane `A575` and the audits of PR #1652 and PR #1655 stopped on it, and round 258 stood still until the loop-manager moved it to Opus at 06:06Z.
+- **Changed:**
+  1. The supervisor passes `--model` on every Claude round: `[supervisor] default_model` (`claude-opus-5-5`) for normal rounds, `strong_model` for diagnosing and strategic ones. The round prompt gives lanes the same default and asks for a named model in each Agent call whose agent type does not pin one.
+  2. Until the Fable limit resets, `strong_model = "claude-opus-5-5"`, also for D-014's high-risk reviews and the strong-model audits. Each audit record names the model that ran it. This is the loop-manager's interim choice, not the operator's words.
+  3. The round prompt's "Executor lanes run on Codex" is replaced by D-120's rule, which settles the debt D-120 recorded.
+- **Unchanged:** which rounds and reviews are strong-model work (D-014). After the reset, whether they return to Fable is the operator's: set `strong_model` in `.agent/config.toml`.
+- **Overturn:** the operator.
