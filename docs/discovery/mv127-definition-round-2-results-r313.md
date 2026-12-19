@@ -26,7 +26,8 @@
 - **Pinned base** `3dacdb09ae93be24ea606d98d869e68d7788f595`. Code, sample, seeds and bars are those of the freeze (`docs/discovery/mv127-definition-round-r313.md`); the wording C2 is that of the amendment (`docs/discovery/mv127-round2-amendment-r313.md`).
 - **`amend` was tried in a scratch folder first**, with the repaired text (`amendment-2.json`). Both hashes and the tracked record matched. Then it ran once on the real folder: `arm-c2.json` has sha256 `602842039edfe1b3a3abb3a37901c88750de33494b2b6cad40d29adefbe91ffb`, and the tracked record `85ac68fccb11c973eebd5df9b316d6e99048d4e2366d2c072b6d5d9029e0ec70` stayed byte-identical. `verify-freeze` said `ok` before and after.
 - **Cards (D-142):** Gemma on c2, Qwen on c0, as in round 1. Only the claim differs from the frozen command list. `$GQ_MODEL` was the card's id in both logs.
-- **Both reads were submitted at once,** at 18:16 UTC, and waited for another project's job on both cards. Gemma then ran 33 minutes (lease `02772ffdf0`), Qwen 1 h 19 min (lease `e10e007e20`), model loading included. The freeze expected 46 and 92 minutes.
+- **Both reads were submitted at once,** at 18:16 UTC, and waited for another project's job on both cards. Gemma then ran 32 minutes (lease `02772ffdf0`), Qwen 1 h 19 min (lease `e10e007e20`), model loading included. The freeze expected 46 and 92 minutes.
+- **Qwen shared its server for about 4 minutes** (about 19:33 to 19:37 UTC) with lane A604's re-read beside MV-132. No text passes between the two, but the server can compute their requests together, which can change the rounding and so flip a near tie. Single Qwen answers may have changed for that reason; this was not measured.
 - **No read stopped and none was run again.** Each command ran once and ended with exit 0. No repair was ordered.
 - **Agreement was not looked at before both reads had ended.** Until then only counts of jobs, retries and minutes were shown.
 - **`score --round 2` ran once** (lease `a1dd128efd`). `results-round-2.json` has sha256 `9dd4e31f79c4af672e8e641c06b9d242618e2d6713f8d7a0556497f30e5a2304`.
@@ -129,7 +130,7 @@ The stored result has no figure for the two public sources together. It was comp
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | arxiv and gutenberg (2386) | 0.626 (0.595 to 0.658) | 0.630 (0.593 to 0.665) | 0.631 (0.592 to 0.668) | +0.003 (-0.016 to +0.024) | +0.005 (-0.017 to +0.028) | +0.001 (-0.025 to +0.027) |
 
-**The sources differ.** On arXiv C2 has the highest kappa, with an interval against M that includes 0. On Gutenberg it is lower than P, and the interval excludes 0. On all public text together C2 and M are level (`0.631` and `0.630`). The private part, `226` sentences in 3 documents, pulls C2 below M in the total. Nothing was decided by source; the rule reads all sources together.
+**The sources differ.** On arXiv C2 has the highest kappa, with an interval against M that includes 0. On Gutenberg it is lower than P, and the interval excludes 0. On all public text together C2 and M are level (`0.631` and `0.630`). The private part, `226` sentences in 3 documents, pulls C2 below M in the total. The outcome does not hang on it: on public text alone C2 would also miss, with Gemma's spread at `0.890` of P, a lower end against M of `-0.025`, and limitation at `0.617` against `0.628` (counted by the D-023 audit, after the fact). Nothing was decided by source; the rule reads all sources together.
 
 ### Each role, all sources
 
@@ -363,7 +364,7 @@ The gain if those sentences are counted as still disagreeing. Each keeps the two
 | --- | ---: | ---: | ---: | ---: |
 | M minus P | +0.002 (-0.016 to +0.021) | 35 | -0.014 (-0.029 to +0.003) | -0.008 (-0.022 to +0.008) |
 | C2 minus P | -0.007 (-0.027 to +0.016) | 70 | -0.038 (-0.057 to -0.016) | -0.028 (-0.046 to -0.008) |
-| C2 minus M | -0.008 (-0.032 to +0.016) | 50 | -0.030 (-0.052 to -0.007) | - |
+| C2 minus M | -0.008 (-0.032 to +0.016) | 50 | -0.030 (-0.052 to -0.007) | -0.020 (-0.041 to +0.001) |
 
 - **Counted this way C2 is lower than P,** and the interval excludes 0. It is a worst case, because it takes away gains and keeps losses. With the sentences put back that went the other way, the interval still excludes 0.
 - M's difference to P also turns negative in this count, and its interval includes 0.
@@ -392,7 +393,7 @@ M is the wording, and `labels` in the stored result gives its outcomes on round 
 | `explain_mechanism_or_cause` | pass | yes | no | - |
 | `provide_background_or_context` | weak | yes | yes | - |
 
-**The weak labels are not the same in the two rounds.** Background is weak in both. Limitation under M was weak in round 1 (`0.581`) and passes here (`0.646`); comparison passed in round 1 (`0.621`) and is weak here (`0.586`). The rule takes the last sentences read. The text of M did not change, so the change comes from the sentences and not from the wording. Both labels lie around the bar of 0.60.
+**The weak labels are not the same in the two rounds.** Background is weak in both. Limitation under M was weak in round 1 (`0.581`) and passes here (`0.646`); comparison passed in round 1 (`0.621`) and is weak here (`0.586`). The rule takes the last sentences read. The text of M did not change, so the change comes from the sentences and not from the wording. Both labels lie around the bar of 0.60. Neither change is shown: limitation under M moved by `+0.064` (`-0.038` to `+0.166`) and comparison by `-0.035` (`-0.117` to `+0.048`) between the two rounds. A page that shows the weak labels should also say that limitation was weak in round 1.
 
 ## Rule check
 
@@ -507,7 +508,7 @@ No request timed out or got no reply, and no answer was cut. `3` of Qwen's jobs 
 
 **Not supported:**
 
-- **That M, P or C2 labels more sentences correctly.** No person judged a label. The only outside labels point the other way from the decision: each reader matches the crowd labels of CSAbstruct more often under C2 than under P, and its share is also higher than under M (Gemma `0.545` against `0.540`, Qwen `0.526` against `0.499`; the score gives no interval for this). They cover three roles on abstracts.
+- **That M, P or C2 labels more sentences correctly.** No person judged a label. The only outside labels point the other way from the decision: each reader matches the crowd labels of CSAbstruct more often under C2 than under P, and its share is also higher than under M (Gemma `0.545` against `0.540`, Qwen `0.526` against `0.499`; the score gives no interval for this). They cover three roles on abstracts. The interval of C2 minus M, counted by the D-023 audit after the fact, is `-0.008` to `+0.018` for Gemma and `+0.013` to `+0.042` for Qwen. But where both readers say background, the crowd says so less often under C2: `351` of `517` (67.9 %), against `353` of `485` (72.8 %) under M and `342` of `473` (72.3 %) under P.
 - **That M is better than P.** In neither round does the interval of the difference exclude 0.
 - **That the amendment helped or harmed.** C was not read in round 2.
 - **That C's gain of round 1 was real or was chance.** C read `0.659` there, on other sentences. C2 is C with six small changes and shows no gain here; whether the changes or the sentences made the difference cannot be told.
