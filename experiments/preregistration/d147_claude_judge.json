@@ -1,0 +1,238 @@
+{
+  "status": "frozen",
+  "row": "MV-133",
+  "decision": "D-147 (D-138, D-139, D-145, D-146)",
+  "gate": "d147_claude_judge",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "basis": "Two Claude models on public and synthetic text; LLM-built and provisional. It decides nothing about the wording: MV-127 has its own rule.",
+  "independence": "Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings. So Sonnet is not independent on which wording is better.",
+  "limits": [
+    "Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings. So Sonnet is not independent on which wording is better.",
+    "Sonnet stands beside MV-132's panel and does not count into it.",
+    "A model that agrees with other models is not thereby right, and they may share errors.",
+    "Nothing is said about private text.",
+    "Repeating measures steadiness, not correctness. Both models answer at temperature 1.",
+    "No expert judgment is replaced."
+  ],
+  "requests_sent": 0,
+  "gpu_used": false,
+  "cloud_spend_usd": 0.0,
+  "step2_run": false,
+  "judges": {
+    "sonnet": {
+      "model": "claude-sonnet-5-5",
+      "thinking": {
+        "type": "between_tools"
+      },
+      "usd": {
+        "input": 2.0,
+        "write": 2.5,
+        "hit": 0.1,
+        "output": 10.0
+      },
+      "says": "\"disabled\" returns a 400 on this model. \"between_tools\" is its documented way to turn thinking off, at effort high or below; with no tools in the request there is nothing between them. Effort is not sent: the default is high.",
+      "open": [
+        "whether a reply holds no thinking with the field set",
+        "the model name that the reply gives",
+        "tokens a byte",
+        "whether an equal prompt is read from the cache"
+      ]
+    },
+    "haiku": {
+      "model": "claude-haiku-5-5",
+      "thinking": {
+        "type": "disabled"
+      },
+      "usd": {
+        "input": 0.1,
+        "write": 0.125,
+        "hit": 0.01,
+        "output": 0.5
+      },
+      "says": "\"disabled\" is accepted at effort high or below. Effort is not sent: the default is medium. The price is that of prompts up to 100,000 tokens; the freeze checks that every prompt is shorter.",
+      "open": [
+        "whether a reply holds no thinking with the field set",
+        "the model name that the reply gives",
+        "tokens a byte",
+        "whether an equal prompt is read from the cache"
+      ]
+    }
+  },
+  "allowed_models": [
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "settings": [
+    "Temperature: both models accept only the default, 1; any other value returns a 400, and with this API version the field itself does. So it is not sent, and both answer at the documented default, not near 0.",
+    "The same 128 tokens for a reply as MV-132. No system prompt, no tools, one message.",
+    "Cache: the request asks for the five-minute cache of the whole prompt. The text stays the same, and the provider documents that the cache has no effect on the answer. Equal reads follow each other, so two of three can be read from it.",
+    "No fallback to another model after a refusal: only two ids are allowed. A refused read has no answer and is not sent again.",
+    "Plain http like MV-132, not the provider's package: that package looks for a key in the environment by itself, and it repeats requests that the ledger would not see."
+  ],
+  "url": "https://api.anthropic.com/v1/messages",
+  "api_version": "2026-10-21",
+  "looked_up": "2026-12-19",
+  "sources": [
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://platform.claude.com/docs/en/models/overview",
+    "https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting",
+    "https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide",
+    "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
+    "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+    "https://platform.claude.com/docs/en/api/errors",
+    "https://platform.claude.com/docs/en/api/rate-limits"
+  ],
+  "phases": {
+    "admission": [
+      "sonnet",
+      "haiku"
+    ],
+    "one": [
+      "sonnet"
+    ],
+    "two": [
+      "sonnet"
+    ]
+  },
+  "reads": 3,
+  "max_reply_tokens": 128,
+  "attempts_a_read": {
+    "trial": 1,
+    "other": 3
+  },
+  "waits": {
+    "on_429_and_529_seconds_most": 3600.0,
+    "tries_of_another_failure": 5,
+    "then": "a stop; nothing is stored as an answer, and the same command resumes"
+  },
+  "bars": {
+    "trial_parsed_least": 15,
+    "trial_calls": 16,
+    "rule_share_least": 0.85,
+    "repeat_share_least": 0.88
+  },
+  "admission_wording": "C",
+  "seeds": {
+    "ood01": 132001,
+    "order": 132002,
+    "pairs": 132003,
+    "bootstrap": 132004
+  },
+  "ends": {
+    "failed": "Sonnet failed the admission",
+    "lost": "Sonnet was lost in the admission",
+    "whole": "Sonnet is reported beside the others",
+    "part": "Sonnet is reported on the part it has read",
+    "none": "Sonnet was admitted, and neither use has a figure"
+  },
+  "sealed": "Before MV-127's wording is final, round 2 included, no command prints or stores a label, a count of labels or an agreement outside the journals. score-admission says only which check was passed; its figures come with score-uses. score-uses refuses before it opens a journal. The reading commands show requests, errors, tokens and USD.",
+  "uses": {
+    "one_wordings": [
+      "P",
+      "M",
+      "C"
+    ],
+    "one_sentences": 200,
+    "two_pairs_most": 40,
+    "one_sentences_least": 40,
+    "two_pairs_least": 10,
+    "one_roles_least_percent": 95
+  },
+  "mv132": {
+    "theirs_unchanged": true,
+    "plan_sha256": "958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685",
+    "record_sha256": "a868714b30e9a44973be7c545a868e55ecb138a1c3d46e37ab6737df9232e726"
+  },
+  "prompts_sha256": {
+    "admission": "85470acb0a7cbfc5aed046fa6c3e3c150d6cf0eb4b5b367c1a6fcd41f74ba285",
+    "one": "b8bd8946681a7bf9248b23f240717e39617bf1b63312214de9e9c5f53abaea5a",
+    "two": "2c495f865d8446518f9ae389f0d6ecc7a3c54fd5151d69d855ca78dd697f630a"
+  },
+  "budget": {
+    "admission": {
+      "sonnet": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "longest_prompt_bytes": 34507,
+        "estimate_usd": 12.5706,
+        "cap_usd": 37.7118
+      },
+      "haiku": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "longest_prompt_bytes": 34507,
+        "estimate_usd": 0.6285,
+        "cap_usd": 1.8855
+      }
+    },
+    "one": {
+      "sonnet": {
+        "requests": 1800,
+        "prompt_bytes": 50900316,
+        "longest_prompt_bytes": 39858,
+        "estimate_usd": 41.0803,
+        "cap_usd": 123.2409
+      }
+    },
+    "two": {
+      "sonnet": {
+        "requests": 240,
+        "prompt_bytes": 7308033,
+        "longest_prompt_bytes": 40180,
+        "estimate_usd": 5.8944,
+        "cap_usd": 17.6832
+      }
+    },
+    "row_estimate_usd": 60.17,
+    "if_the_cache_works_usd": 27.69,
+    "if_the_cache_never_hits_usd": 75.08,
+    "key_stop_usd": 100.0,
+    "stop_times_the_estimate": 3.0,
+    "tokens_per_byte": 0.4,
+    "reply_tokens": 20,
+    "basis": "The provider says that 1 million tokens are about 2.5 million characters on the present tokenizer: 0.40 tokens a character, taken for a byte. MV-132 took 0.25 for its judges. The trial measures the real figure.",
+    "rule": "key_stop_usd holds for every row that uses the key, counted in one ledger before each request. cap_usd is a stop against a runaway for each model and phase of this row. A request is reserved at one token a byte at the price of writing the cache, which no bill can pass, and settled at the reported tokens."
+  },
+  "binds": [
+    "Merge the audited head only, and run every command from one worktree whose base passes verify-freeze.",
+    "Nobody opens a file under run/ before MV-127's wording is final, and no one who writes or audits a wording ever does.",
+    "After the admission, report the tokens a byte and the tokens read from the cache. If none were, the two uses cost up to a quarter more than the estimate: tell the planner before use-one.",
+    "No score command runs beside a reading command. End a run with SIGTERM; the same command resumes.",
+    "Give a ruling of the planner on round 1 of MV-127 to use-two here as it was given to MV-132.",
+    "Sonnet reads P, M and C. If MV-127 ends with C2, Sonnet has no figure for it; that would need a ruling and money.",
+    "score-uses waits for MV-132's result. --without-mv132 only if the planner says so: the result is written once.",
+    "Every later row that uses this key spends through KeyLedger and this one file."
+  ],
+  "step2_commands": [
+    {
+      "condition": "the D-034 audit of this freeze is posted and the pull request is merged; MV-132 need not have run",
+      "check": "gh pr view <the pull request of lane A596> --json state,comments",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 90m -n \"embed-write MV-133 admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge admission --allow-cloud"
+    },
+    {
+      "condition": "the admission has ended for both models; give up one that will not answer again with --close <model>",
+      "check": "the command refuses and names the model that is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 5m -n \"embed-write MV-133 score-admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge score-admission"
+    },
+    {
+      "condition": "the admission is closed and Sonnet was admitted; MV-127 need not have ended",
+      "check": "ls /work/embed-write/output/moves/mv133-r313/admission.json; the command refuses without it",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 180m -n \"embed-write MV-133 use-one\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge use-one --allow-cloud"
+    },
+    {
+      "condition": "MV-127's round 1 has its final score, and the planner has stated D-143's count for it; if the round is ruled not measured, add --ruling round-1-not-measured. use-one has ended or was stopped",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-1.json /work/embed-write/output/moves/mv127-r313/invalid-round-1*.json; the command refuses without them, and if MV-132 reads other pairs",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 45m -n \"embed-write MV-133 use-two\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge use-two --allow-cloud"
+    },
+    {
+      "condition": "MV-127's wording is final, round 2 included; both uses have ended, or what is open is given up with --close; MV-132 has its result or kept no judge. Where the planner rules on a round, add --ruling with one of round-1-not-measured, round-2-not-measured, round-2-not-approved",
+      "check": "ls /work/embed-write/output/moves/mv132-r313/results.json; the command refuses and names what is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n \"embed-write MV-133 score-uses\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge score-uses"
+    }
+  ],
+  "code_sha256": {
+    "experiments/d147_claude_judge.py": "5392e3f7f63150281a858b366e55053671303bdd911ef7dbf2f04bb3d5bf30e2"
+  }
+}
