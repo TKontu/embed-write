@@ -96,3 +96,138 @@ audit should repeat.
 | mark `causal_or_explanatory` | Explicitly states a cause and its effect, a mechanism, or a reason and its consequence, with words such as “because” or “leads to”. (23) | Explicitly asserts a cause-effect, mechanism, or reason-consequence relation (e.g., "because", "due to", "leads to", "causes", "driven by", "results in", "therefore", "by reducing"). |
 | mark `signposting_or_metadiscourse` | Refers explicitly to the document itself: its structure, sections, tables, figures, equations or line of argument, as in “we next examine”. (21) | Refers explicitly to the document's own structure, sections, tables, figures, equations, or argument progression (e.g., "in Section 3", "as shown in Table 2", "we next examine", "this paper investigates"). |
 | mark `scope_or_limitation` | Sets an explicit limit or caveat on where a claim, model or analysis holds or what it covers, as in “only applies to”. (23) | Contains an explicit boundary, caveat, or applicability restriction limiting the validity or coverage of a claim, model, or analysis ("only applies to", "limited to", "does not cover", "caveat", "cannot be generalized", "excluding", "within the range of"). |
+
+## 5. What was run, and what the rule chose
+
+**Code.** Red `6144e136` (tests only); code, rule and sections 1 to 4 `5b8d3dbe` (89 tests OK, 0 skipped, lease
+`14cb7ee012`); two later fixes named below. Corrections to the red tests, said here: the invented pool had no gap text
+for two added documents, so 8 of the red tests first failed on that and not on the missing code; with the fixture
+mended, 21 of 89 fail on the code of the base, each for want of the new code (lease `d586aef06a`). One guessed figure
+("about 2 minutes") is now derived.
+
+**The long form is unchanged.** The pinned digest of an input in MV-43's form still passes, and so does a new one for an
+input in the form of the third build. The third build was made again in a scratch folder: its page is byte-identical
+(`a2bf7572…943cdfe`, leases `9957281ed8`, `861d299952`).
+
+**A fault found on the way.** The regenerated third freeze first had another hash, though equal as data: one count
+ran over a set of strings, whose order changes with every process (the old code fails the new check under 2 of 6
+hash seeds, lease `b39b266066`). So the earlier records' "freeze byte-identical" held by chance. Fixed before this
+page's freeze in `7aba6cf8`; the third freeze now comes out as recorded (`eaaeecb7…09a98e`) under both hash seeds tried
+(lease `590a88dc98`). No rule and no choice depends on it.
+
+**The steps** (count-only, lease `b49dbca641`, nothing written; the freeze gave the same). To choose from: 67 arXiv
+sections of 23 documents, out of 68 that pass Amendment 2.
+
+| Words allowed | Sections | Words of text | Labels with an example, of 15 | … with two | Estimate (minutes) | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,000 to 1,200 | 8 | 1,008 | 15 | 15 | 14.98 | above 13 |
+| at most 1,000 | 7 | 971 | 15 | 15 | 14.71 | above 13 |
+| at most 800 | 6 | 788 | 15 | 14 | 13.59 | above 13 |
+| **at most 600** | **5** | **589** | **15** | **10** | **12.31** | **taken** |
+
+So the page has less text than the 1,000 to 1,200 words first asked for: the words around the text take about as long
+as the text does.
+
+**Freeze** (once, lease `f282db4ac2`, `cpu:2`, thread cap 2, code `7aba6cf8`): `python -m service.scheme_inputs
+--public --short --out /work/embed-write/output/moves/mv124d-r313 --seed 124015`. 16 labels, 15 on examples (25
+examples on 21 of the 33 sentences), `epistemic_certainty` by definition only, 1 dropped. One example only:
+`propose_or_recommend`, `state_limitation_or_caveat`, `compare_or_contrast`, `quantified`,
+`comparative_or_contrastive`. Sections: 135, 37, 104, 152 and 161 words, 5 documents, all CC BY 4.0.
+
+**Build** (lease `f91e91ce34`, clean checkout at `7aba6cf8`): `python -m service.review_scheme build --out
+/work/embed-write/output/moves/mv124d-r313 --root /work/embed-write/output/moves/mv124d-r313/preview-root --page
+scheme-public-r313-d`. Its printed count of sources was wrong (22, with the 17 full wordings; right is 5); fixed in
+`b6e1c822`, which changes neither the page nor the key.
+
+| File, under `/work/embed-write/output/moves/mv124d-r313/` (private) | SHA-256 |
+| --- | --- |
+| `freeze.json` | `10afca074fac5cbc0f22e5ea1b4a9ab28ea837364cd119783b45d2d39a93401a` |
+| `preview-root/pages/scheme-public-r313-d.html` | `7efa2606f20f67cf4fde604e297eb47c63768e17ac6b519c4752e5316b118baf` |
+| `key-scheme-public-r313-d-7014df5aa9d9.json` | `a006b66f43c9ea1b4516c9c4fb7c32466ec0645180ff5c9fba39215ca4dd22c9` |
+| `preview-root/pages.json` | `9421aaf9f7234ca944ddf69e1e33a7043a6bc951ed338cce7aba2122ce5df083` |
+
+`page_sha256`: `7014df5aa9d9b55c94ccdd416d905a4860c882433b246ba406f048408eb9d179`. A second freeze and build in a scratch
+folder under another hash seed gave all four files byte for byte (leases `54d309ba75`, `c08ed9fc9e`).
+
+## 6. The estimate, with its working
+
+| Kind | Words | Seconds at 200 a minute |
+| --- | --- | --- |
+| Text | 589 | 176.7 |
+| Plain definitions | 375 | 112.5 |
+| Names of labels on all items | 186 | 55.8 |
+| Introduction (title, subtitle, meta line) | 124 | 37.2 |
+| Answer labels | 115 | 34.5 |
+| Questions | 99 | 29.7 |
+| Sources | 91 | 27.3 |
+| Headings and the two lines without an example | 34 | 10.2 |
+| **All words shown** | **1,613** | **483.9** |
+| 17 questions at 15 seconds | | 255.0 |
+| **Together** | | **738.9 = 12.31 minutes** |
+
+The meta line rounds up: "about 13 minutes". Behind a click: 1,249 words of full wording, not in the estimate; reading
+all of it would add 6.2 minutes. With the template's own controls counted as well (88 words: status, kind, placeholder)
+it is 12.75 minutes. A count written apart from the code gives the same 1,613 words.
+
+## 7. The example rules, checked on the built page (counts only)
+
+By regular expressions of the check's own (`look/pagecheck.py`, private): of the 21 highlighted sentences 0 have a gap,
+0 have fewer than 8 words, 0 start without an uppercase letter or an opening quote, 0 lack a stop, 0 are cut at an
+abbreviation and 0 follow a cut sentence. 17 questions on 17 labels, the question always at the first example, at most
+2 examples a label. 4 sentences carry 2 labels, 17 carry 1. Of all 33 sentences, 0 have a gap and 3 do not start with
+an uppercase letter; none of those 3 is highlighted.
+
+## 8. The look in a real browser (D-079, D-080)
+
+Headless Chromium 141.0.7390.37 on a loopback `service.review_server`, port 8797, offline (system fonts), stopped at
+the end; lease `e388a5d01f` (`cpu:4`, thread cap 4, exit 0). `look/look.mjs` `c29db9b9…10e65f`, `look/look.json`
+`e3af1c11…859918`.
+
+| Width | Anchors exact | Items opened | Overlaps (rest, selected, all answered) | Sideways scroll | Full wording opens / closes | Name under the status pill | One click answers | Count | Holds after reload | Console errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1440 | 49/49 | 49/49 | 0, 0, 0 | 0 | 17/17, 17/17 | 0 | 17/17 | 17 open, then 0 open | yes | 0 |
+| 1000 | 49/49 | 49/49 | 0, 0, 0 | 0 | 17/17, 17/17 | 0 | 17/17 | 17 open, then 0 open | yes | 0 |
+| 390 | 49/49 | 49/49 (sheet) | n/a | 0 | 17/17, 17/17 (sheet) | 0 | 17/17 | 17 open, then 0 open | yes | 0 |
+
+- The 49 are 17 questions, 17 full wordings, 10 further examples and 5 sources. At rest no full wording is in sight.
+- Three earlier runs did not pass, all for faults of the script and not of the page: a response body left unread
+  stopped Node (`6fc76daecf`); a stale first count (`7f94539333`); a late save of the tab before (`582b74957b`). The
+  script now waits for each page's own "Saved to server". The page's bytes were the same throughout.
+- The synthetic answers are removed; the preview root holds `pages.json` and `pages/`. 30 screenshots in `look/shots/`
+  (`{1440,1000,390}-{top,first-selected,first-wording-selected,again-selected,source-selected,middle-selected,
+  certainty-wording-selected,only-selected,dropped-selected,all-answered}.png`).
+
+## 9. Read once as the expert would: what still reads badly
+
+An LLM's reading, after the freeze; nothing was changed for it.
+
+1. **The rule favours short sections, and it shows.** One of the five is a one-sentence funding note, and three are
+   conclusions. The funding note carries the question on `provide_background_or_context`.
+2. **Doubtful examples.** Both examples of `provide_background_or_context` are weak (the funding note, and a general
+   remark on method). Both of `hedged` rest on a "may" that permits rather than doubts. A reader may judge these two
+   labels by their examples and not by their definitions.
+3. **The text is technical,** from five unrelated papers, and conclusions lean on terms their papers defined earlier.
+4. **The meta line is dense:** five entries in one grey run. It names both kinds and says what "Again" means, and will
+   be skipped by some.
+5. **Folded names are cut** with an ellipsis at 1440 and 1000 px when long; open bubbles show them whole.
+
+## 10. Residuals
+
+1. **D-132 came after this lane's base:** the label definitions are still open, and this page, which has the present
+   wording, is neither audited for showing nor shown; its builder is kept. With a new wording, `PLAIN`, the two pinned
+   wording files and the note on `epistemic_certainty` need another pass, and the freeze a new folder.
+2. **The text is 589 words, not 1,000 to 1,200** (section 5), by the fallback the packet fixed.
+3. **At 390 px** the full wording stands in the same bottom sheet as the question, below its answers, so one tap
+   opens both; the answers there also show their hints. At 1440 and 1000 px it is a click of its own.
+4. **Template, at 1440 px:** with the tallest full wording open, the paper grows, the right column no longer folds, and
+   bubbles that are not selected stand lower than their lines (`1440-certainty-wording-selected.png`). The
+   selected one stays level and nothing overlaps. Whether the column folds again by itself was not checked.
+5. **Template:** "Next" and the sheet's "Item n of 49" step through every item, not the 17 questions alone, and the
+   menu calls the full wordings "sources". The count in the top line is right.
+6. **The 15 seconds a question and 200 words a minute** are the ruling's figures, not measured on a reader.
+7. **Attribution** as in the third build: title, address, licence, no authors (the manifest has none). The licence line
+   of the third build's meta is not repeated, since each section's source item carries it.
+8. **Web fonts** were not seen (offline look).
+
+seen: private `/work/embed-write/output/moves/mv124d-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313-d.html`, `…/look/look.json`.
