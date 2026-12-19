@@ -1934,6 +1934,20 @@ expert judged anything; none is gate evidence.
 - **What agreement cannot show:** two models can agree and both be wrong. MV-71 also warns that a wider rewording can lower agreement (`-0.022` overall). The freeze needs a check against that.
 - **Unchanged:** D-079, D-080, D-100, D-126, D-129, I9. **Overturn:** the ruled items the operator; the round's design the loop-manager (D-031).
 
+## D-133 — How the definition round is run: three wordings, eight roles, `epistemic_certainty` as a word list, and an end in every case (2026-12-19, planner, supervised round 258; delegated, D-031; under D-132)
+
+- **Basis:** the one consultation D-132 allows (Opus), tracked by lane A587 as `docs/discovery/mv127-wording-advice-r313.md`; advisory, LLM-built, no reader model was run for it.
+- **Decided for the freeze (row MV-127, lane A587):**
+  1. **Three wordings on the same sentences, roles only.** P: the present one. M: the contradictions removed and D-117's 1(c) rules added, nothing else. C: the advice's full wording, shorter, with a few sentences beyond 1(c). The advice had M only delete the two clauses; the ruling asks for the 1(c) rules in any case, so M carries them. M is also what is frozen if nothing better passes.
+  2. **The eight roles stay.** No ninth role for signposting: "background and `signposting_or_metadiscourse`" gives the same label without one, and MV-73 is no evidence for the split (MV-78 read the present wording higher on other fresh text, `0.576` against `0.553`).
+  3. **`define_or_classify` stays.** With one wording it read `0.540`, `0.588` and `0.643`: borderline, not broken.
+  4. **`epistemic_certainty` goes as a trained mark and becomes a fixed word list**, unless the re-read meets three conditions fixed in the freeze. Its `0.693` and `0.713` rest on `13` agreed cases in about `2,400` sentences.
+  5. **Bar:** all roles together at least `0.60` and not more than `0.02` worse than the present wording, with guards against collapsed labels and against both readers being wrong together (human-labelled public abstracts, a rule check). At most two rounds; every outcome ends in a frozen wording.
+- **Expected, said beforehand (the adviser's estimate):** the whole passes in about 3 of 4 cases, background alone in about 1 of 4. A weak background label that is shown as weak is the likely end.
+- **Cost if any role wording changes:** roles of all `6,037` discovery rows and the public evaluation rows are read again, then the role models are trained again. The discovery rows were read under three role wordings, so one re-read mends that too.
+- **Not equally strong:** of the seven marks the ruling leaves alone, `cites_source` read `0.520` and `comparative_or_contrastive` `0.592` in MV-78. They stay word for word; the page must not call all seven equally firm.
+- **Overturn:** the loop-manager (D-031).
+
 ## D-127 — Every round, lane and subagent names its model; Fable only where it is chosen (2026-12-19, operator ruling via loop-manager, 06:06Z)
 
 - **Ruling (operator's words):** "Ensure we are not using fable nondeliberatly in the loop."
