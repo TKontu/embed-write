@@ -602,15 +602,21 @@ class StateTests(unittest.TestCase):
                          [["--model", "claude-fable-5-2"], ["--model", "claude-opus-5-5"]])
 
     def test_the_round_prompt_names_the_models_for_lanes_and_reviews(self):
-        cfg = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
-        text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
-        self.assertIn("claude -p --model claude-opus-5-5", text)
-        self.assertIn('Agent tool model "opus"', text)
-        self.assertIn("at present also the default model", text)
-        text = rs.round_prompt(rs.ROUND_PROMPT, 3, rs.config_from({}))
-        self.assertNotIn("at present also the default model", text)
-        self.assertIn('Agent tool model "fable"', text)
-        self.assertIn("never for reviews", text)
+        same = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
+        differ = rs.config_from({})
+        for cfg in (same, differ):  # with a consult model listed there is one way to it (D-128)
+            text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
+            self.assertIn("loop_models.py run claude --role increment -- -p", text)
+            self.assertIn("The strong model (through the fable-consult agent only)", text)
+            self.assertNotIn("Agent tool model", text)
+            self.assertIn("never for reviews", text)
+        with mock.patch.object(rs, "CONFIG", {}):  # no table: the Agent parameter, as before
+            text = rs.round_prompt(rs.ROUND_PROMPT, 3, same)
+            self.assertIn('Agent tool model "opus"', text)
+            self.assertIn("at present also the default model", text)
+            text = rs.round_prompt(rs.ROUND_PROMPT, 3, differ)
+            self.assertNotIn("at present also the default model", text)
+            self.assertIn('Agent tool model "fable"', text)
 
     def test_invalid_strong_model_warns_once_and_uses_the_default(self):
         for bad in (5, ["m"], ""):
@@ -1061,7 +1067,7 @@ class RepoNameTests(unittest.TestCase):
         prompt = rs.round_prompt(rs.ROUND_PROMPT, 1, CFG)
         self.assertIn(rs.LANE_PREFIX + "r<N>-a<M>", prompt)
         self.assertIn('--cwd <lane worktree> --label', prompt)
-        self.assertIn('claude -p --model <model> <flags> -- "', prompt)
+        self.assertIn('loop_models.py run claude --role increment -- -p <flags> -- "', prompt)
         self.assertIn("lane_cleanup.py --go --sweep", prompt)
 
     def test_round_prompt_says_to_wait_when_only_running_lanes_remain(self):
@@ -2133,7 +2139,7 @@ class AgyRunnerTests(unittest.TestCase):
             sup.begin_round(25)
             self.assertEqual(len(prompts), 1)
             self.assertIn("RUNNER OVERRIDE (D-108)", prompts[0])
-            self.assertIn("agy -p --mode auto --dangerously-skip-permissions", prompts[0])
+            self.assertIn("run agy --role increment -- -p --mode auto --dangerously-skip-permissions", prompts[0])
             # Once agent_session populates later, observe() captures and persists it.
             herdr.listed[0]["agent_session"] = {"agent": "agy", "value": "conv-abc-123"}
             sup.observe(T0 + 260)
@@ -2375,6 +2381,91 @@ class AgyLimitTests(unittest.TestCase):
         ended = rs.decide(CFG, tracker(undelivered=CFG.max_nudges), late)
         self.assertEqual((ended.kind, ended.reason),
                          ('recycle', '3 nudges in a row could not be delivered'))
+
+
+class RoleModelTests(unittest.TestCase):
+    CONFIG = {
+        "supervisor": {
+            "models": {
+                "claude": {
+                    "planner": "claude-opus-5-5",
+                    "increment": ["claude-opus-5-5", "claude-sonnet-5-5"],
+                    "consult": "claude-fable-5-2",
+                },
+                "agy": {"planner": "claude-opus-5-5-high", "consult": "gemini-4-carbon-high"},
+            }
+        }
+    }
+
+    def pinned(self, extra=(), **cfg):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "STATE", Path(tmp)):
+            with mock.patch.object(rs, "CONFIG", self.CONFIG):
+                sup = rs.Supervisor(rs.Config(**cfg), extra, FakeHerdr([]))
+                sup.pin_model()
+        return sup
+
+    def test_the_committed_table_is_valid_and_lists_the_configured_models(self):
+        cfg, _ = rs.pinned_models(rs.config_from(rs.CONFIG), ())
+        self.assertEqual(cfg.default_model, "claude-opus-5-5")
+        self.assertEqual(cfg.strong_model, rs.config_from(rs.CONFIG).strong_model)
+
+    def test_planner_flags_keep_subagents_off_the_consult_model(self):
+        sup = self.pinned(default_model="claude-opus-5-5")
+        self.assertIn("Agent(model:fable)", sup.extra[sup.extra.index("--settings") + 1])
+        self.assertEqual(sup.cfg.strong_model, "claude-fable-5-2")  # D-128's one stuck round
+
+    def test_an_unlisted_planner_model_is_refused_and_a_named_one_not_passed_twice(self):
+        for kw in ({"default_model": "claude-fable-5-2"}, {"extra": ("--model=fable",)}):
+            with self.subTest(kw=kw), self.assertRaises(SystemExit):
+                self.pinned(**kw)
+        self.assertNotIn("--model=opus", self.pinned(("--model=opus",)).extra)
+
+    def test_an_unlisted_strong_model_falls_back_to_the_planners(self):
+        sup = self.pinned(runner="agy", strong_model="gemini-4-neon-high")
+        self.assertEqual(sup.cfg.strong_model, "claude-opus-5-5-high")
+
+    def test_the_audit_accepts_the_strong_model_only_in_a_stuck_round(self):
+        sup, posted = self.pinned(strong_model="claude-fable-5-2"), []
+        found = [("claude-fable-5-2", "planner", 7)]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(rs, "STATE", Path(tmp)),
+            mock.patch.object(rs, "CONFIG", self.CONFIG),
+            mock.patch.object(rs, "news", lambda *a, **_k: posted.append(a)),
+            mock.patch.object(rs.loop_models, "audit", lambda *_a, **_k: list(found)),
+            mock.patch.object(rs.loop_models, "lane_paths", lambda _r: []),
+        ):
+            sup.t.diagnosing = sup.t.stuck = True
+            sup.audit_models(100.0)
+            self.assertEqual(posted, [])
+            found.append(("claude-fable-5-2", "lane-a1", 2))  # a lane never may
+            sup.audit_models(200.0)
+            self.assertEqual(len(posted), 1)
+            sup.t.diagnosing = sup.t.stuck = False
+            sup.audit_models(300.0)
+        self.assertEqual(len(posted), 2)
+
+    def test_the_round_audit_posts_one_issue_and_covers_the_time_between_rounds(self):
+        sup = self.pinned()
+        since, posted = [], []
+
+        def fake(_table, start, **_kw):
+            since.append(start)
+            return [("claude-fable-5-2", "planner", 7)] if len(since) == 1 else []
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(rs, "STATE", Path(tmp)),
+            mock.patch.object(rs, "CONFIG", self.CONFIG),
+            mock.patch.object(rs, "news", lambda *a, **_k: posted.append(a)),
+            mock.patch.object(rs.loop_models, "audit", fake),
+            mock.patch.object(rs.loop_models, "lane_paths", lambda _r: []),
+        ):
+            sup.t.started = 5.0
+            sup.audit_models(100.0)
+            sup.audit_models(200.0)
+        self.assertEqual(since, [5.0, 100.0])
+        self.assertEqual([p[0] for p in posted], ["issue"])
 
 
 if __name__ == "__main__":

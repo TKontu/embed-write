@@ -1910,6 +1910,18 @@ expert judged anything; none is gate evidence.
 - **Before the operator gets a link:** an independent D-023 audit on Opus, then the loop-manager's own look in a browser. Nothing is linked live before that.
 - **Unchanged:** D-100 (the answers are a touchpoint, not ground truth), D-079, D-080, D-119, D-121 item 2, I9. **Overturn:** items 1 to 3 the operator; the page's rule the loop-manager (D-031).
 
+## D-131 — One table names the model of every loop role; the planner reaches Fable only through `fable-consult` (2026-12-19, operator ruling; PR #1662)
+
+- **Ruling (operator's words):** "the manager should be opus and it may consult fable deliberately and round planner shall be opus and the incremnets shall be done by opus or sonnets. watch and arbitrary stuff with sonnet or haiku. Similar rules for agy and codex."
+- **Builds on:** D-127 (name every model) and D-128 (when Fable may be used). Neither is changed.
+- **How it is kept (Reconcile-loop session's design):**
+  1. `[supervisor.models.<harness>]` in `.agent/config.toml` lists the models of each role; the first is the default. The supervisor refuses a planner model outside it, and `scripts/loop_models.py run` starts lanes on it.
+  2. Fable is denied as an Agent parameter. The planner's one way to it is the `fable-consult` agent, for D-128's two cases; lanes started through `loop_models.py` cannot start that agent. The supervisor's own stuck round on `strong_model` (D-128) stays.
+  3. After each round the supervisor posts one `issue` naming any model outside the table, from Claude and Codex transcripts. `agy` and `opencode` sessions are not checked.
+- **Side effect:** `.claude/settings.json` now sets Opus for every Claude session in this repository, the operator's own included.
+- **Row LP-22:** settles (1), the launch example in `plan-round.md`, and (2), what a passed `--model` does. (3), (4) and the check over all launch examples stay open.
+- **Overturn:** the operator.
+
 ## D-132 — The label definitions are closed before any more downstream work (2026-12-19, operator ruling via loop-manager, 07:50Z; the round's design by the planner, D-031)
 
 *(Placed beside D-130, whose page it postpones. D-128 is reserved for PR #1660 and D-131 for PR #1662.)*

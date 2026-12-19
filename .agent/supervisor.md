@@ -82,7 +82,7 @@ dry run.
 - No round is scheduled on the strong model. **Normal** and **diagnosing** rounds (below) use the default model.
 - A **stuck** round is the one use of the strong model by the supervisor (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts; if it ends with a wait, a later failed diagnosis halts. Only an advance of the default branch allows another. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
 - Every other round uses `[supervisor] default_model` (default `claude-opus-5-5`), passed as `--model` (D-127). The round prompt names it for Claude lanes too: a session started without a model inherits the user's own default.
-- Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. The planner may make one bounded strong-model call for an epistemic or fundamentally critical question that affects much of the project downstream, with its reason recorded.
+- Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. For an epistemic or fundamentally critical question that affects much of the project downstream, the planner may make one bounded call through the `fable-consult` agent, its only way to that model, with its reason recorded.
 
 **Diagnosing rounds (D-012).** No progress and failed rounds are solved by reconciliation, not by
 retry. When the breaker trips, the next round gets a diagnosing preamble before the normal
@@ -234,7 +234,7 @@ dialog left open. When `runner = "agy"`, the supervisor starts `--kind agy` in H
 `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/*.jsonl`, and prepends
 D-108's `agy` lane guidance to the round prompt. Merges still follow `[policy] merge_authority`:
 when it is not the planner's, approved PRs are parked in `HANDOFF.md` and on the dashboard as owed
-to the operator. `--claude-arg` / `--agent-arg` adds flags to every session.
+to the operator. `--claude-arg` / `--agent-arg` adds flags to every session; a `--model` among them replaces `default_model` and must be a `planner` model of the table (see Models).
 
 Herdr agent names are global across projects, so every name the supervisor uses carries the repo
 slug: `[supervisor] name` if set, else the checkout's directory name (lowercased, non-alphanumerics
@@ -243,6 +243,40 @@ need distinct `[supervisor] name` values; `run --dry-run` and `status` print the
 supervisor refuses to adopt a planner agent whose working directory is another checkout. Tabs are
 created with `--workspace "$HERDR_WORKSPACE_ID"` (the supervisor's own workspace), never the
 focused one, and `run` refuses without that variable. `ROUND_SUPERVISOR_ROOT` points the supervisor at another checkout.
+
+## Models
+
+A CLI started without a model takes the user's own default, whatever it is that day. The loop
+therefore names a model at every launch, from one table in `.agent/config.toml`
+(`[supervisor.models.<harness>]`):
+
+| Role | Used for |
+|---|---|
+| `planner` | the round's orchestrator, every round, diagnosing ones included; a stuck round (D-128) runs on `strong_model` |
+| `increment` | executor lanes, fixes, reviews |
+| `watch` | CI polling, lookups, small chores |
+| `consult` | one deliberate question when the loop is badly stuck or a critical question is open; never a round, a lane, a review or anything scheduled |
+
+- **At launch.** The supervisor refuses a planner model the table does not list. A `strong_model`
+  outside it is replaced by the planner's model. Start headless lanes with
+  `scripts/loop_models.py run <harness> --role <role> -- <flags>`, which pins them to the role.
+- **Inside Claude sessions.** `loop_models.py run claude` passes
+  `availableModels` and a denial of the `fable-consult` agent through `--settings`, so a lane and its
+  subagents cannot select the consult model. The planner can start `fable-consult`, and nothing else
+  on that model: it is denied as an Agent parameter. A hand-written `claude -p --model X`
+  does not get this; the tracked settings below still apply to it.
+- **Tracked `.claude/settings.json`.** Set `model` to the planner's model and deny
+  `Agent(model:fable)` and `Agent(model:claude-fable*)`. This covers the manager's session and every
+  lane worktree. The `fable-consult` agent pins its own model, so it stays available to the manager and the planner.
+- **After each round.** The supervisor reads the transcripts of the planner, its subagents and the
+  lane worktrees since the last check and posts one `issue` naming any model outside the table (the
+  planner's own `fable-consult` calls and a stuck round's strong model are not reported).
+  `scripts/loop_models.py audit --hours 24` does the same by hand for lanes.
+
+Limits: codex, agy and opencode have no allow-list here, so a session of theirs could still switch
+model; the audit reads Claude and Codex transcripts only, and of a planner only a Claude one. It
+covers lanes whose worktree was already removed if a poll (every `fingerprint_s`) saw them. A running
+supervisor keeps its old settings until it is restarted.
 
 ## Operating it
 
