@@ -2109,3 +2109,13 @@ expert judged anything; none is gate evidence.
   4. MV-128 and MV-132 (local part) write their claims in the same form; their audits check a real `$GQ_MODEL` against the check in the code, without a request to a reader.
 - **Not chosen:** letting `check_model` accept the plain name. It reopens the freeze, and what Gemma's reply names for a plain request is not known.
 - **Overturn:** the loop-manager (D-031).
+
+## D-143 — A repeat share counts only if enough of the second reading was answered (2026-12-19, planner, supervised round 1 after round 261, on the D-034 audit of PR #1668, `issuecomment-7867787575`; delegated, D-031; before any agreement figure of MV-127 or MV-128 was computed)
+
+- **The gap:** a reader must give the same answer at least `90 %` of the time on the tenth of the requests that is read twice, but no rule says how many of those sentences must have an answer. In the audit's test `2` of `249` were answered and the share was `1.0`. MV-127 has the same gap.
+- **Decided:**
+  1. **MV-128:** for each reader and mark at least `95 %` of the repeated sentences must be answered in both readings, else the run is invalid and the mark is not shown. In the code, with Planner Amendment 1 to lane A592.
+  2. **MV-127:** its freeze is not touched while it is read. The planner counts for each reader, in each scored round, the repeated sentences with a role in both readings. Below `95 %` the round ends as D-140 item 4 ends an invalid one, called "not measured", whatever the stored file says. The audit of Step 2 checks the count.
+  3. Both rules can only move an outcome to its default.
+- **Blind:** MV-127's first reader was at about `200` of its requests; nothing was scored, and neither the planner nor the auditor has opened an answer.
+- **Overturn:** the loop-manager (D-031).
