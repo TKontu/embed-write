@@ -6,7 +6,7 @@
 - **Frozen by:** `docs/discovery/mv133-claude-judge-r313.md` and `experiments/preregistration/d147_claude_judge.json`, audited in PR #1678. The planner's rules for this run are D-150. No frozen file was changed; `verify-freeze` was ok before the first request.
 - **Stored result:** `output/moves/mv133-r313/admission.json` (private folder).
 
-**Result.** Claude Sonnet 5.5 passed all three admission checks. Claude Haiku 5.5 passed two and failed the repeat check, so it is not admitted. Sonnet then read all of use one and use two. What it answered is opened only when MV-127's wording is final.
+**Result.** Claude Sonnet 5.5 passed all three admission checks. Claude Haiku 5.5 passed two and failed the repeat check, so it is not admitted. Sonnet then read all of use one and use two. What it answered is opened only with `score-uses`, after MV-132's result is audited and merged. MV-127's wording is final since D-152: it is M.
 
 ## 1. Admission
 
@@ -18,8 +18,8 @@
 | End | all three | **admitted** | **not admitted** |
 
 - **The figures are sealed.** The freeze lets `score-admission` show only which check was passed. The figures come with `score-uses`.
-- **How near Haiku came to the bar is therefore not known here.** Two of its reads ended with a reply cut at 1,024 tokens, which the freeze counts as our fault, not the model's. The stored output does not say in which check they lie, so it is also open whether they mattered. The state "trial failed, technical" covers the trial only, and Haiku's trial held.
-- **Haiku's failure changes nothing for Sonnet.** Haiku was to read neither use. By the frozen bar it is not steady enough to serve for volume in later rows.
+- **How near Haiku came to the bar is therefore not known here.** Two of its reads ended with a reply cut at 1,024 tokens, which the freeze counts as our fault, not the model's. The ledger shows where they lie: both in the repeat check, on the same sentence, one in each set of reads. So they can have changed the count by one sentence at most, and decided the check only if exactly 52 of 60 were equal. Whether that is so stays sealed until `score-uses`. The freeze gives no repair for it: "trial failed, technical" covers the trial only, and Haiku's trial held.
+- **Haiku's failure changes nothing for Sonnet.** Haiku was to read neither use. It missed the frozen bar, so no later row may use it for volume on the strength of this admission.
 - The admission is closed. `--close` was not used.
 
 ## 2. What came back in the admission
@@ -46,8 +46,8 @@
 | USD by the ledger | 4.428177 | 0.226311 |
 
 - **Thinking was really off,** as far as the provider reports it: every settled reply carried a count, and every count was 0.
-- **Haiku often did not keep to the form.** 33 reads had to be asked again, with 58 further replies in all. Some replies were long although thinking was off. A whole reply without a plain label is stored without an error and is the model's fault; the closing command does not count these, so their number is not known here.
-- **One request of Haiku has no settled reply.** The program does not store why (a server error, a lost connection or a reply without token counts). Its reservation stays in the ledger in full.
+- **Haiku often did not keep to the form.** 33 reads had to be asked again, with 58 further replies in all. Some replies were long although thinking was off. A whole reply without a plain label is stored without an error and is the model's fault. All 33 reads that were asked again lie in the repeat check: 25 took three attempts, and 2 of these ended cut. So at most 23 reads of the repeat check ended without a plain label, and none of the rule check.
+- **One request of Haiku has no settled reply.** The program does not store why; it was a server error or a lost connection, since no stored attempt belongs to it. Its reservation stays in the ledger in full.
 - **Time:** 19:28:22Z to 19:44:52Z on 2026-12-19, 16.5 minutes. The command was started once and ended by itself with exit 0.
 
 ## 3. The checkpoint before use one (D-150)
@@ -87,7 +87,7 @@ So the run went on at once, as the rule says.
 
 - **Times on 2026-12-19:** use one from 19:45:27Z to 20:31:12Z, use two from 20:31:20Z to 20:44:28Z. Each command was started once and ended by itself with exit 0 and no stop.
 - **"Done" is known without opening the journals:** a command ends with no stop only when every planned read is stored.
-- **What "0 errors" does not cover:** a whole reply in which the parser finds no plain label is stored without an error. The commands do not show how many there are.
+- **"0 errors" also covers replies without a plain label here.** Outside the trial the program asks such a read again, up to three times. Both uses took exactly one request for each read, so every read ended in an answer the parser knows. This says nothing about which answer.
 - **Some replies in use two were long,** though none reached the limit and none reported thinking. All replies in use one were short. The reason is not known here, because nobody has looked at the text.
 - **Use two has the same pairs as MV-132:** the file with the pairs is the same, byte for byte, as in both of MV-132's folders. No `--ruling` was given.
 - `score-uses` was not run.
@@ -110,7 +110,7 @@ So the run went on at once, as the rule says.
 - **Both models answer only at temperature 1.** The provider allows no other value. The three reads and the repeat check stand in for a setting near 0.
 - **Steadiness is not correctness.** The repeat check says that Sonnet mostly gives the same answer again, not that the answer is right. The rule check uses 84 synthetic sentences.
 - **Sonnet is not independent on which wording is better.** Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings. Sonnet is reported beside MV-132's panel and never enters its mean.
-- **If MV-127 ends with C2, Sonnet has no figure for it.** It read P, M and C. Reading C2 would need a ruling and more money.
+- **Sonnet has no figure for C2.** It read P, M and C. MV-127 ended with M (D-152), so none is needed.
 - Everything is LLM-built. No person judged a label.
 - Nothing is said about private text: none was sent.
 - The ledger counts at the provider's list prices. The account's region setting is not known here; if it were US-only, the real cost would be up to 10 % higher. This lane has not compared the ledger with the provider's console.
@@ -118,7 +118,7 @@ So the run went on at once, as the rule says.
 ## 7. What comes next
 
 1. **The D-023 audit of this record.**
-2. **`score-uses` waits** until MV-127's round 2 has ended and its wording is final (D-150 item 2), and until MV-132 has its result.
+2. **`score-uses` waits** for MV-132's result, audited and merged. MV-127's wording is final since D-152: it is M, which Sonnet has read.
 3. **Haiku's figures** come with that result. Until then nobody should say by how much it failed.
 
 ## 8. Runs
