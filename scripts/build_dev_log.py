@@ -17,8 +17,10 @@ The page claims to cover every record of `_READING_CATALOG`. A build stops, nami
 the line it wanted, when such a record is absent or, for the newest rows, when a verdict or
 figure line is; no placeholder and no remembered value is shown instead (D-122, D-123).
 
-The page keeps inside its length caps (`PAGE_CAPS`, D-113 addendum) by itself: the in-progress
-line names fewer rows when the page would pass a cap, and a build that is still too long stops.
+The page keeps inside its length caps (`PAGE_CAPS`, D-113 addendum) by itself: the newest-results
+paragraph holds a budget of characters (the oldest result moves to the table only), the
+in-progress line names fewer rows when the page would pass a cap, and a build that is still too
+long stops.
 """
 
 from __future__ import annotations
@@ -611,11 +613,26 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "lead": "Trained checkpoint for the one-shot test-half evaluation",
         "bar_reached": "production_bundle_ready",
         "bar_below": "production_bundle_not_ready",
-        # The limit its D-023 audit named (PR #1645, finding M1). The count of positives read under
-        # the new definition is the audit's and stands in no tracked record, so it is typed here;
-        # the total beside it is parsed from the record.
-        "audit_new_definition_positives": "5",
+        # The limit its D-023 audit named (PR #1645, finding M1), in plain words. The audit's count of
+        # positives read under the new definition stands in no tracked record, so no count is shown
+        # beside the parsed total: a typed figure there would outlive a changed record.
+        "limit": "few",
         "scope": "D-119 production full-data ModernBERT-large checkpoint & calibrated serve bundle",
+    },
+    {
+        "item": "OOD-04",
+        "path": "docs/discovery/d118-ood04-redundancy-generalization-results-r313.md",
+        "kind": "ood04_redundancy_generalization",
+        "gate": "D-118",
+        "lead": "Repetition versus recap on public text",
+        "bar_reached": "strong_ood_rd02_generalization",
+        "bar_below": "partial_ood_rd02_signal ood_rd02_fails_to_generalize",
+        # How its D-023 audit fixed the reading of a reached bar (PR #1649, findings M1 and M2; row
+        # OOD-04): the label is the audit's and no tracked record holds it, so it is typed here, in
+        # plain words and without a figure. What it rests on is parsed from the record, and the
+        # frozen verdict name is never shown without it.
+        "limit": "transfer-only reading partial (audit)",
+        "scope": "D-118 public out-of-domain check of the MV-117 repetition-versus-recap detectors (open-licence and public-domain documents)",
     },
     {
         "item": "IR-03",
@@ -986,19 +1003,22 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
 # Rows in progress are named on the page without any figure, and their state is parsed at every
 # build: the checkbox of the row in the tracked `docs/todo*.md` (`parse_row_states`) and the kind
 # of record `docs/discovery/` holds for it (`parse_record_index`). A row is in progress while its
-# checkbox is not ticked (`[ ]` or `[~]`) and it has no results record. It reads "Step 2 running or
-# queued" only when its record is a Step 1 freeze; a record of another kind is named as that kind.
+# checkbox is not ticked (`[ ]` or `[~]`) and it has no results record. It reads "Frozen, Step 2 not
+# yet recorded" only when its record is a Step 1 freeze; a record of another kind is named as that
+# kind. The builder reads no queue, so it never says that a Step 2 is running.
 # Two things stay typed, and nothing else: the first row of each family the line looks at, and
 # rows that are open but held by a ruling.
 _WATCH_FROM: dict[str, int] = {"MV": 119, "OOD": 4}
 _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 
-# The course line names the newest rulings of `docs/decisions.md`, by id only. Nothing about a
-# ruling is typed here, so the line cannot go stale: a new decision moves it at the next build.
-_COURSE_NEWEST = 3
 # The TL;DR says in plain words what the newest strictly parsed results show; older ones keep
-# their table row only.
+# their table row only. The paragraph holds at most `_TLDR_NEWEST` results and at most
+# `_TLDR_CHARS` characters of their sentences: when the newest do not fit, the oldest of them
+# moves to the table only, then the next oldest. The newest result always keeps its sentence.
+# The budget is no cap of its own: it is what leaves the page of the usual docs state 250 B or
+# more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph.
 _TLDR_NEWEST = 4
+_TLDR_CHARS = 960
 # How many rows the in-progress line names over all its groups before it counts the rest
 # ("+2 more"), and how many merged results it names that the page does not show yet.
 _MAX_ROWS_NAMED = 6
@@ -1015,6 +1035,7 @@ _MERGED_LABEL = "Merged, not yet on this page"
 
 _RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
 _RESULTS_H1_RE = re.compile(r"\bresults\b", re.IGNORECASE)
+_STEP2_RESULTS_H1_RE = re.compile(r"\bstep 2\b[^.;:(]*\bresults\b", re.IGNORECASE)
 _FREEZE_H1_RE = re.compile(r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b", re.IGNORECASE)
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
@@ -1027,11 +1048,17 @@ def _record_kind(file_name: str, heading: str) -> str:
 
     `results`: a results record. `freeze`: a Step 1 freeze, the preregistration of a Step 2.
     `page`: the record of a built page or preview, which has no Step 2. `other`: anything else.
+
+    The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze
+    even when it holds the word "results" (a freeze of a results reader, "results follow"); it is
+    a results record only when it names the Step 2 results as well, as a record of both steps does.
     """
-    if "-results-" in file_name or _RESULTS_H1_RE.search(heading):
+    if "-results-" in file_name or _STEP2_RESULTS_H1_RE.search(heading):
         return "results"
     if _FREEZE_H1_RE.search(heading):
         return "freeze"
+    if _RESULTS_H1_RE.search(heading):
+        return "results"
     if _PAGE_H1_RE.search(heading):
         return "page"
     return "other"
@@ -1173,6 +1200,23 @@ def over_caps(html_text: str) -> list[str]:
     """What of a built page passes a length cap, as `<what> <count> > <cap>`; empty when it fits."""
     counts = page_counts(html_text)
     return [f"{what} {counts[what]} > {cap}" for what, cap in PAGE_CAPS.items() if counts[what] > cap]
+
+
+def _tldr_sentence(reading: dict[str, str]) -> str:
+    """One newest result in plain words: what was tested, the figure with its basis, the outcome."""
+    return f'{reading["lead"]} ({reading["item"]}): {reading["tldr"]}; {reading["outcome"]}.'
+
+
+def newest_shown(newest: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The results that get a sentence in the TL;DR and a table row of their own, oldest first.
+
+    At most `_TLDR_NEWEST`, and at most `_TLDR_CHARS` characters of sentences: while they do not
+    fit, the oldest moves to the table only. The newest result always keeps its sentence.
+    """
+    shown = newest[-_TLDR_NEWEST:] if _TLDR_NEWEST > 0 else []
+    while len(shown) > 1 and sum(len(_tldr_sentence(r)) + 1 for r in shown) - 1 > _TLDR_CHARS:
+        shown = shown[1:]
+    return shown
 
 
 def covers_through(readings: list[dict[str, str]]) -> str:
@@ -4359,7 +4403,6 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         kappa_re = r"kappa \*\*([0-9.]+)\*\*, below the ([0-9.]+) bar"
         spend = rec.fig(r"`\$([0-9.]+)` USD")
         rec.fig(r"\*\*(No figure here estimates how well this checkpoint generalises)\*\*")
-        n_new = entry["audit_new_definition_positives"]
         return {
             "item": entry["item"],
             "status_cls": "warn",
@@ -4367,7 +4410,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "reading": (
                 f"{entry['scope']}: {v_bundle} ({', '.join(stages)}); trained on all {n_sent} labelled sentences, one seed, "
                 f"no public top-up; epistemic_certainty: {rec.fig(new_def_re)} of {rec.fig(new_def_re, 2)} sentences read under the "
-                f"new definition, {n_pos} agreed positives of which {n_new} under the new definition (audit), "
+                f"new definition, {n_pos} agreed positives, {entry['limit']} of them read under the new definition (audit), "
                 f"MV-84 kappa {rec.fig(kappa_re)} below the {rec.fig(kappa_re, 2)} bar "
                 "(D-023 audited; no generalisation estimate; the one-shot test_half evaluation is not run; not a gate result)."
             ),
@@ -4383,10 +4426,76 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "row": f"{n_sent}s",
             "tldr": (
                 f"{n_sent} LLM-labelled sentences; evaluation not run, the operator’s to open; "
-                f"only {n_new} of {n_pos} agreed certainty-mark positives read under the new definition (audit)"
+                f"{entry['limit']} of the {n_pos} agreed certainty-mark positives read under the new definition (audit)"
             ),
             "docs": n_docs,
             "outcome": "not a gate result" if ready else "bundle not ready, not a gate result",
+        }
+
+    if kind == "ood04_redundancy_generalization":
+        rec = _Record(rel_path, text)
+        v_gen, reached = rec.bar("ood_rd02_generalization_verdict", entry)
+        v_fs = rec.verdict("ood_fast_vs_slow_verdict")
+        v_gap = rec.verdict("ood_stem_vs_prose_gap_verdict")
+        v_vol = rec.verdict("ood_rd01_volume_verdict")
+        lead_re = (
+            r"on `([0-9,]+)` pooled pairs from `(\d+)` public documents it ranks planted repetitions above recap and "
+            r"topical-overlap pairs with `repetition_roc_auc = ([0-9.]+)` \(95 % interval `([0-9.]+)` to `([0-9.]+)`"
+        )
+        n_pairs, n_docs, roc = rec.fig(lead_re), rec.fig(lead_re, 2), rec.fig(lead_re, 3)
+        roc_ci = f"[{_fmt_fig(rec.fig(lead_re, 4), 4)}, {_fmt_fig(rec.fig(lead_re, 5), 4)}]"
+        tag = rec.fig(r"\|\s*`deberta_nli_bidir_min`\s*\|[^|]*\|[^|]*\|\s*(zero-shot score; cut-off refit)\s*\|")
+        rows_re = (
+            r"has `%s` rows: `(\d+)` planted \([^)]*\), `(\d+)` recap \([^)]*\), `(\d+)` topical" % re.escape(n_pairs)
+        )
+        prose_re = r"in `(\d+)` of `(\d+)` Gutenberg documents \(`(\d+)` pairs\)"
+        spend = rec.fig(r"cost \*\*`\$([0-9.]+)` USD\*\*")
+        # Recap in prose is unmeasured: the record's own statement of what it does not support.
+        rec.fig(r"\*\*Not supported:\*\*[^\n]*(anything about telling a recap from a repetition in prose)")
+        if reached:
+            # What the audit's reading of a reached bar rests on, in the record's own words: the
+            # ranking holds on public text, and no arm clears the bar without a fit on public labels.
+            rec.fig(r"so (the ranking did not weaken on public text)")
+            rec.fig(r"(no arm clears it with zero fitting on public labels)")
+            v_read = f"{v_gen}, cut-off refit: {entry['limit']};"
+            said = "the ranking transfers, recap in prose is unmeasured"
+            tldr_tail = (
+                ", so the ranking transfers; a working cut-off had to be refit on the public labels: "
+                f"{entry['limit']}; recap in prose unmeasured"
+            )
+            outcome = "bar reached only with that refit"
+        else:
+            v_read, said, tldr_tail = f"{v_gen};", "negative result; recap in prose is unmeasured", "; recap in prose unmeasured"
+            outcome = _BAR_OUTCOME[False]
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_read} {v_fs}, {v_gap}, {v_vol} "
+                f"(deberta_nli_bidir_min, {tag}: repetition ROC-AUC {_fmt_fig(roc, 4)} {roc_ci} on {n_pairs} pooled pairs; "
+                f"prose recap {rec.fig(prose_re, 3)} pairs from {rec.fig(prose_re)} of {rec.fig(prose_re, 2)} Gutenberg documents) "
+                f"(D-023 audited; {said}; not a G-04 pass)."
+            ),
+            "population": (
+                f"{n_pairs} pooled pairs ({rec.fig(rows_re)} planted LLM paraphrases, {rec.fig(rows_re, 2)} recap, "
+                f"{rec.fig(rows_re, 3)} topical-overlap) across {n_docs} public OOD-01 docs ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; planted repetitions are LLM paraphrases, recap and topical pairs sorted by rule, labels assumed; zero-shot NLI score, cut-off refit on public labels; no expert judgment)",
+            "source": rel_path,
+            # The frozen verdict name goes nowhere without the reading its audit fixed.
+            "verdict": v_read,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{_fmt_fig(roc, 4)} {roc_ci}",
+            "tldr": (
+                f"ROC-AUC {_fmt_fig(roc, 2)} of the zero-shot NLI score, {n_pairs} pairs from {n_docs} public documents"
+                f"{tldr_tail}"
+            ),
+            "docs": n_docs,
+            # The sentence names its own documents, so the shared count of the paragraph leaves it out.
+            "docs_said": "public",
+            "outcome": outcome,
         }
 
     if kind == "mv112_g07_modernbert_xenc_rescue":
@@ -5363,13 +5472,13 @@ def render_html(
 
     # Newest results: every reading that was parsed strictly from its record (catalog order).
     newest = [r for r in readings if "tldr" in r]
-    shown = newest[-_TLDR_NEWEST:]
-    docs_n = {r["docs"] for r in shown}
-    same_docs = f", {html.escape(next(iter(docs_n)))} documents each" if len(docs_n) == 1 else ""
-    newest_tldr = " ".join(
-        f'{html.escape(r["lead"])} ({html.escape(r["item"])}): {html.escape(r["tldr"])}; {html.escape(r["outcome"])}.'
-        for r in reversed(shown)
-    )
+    shown = newest_shown(newest)
+    # The documents are counted once for the paragraph while the results share the count; a result
+    # that names its own documents in its sentence is left out of that and makes it "unless said".
+    docs_n = {r["docs"] for r in shown if "docs_said" not in r}
+    docs_each = "each" if all("docs_said" not in r for r in shown) else "unless said"
+    same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 else ""
+    newest_tldr = " ".join(html.escape(_tldr_sentence(r)) for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
     older = newest[: -len(shown)] if shown else []
     table_rows = [(r["item"], r["gate"], f'{r["verdict"]} {r["row"]}') for r in shown]
@@ -5386,12 +5495,18 @@ def render_html(
     )
 
     covers = html.escape(covers_through(readings) or "none")
+    # The pointer to the records: the OOD rows by number, the MV rows as a range to the newest.
+    row_ids = [_row_key(r["item"]) for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
+    ood_rows = "/".join(f"{number:02d}" for family, number in row_ids if family == "OOD")
+    mv_rows = [number for family, number in row_ids if family == "MV"]
+    audited_rows = html.escape(
+        " & ".join(part for part in (f"OOD-{ood_rows}" if ood_rows else "", f"MV-42–MV-{max(mv_rows)}" if mv_rows else "") if part)
+        or "none"
+    )
     built = html.escape(built_at)
     shown_date = built[:10] or html.escape(latest_date)
     built_meta = f"<div><dt>Built</dt><dd>{built}</dd></div>" if built else ""
 
-    course = ", ".join(html.escape(d["id"]) for d in decisions[-_COURSE_NEWEST:])
-    course_p = f"\n<p><strong>Course:</strong> newest rulings {course}.</p>" if course else ""
     last_decision = decisions[-1]["id"] if decisions else "D-111"
     progress = in_progress_rows(row_states, record_index, {r["item"] for r in readings})
     in_progress = html.escape(progress_line(progress, rows_named))
@@ -5425,7 +5540,7 @@ def render_html(
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Newest results</strong> (LLM-built, provisional: cases planted or LLM-labelled, no expert judgment{same_docs}; no gate pass). {newest_tldr}</p>{course_p}
+<p><strong>Newest results</strong> (LLM-built, provisional: cases planted or LLM-labelled, no expert judgment{same_docs}; no gate pass). {newest_tldr}</p>
 <p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress}</p>
 </section>
 <div class="kpis">
@@ -5459,7 +5574,7 @@ def render_html(
 <summary>Provenance</summary>
 <ul>
 <li><code>docs/todo.md</code>, <code>docs/decisions.md</code> (D-111–{html.escape(last_decision)}; ${html.escape(cap_usd_fmt)} cap, I9)</li>
-<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–{covers} audited; {n_in_progress} rows in progress, no figures; OOD-03 deferred)</li>
+<li><code>docs/discovery/</code> ({audited_rows} audited; {n_in_progress} rows in progress, no figures; OOD-03 deferred)</li>
 </ul>
 </details>
 </main>
