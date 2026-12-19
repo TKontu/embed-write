@@ -63,12 +63,12 @@ REPO = Path(__file__).resolve().parents[1]
 OUTPUT = Path('/work/embed-write/output')
 MOVES = OUTPUT / 'moves'
 OUT = MOVES / 'mv123-r313'
-VERSION, SUPERSEDES = 2, '18367293afaedab548874484bbf8ed382b210a590b13d5cc4b700ce1aa85fa64'  # v1: no run used it
+VERSION, SUPERSEDES = 3, 'b640c6c818de0b1e475588cc2fbd9ab90e4ad708baf12fb2004e9979213d0fb4'  # v2: no run used it
 RECORD = preregistration.DEFAULT_ROOT / f'{GATE}.json'
 AUTHORIZATION = 'experiments/preregistration/d119_mv123_operator_authorization.json'
 DECISIONS = 'docs/decisions.md'
-AUTHORIZING_SENTENCE = 'MV-123 Step 2 is authorized for freeze {}.'  # a line of its own, or a bullet of its own
-RULING_WORDS = 'operator ruling'  # in the heading of that decision
+AUTHORIZING_SENTENCE = 'MV-123 Step 2 is authorized for freeze {}.'  # a bullet of its own at the left margin
+RULING_WORDS = 'operator ruling via'  # in the heading of that decision
 CORPUS_RECORD = 'experiments/preregistration/moves_zones_2.json'
 
 ROLE_CLASSES = ood.ROLE_CLASSES
@@ -76,26 +76,27 @@ PASSING_MARKS = ood.PASSING_MARKS
 CERTAINTY = 'epistemic_certainty'
 READERS = {'A': 'gemma-26b', 'B': 'qwen3.8-27b-hq'}
 LABEL_STAGES = tuple((stage, reader) for reader in READERS for stage in ('label', 'relabel', 'certainty'))
-# Failed attempts a chunk may have. OOD-01 made one retry by hand; a third covers a gateway that fails in mid-pass. A
-# failure counts only if the gateway is seen to answer after it: a later chunk in the pass, or the control request at
-# its end.
+# Counted failures a chunk may have. OOD-01 made one retry by hand; a third covers a gateway that fails in mid-pass.
 MAX_ATTEMPTS = 3
 CONTROL_PROMPT = 'Is a kettle used to boil water? Answer with one word, yes or no.'  # invented; no text of any document
+ANSWERED, SILENT = 'control question answered', 'control question not answered'  # how the error of a failure ends
 JOURNALS = {'label': 'labels', 'relabel': 'relabel', 'certainty': 'certainty'}
 
 STRETCH_SEED, RELABEL_SEED, BOOTSTRAP_SEED, BOOTSTRAP_DRAWS = 123000, 123050, 123100, 2000
+CONTRAST_SEEDS = (123170, 123171)  # the model's role kappa, the readers' role kappa
 EXPECTED_TEST_DOCS, MIN_AGREED_ROLES = 29, 1000
 # OOD-01's 45,000 bytes described its own public pool. Private v3 prompts reached 50,571 bytes (10,953 tokens, MV-67);
 # 90,000 bytes are about 20,000 tokens, which with a reply of 4,096 fits the smaller reader's 32,768.
 MAX_ROLE_PROMPT_BYTES = 90_000
-# The only refusals of move_tagger_multi that mean "too long"; any other refusal of the tokenizer stops the stage.
+# The only refusals of move_tagger_multi that mean "too long"; sections refused for another reason are counted apart.
 LENGTH_REFUSALS = ('refused: a paragraph exceeds max_tokens', 'refused: a section cannot be cut within max_tokens',
                    'refused: heading alone exceeds max_tokens')
-LENGTH_CAUTION = 0.10  # share of sections left out for length over which the result carries a caution
+LEFT_OUT_CAUTION = 0.10  # share of sections left out, for any reason, over which the result carries a caution
 MIN_FREE_BYTES = 2 ** 30
 INVENTED = ('The kettle stands on the shelf.', 'It boils water in about four minutes.')
 ROLE_ERROR_BAR, MARK_ERROR_BAR = 0.30, 0.10
-POPULATIONS = ('primary', 'all_planned', 'primary_without_mv33_documents', 'all_planned_without_mv33_documents')
+POPULATIONS = ('primary', 'unread_by_mv42', 'read_by_mv42', 'primary_without_mv33_documents',
+               'unread_by_mv42_without_mv33_documents')
 
 UPSTREAM = {
     'mv122_bundle': ('bundle_manifest.json', 'calibration.json', 'config.json', 'model.safetensors',
@@ -248,8 +249,9 @@ KEPT_RULES = ('ood_teacher_agreement_verdict', 'ood_role_generalization_verdict'
 SPEC = {
     'protocol': "OOD-01's (experiments/d116_public_ood_eval.py), on test_half, with MV-122's bundle in MV-84's place",
     'differs_from_ood01': {
-        'label': "called unchanged in a private instance of the module; only its check of OOD-01's own freeze is "
-                 'replaced, by this freeze, lock and marker. Prompts, parser, retries and agreement rule are the same',
+        'label': "called unchanged in a private instance of the module. Replaced there: its check of OOD-01's own "
+                 'freeze, by this freeze, lock and marker; and its request function, by one that calls it and asks the '
+                 'control question after a failure. Prompts, parser, retries and agreement rule are the same',
         'input': 'sections come from the private corpus store; domain is the subject area, super_domain is constant',
         'reader_card': 'a reader may run on either card; alias and served file are stored with the labels',
         'prompt_budget': f'a section whose longest role prompt could pass {MAX_ROLE_PROMPT_BYTES} bytes is left out '
@@ -261,7 +263,9 @@ SPEC = {
                               'attempts rule and stays out. `open` stores the longest of both kinds of prompt',
         'encoder_limit': "a section the bundle refuses for length (a paragraph over the encoder's token limit) is also "
                          'left out before the plan and counted, since predict would otherwise stop after the opening. '
-                         'Any other refusal of the tokenizer stops `open`',
+                         'A section the tokenizer refuses for another reason is left out too and counted apart',
+        'not_finite': 'a section for which the bundle gives a probability that is not finite is left out of every '
+                      'reading by predict, and counted with its planned sentences',
         'training_text': 'a section with a unit equal to a training unit of MV-122 is left out before the plan and '
                          'counted, so that predict never meets one',
         'unreadable': 'a section of the test order that the store lacks, or gives with another number of sentences, is '
@@ -280,11 +284,12 @@ SPEC = {
                                     'source: docs/discovery/d112-pooled-5x-large-rehearsal-r313.md',
         'reader_identity': 'by alias and by what the gateway reports at run time; no earlier row recorded a weight '
                            'hash of the readers, so it cannot be shown that the served files are the same',
-        'attempts': f'a pass asks every chunk that has no full answer and fewer than {MAX_ATTEMPTS} failed attempts. '
-                    'An HTTP error, a timeout, a reply without a full answer and a reply that breaks the parser are '
-                    'all failures. A failure counts only if the gateway is seen to answer after it: a later chunk of '
-                    'the pass is answered, or an invented control request at its end is. So an outage uses up '
-                    'nothing. OOD-01 made one retry',
+        'attempts': f'a pass asks every chunk that has no full answer and fewer than {MAX_ATTEMPTS} counted failures. '
+                    'An HTTP error, a timeout, a reply without a full answer, and any exception of the request or the '
+                    'parser are all failures of the chunk. A request that brings no text is followed at once by an '
+                    'invented control question; the failure counts only if that is answered. So an outage uses up '
+                    'nothing, also one that ends inside a pass. One limit: if it ends between the last failed request '
+                    'of a chunk and the control question, that chunk loses one attempt. OOD-01 made one retry',
         'after_the_attempts': 'the chunk stays failed with its reason, its sentences have no reference label, and the '
                               'completeness mask and the 0.95 coverage rule judge the rest; evaluate runs',
     },
@@ -303,20 +308,32 @@ SPEC = {
                            '100 sentences or more; here a short document stays in with what it has and is counted',
     },
     'populations': {
-        'primary': 'planned sentences that MV-42 did not label',
-        'all_planned': 'sensitivity reading: every planned sentence',
-        'primary_without_mv33_documents': "sensitivity reading: primary without the documents that are also MV-33's",
-        'all_planned_without_mv33_documents': "sensitivity reading: all planned without MV-33's documents",
+        'primary': 'every planned sentence. The floor and the three verdicts read it',
+        'unread_by_mv42': 'planned sentences that MV-42 did not label; the three rules are reported on it as well, as '
+                          'unread_verdicts',
+        'read_by_mv42': 'planned sentences that MV-42 labelled',
+        'primary_without_mv33_documents': "primary without the documents that are also MV-33's",
+        'unread_by_mv42_without_mv33_documents': 'unread_by_mv42 without the same documents',
         'mv42_sentences': "candidate_test.sets_of over MV-40's pinned order, the function that drew MV-42's sets "
                           '(1,501 and 1,001 sentences, 2,502 together). MV-42 itself stored counts and job numbers, '
                           'no sentence ids',
-        'limit': "MV-42's readers were shown whole sections, so a primary sentence may have stood before them as "
-                 'context; the share in such sections is counted',
-        'verdicts_from': 'primary only',
+        'verdicts_from': 'primary',
+        'unread_verdicts': 'the same conditions and rules without the floor. No summary reads them',
         'size': "underpowered needs fewer than 1,000 agreed roles. At OOD-01's role agreement of 65.35 % that is about "
-                '1,530 primary sentences. From counts in tracked records, MV-42 is expected to have read so many of '
-                'the planned sentences that primary stays under this; see the runbook',
-        'decision': 'D-126 items 1 to 4; its wording was checked against this record for version 2',
+                '1,530 planned sentences; about 2,065 are expected, from counts in tracked records. See the runbook',
+        'decision': 'D-129, which amends D-126 item 2; D-126 items 1, 3 and 4 stand',
+    },
+    'contrast': {
+        'what': "read minus unread, for the model's role kappa and for the reader-to-reader role kappa",
+        'intervals': '95 %, both sides in the same 2,000 whole-document draws of primary, seeds 123170 (model) and '
+                     '123171 (readers). A draw in which one side has no sentence is undefined; such draws are skipped '
+                     'and counted',
+        'caution': "read_sentences_score_higher is true if the lower end of either contrast's interval is above 0, and "
+                   'null if it is not true and an interval could not be computed. It changes no verdict, stands in '
+                   'both verdict blocks, and is quoted wherever a verdict is quoted',
+        'limits': 'differences under about 0.06 cannot be seen, so false does not show that there is none. "Unread" is '
+                  "not clean either: MV-42's readers were shown whole sections, so an unread sentence may have stood "
+                  'before them as context; those are counted',
     },
     'metrics': {
         'bootstrap': {'unit': 'document', 'draws': BOOTSTRAP_DRAWS, 'seed': BOOTSTRAP_SEED},
@@ -333,8 +350,8 @@ SPEC = {
         'before_them': [
             'isolation_violated: unless 29 documents and 0 overlap in documents, sections and units, 0 I9 violations',
             'reference_incomplete: unless both readers answered at least 0.95 of the planned sentences',
-            f'underpowered: unless the primary population has at least {MIN_AGREED_ROLES} sentences with an agreed '
-            'role'],
+            f'underpowered: unless primary, that is every planned sentence, has at least {MIN_AGREED_ROLES} sentences '
+            'with an agreed role'],
         'fail_closed': 'None, NaN, infinity, a boolean or text in place of a number gives the lowest branch',
         'names': "the values are OOD-01's own words; test_half is the same private corpus, not another domain",
     },
@@ -347,9 +364,9 @@ SPEC = {
                              'MV-42 pin and sets, and the raw bytes of the text store',
         'reader': 'the text is read once, by the process that wrote the marker, and the reader checks lock, folder and '
                   'marker itself',
-        'length_caution': f'more than {LENGTH_CAUTION:.0%} of the sections left out for length, or a document without '
-                          'a section, cannot be known before the marker, since it depends on the text. Both are '
-                          'counted and stand in the result as cautions; no verdict reads them',
+        'left_out_caution': f'more than {LEFT_OUT_CAUTION:.0%} of the sections left out, for any reason, or a document '
+                            'without a section, cannot be known before the marker, since it depends on the text. Both '
+                            'are counted and stand in the result as cautions; no verdict reads them',
         'after_a_crash_in_open': 'nothing can be finished: run/open.json is missing and the corpus is not read again',
         'after_a_crash_later': 'predict, label, label-certainty and evaluate can be finished from the files in run/ '
                                'without the corpus',
@@ -357,13 +374,12 @@ SPEC = {
             {'stage': 'open', 'refusal': 'the store cannot be parsed, or lacks the text of a sentence it lists',
              'why_not_earlier': 'finding out means reading test_half. The bytes are pinned, and MV-40 read every '
                                 'section of this order through the same function'},
-            {'stage': 'open', 'refusal': 'the tokenizer refuses a section for a reason other than length',
-             'why_not_earlier': 'it depends on the text. The same tokenizer has just read every training section'},
             {'stage': 'open', 'refusal': 'no section is left to plan from',
-             'why_not_earlier': 'it depends on the length of the text. There is then nothing to evaluate'},
+             'why_not_earlier': 'it depends on the text. There is then nothing to evaluate. The same tokenizer has '
+                                'just read every training section'},
             {'stage': 'open', 'refusal': 'the machine, the process or the disk fails',
              'why_not_earlier': 'free space is checked before; the rest cannot be'},
-            {'stage': 'predict', 'refusal': 'a probability is not finite, or a unit equals a training unit',
+            {'stage': 'predict', 'refusal': 'no section has finite probabilities, or a unit equals a training unit',
              'why_not_earlier': 'the first depends on the text; an invented sentence is scored before. The second '
                                 'cannot happen, since open has left such sections out, and stays as the assertion the '
                                 'row asks for'},
@@ -471,7 +487,8 @@ def _freeze_body(inputs: Inputs, out: Path) -> dict:
         'disclaimer': DISCLAIMER, **STEP1_COUNTERS, 'spec': SPEC, 'bundle_sha256': inputs.bundle_sha256,
         'step2_precondition': f'the operator authorizes it: {AUTHORIZATION} at HEAD and at origin/main, with this '
                               f'freeze hash and the decision; its heading at origin/main holds "{RULING_WORDS}" '
-                              f'and a line of its own reads "{AUTHORIZING_SENTENCE.format("<sha256>")}"',
+                              f'and a line reads "- {AUTHORIZING_SENTENCE.format("<sha256>")}", outside code, '
+                              'comments and quotes. Deleting the file on origin/main withdraws the authorization',
         'step2_commands': step2_commands(), 'code_sha256': _code_hashes(), 'upstream_sha256': verify_inputs(inputs),
     }
 
@@ -527,9 +544,33 @@ def _git(*args) -> bytes | None:
     return got.stdout if got.returncode == 0 else None
 
 
+_FENCE = re.compile(r'((?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)(`{3,}|~{3,})(.*)')
+
+
+def _plain_lines(text: str) -> list:
+    """The lines of a Markdown file outside code fences and HTML comments. In doubt a line counts as inside."""
+    out, fence, comment = [], None, False
+    for line in re.split(r'\r\n?|\n', text):
+        got = _FENCE.fullmatch(line.expandtabs(4))
+        if fence:
+            # it closes with the same sign, at least as many, nothing after them, and where the opening line had them
+            if got and got[2][0] == fence[2][0] and len(got[2]) >= len(fence[2]) and not got[3].strip() \
+                    and not got[1].strip(' \t>') and ('>' in got[1]) == ('>' in fence[1]) \
+                    and 0 <= len(got[1]) - len(fence[1]) <= 3:
+                fence = None
+        elif comment or '<!--' in line:
+            comment = '-->' not in line.rpartition('<!--')[2]
+        elif got and not (got[2][0] == '`' and '`' in got[3]):
+            fence = got
+        else:
+            out.append(line)
+    return out
+
+
 def authorization(freeze_sha256: str) -> dict:
     """The operator's authorization, or a refusal. It counts as it stands at HEAD and at the local origin/main; the
-    working copy does not, and the decision it names is read at origin/main."""
+    working copy does not, and the decision it names is read at origin/main. The sentence must be a bullet at the left
+    margin, which no block quote and no indented code can hold."""
     raw = _git('show', f'HEAD:{AUTHORIZATION}')
     if raw is None:
         raise SystemExit(f'refused: Step 2 is the operator\'s alone and {AUTHORIZATION} is not at HEAD')
@@ -545,13 +586,17 @@ def authorization(freeze_sha256: str) -> dict:
         raise SystemExit('refused: the authorization names another freeze')
     decision = held.get('decision')
     text = (_git('show', f'refs/remotes/origin/main:{DECISIONS}') or b'').decode('utf-8', 'replace')
-    sections = re.findall(rf'^## {decision} (.*)\n((?:(?!## ).*(?:\n|\Z))*)', text, re.M) \
-        if isinstance(decision, str) and re.fullmatch(r'D-\d+', decision) else []
-    sentence = AUTHORIZING_SENTENCE.format(freeze_sha256)
-    if len(sections) != 1 or RULING_WORDS not in sections[0][0] or not any(
-            line.strip().removeprefix('- ') == sentence for line in sections[0][1].splitlines()):
+    named, sections = isinstance(decision, str) and re.fullmatch(r'D-\d+', decision), []
+    for line in _plain_lines(text):
+        if re.match(r' {0,3}##?\s', line):
+            sections.append([])
+        if sections:
+            sections[-1].append(line)
+    sections = [its for its in sections if named and its[0].startswith(f'## {decision} ')]
+    sentence = f'- {AUTHORIZING_SENTENCE.format(freeze_sha256)}'
+    if len(sections) != 1 or RULING_WORDS not in sections[0][0] or sentence not in map(str.rstrip, sections[0]):
         raise SystemExit(f'refused: the decision it names does not stand once in {DECISIONS} at origin/main with '
-                         f'"{RULING_WORDS}" in its heading and the line "{sentence}"')
+                         f'"{RULING_WORDS}" in its heading and the line "{sentence}" outside code, comments and quotes')
     return {'decision': decision, 'authorization_sha256': ood._sha256_bytes(raw)}
 
 
@@ -646,18 +691,6 @@ def _log(run: Path, **entry) -> None:
     with (run / 'stages.jsonl').open('a', encoding='utf-8') as fh:
         # plain ASCII, since it may hold what the gateway said; a line of its own even after one left unfinished
         fh.write('\n' + json.dumps(entry, allow_nan=False) + '\n')
-
-
-def _logged(run: Path) -> list:
-    """The stage log. Both readers may write to it at once, so a line that a killed process left unfinished is passed
-    over and never cut off; a pass that was not logged whole counts no failure that nothing followed."""
-    out, path = [], run / 'stages.jsonl'
-    for raw in path.read_bytes().splitlines() if path.is_file() else ():
-        try:
-            out.append(json.loads(raw))
-        except ValueError:
-            continue
-    return out
 
 
 def _journal(path: Path) -> list:
@@ -834,14 +867,17 @@ def _tokenizer(at: SimpleNamespace):
     return tokenizers.Tokenizer.from_file(str(at.bundle / 'tokenizer.json'))
 
 
-def _units(section: dict, at: SimpleNamespace, tokenizer) -> list | None:
-    """The section as the encoder takes it, or None if it is too long. Any other refusal of the tokenizer goes on up."""
+def _units(section: dict, at: SimpleNamespace, tokenizer) -> tuple:
+    """(the section as the encoder takes it, None), or (None, why it is left out)."""
     try:
-        return mts._tokenize_checked(section, at.manifest['encoder'], at.manifest['input'], tokenizer)
-    except SystemExit as exc:
-        if str(exc) not in LENGTH_REFUSALS:
-            raise
-        return None
+        return mts._tokenize_checked(section, at.manifest['encoder'], at.manifest['input'], tokenizer), None
+    except (Exception, SystemExit) as exc:
+        return None, 'encoder' if str(exc) in LENGTH_REFUSALS else 'tokenizer'
+
+
+def _left_out_caution(n: int, sections: int) -> dict:
+    return {'share_of_sections_left_out': n / sections,
+            'over_10_percent_of_sections_left_out': n / sections > LEFT_OUT_CAUTION}
 
 
 def _longest_role_prompt(section: dict, scheme: dict) -> int:
@@ -864,9 +900,10 @@ def open_test_half(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path:
     found = text.sections(chosen.keys)
     sections, units, left_out = [], {}, Counter(unreadable=len(chosen.keys) - len(found))
     for s in found:
-        its = _units(s, at, tokenizer) if _longest_role_prompt(s, scheme) <= MAX_ROLE_PROMPT_BYTES else 'prompt'
-        if its is None or its == 'prompt':
-            left_out['encoder' if its is None else 'length'] += 1
+        its, why = _units(s, at, tokenizer) if _longest_role_prompt(s, scheme) <= MAX_ROLE_PROMPT_BYTES \
+            else (None, 'length')
+        if why:
+            left_out[why] += 1
         elif any(mtm._sha256_obj(u['ids']) in ready.training_ids for u in its):
             left_out['training_text'] += 1
         else:
@@ -892,27 +929,26 @@ def open_test_half(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path:
     mv122._write_jsonl(at.run / 'units.jsonl', [units[st['doc'], st['section']] for st in stretches])
     mtm._atomic_json(at.run / 'eval_plan.json', {'stretches': stretches, 'relabel_chunks': chunks})
     mtm._atomic_json(at.run / 'population.json', population)
-    primary = [r for r in population if not r['read_by_mv42']]
-    too_long = (left_out['length'] + left_out['encoder']) / len(chosen.keys)
+    unread = [r for r in population if not r['read_by_mv42']]
     summary = {
         'row': ROW, 'freeze_sha256': at.digest, 'lease': mts._gq_lease(), 'readers_offered': ready.offered,
         'files': {n: mtm._sha256_file(at.run / n)
                   for n in ('sections.jsonl', 'units.jsonl', 'eval_plan.json', 'population.json')},
         'counts': {
-            'documents': len(chosen.docs), 'sections': len(chosen.keys),
-            **{f'sections_left_out_for_{k}': left_out[k] for k in ('length', 'encoder', 'training_text')},
+            'documents': len(chosen.docs), 'sections': len(chosen.keys), 'sections_left_out': left_out.total(),
+            **{f'sections_left_out_for_{k}': left_out[k] for k in ('length', 'encoder', 'tokenizer',
+                                                                              'training_text')},
             'sections_unreadable': left_out['unreadable'],
             'stretches': len(stretches), 'planned_sentences': len(population),
             'relabel_sentences': sum(c['n_sentences'] for c in chunks),
-            'planned_read_by_mv42': len(population) - len(primary), 'primary_sentences': len(primary),
-            'primary_in_sections_shown_to_mv42': sum(r['section_shown_to_mv42'] for r in primary),
+            'read_by_mv42_sentences': len(population) - len(unread), 'unread_by_mv42_sentences': len(unread),
+            'unread_in_sections_shown_to_mv42': sum(r['section_shown_to_mv42'] for r in unread),
             'documents_short_of_84': sum(n < ood.TARGET_SENTS_PER_DOC for n in per_doc.values()),
             'documents_without_a_sentence': sum(n == 0 for n in per_doc.values()),
             'mv33_documents': len(chosen.mv33_docs),
             'longest_role_prompt_bytes': prompts['max_role_prompt_bytes'],
             'longest_mark_prompt_bytes': prompts['max_mark_prompt_bytes']},
-        'cautions': {'share_of_sections_left_out_for_length': too_long,
-                     'over_10_percent_of_sections_left_out_for_length': too_long > LENGTH_CAUTION,
+        'cautions': {**_left_out_caution(left_out.total(), len(chosen.keys)),
                      'documents_without_a_section': len(chosen.docs - {s['doc'] for s in sections})},
         'isolation': {'document_overlap': 0, 'section_overlap': chosen.section_overlap},
     }
@@ -953,22 +989,30 @@ def predict(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path =
     if shared:  # `open` has left such sections out
         raise SystemExit(f'refused: {shared} unit(s) of test_half equal a training unit of MV-122')
     engine, net = _engine(at, engine_factory, device)
-    kept = {h: [] for h in mv122.HEADS}
+    kept, not_finite = {h: [] for h in mv122.HEADS}, set()
     for st, its in zip(plan['stretches'], units, strict=True):
         probs = engine.probabilities(net, its)
         for h in mv122.HEADS:
-            kept[h].append(np.concatenate(probs[h], axis=0)[st['start']:st['end']])
+            whole = np.concatenate(probs[h], axis=0)
+            if not np.isfinite(whole).all():
+                not_finite.add((st['doc'], st['section']))
+            kept[h].append(whole[st['start']:st['end']])
     arrays = {h: np.concatenate(kept[h], axis=0) for h in mv122.HEADS}
+    left_out = np.array([(st['doc'], st['section']) in not_finite for st in plan['stretches']
+                         for _ in range(st['start'], st['end'])], dtype=bool)
     n = sum(st['n_sentences'] for st in plan['stretches'])
-    if any(len(a) != n or not np.isfinite(a).all() for a in arrays.values()):
-        raise SystemExit('refused: a prediction is missing or not finite')
+    if any(len(a) != n for a in (left_out, *arrays.values())):
+        raise SystemExit('refused: a prediction is missing')
+    if left_out.all():
+        raise SystemExit('refused: no section is left that has finite probabilities')
     part = at.run / 'predictions.part'
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir()
-    np.savez(part / 'predictions.npz', **arrays)
+    np.savez(part / 'predictions.npz', **arrays, left_out=left_out)
     opened = mtm._load_json(at.run / 'open.json', 'open.json')
     meta = {
         'row': ROW, 'freeze_sha256': at.digest, 'bundle_sha256': at.manifest['bundle_sha256'], 'n_sentences': n,
+        'sections_left_out': len(not_finite), 'sentences_left_out': int(left_out.sum()),
         'predictions_sha256': mtm._sha256_file(part / 'predictions.npz'),
         'isolation': {**opened['isolation'], 'unit_overlap': shared, 'training_units': len(training),
                       'test_half_documents': opened['counts']['documents'], 'i9_violations': 0},
@@ -1000,30 +1044,25 @@ def _chunks(plan: dict, stage: str) -> list:
 def _standing(run: Path, stage: str, reader: str, plan: dict) -> dict:
     """{chunk id: (state, reason)}: ``answered``, ``failed`` for good, or ``open``, that is still to be asked.
 
-    A failed attempt counts if the gateway is seen to answer after it: a later row of the same pass is answered, or the
-    control request at the end of the pass was. A pass that was killed has no such request."""
-    rows, parts, at = _journal(run / f'{JOURNALS[stage]}_{reader}.jsonl'), [], 0
-    for e in _logged(run):
-        if (e.get('event'), e.get('stage'), e.get('reader')) == ('pass', stage, reader):
-            start, end = e['rows']
-            parts += [(rows[at:start], False), (rows[start:end], e['gateway_answers'])]
-            at = end
-    parts.append((rows[at:], False))
+    The journal alone decides, so a pass that was killed loses nothing. A failure counts unless its error says that the
+    control question after it was not answered."""
     answered, failures, reason = set(), Counter(), {}
-    for part, answers in parts:
-        last = max((i for i, r in enumerate(part) if r['status'] == 'ok'), default=-1)
-        for i, r in enumerate(part):
-            if r['status'] == 'ok':
-                answered.add(r['chunk_id'])
-            else:
-                reason[r['chunk_id']] = r.get('error') or 'no full answer in the reply'
-                failures[r['chunk_id']] += i < last or answers
+    for r in _journal(run / f'{JOURNALS[stage]}_{reader}.jsonl'):
+        if r['status'] == 'ok':
+            answered.add(r['chunk_id'])
+        else:
+            reason[r['chunk_id']] = r.get('error') or 'no full answer in the reply'
+            failures[r['chunk_id']] += _counts(r)
     out = {}
     for c in _chunks(plan, stage):
         c = c['chunk_id']
         out[c] = ('answered', None) if c in answered else \
             ('failed' if failures[c] >= MAX_ATTEMPTS else 'open', reason.get(c))
     return out
+
+
+def _counts(row: dict) -> bool:
+    return not (row.get('error') or '').endswith(SILENT)
 
 
 def _count(standing: dict, state: str) -> int:
@@ -1060,15 +1099,19 @@ def _append(path: Path, row: dict) -> None:
         fh.write(json.dumps(row) + '\n')
 
 
-def _gateway_answers(client, model: str) -> bool:
-    """Whether the model gives any text to an invented question, with the settings of the labelling requests."""
-    try:
-        reply, _ = ood._chat_with_retry(
-            client, model, CONTROL_PROMPT, max_tokens=ood.LABEL_MAX_TOKENS, timeout=ood.LABEL_TIMEOUT,
-            transient_exc=v3run._TransientError, max_retries=v3run.MAX_HTTP_RETRIES, backoff_base=0)
-        return bool((reply or {}).get('text'))
-    except Exception:  # the control request decides about a pass and must not end it
-        return False
+def _ask(client, alias: str, prompt: str, **settings) -> tuple:
+    """OOD-01's request with its retries: (reply, None) or (None, error). A request that brings no text is followed at
+    once by the control question, with the same settings, and the error ends with whether that was answered."""
+    def ask(words):
+        try:
+            reply, error = ood._chat_with_retry(client, alias, words, **settings)
+            return (reply, None) if reply and reply.get('text') else (None, error or 'no text in the reply')
+        except Exception as exc:  # whatever breaks a request is a failure of that request
+            return None, f'crash:{type(exc).__name__}'
+    reply, error = ask(prompt)
+    if reply is None:
+        error = f'{error}; {SILENT if ask(CONTROL_PROMPT)[0] is None else ANSWERED}'
+    return reply, error
 
 
 def _served(client, alias: str) -> dict:
@@ -1089,14 +1132,12 @@ def _served(client, alias: str) -> dict:
 
 def _end_pass(at: SimpleNamespace, stage: str, reader: str, model: str) -> dict:
     """Log the pass first, then ask what was served and log that by itself."""
-    client, rows = v3run.LocalClient(), _journal(at.journal)
-    answers = bool(rows[at.before:]) and (rows[-1]['status'] == 'ok' or _gateway_answers(client, model))
-    _log(at.run, event='pass', stage=stage, reader=reader, model=model, rows=[at.before, len(rows)],
-         gateway_answers=answers)
-    standing = _standing(at.run, stage, reader, at.plan)
-    entry = {'stage': stage, 'reader': reader, 'model': model, 'gateway_answers': answers,
+    rows, standing = _journal(at.journal)[at.before:], _standing(at.run, stage, reader, at.plan)
+    entry = {'stage': stage, 'reader': reader, 'model': model,
+             'failures_not_counted': sum(r['status'] != 'ok' and not _counts(r) for r in rows),
              **{f'{state}_chunks': _count(standing, state) for state in ('answered', 'failed', 'open')}}
-    _log(at.run, event='served', stage=stage, reader=reader, model=model, served=_served(client, model))
+    _log(at.run, event='pass', **entry)
+    _log(at.run, event='served', stage=stage, reader=reader, model=model, served=_served(v3run.LocalClient(), model))
     return entry
 
 
@@ -1113,11 +1154,22 @@ def label(inputs: Inputs = PRODUCTION, *, reader: str, model: str, relabel: bool
         return ood._read_jsonl(path, name) + (
             [{'status': 'ok', 'chunk_id': c} for c in sorted(skip)] if Path(path) == at.journal else [])
     own._read_jsonl = rows
+    brought_text = False
+
+    def ask(*args, **settings):
+        nonlocal brought_text
+        reply, error = _ask(*args, **settings)
+        brought_text = reply is not None
+        return reply, error
+    own._chat_with_retry = ask
     while True:
+        brought_text = False
         try:
             own.label(at.run, reader=reader, model=model, relabel=relabel, backoff_base=backoff_base)
             break
-        except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as exc:
+        except Exception as exc:
+            if not brought_text or isinstance(exc, OSError):  # no reply to parse, or a file that failed
+                raise
             # a reply that breaks the pinned parser is a failure of its chunk, the first that this pass has no row for
             skip |= {r['chunk_id'] for r in _journal(at.journal)[at.before:]}
             chunk = next((c for c in _chunks(at.plan, stage) if c['chunk_id'] not in skip
@@ -1134,13 +1186,16 @@ def _ask_certainty(client, model, section, chunk, mark, backoff_base) -> tuple:
     span = (chunk['start'], chunk['end'])
     prompt, error = v4.build_mark_prompt(section, span, mark), None
     for _ in range(v3run.MAX_PARSE_ATTEMPTS):
-        reply, failure = ood._chat_with_retry(
+        reply, failure = _ask(
             client, model, prompt, max_tokens=ood.LABEL_MAX_TOKENS, timeout=ood.LABEL_TIMEOUT,
             transient_exc=v3run._TransientError, max_retries=v3run.MAX_HTTP_RETRIES, backoff_base=backoff_base)
-        error = f'transport:{failure}' if reply is None else None
+        if reply is None:
+            error = f'transport:{failure}'
+            continue
+        error = None
         try:
-            got = v4.parse_marks((reply or {}).get('text') or '', span[1] - span[0])
-        except ValueError as exc:  # int() refuses a run of more than 4,300 digits
+            got = v4.parse_marks(reply['text'], span[1] - span[0])
+        except Exception as exc:  # a reply that breaks the parser is a failure of its chunk
             error = f'crash:{type(exc).__name__}'
             continue
         if None not in got:
@@ -1183,8 +1238,9 @@ def _clean(x):
     return None if isinstance(x, float) and not math.isfinite(x) else x
 
 
-def evaluate_verdicts(m: dict) -> dict:
-    """Three verdicts by OOD-01's own rules, behind three conditions that replace all of them when they fail."""
+def evaluate_verdicts(m: dict, *, floor: bool = True) -> dict:
+    """Three verdicts by OOD-01's own rules, behind three conditions that replace all of them when they fail. Only
+    ``unread_verdicts`` drop the floor."""
     names = ('reader_agreement_verdict', 'role_verdict', 'marks_verdict')
 
     def exactly(key, want):
@@ -1194,7 +1250,7 @@ def evaluate_verdicts(m: dict) -> dict:
         return dict.fromkeys(names, 'isolation_violated')
     if not _num(m.get('reader_coverage')) >= ood.MIN_TEACHER_COVERAGE:
         return dict.fromkeys(names, 'reference_incomplete')
-    if not (mv122._int(m.get('n_agreed_roles')) and m['n_agreed_roles'] >= MIN_AGREED_ROLES):
+    if floor and not (mv122._int(m.get('n_agreed_roles')) and m['n_agreed_roles'] >= MIN_AGREED_ROLES):
         return dict.fromkeys(names, 'underpowered')
 
     def together(*keys):  # one value that is no number takes its verdict down
@@ -1217,6 +1273,40 @@ def _certainty_answers(run: Path, reader: str) -> dict:
             for i, answer in enumerate(r['answers'])}
 
 
+def _kappa_on(mask, truth, said, classes):
+    """Kappa as a function of row numbers, over those of them that ``mask`` holds."""
+    def fn(idx):
+        idx = idx[mask[idx]]
+        return ood._cohen_kappa(truth[idx], said[idx], classes)
+    return fn
+
+
+def _roles(rows: list, raw: dict) -> SimpleNamespace:
+    """The readers' roles ``a`` and ``b`` where ``both`` answered, and the model's against the ``agreed`` ones."""
+    place = {r: i for i, r in enumerate(ROLE_CLASSES)}
+    a, b = (np.array([place.get(r['role'][x], -1) for r in rows]) for x in READERS)
+    return SimpleNamespace(
+        a=a, b=b, both=np.array([r['teacher_complete'] for r in rows], dtype=bool), other=place['other'],
+        agreed=np.array([r['agreed_role'] is not None for r in rows], dtype=bool),
+        truth=np.array([place.get(r['agreed_role'], -1) for r in rows]), said=raw['role'].argmax(1), n=len(place))
+
+
+def _contrast(rows: list, raw: dict, read) -> tuple:
+    """(sentences MV-42 read minus those it did not, the caution). Both sides of a difference come from the same draws
+    of whole documents; a draw that leaves one side empty is undefined, skipped and counted."""
+    docs, at, r, out = [row['doc'] for row in rows], np.arange(len(rows)), _roles(rows, raw), {}
+    for seed, name, mask, truth, said in zip(
+            CONTRAST_SEEDS, ('role_kappa', 'reader_role_kappa'), (r.agreed, r.both), (r.truth, r.a), (r.said, r.b),
+            strict=True):
+        on_read, on_unread = (_kappa_on(mask & side, truth, said, r.n) for side in (read, ~read))
+        ci = ood._cluster_bootstrap_ci(docs, lambda idx: on_read(idx) - on_unread(idx), draws=BOOTSTRAP_DRAWS,
+                                       seed=seed)
+        out[name] = {'read': on_read(at), 'unread': on_unread(at), 'difference': on_read(at) - on_unread(at), 'ci': ci,
+                     'skipped_draws': BOOTSTRAP_DRAWS - ci['n_valid_draws'], 'seed': seed}
+    lows = [_num(one['ci']['lo']) for one in out.values()]
+    return out, True if any(lo > 0 for lo in lows) else None if any(map(math.isnan, lows)) else False
+
+
 def _reading(rows: list, raw: dict, calibration: dict) -> dict:
     """Every figure for one population. ``rows`` and the arrays of ``raw`` are aligned."""
     n = len(rows)
@@ -1224,8 +1314,7 @@ def _reading(rows: list, raw: dict, calibration: dict) -> dict:
     out = {'n_sentences': n, 'n_documents': len(set(docs))}
     if not n:
         return out
-    place = {r: i for i, r in enumerate(ROLE_CLASSES)}
-    at = np.arange(n)
+    at, roles = np.arange(n), _roles(rows, raw)
     scaled = {h: mv89.apply_temperature(raw[h], calibration['temperatures'][h]) for h in mv122.HEADS}
 
     def interval(fn, offset):
@@ -1233,12 +1322,6 @@ def _reading(rows: list, raw: dict, calibration: dict) -> dict:
 
     def figure(fn, offset):
         return fn(at), interval(fn, offset)
-
-    def kappa_on(mask, truth, said, classes):
-        def fn(idx):
-            idx = idx[mask[idx]]
-            return ood._cohen_kappa(truth[idx], said[idx], classes)
-        return fn
 
     def mean_on(mask, values):
         def fn(idx):
@@ -1250,19 +1333,15 @@ def _reading(rows: list, raw: dict, calibration: dict) -> dict:
         return {name: {k: v for k, v in mv89.calibration_metrics(p[head][mask], truth[mask]).items() if k != 'brier'}
                 for name, p in (('raw', raw), ('with_temperature', scaled))}
 
-    both = np.array([r['teacher_complete'] for r in rows], dtype=bool)
-    a, b = (np.array([place.get(r['role'][x], -1) for r in rows]) for x in READERS)
-    other = place['other']
-    reader_kappa, reader_ci = figure(kappa_on(both, a, b, len(place)), 0)
+    both, a, b = roles.both, roles.a, roles.b
+    reader_kappa, reader_ci = figure(_kappa_on(both, a, b, roles.n), 0)
     out['readers'] = {
         'coverage': float(both.mean()), 'role_kappa': reader_kappa, 'role_kappa_ci': reader_ci,
-        'outside_rate': mean_on(both, ((a == other).astype(float) + (b == other)) / 2)(at), 'marks': {}}
+        'outside_rate': mean_on(both, ((a == roles.other).astype(float) + (b == roles.other)) / 2)(at), 'marks': {}}
 
-    agreed = np.array([r['agreed_role'] is not None for r in rows], dtype=bool)
-    truth = np.array([place.get(r['agreed_role'], -1) for r in rows])
-    said = raw['role'].argmax(1)
-    wrong = (said != truth).astype(float)
-    kappa, kappa_ci = figure(kappa_on(agreed, truth, said, len(place)), 1)
+    agreed, truth = roles.agreed, roles.truth
+    wrong = (roles.said != truth).astype(float)
+    kappa, kappa_ci = figure(_kappa_on(agreed, truth, roles.said, roles.n), 1)
     error, error_ci = figure(mean_on(agreed, wrong), 2)
     out['role'] = {
         'n_agreed': int(agreed.sum()), 'kappa': kappa, 'kappa_ci': kappa_ci, 'error': error, 'error_ci': error_ci,
@@ -1290,7 +1369,7 @@ def _reading(rows: list, raw: dict, calibration: dict) -> dict:
         got = {'n_agreed': int(use.sum()), 'n_positive': int(first[use].sum()),
                'reader_kappa': ood._cohen_kappa(first[decisive], second[decisive], 2), 'threshold': bar}
         for name, values, more in (('050', at_half, 0), ('threshold', at_bar, 2)):
-            got[f'kappa_{name}'], got[f'kappa_{name}_ci'] = figure(kappa_on(use, first, values, 2), offset + more)
+            got[f'kappa_{name}'], got[f'kappa_{name}_ci'] = figure(_kappa_on(use, first, values, 2), offset + more)
             got[f'error_{name}'], got[f'error_{name}_ci'] = figure(
                 mean_on(use, (values != first).astype(float)), offset + more + 1)
             got[f'error_{name}_within_mv90_bar'] = bool(got[f'error_{name}'] <= MARK_ERROR_BAR)
@@ -1335,22 +1414,31 @@ def evaluate(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path 
             (p['doc'], p['section'], p['index']) for p in population] or len(rows) != meta['n_sentences']:
         raise SystemExit('refused: labels, plan and predictions are not aligned')
     with np.load(at.run / 'predictions/predictions.npz', allow_pickle=False) as held:
-        raw = {h: held[h] for h in mv122.HEADS}
+        raw, scored = {h: held[h] for h in mv122.HEADS}, ~held['left_out']
 
-    unread = np.array([not p['read_by_mv42'] for p in population], dtype=bool)
+    read = np.array([p['read_by_mv42'] for p in population], dtype=bool)
     not_mv33 = np.array([not p['mv33_document'] for p in population], dtype=bool)
-    masks = dict(zip(POPULATIONS, (unread, np.ones(len(rows), dtype=bool), unread & not_mv33, not_mv33), strict=True))
-    readings = {name: _reading([rows[i] for i in np.flatnonzero(mask)], {h: p[mask] for h, p in raw.items()},
-                               at.calibration) for name, mask in masks.items()}
-    primary = readings['primary']
-    readers, role = primary.get('readers', {}), primary.get('role', {})
-    metrics = {
-        **meta['isolation'], 'reader_coverage': float(np.mean([r['teacher_complete'] for r in rows])),
-        'n_agreed_roles': role.get('n_agreed', 0), 'reader_role_kappa': readers.get('role_kappa'),
-        'reader_role_kappa_ci_lo': readers.get('role_kappa_ci', {}).get('lo'),
-        'outside_rate': readers.get('outside_rate'), 'role_kappa': role.get('kappa'),
-        'role_kappa_ci_lo': role.get('kappa_ci', {}).get('lo'),
-        'mark_kappas_050': {m: x['kappa_050'] for m, x in primary.get('marks', {}).items()}}
+    masks = dict(zip(POPULATIONS, (scored, scored & ~read, scored & read, scored & not_mv33,
+                                   scored & ~read & not_mv33), strict=True))
+
+    def of(mask):
+        return [rows[i] for i in np.flatnonzero(mask)], {h: p[mask] for h, p in raw.items()}
+    readings = {name: _reading(*of(mask), at.calibration) for name, mask in masks.items()}
+    contrast, higher = _contrast(*of(scored), read[scored])
+    coverage = float(np.mean([r['teacher_complete'] for r in rows]))
+
+    def metrics_of(reading):
+        readers, role = reading.get('readers', {}), reading.get('role', {})
+        return {
+            **meta['isolation'], 'reader_coverage': coverage,
+            'n_agreed_roles': role.get('n_agreed', 0), 'reader_role_kappa': readers.get('role_kappa'),
+            'reader_role_kappa_ci_lo': readers.get('role_kappa_ci', {}).get('lo'),
+            'outside_rate': readers.get('outside_rate'), 'role_kappa': role.get('kappa'),
+            'role_kappa_ci_lo': role.get('kappa_ci', {}).get('lo'),
+            'mark_kappas_050': {m: x['kappa_050'] for m, x in reading.get('marks', {}).items()}}
+    metrics, unread_metrics = metrics_of(readings['primary']), metrics_of(readings['unread_by_mv42'])
+    caution = {'read_sentences_score_higher': higher}  # beside each verdict, in no rule
+    n_left_out = opened['counts']['sections_left_out'] + meta['sections_left_out']
     again = {}
     for x in READERS:
         again[x] = ood._evaluate_relabel(at.run, x, rows)
@@ -1361,9 +1449,14 @@ def evaluate(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path 
         'label_files_sha256': {n: mtm._sha256_file(at.run / n) for n in _label_files(at.run)},
         'failed_chunks': {name: {'chunks': _count(its, 'failed'), 'attempts_allowed': MAX_ATTEMPTS, 'reasons': dict(
             Counter(why for state, why in its.values() if state == 'failed'))} for name, its in standing.items()},
-        'counts': opened['counts'], 'cautions': opened['cautions'], 'verdicts': evaluate_verdicts(metrics),
-        'verdict_metrics': metrics, 'verdicts_from': 'primary', 'readings': readings,
-        'sensitivity_readings': list(POPULATIONS[1:]), 'intra_reader_relabel': again,
+        'counts': {**opened['counts'], 'sections_left_out_for_probabilities': meta['sections_left_out'],
+                   'sentences_left_out_for_probabilities': meta['sentences_left_out']},
+        'cautions': {**opened['cautions'], **_left_out_caution(n_left_out, opened['counts']['sections']), **caution},
+        'verdicts': {**evaluate_verdicts(metrics), **caution}, 'verdict_metrics': metrics, 'verdicts_from': 'primary',
+        'unread_verdicts': {**evaluate_verdicts(unread_metrics, floor=False), **caution},
+        'unread_verdict_metrics': unread_metrics, 'unread_verdicts_from': 'unread_by_mv42',
+        'contrast': contrast, 'contrast_note': SPEC['contrast'], 'readings': readings,
+        'populations': SPEC['populations'], 'intra_reader_relabel': again,
         'caution': POPULATIONS_DIFFER, 'lease': mts._gq_lease(), 'cloud_spend_usd': 0.0})
     mtm._atomic_json(at.run / 'results.json', result)
     _log(at.run, stage='evaluate')

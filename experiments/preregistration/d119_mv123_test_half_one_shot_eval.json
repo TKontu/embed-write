@@ -1,13 +1,13 @@
 {
   "status": "frozen",
-  "freeze_sha256": "b640c6c818de0b1e475588cc2fbd9ab90e4ad708baf12fb2004e9979213d0fb4",
+  "freeze_sha256": "59f99a4abb9af0cbe31a8c9e6af4c898e9a598f819cacde6f623dd42f05dfa6b",
   "gate": "d119_mv123_test_half_one_shot_eval",
   "row": "MV-123",
   "decision": "D-119",
   "provisional": true,
   "not_a_gate_pass": true,
-  "version": 2,
-  "supersedes_freeze_sha256": "18367293afaedab548874484bbf8ed382b210a590b13d5cc4b700ce1aa85fa64",
+  "version": 3,
+  "supersedes_freeze_sha256": "b640c6c818de0b1e475588cc2fbd9ab90e4ad708baf12fb2004e9979213d0fb4",
   "output_folder": "/work/embed-write/output/moves/mv123-r313",
   "disclaimer": "Strictly LLM-built and provisional (D-110, D-112, D-119): the reference is the agreement of two local language models, no expert or operator judged a label, and nothing here is a gate pass or decides anything for MV-33, MV-43, MV-44 or MV-46. test_half was never used to train or calibrate MV-122, but it is not an unread half: MV-42 had two cloud models read 2,502 of its sentences, and MV-63 diagnosed those readings when the D-112 schemes were written. Step 2 needs the operator (D-119, D-121 item 2).",
   "step2_run": false,
@@ -21,12 +21,13 @@
   "spec": {
     "protocol": "OOD-01's (experiments/d116_public_ood_eval.py), on test_half, with MV-122's bundle in MV-84's place",
     "differs_from_ood01": {
-      "label": "called unchanged in a private instance of the module; only its check of OOD-01's own freeze is replaced, by this freeze, lock and marker. Prompts, parser, retries and agreement rule are the same",
+      "label": "called unchanged in a private instance of the module. Replaced there: its check of OOD-01's own freeze, by this freeze, lock and marker; and its request function, by one that calls it and asks the control question after a failure. Prompts, parser, retries and agreement rule are the same",
       "input": "sections come from the private corpus store; domain is the subject area, super_domain is constant",
       "reader_card": "a reader may run on either card; alias and served file are stored with the labels",
       "prompt_budget": "a section whose longest role prompt could pass 90000 bytes is left out before the plan is drawn and counted; OOD-01's 45,000 bytes fitted its own public pool",
       "mark_prompt_budget": "OOD-01's second bound, 20,000 bytes for a mark prompt, is dropped. Reason: it described its public pool, where it left nothing out, and here it would remove sections for a prompt that holds 10 sentences with their neighbours and not the section. Effect: a longer mark prompt is sent; if the reader cannot take it, that chunk fails by the attempts rule and stays out. `open` stores the longest of both kinds of prompt",
-      "encoder_limit": "a section the bundle refuses for length (a paragraph over the encoder's token limit) is also left out before the plan and counted, since predict would otherwise stop after the opening. Any other refusal of the tokenizer stops `open`",
+      "encoder_limit": "a section the bundle refuses for length (a paragraph over the encoder's token limit) is also left out before the plan and counted, since predict would otherwise stop after the opening. A section the tokenizer refuses for another reason is left out too and counted apart",
+      "not_finite": "a section for which the bundle gives a probability that is not finite is left out of every reading by predict, and counted with its planned sentences",
       "training_text": "a section with a unit equal to a training unit of MV-122 is left out before the plan and counted, so that predict never meets one",
       "unreadable": "a section of the test order that the store lacks, or gives with another number of sentences, is left out and counted",
       "verdicts": "the STEM against prose verdict has no counterpart here and is left out",
@@ -43,7 +44,7 @@
       "asked_not_read": "scope_or_limitation is asked, because the label path is unchanged, and read by nothing",
       "not_the_training_prompts": "MV-122's training table pools labels read under D-112 v2 (1,220 of 6,037 sentences, 20.2 %), v3 (3,616, 59.9 %) and v4 rolled up to v3 (1,201, 19.9 %); source: docs/discovery/d112-pooled-5x-large-rehearsal-r313.md",
       "reader_identity": "by alias and by what the gateway reports at run time; no earlier row recorded a weight hash of the readers, so it cannot be shown that the served files are the same",
-      "attempts": "a pass asks every chunk that has no full answer and fewer than 3 failed attempts. An HTTP error, a timeout, a reply without a full answer and a reply that breaks the parser are all failures. A failure counts only if the gateway is seen to answer after it: a later chunk of the pass is answered, or an invented control request at its end is. So an outage uses up nothing. OOD-01 made one retry",
+      "attempts": "a pass asks every chunk that has no full answer and fewer than 3 counted failures. An HTTP error, a timeout, a reply without a full answer, and any exception of the request or the parser are all failures of the chunk. A request that brings no text is followed at once by an invented control question; the failure counts only if that is answered. So an outage uses up nothing, also one that ends inside a pass. One limit: if it ends between the last failed request of a chunk and the control question, that chunk loses one attempt. OOD-01 made one retry",
       "after_the_attempts": "the chunk stays failed with its reason, its sentences have no reference label, and the completeness mask and the 0.95 coverage rule judge the rest; evaluate runs"
     },
     "text_source": {
@@ -60,15 +61,22 @@
       "short_documents": "the planner's own rule: it takes all it can and goes on. OOD-01 admitted only documents of 100 sentences or more; here a short document stays in with what it has and is counted"
     },
     "populations": {
-      "primary": "planned sentences that MV-42 did not label",
-      "all_planned": "sensitivity reading: every planned sentence",
-      "primary_without_mv33_documents": "sensitivity reading: primary without the documents that are also MV-33's",
-      "all_planned_without_mv33_documents": "sensitivity reading: all planned without MV-33's documents",
+      "primary": "every planned sentence. The floor and the three verdicts read it",
+      "unread_by_mv42": "planned sentences that MV-42 did not label; the three rules are reported on it as well, as unread_verdicts",
+      "read_by_mv42": "planned sentences that MV-42 labelled",
+      "primary_without_mv33_documents": "primary without the documents that are also MV-33's",
+      "unread_by_mv42_without_mv33_documents": "unread_by_mv42 without the same documents",
       "mv42_sentences": "candidate_test.sets_of over MV-40's pinned order, the function that drew MV-42's sets (1,501 and 1,001 sentences, 2,502 together). MV-42 itself stored counts and job numbers, no sentence ids",
-      "limit": "MV-42's readers were shown whole sections, so a primary sentence may have stood before them as context; the share in such sections is counted",
-      "verdicts_from": "primary only",
-      "size": "underpowered needs fewer than 1,000 agreed roles. At OOD-01's role agreement of 65.35 % that is about 1,530 primary sentences. From counts in tracked records, MV-42 is expected to have read so many of the planned sentences that primary stays under this; see the runbook",
-      "decision": "D-126 items 1 to 4; its wording was checked against this record for version 2"
+      "verdicts_from": "primary",
+      "unread_verdicts": "the same conditions and rules without the floor. No summary reads them",
+      "size": "underpowered needs fewer than 1,000 agreed roles. At OOD-01's role agreement of 65.35 % that is about 1,530 planned sentences; about 2,065 are expected, from counts in tracked records. See the runbook",
+      "decision": "D-129, which amends D-126 item 2; D-126 items 1, 3 and 4 stand"
+    },
+    "contrast": {
+      "what": "read minus unread, for the model's role kappa and for the reader-to-reader role kappa",
+      "intervals": "95 %, both sides in the same 2,000 whole-document draws of primary, seeds 123170 (model) and 123171 (readers). A draw in which one side has no sentence is undefined; such draws are skipped and counted",
+      "caution": "read_sentences_score_higher is true if the lower end of either contrast's interval is above 0, and null if it is not true and an interval could not be computed. It changes no verdict, stands in both verdict blocks, and is quoted wherever a verdict is quoted",
+      "limits": "differences under about 0.06 cannot be seen, so false does not show that there is none. \"Unread\" is not clean either: MV-42's readers were shown whole sections, so an unread sentence may have stood before them as context; those are counted"
     },
     "metrics": {
       "bootstrap": {
@@ -105,7 +113,7 @@
       "before_them": [
         "isolation_violated: unless 29 documents and 0 overlap in documents, sections and units, 0 I9 violations",
         "reference_incomplete: unless both readers answered at least 0.95 of the planned sentences",
-        "underpowered: unless the primary population has at least 1000 sentences with an agreed role"
+        "underpowered: unless primary, that is every planned sentence, has at least 1000 sentences with an agreed role"
       ],
       "fail_closed": "None, NaN, infinity, a boolean or text in place of a number gives the lowest branch",
       "names": "the values are OOD-01's own words; test_half is the same private corpus, not another domain"
@@ -114,7 +122,7 @@
       "marker": "opened.json is written before the first read; a crash after it is a spent shot",
       "before_the_marker": "preflight and open make the same checks: the freeze, the bundle and its cutoff, free disk space, the gateway key and both readers offered, the training venv loading the bundle and scoring an invented sentence, the training-unit digest in both interpreters, the number of documents, the overlap with the training documents, the MV-42 pin and sets, and the raw bytes of the text store",
       "reader": "the text is read once, by the process that wrote the marker, and the reader checks lock, folder and marker itself",
-      "length_caution": "more than 10% of the sections left out for length, or a document without a section, cannot be known before the marker, since it depends on the text. Both are counted and stand in the result as cautions; no verdict reads them",
+      "left_out_caution": "more than 10% of the sections left out, for any reason, or a document without a section, cannot be known before the marker, since it depends on the text. Both are counted and stand in the result as cautions; no verdict reads them",
       "after_a_crash_in_open": "nothing can be finished: run/open.json is missing and the corpus is not read again",
       "after_a_crash_later": "predict, label, label-certainty and evaluate can be finished from the files in run/ without the corpus",
       "refusals_still_possible_after_the_marker": [
@@ -125,13 +133,8 @@
         },
         {
           "stage": "open",
-          "refusal": "the tokenizer refuses a section for a reason other than length",
-          "why_not_earlier": "it depends on the text. The same tokenizer has just read every training section"
-        },
-        {
-          "stage": "open",
           "refusal": "no section is left to plan from",
-          "why_not_earlier": "it depends on the length of the text. There is then nothing to evaluate"
+          "why_not_earlier": "it depends on the text. There is then nothing to evaluate. The same tokenizer has just read every training section"
         },
         {
           "stage": "open",
@@ -140,7 +143,7 @@
         },
         {
           "stage": "predict",
-          "refusal": "a probability is not finite, or a unit equals a training unit",
+          "refusal": "no section has finite probabilities, or a unit equals a training unit",
           "why_not_earlier": "the first depends on the text; an invented sentence is scored before. The second cannot happen, since open has left such sections out, and stays as the assertion the row asks for"
         },
         {
@@ -222,7 +225,7 @@
     }
   },
   "bundle_sha256": "7a13a7f93dd7f521a163e0b1df681467817397575d4bb382607f842e3a81c93f",
-  "step2_precondition": "the operator authorizes it: experiments/preregistration/d119_mv123_operator_authorization.json at HEAD and at origin/main, with this freeze hash and the decision; its heading at origin/main holds \"operator ruling\" and a line of its own reads \"MV-123 Step 2 is authorized for freeze <sha256>.\"",
+  "step2_precondition": "the operator authorizes it: experiments/preregistration/d119_mv123_operator_authorization.json at HEAD and at origin/main, with this freeze hash and the decision; its heading at origin/main holds \"operator ruling via\" and a line reads \"- MV-123 Step 2 is authorized for freeze <sha256>.\", outside code, comments and quotes. Deleting the file on origin/main withdraws the authorization",
   "step2_commands": {
     "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 3m -n \"embed-write MV-123 Step 2 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval verify-freeze",
     "preflight": "/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n \"embed-write MV-123 Step 2 preflight\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval preflight",
@@ -256,7 +259,7 @@
     "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
     "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
     "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
-    "experiments/d119_mv123_test_half_one_shot_eval.py": "15dffd247a133f5165d8d74d71b63ef6c34779d1a5a6d33a8166a4f429baab1c",
+    "experiments/d119_mv123_test_half_one_shot_eval.py": "7866b43cdca681effa343f2755ef4131f85eb4d50e94069c0bfa8cfc66862c27",
     "experiments/epistemic_anchor.py": "d37faec173856594081ad79c13ded12468b85ff1349be34d9a42221ebe0e5b0a",
     "experiments/epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
     "experiments/epistemic_critic.py": "c8aa024846b49e594319eddc3fe1586bf851e733edbaaaed1dd8dce34c19f3f1",
