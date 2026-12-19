@@ -1,0 +1,275 @@
+{
+  "status": "frozen",
+  "row": "MV-132",
+  "decision": "D-149, with D-138, D-139, D-145, D-146",
+  "gate": "d149_judges_second_trial",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "basis": "Outside language models on public and synthetic text; LLM-built and provisional. It decides nothing about the wording: MV-127 has its own rule. DeepSeek and Kimi had a second trial (D-149). What counts as thinking (now a thought, a thinking tag or more than 4 reasoning tokens) and the reply limit (now 1024 tokens) were changed for these two after their first trial had failed and before any label quality of theirs had been seen. MiniMax was admitted by the first trial and reads with a reply limit of 128 tokens.",
+  "limits": [
+    "A majority of models is not the truth, and they may share errors.",
+    "DeepSeek labelled the public top-up (OOD-05), so it is not independent of a model trained on that.",
+    "Nothing is said about private text.",
+    "Repeating measures steadiness, not correctness.",
+    "No expert judgment is replaced."
+  ],
+  "requests_sent": 0,
+  "gpu_used": false,
+  "cloud_spend_usd": 0.0,
+  "first_record_sha256": "a868714b30e9a44973be7c545a868e55ecb138a1c3d46e37ab6737df9232e726",
+  "plan_sha256": "958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685",
+  "first_admission_sha256": "54dce5e09112ab680d7a19a60ba04d8fe8d474adfa363d7c6743a2d0a948e815",
+  "first_trial": {
+    "deepseek": {
+      "calls": 16,
+      "parsed": 14,
+      "errors": {
+        "cut": 2
+      },
+      "usd": 0.040183,
+      "sha256": "13ce82cb03c5815f9260e8d8655c3b95a1f04f7460440768b655babb97bdeae6"
+    },
+    "kimi": {
+      "calls": 16,
+      "parsed": 0,
+      "errors": {
+        "thinking": 16
+      },
+      "usd": 0.041121,
+      "sha256": "ae1b08940d24194e34106ac8ada4ef4e170c71a541c1723015e52bc5861173a8"
+    }
+  },
+  "judges": {
+    "deepseek": {
+      "model": "deepseek-v4-pro",
+      "host": "api.deepseek.com",
+      "url": "https://api.deepseek.com/chat/completions",
+      "budget": "max_tokens",
+      "body": {
+        "thinking": {
+          "type": "disabled"
+        },
+        "temperature": 0
+      },
+      "usd": {
+        "input": 1.32,
+        "hit": 0.044,
+        "output": 3.96
+      },
+      "sources": [
+        "https://api-docs.deepseek.com/quick_start/pricing",
+        "https://api-docs.deepseek.com/api/create-chat-completion",
+        "https://api-docs.deepseek.com/guides/thinking_mode",
+        "https://api-docs.deepseek.com/quick_start/rate_limit"
+      ],
+      "says": "Served by DeepSeek-V4-Pro-0813; no retirement date found. Thinking is on by default and goes off with this field; temperature 0 to 2 has an effect only with thinking off, and no page makes an exception for this model. system_fingerprint is documented. Limit: 500 requests at the same time. It also labelled the public top-up (OOD-05).",
+      "open": [
+        "the model name that the reply gives"
+      ],
+      "trial": "second",
+      "max_reply_tokens": 1024
+    },
+    "minimax": {
+      "model": "MiniMax-M3",
+      "host": "api.minimax.io",
+      "url": "https://api.minimax.io/v1/chat/completions",
+      "budget": "max_completion_tokens",
+      "body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "usd": {
+        "input": 0.3,
+        "hit": 0.06,
+        "output": 1.2
+      },
+      "sources": [
+        "https://platform.minimax.io/docs/guides/pricing-paygo",
+        "https://platform.minimax.io/docs/api-reference/text-openai-api",
+        "https://platform.minimax.io/docs/guides/text-models-matrix.md"
+      ],
+      "says": "Listed as a legacy model, no retirement date found. Thinking is on by default on this endpoint and goes off with this field. Temperature is fixed at 1 and top_p at 0.95, so neither is sent. The price is after a discount that the page calls permanent. Limit: 200 requests and 10,000,000 tokens a minute.",
+      "open": [
+        "whether a reply holds no thinking with the field set",
+        "whether system_fingerprint is given"
+      ],
+      "trial": "first",
+      "max_reply_tokens": 128
+    },
+    "kimi": {
+      "model": "kimi-k2.6",
+      "host": "api.moonshot.ai",
+      "url": "https://api.moonshot.ai/v1/chat/completions",
+      "budget": "max_completion_tokens",
+      "body": {
+        "thinking": {
+          "type": "disabled"
+        },
+        "temperature": 0.6
+      },
+      "usd": {
+        "input": 0.95,
+        "hit": 0.16,
+        "output": 4.0
+      },
+      "sources": [
+        "https://platform.kimi.ai/docs/pricing/chat",
+        "https://platform.kimi.ai/docs/openapi.json",
+        "https://platform.kimi.ai/docs/api/models-overview.md",
+        "https://platform.kimi.ai/docs/pricing/limits",
+        "https://platform.kimi.ai/docs/api/errors.md"
+      ],
+      "says": "Deprecated: the provider plans to retire it by the end of December 2026, and it is closed to accounts registered from November 2026. Temperature is fixed at 0.6 with thinking off; any other value is an error. Limits go by the total ever recharged: from 1 USD, 1 request at a time, 3 a minute and 1,500,000 tokens a day; from 10 USD, 15 at a time, 100 a minute and no daily limit. Http 429 also says that the balance is used up (exceeded_current_quota_error).",
+      "open": [
+        "whether this account may still use the model",
+        "the account tier and its balance",
+        "the exact day of retirement",
+        "whether system_fingerprint is given"
+      ],
+      "trial": "second",
+      "max_reply_tokens": 1024
+    }
+  },
+  "thinking": {
+    "reasoning_tokens_most": 4,
+    "rule": "A reply holds thinking if reasoning_content is not empty, or its text has a thinking tag, or more than 4 reasoning tokens are counted. The count of every settled reply is stored."
+  },
+  "unchanged": "The sentences, finished prompts, guard, parser, votes, bars, uses, figures and the seal of D-146 item 5 are the first module's; its record pins them. No trial row is used again.",
+  "bars": {
+    "trial_parsed_least": 15,
+    "trial_calls": 16,
+    "rule_share_least": 0.85,
+    "repeat_share_least": 0.88
+  },
+  "one_repair_only": "A judge that fails now is out for this row.",
+  "ends": [
+    "no usable panel",
+    "one judge, reported alone",
+    "a panel of two",
+    "a panel of three"
+  ],
+  "one_score": "Only score-uses of this module is run. It reads both folders. MiniMax is read by the first module alone, use two and an amended wording included.",
+  "budget": {
+    "admission": {
+      "deepseek": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "estimate_usd": 5.1833,
+        "cap_usd": 15.5499
+      },
+      "kimi": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "estimate_usd": 3.7448,
+        "cap_usd": 11.2345
+      }
+    },
+    "use_one": {
+      "deepseek": {
+        "requests": 1800,
+        "prompt_bytes": 50900316,
+        "estimate_usd": 16.9397,
+        "cap_usd": 50.819
+      },
+      "kimi": {
+        "requests": 1800,
+        "prompt_bytes": 50900316,
+        "estimate_usd": 12.2328,
+        "cap_usd": 36.6985
+      }
+    },
+    "use_one_c2": {
+      "deepseek": {
+        "requests": 600,
+        "prompt_bytes": 18150372,
+        "estimate_usd": 6.0371,
+        "cap_usd": 18.1114
+      },
+      "kimi": {
+        "requests": 600,
+        "prompt_bytes": 18150372,
+        "estimate_usd": 4.3587,
+        "cap_usd": 13.0761
+      }
+    },
+    "use_two": {
+      "deepseek": {
+        "requests": 240,
+        "prompt_bytes": 7308033,
+        "estimate_usd": 2.4307,
+        "cap_usd": 7.292
+      },
+      "kimi": {
+        "requests": 240,
+        "prompt_bytes": 7308033,
+        "estimate_usd": 1.7549,
+        "cap_usd": 5.2646
+      }
+    },
+    "estimate_usd_by_judge": {
+      "deepseek": 24.55,
+      "kimi": 17.73
+    },
+    "estimate_usd": 42.28,
+    "every_reply_at_the_limit_adds_usd": {
+      "deepseek": 12.99,
+      "kimi": 13.12
+    },
+    "row_stop_usd": 150.0,
+    "set_aside_for_minimax_usd": 20.9162,
+    "first_trials_usd": 0.081304,
+    "second_stop_usd": 129.0025,
+    "rule": "cap_usd, 3 times the estimate, stops a judge in a phase; second_stop_usd stops the two together. It is the row's stop without MiniMax's full caps and without what the first ledger holds for these two. use_one_c2 is spent only if MV-127 ends with C2 and is not in estimate_usd."
+  },
+  "commands": [
+    {
+      "condition": "the audit of this freeze is posted and the pull request is merged; one worktree of its own at that base",
+      "check": "gh pr view <the pull request of lane A600> --json state,comments",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n \"embed-write MV-132 second verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial verify-freeze"
+    },
+    {
+      "condition": "verify-freeze is ok. The run of MiniMax may go on beside it",
+      "check": "ls /work/embed-write/output/moves/mv132-r313/second/plan.json; /work/embed-write/output/moves/mv132-r313/second/admission.json is absent",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 30m -n \"embed-write MV-132 second admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout -s TERM 90m /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial admission --allow-cloud"
+    },
+    {
+      "condition": "admission has ended. After its deadline the same command resumes; if a judge is still open then, add --close, which gives it up for good",
+      "check": "the command refuses and names the judge that is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n \"embed-write MV-132 second score-admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial score-admission"
+    },
+    {
+      "condition": "the second admission is closed with DeepSeek or Kimi in it",
+      "check": "ls /work/embed-write/output/moves/mv132-r313/second/admission.json; the command refuses without it",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 120m -n \"embed-write MV-132 second use-one\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout -s TERM 360m /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial use-one --allow-cloud"
+    },
+    {
+      "condition": "MiniMax, by the first module: its use one has ended, and MV-127's round 1 has its final score with D-143's count stated",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-1.json; the lock /work/embed-write/output/moves/mv132-r313/cloud.lock is free",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 20m -n \"embed-write MV-132 minimax use-two\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout -s TERM 60m /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges use-two --allow-cloud"
+    },
+    {
+      "condition": "the second use one has ended, and MV-127's round 1 has its final score with D-143's count stated; a ruling, if any, is the same for both modules",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-1.json; the command refuses other pairs than in /work/embed-write/output/moves/mv132-r313/use-two.json",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 20m -n \"embed-write MV-132 second use-two\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout -s TERM 60m /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial use-two --allow-cloud"
+    },
+    {
+      "condition": "only if MV-127 has ended with C2: MiniMax reads it by the first module",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-2.json",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 20m -n \"embed-write MV-132 minimax use-one\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout -s TERM 120m /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges use-one --allow-cloud"
+    },
+    {
+      "condition": "only if MV-127 has ended with C2: the two others read it",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-2.json",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 40m -n \"embed-write MV-132 second use-one\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout -s TERM 120m /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial use-one --allow-cloud"
+    },
+    {
+      "condition": "MV-127's wording is final, round 2 included; all reading commands of both modules have ended; score-uses of the first module is never run. --ruling with one of round-1-not-measured, round-2-not-measured, round-2-not-approved only where the planner has ruled so. --close only if a judge has finished every use that was begun",
+      "check": "the command refuses, and names the round or the judge that is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-132 second score-uses\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d149_judges_second_trial score-uses"
+    }
+  ],
+  "code_sha256": {
+    "experiments/d149_judges_second_trial.py": "3477bb33598f265f9f0ffd15f5512912366b42a2457e1296260af5dc60e6ab8d"
+  }
+}
