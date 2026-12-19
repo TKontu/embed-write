@@ -11,6 +11,14 @@ Wires caller-supplied fast-layer hooks (``embed_fn``, ``classify_fn``, optional
 Unwired in the editor by design until the app shell and G-04 pass. Memory is
 O(len(dirty_nodes) + len(emitted)) per call; ``on_dirty`` never awaits slow-path
 futures.
+
+LY-10: the reconciler may be the one ``slow_path`` publishes to from its own
+threads. ``on_dirty`` reports the edit to ``slow_path`` before it offers anything,
+so a review of the older text ends stale instead of replacing the newer result.
+It holds no lock while it calls the hooks, the store or ``slow_path``. A section
+review is known by its section: pass each section whose text changed in
+``edited_sections``, as a dirty node alone reports only itself. ``triage`` must
+submit to the same ``slow_path``.
 """
 
 from __future__ import annotations
@@ -172,7 +180,10 @@ class FastPath:
         deleted_sections: Iterable[str] = (),
         edited_sections: Iterable[EditedSection | str] = (),
     ) -> FastPathResult:
-        """Process dirty nodes, forget deleted sections, reconcile, triage, and filter."""
+        """Forget deleted sections, report the edit, then reconcile, filter and triage.
+
+        The edit stays reported if a hook raises: the text has changed all the same.
+        """
         t0 = time.perf_counter()
 
         nodes = tuple(dirty_nodes)
@@ -211,7 +222,25 @@ class FastPath:
                 normalized_edited.append(sec)
                 edited_by_id[sec.section_id] = sec
 
-        # 3. Run fast-path hooks: embed -> classify -> optional sequence, register & redundancy.
+        # 3. Tell SlowPath about the edit before anything is offered (LY-05, LY-10):
+        #    a review of the older text must not be accepted after step 6 stored a
+        #    newer result. Sections get the text and context that step 8 submits, so
+        #    a review of that very text stays good; they go last, as in step 8.
+        if self._slow_path is not None:
+            for node in nodes:
+                if node.section_id in deleted_set:
+                    continue
+                sec = edited_by_id.get(node.section_id) if node.section_id is not None else None
+                self._slow_path.note_edit(
+                    node.node_id,
+                    node.text,
+                    sec.context if sec is not None else {},
+                )
+            for sec in normalized_edited:
+                if sec.edited:
+                    self._slow_path.note_edit(sec.section_id, sec.text, sec.context)
+
+        # 4. Run fast-path hooks: embed -> classify -> optional sequence, register & redundancy.
         raw_signals: list[Signal] = []
         if nodes:
             embeddings = self._embed_fn(nodes)
@@ -230,10 +259,10 @@ class FastPath:
                     self._validate_provisional(self._redundancy_fn(nodes, embeddings))
                 )
 
-        # 4. Enforce I6 flags: only enabled signal kinds are emitted or offered.
+        # 5. Enforce I6 flags: only enabled signal kinds are emitted or offered.
         emitted = tuple(sig for sig in raw_signals if self._is_enabled(sig.kind))
 
-        # 5. Offer enabled provisional signals to LayerReconciler (LY-04).
+        # 6. Offer enabled provisional signals to LayerReconciler (LY-04).
         node_hashes = {node.node_id: node.resolved_hash() for node in nodes}
         reconciled: dict[tuple[str, str, str], str] = {}
         for sig in emitted:
@@ -246,7 +275,7 @@ class FastPath:
             transition = self._reconciler.offer(sig, content_hash)
             reconciled[(sig.node_id, sig.level, sig.kind)] = transition
 
-        # 6. Collect reconciled current signals for dirty nodes (enabled kinds only)
+        # 7. Collect reconciled current signals for dirty nodes (enabled kinds only)
         #    and apply LY-07 visibility policy.
         seen_keys: set[tuple[str, str, str]] = set()
         current_signals: list[Signal] = []
@@ -269,20 +298,8 @@ class FastPath:
             current_signals, self._visibility, show_cautious=self._show_cautious
         )
 
-        # 7. Notify SlowPath of changed dirty nodes (LY-05 staleness) and forward
-        #    edited sections + low-confidence provisional units to TriageSession
-        #    without blocking on any returned slow-path futures (LY-03).
-        if self._slow_path is not None:
-            for node in nodes:
-                if node.section_id in deleted_set:
-                    continue
-                sec = edited_by_id.get(node.section_id) if node.section_id is not None else None
-                self._slow_path.note_edit(
-                    node.node_id,
-                    node.text,
-                    sec.context if sec is not None else {},
-                )
-
+        # 8. Forward edited sections + low-confidence provisional units to
+        #    TriageSession without blocking on returned slow-path futures (LY-03).
         triaged_count = 0
         if self._triage is not None:
             min_conf: dict[str, float] = {}

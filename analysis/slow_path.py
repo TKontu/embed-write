@@ -80,11 +80,18 @@ class SlowPath:
     submit. A busy submission still records the edit; the caller may retry later.
     Input/lifecycle errors raise synchronously. Futures cannot cancel admitted
     jobs, so tickets and capacity are always released. shutdown waits by default;
-    wait=False cannot stop an already running injected review. An optional
-    reconciler must be a LayerReconciler and transfers exclusive access to this
-    instance; callers must not access it concurrently, and entries it already
-    held are never removed here. shutdown must be called from the owning thread,
-    not a review or Future callback.
+    wait=False cannot stop an already running injected review. shutdown must be
+    called from the owning thread, not a review or Future callback.
+
+    An optional reconciler must be a LayerReconciler; entries it already held are
+    never removed here. It may be shared with FastPath and read or offered to from
+    any thread (LY-10): each of its methods is atomic under its own lock. Lock
+    order: this instance's lock, then the store's, never the other way round.
+    A publication is several store calls under this instance's lock, so only
+    current() here waits for a whole one; a direct reader of the store may see
+    part of it. Whoever offers a result of newer text must call note_edit or
+    submit for every identity whose review may cover it before that offer, as
+    FastPath does; else a review of the older text is accepted and replaces it.
     """
 
     def __init__(self, review, *, max_workers=2, max_pending=8, cache_entries=128,
