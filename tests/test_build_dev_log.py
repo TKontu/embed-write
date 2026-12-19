@@ -813,7 +813,10 @@ class TestBuildDevLog(unittest.TestCase):
             )
             rendered = (out_dir / "index.html").read_text(encoding="utf-8")
             self.assertIn('id="fig-burndown"', rendered)
-            self.assertIn("docs/todo.md (20 done, 30 open / 50).", rendered)
+            # The caption names the source only; the counts are in the legend and in the tile.
+            self.assertIn('<span class="lbl">Figure 2.</span> docs/todo.md.</figcaption>', rendered)
+            self.assertIn('<span class="v">20 / 50</span>', rendered)
+            self.assertIn("30 open</div>", rendered)
             bd_m = re.search(r'<figure[^>]*id="fig-burndown"[^>]*>.*?(<svg\b.*?</svg>)', rendered, flags=re.DOTALL)
             self.assertIsNotNone(bd_m)
             assert bd_m is not None
@@ -4828,7 +4831,10 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIsNone(re.search(r"\b(validated|confirmed|proven)\b", html_text, flags=re.IGNORECASE))
             self.assertEqual(abstract_m.group(1).count("passed"), 1)
             self.assertIn("<strong>Next:</strong> 0/12 gates read passed.", abstract_m.group(1))
-            self.assertIn("<dt>Gates</dt><dd>0 / 12</dd>", html_text)
+            self.assertIn('<span class="l">Gates</span><span class="v">0 / 12</span>', html_text)
+            # The gate count is said once in the TL;DR and once on its tile, not a third time
+            # in the title block.
+            self.assertNotIn("<dt>Gates</dt>", html_text)
 
             # 2) Table 1 keeps one row for each of the four newest results, with its verdict
             #    identifier and exact figures; the older ones share one row, without intervals.
@@ -5556,8 +5562,7 @@ class TestBuildDevLog(unittest.TestCase):
             _res_c, page_c = self._build(repo, tmp_path / "c")
             for tok in (
                 '<span class="v">203 / 507</span>40.0% · 304 open',
-                "docs/todo.md (203 done, 304 open / 507).",
-                "<dt>Gates</dt><dd>1 / 12</dd>",
+                '<span class="l">Gates</span><span class="v">1 / 12</span>',
                 "<strong>Next:</strong> 1/12 gates read passed.",
                 "$4.02 / $50.00 USD",
             ):
@@ -5666,6 +5671,18 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertLessEqual(usual["words"], 1200)
         self.assertLessEqual(usual["prose"], 500)
         self.assertEqual(self._paragraph(usual_page, "Next"), FIXTURE_NEXT)
+        # The same margin holds for the state `main` moves into while a lane runs: one row gets a
+        # page record, and one result merges before the page has a reader for it.
+        moved_index = {**index, "MV-124": "page", "OOD-04": "results"}
+        moved_page = page_of(todo_data, history(25, 300), states, moved_index)
+        self.assertEqual(
+            self._paragraph(moved_page, "Next"),
+            " 0/12 gates read passed. Page record, no Step 2 run: MV-124. No record yet: MV-125, OOD-05."
+            " Merged, not yet on this page: OOD-04.",
+        )
+        moved = _page_counts(moved_page)
+        self.assertLessEqual(moved["bytes"], 12150, f"headroom {12400 - moved['bytes']} B")
+        self.assertLessEqual(moved["prose"], 500)
 
         # 2) Finding 6 of the review of PR #1647: the wordiest state the builder can produce. It
         #    is searched for, not assumed: every mix of sizes of the five groups of the line, with
@@ -5800,11 +5817,13 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertGreater(len(todo["gates"]), 0)
         done, total = todo["done_tasks"], todo["total_tasks"]
         self.assertIn(f'<span class="v">{done} / {total}</span>', page)
-        self.assertIn(f"docs/todo.md ({done} done, {total - done} open / {total}).", page)
+        self.assertIn(f"% · {total - done} open</div>", page)
+        self.assertIn('<span class="lbl">Figure 2.</span> docs/todo.md.</figcaption>', page)
         passed = sum(
             1 for g in todo["gates"] if "passed" in g["status"].lower() and "not passed" not in g["status"].lower()
         )
-        self.assertIn(f"<dt>Gates</dt><dd>{passed} / {len(todo['gates'])}</dd>", page)
+        self.assertIn(f'<span class="l">Gates</span><span class="v">{passed} / {len(todo["gates"])}</span>', page)
+        self.assertNotIn("<dt>Gates</dt>", page)
         self.assertIn(f"<strong>Next:</strong> {passed}/{len(todo['gates'])} gates read passed.", page)
 
         # No row is shown as in progress whose results record exists; each one is an open tracked
@@ -6028,11 +6047,9 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn(f"Total ({mutated_total})", html_text)
         self.assertIn(f"Open ({mutated_open})", html_text)
         self.assertIn(f"Done ({mutated_done})", html_text)
-        # Figure 2 caption reflects mutated done/open/total counts.
-        self.assertIn(
-            f"docs/todo.md ({mutated_done} done, {mutated_open} open / {mutated_total}).",
-            html_text,
-        )
+        # The Figure 2 caption names the source only: the counts are in the legend and the tile.
+        self.assertIn('<span class="lbl">Figure 2.</span> docs/todo.md.</figcaption>', html_text)
+        self.assertNotIn(" done, ", html_text)
         # Live repo backlog totals do not leak when todo_data is mutated.
         self.assertNotIn(f'Total ({fx_todo["total_tasks"]})', html_text)
         self.assertNotIn(
