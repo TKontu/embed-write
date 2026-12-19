@@ -583,7 +583,8 @@ mouse and click events that did not come from the browser's input: 0. Scripted a
   nothing and changed no other answer; a second tap, aimed anew at the same answer, saved it each time. Aimed at
   the same place instead, it can save another answer, as the audit saw: the sheet has moved.
 - The fault is in the operator's shared template, which was not changed, copied or worked round. **The page is offered for a
-  computer until the template is mended.**
+  computer, in a window at least 1000 px wide, until the template is mended.** Below 761 px the template uses the phone layout
+  there too, and the same three answers are lost.
 - The count "0 open" at 390 px is after these second taps. Every answer saved was read back from the server.
 - The synthetic answers are removed; 41 screenshots are in `mv124g-r313/look/shots/`.
 
@@ -599,7 +600,7 @@ patterns did find was read one by one: the same harmless words as in sections 10
   fit badly and that agreement is not correctness, in the middle of a dense grey run.
 - "Neither example is typical" is milder than the audit's reading, which holds the first example's label to be wrong.
 - "Neither example is typical" follows the definition in the same paragraph and type.
-- The rest of section 12 (points 2 to 5 and 7 to 9) and the last two points of section 14 stand.
+- The rest of section 12 (points 2 to 4 and 7 to 9, and point 5 without its last sentence) and the last two points of section 14 stand.
 
 seen: private `/work/embed-write/output/moves/mv124g-r313/freeze.json`,
 `…/preview-root/pages/scheme-public-r313-g.html`, `…/look/look.json`.
