@@ -2,12 +2,33 @@
 
 > **Disclaimer (D-023, D-034, D-069, D-081, D-102, D-112, D-118, D-123, D-124):** LLM-built and provisional. This freezes a re-score of two audited negatives (MV-115, `G-07.2` support retrieval; MV-121, `G-05` placement) in which only the FactCG features change. It is not a `G-05` or `G-07` pass, carries no expert judgment, leaves private `test_half` untouched and decides nothing for MV-33, MV-43, MV-44 or MV-46. Step 1 made `0` LLM calls, `0` GPU runs, `0` model weight loads, `0` real-data reads, `0` `np.load` calls and parsed `0` upstream JSON, JSONL or NPZ files; `$0.00` USD.
 
-- **Row and lane:** MV-125 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A572` (2026-12-19), second session, under the planner's ruling D-124 (supervised round 257). The first session stopped on the packet's stop rule (two public templates) and wrote no code.
+- **Row and lane:** MV-125 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A572` (2026-12-19), under the planner's ruling D-124 (supervised round 257). The first session stopped on the packet's stop rule (two public templates) and wrote no code. The second session froze head `993958ae`. The third session made the planner amendment below, before the D-034 audit, and froze again; this document describes the amended freeze.
 - **Module:** `experiments/d112_mv125_factcg_published_format_rescore.py` with the commands `freeze`, `verify-freeze`, `score`, `evaluate`. Caller: its command line; unwired by design (D-112). MV-125 Step 2 is its only caller.
-- **Tests:** `tests/test_d112_mv125_factcg_published_format_rescore.py`, `29` tests, `0` failed, `0` skipped, on `/work/embed-write/.venv/bin/python` (no `transformers`, no `torch` needed: stubs). Tests first: commit `323e0c7e` holds the test file alone, `29` of `29` end in `ModuleNotFoundError` (lease `14ccfd5f31`).
+- **Tests:** `tests/test_d112_mv125_factcg_published_format_rescore.py`, `34` tests, `0` failed, `0` skipped, on `/work/embed-write/.venv/bin/python` (no `transformers`, no `torch` needed: stubs). Tests first, twice: commit `323e0c7e` holds the first test file alone, `29` of `29` end in `ModuleNotFoundError` (lease `14ccfd5f31`); commit `34463d72` holds the amended test file alone, `11` of `34` do not pass against the module of head `993958ae` (`8` errors, `3` failures; lease `1e9ba92c43`).
 - **Record:** `experiments/preregistration/d112_mv125_factcg_published_format_rescore.json` (`status = frozen`). No corpus text, no document, section or item identifier.
 - **Private freeze folder:** `/work/embed-write/output/moves/mv125-r313/` holds one file, `freeze.json`.
-- **Freeze evidence:** `freeze` and `verify-freeze` from commit `605841e2` (the tree the freeze pins, D-123 item 1) under lease `4ca9a2c735` (`cpu:2`, thread cap `2`): both exit `0`, `ok = true`, `files = ["freeze.json"]`.
+- **Freeze evidence:** `freeze` and `verify-freeze` from commit `eb41d5ae` (the tree the freeze pins, D-123 item 1) under lease `e660b9ba24` (`cpu:2`, thread cap `2`): both exit `0`, `ok = true`, `files = ["freeze.json"]`. The superseded freeze (`b4cf9748…`, from commit `605841e2`, lease `4ca9a2c735`) was never audited and never run.
+
+## Planner amendment before the audit
+
+**What it is.** A planner amendment of supervised round 257 (delegated, D-031) to item 3 of ruling D-124, made after the second session and before the D-034 audit. It will be recorded on `main` at that round's reconcile.
+
+**Why.** Head `993958ae` froze the unit check "`0` prompts exceed `512` tokens" as a stop condition. Its own residual said that this check can refuse in Step 2: MV-115's hypothesis is a joined claim paragraph, and the template adds a few dozen tokens. A refusal would have spent a GPU run and an audit on a bound that D-124 itself had put there, although the authors' call allows `2048` tokens.
+
+**How it was decided.** From that residual alone: `0` real-data reads, `0` tokenizer outputs on real data, `0` model weight loads, `0` GPU runs. No prompt length of any real pair is known in Step 1.
+
+**What changed.**
+
+1. **The length bound is the authors' own.** `score` refuses, fail-closed and before any forward pass on real data, only if a prompt of either template exceeds `2048` tokens (the authors' `max_length`). At or under it their call truncates nothing. "`0` prompts exceed `512` tokens" is no longer a stop condition.
+2. **Prompts longer than `512` tokens are counted and reported.** `score` counts them for each row and each call; `evaluate` writes them to `results.json` under `prompt_length_report`. They are descriptive; no verdict rule reads them. The results record of Step 2 must state them beside the verdicts.
+3. **Batches are formed under a fixed bound,** so a prompt of `2048` tokens cannot exhaust a 24 GB card (see "Batches and the GPU memory bound"). `latency_benchmark.json` says how the batches were formed.
+4. **The version is `v2`,** and the freeze names what it supersedes under `amendment`: `freeze.json` `b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd` of head `993958ae28b278444fd9aad61d57c4a632bf16c0`.
+
+**What did not change.** The check that every premise has at most `550` whitespace-separated tokens; both template arms and the plain-pair call; the control check and its margin; the reuse and the parity lock; the verdict rules; the seeds; the Step 2 commands, byte for byte; the pins.
+
+**Checked against the superseded record** (leaf by leaf, `414` leaves before, `454` now): `7` leaves changed, `40` added, `0` removed. The changed leaves are the freeze hash, the version, four texts under `units` and the code hash of this module. The added leaves are under `units.unit_checks_in_score`, `scoring_spec.batching`, `scoring_spec.latency_spec.batches`, `evaluation_spec.prompt_length_report` and `amendment`. All `83` upstream hashes and `21` of the `22` code hashes are equal. A test pins the unchanged sections by hash (`test_amendment_leaves_the_rest_of_the_freeze_as_it_was`).
+
+The superseded `freeze.json` was overwritten in the private folder. Its bytes follow from the tracked record at head `993958ae` (the record body, written with two-space indentation, hashes to `b4cf9748…`; checked before the overwrite).
 
 ## Premises checked before any code
 
@@ -46,19 +67,37 @@ The module builds the prompt in one pure function, `build_prompt(text_a, text_b,
 
 ## Units, stated from code (no data read)
 
-| Row | Premise (`text_a`) | Hypothesis (`text_b`) | Directions | Scoring unit | Batch |
+| Row | Premise (`text_a`) | Hypothesis (`text_b`) | Directions | Scoring unit | Prompts in a batch, at most |
 | --- | --- | --- | ---: | --- | ---: |
-| MV-115 | one candidate sentence of the query's Stage-1 top-40 pool | the query text: the sentences of the claim paragraph that remain after the evidence sentences are taken out, joined by one space (MV-104 code) | 1 | one query; its pool (at most `40` pairs) is one batch | 40 |
+| MV-115 | one candidate sentence of the query's Stage-1 top-40 pool | the query text: the sentences of the claim paragraph that remain after the evidence sentences are taken out, joined by one space (MV-104 code) | 1 | one query; its pool (at most `40` pairs) | 40 |
 | MV-121 | one sentence: the target sentence, or another sentence of its section | the other of the two | 2 | one funnel candidate; the pairs of its one section | 32 |
 
 **Unit checks in `score`** (after the control check, before any forward pass on real data; a failure refuses the run and writes no score):
 
-1. `0` prompts of either template exceed `512` tokens, counted with the tokenizer, special tokens included, without truncation. So nothing is truncated, and the authors' `2048` against the `512` of MV-115 and MV-121 makes no difference.
+1. `0` prompts of either template exceed `2048` tokens, counted with the tokenizer, special tokens included, without truncation. This is the authors' own `max_length`, so nothing is truncated.
 2. Every premise has at most `550` whitespace-separated tokens (one chunk).
 
-The token counts of the plain-pair call are reported only (the audited call truncated at `512`).
+**Counted, not checked: prompts longer than `512` tokens.** MV-115 and MV-121 called FactCG with `max_length = 512`, so their plain-pair calls truncated longer pairs; the published-format call does not. For each row and each of the three calls `score` records, and `evaluate` reports under `prompt_length_report`:
 
-**GPU memory bound.** One batch is on the GPU at a time: at most `40` prompts of at most `512` tokens, plus the logits of the unit in progress. Never more than one section's pairs.
+| Figure | Meaning |
+| --- | --- |
+| `n_prompts_over_512`, `share_of_prompts_over_512` | prompts longer than `512` tokens, and their share of all prompts of the row. For MV-115 a prompt is one pool candidate against the query; for MV-121 it is one pass (the target sentence against another sentence, in either direction) |
+| `n_units_with_a_prompt_over_512`, `share_of_units_with_a_prompt_over_512` | units with at least one such prompt, and their share of all units of the row. The unit is the query for MV-115 and the funnel candidate for MV-121 |
+| `max_tokens` | the longest prompt of the call |
+| `n_prompts_truncated_in_this_call` | for the plain-pair call, the pairs it truncates at `512`; `0` for the two templates |
+
+No verdict rule reads these figures: the verdict function does not take them, and a test runs the synthetic rows twice, once with prompts of `513` to `2048` tokens, and finds every verdict, replay and paired difference equal. `evaluate` checks the counts for consistency before any replay and refuses when one is missing, is not a whole number, is out of range, contradicts another, or when a share does not follow from its counts.
+
+## Batches and the GPU memory bound
+
+One batch is on the GPU at a time, plus the logits of the unit in progress. Never more than one section's pairs.
+
+- **Rule.** Within one unit the prompts are taken in pair order (no sorting by length). A batch closes when the next prompt would make it larger than `40` prompts (MV-115) or `32` (MV-121), or would make `n × L × L` exceed `10,485,760`, where `n` is the number of prompts and `L` the token count of the longest prompt of the batch, to which the batch is padded.
+- **Where the bound comes from.** `10,485,760 = 40 × 512 × 512`: the worst case of the frozen plain-pair call, `40` pairs of `512` tokens. Attention memory grows with `n × L × L`, so the attention tensors of a batch of long prompts are no larger than in that case. With at most `40` prompts the rule also keeps a batch at or under `20,480` padded tokens (`40 × 512`).
+- **What it gives.** At `2048` tokens a batch holds `2` prompts; at `1024` tokens `10`; at `513` tokens `39`. A unit whose prompts all have at most `512` tokens gets the fixed-size batches of the superseded freeze, and so does the plain-pair call always (it truncates at `512`).
+- **Lengths used.** The token counts of the unit check: the whole prompt for the two templates, `min(count, 512)` for the plain-pair call.
+- **Control check.** The `24` synthetic control pairs of a call are one batch, as before.
+- **Not measured.** The bound was fixed without a GPU run. That a batch at the bound fits a 24 GB card is an analytic statement (the same attention size as `40` pairs of `512` tokens, `16` heads: about `168` million entries for each attention-sized tensor, `0.67` GB in `float32`; the model's weights take about `1.7` GB), not a measurement. `score` reports `peak_vram_mb` for each row and call.
 
 ## Control check (fixed now, with 0 model weight loads)
 
@@ -110,7 +149,7 @@ A re-read axis whose value is not one of the row's own verdict names, a failed p
 
 ## Latency
 
-The D-034 audit of MV-121 Step 1 found that a benchmark over the first `50` candidates overstates the median. Here **every unit is timed** (every query of MV-115, every candidate of MV-121), for each of the three calls, after `5` warm-up units, with `torch.cuda.synchronize()`. The timing scope is the forward passes of one unit with the host-to-device copy, after pre-tokenization. Reported for each row and call: `median_ms`, `p95_ms`, `mean_ms`, `pct_under_250ms`, `ms_per_pair_total`, `ms_per_pair_median_of_units`, `median_pairs_per_unit`, `peak_vram_mb`. Each row's own latency axis is re-read with the FactCG block replaced by this run's median over all units; the DeBERTa-NLI figure stays the audited one. The latency axes are shown and do not enter the summary axis.
+The D-034 audit of MV-121 Step 1 found that a benchmark over the first `50` candidates overstates the median. Here **every unit is timed** (every query of MV-115, every candidate of MV-121), for each of the three calls, after `5` warm-up units, with `torch.cuda.synchronize()`. The timing scope is the forward passes of one unit with the host-to-device copy, after pre-tokenization. `latency_benchmark.json` says how the batches were formed: it repeats the batching rule (`batching_rule`) and gives for each row and call, under `batching`, the number of batches, how many the token bound closed early and in how many units, and the largest batch (prompts, padded tokens, `n × L × L`). A unit with long prompts runs more forward passes than `ceil(pairs / batch size)`; its time is that of the unit as scored. Reported for each row and call: `median_ms`, `p95_ms`, `mean_ms`, `pct_under_250ms`, `ms_per_pair_total`, `ms_per_pair_median_of_units`, `median_pairs_per_unit`, `peak_vram_mb`. Each row's own latency axis is re-read with the FactCG block replaced by this run's median over all units; the DeBERTa-NLI figure stays the audited one. The latency axes are shown and do not enter the summary axis.
 
 ## Check on MV-116 (report only)
 
@@ -119,7 +158,7 @@ The D-034 audit of MV-121 Step 1 found that a benchmark over the first `50` cand
 ## Code pins and D-123
 
 - The freeze pins `22` code files, named in the record under `code_files_pinned`: this module and the files the two rows' modules pin for themselves (`17` for MV-115, `12` for MV-121, overlapping). The run imports every one of them.
-- `verify-freeze` (also run at the start of `score` and `evaluate`) refuses a changed code file, a changed upstream hash, an unknown file in the folder, a changed record, and any static field of the freeze that no longer follows from the code (format, units, control, reuse, seeds, verdict rules, Step 2 commands).
+- `verify-freeze` (also run at the start of `score` and `evaluate`) refuses a changed code file, a changed upstream hash, an unknown file in the folder, a changed record, and any static field of the freeze that no longer follows from the code (format, units, the length bounds, the batching rule, control, reuse, seeds, verdict rules, Step 2 commands, the amendment block). It refuses the superseded `v1` freeze.
 - `83` upstream files are pinned by SHA-256 of their raw bytes through `os.path.realpath`: MV-115's own `36` inputs, MV-121's own `23`, the `5` output files of each row, `11` public-source files and `3` further files of the model snapshot.
 - **D-123 item 1:** if a pinned code file has changed on `main` by the time Step 2 runs, Step 2 runs from a worktree at the audited head of this PR, and the results record names that tree. The two rows' `evaluate()` check their own code pins too, so they refuse elsewhere.
 - **D-123 item 2:** each `-c` carries one claim. The claim strings `cpu:2`, `gpu.3090:1` and `cpu:4` were checked against `CLAIM_RE` of `/work/gpuqueue/gpuqueue/core.py`; a test reads the live pattern and checks every claim of every frozen command, and runs `bash -n` on each.
@@ -128,7 +167,9 @@ The D-034 audit of MV-121 Step 1 found that a benchmark over the first `50` cand
 
 Interpreters: `score` needs `transformers` and `torch` and runs on `/work/embed-write-train/venv/bin/python`, as MV-121 Step 2 did; `verify-freeze` and `evaluate` run on `/work/embed-write/.venv/bin/python`. `0` LLM calls, `0` fine-tuning, `$0.00` USD. `score` runs once: it refuses when `score_summary.json` exists.
 
-Estimates. `verify-freeze`: under one minute (Step 1 took `13` s for `freeze` and `verify-freeze` together); lease estimate `4m`. `score`: about `15` to `25` minutes (MV-121's score took about `8` minutes for `57,348` pairs through two models; here three calls over those pairs and over MV-115's pools, with prompts a few dozen tokens longer (an estimate, not measured), every unit timed); lease estimate `35m`. `evaluate`: about `5` to `10` minutes (six replays of the rows' evaluators, which took about `1` minute for MV-115 and `15` s for MV-121, and the paired bootstraps); lease estimate `15m`.
+The three commands are those of the superseded freeze, byte for byte; the amendment changed no argument.
+
+Estimates. `verify-freeze`: under one minute (Step 1 took `13` s for `freeze` and `verify-freeze` together); lease estimate `4m`. `score`: about `15` to `25` minutes (MV-121's score took about `8` minutes for `57,348` pairs through two models; here three calls over those pairs and over MV-115's pools, with prompts a few dozen tokens longer (an estimate, not measured), every unit timed); lease estimate `35m`. Prompts over `512` tokens add forward passes; how many there are is not known in Step 1, so revise the lease with `gq revise` if the run needs longer. `evaluate`: about `5` to `10` minutes (six replays of the rows' evaluators, which took about `1` minute for MV-115 and `15` s for MV-121, and the paired bootstraps); lease estimate `15m`.
 
 ```sh
 # 1. Freeze check (CPU; raw-byte hashes only)
@@ -154,15 +195,16 @@ Estimates. `verify-freeze`: under one minute (Step 1 took `13` s for `freeze` an
   --record experiments/preregistration/d112_mv125_factcg_published_format_rescore.json
 ```
 
-Then: the results record `docs/discovery/d112-mv125-factcg-published-format-rescore-results-r313.md`, then a D-023 clean-room audit.
+Then: the results record `docs/discovery/d112-mv125-factcg-published-format-rescore-results-r313.md`, then a D-023 clean-room audit. The results record states, beside the verdicts, the `prompt_length_report` of `results.json`: for each row and call the prompts longer than `512` tokens with their share, and the units they touch with their share.
 
 Step 2 writes into the private folder: `control_check.json`, `factcg_rescore.npz`, `latency_benchmark.json`, `score_summary.json`, `results.json` and the folder `replay/`.
 
 ## Pinned hashes (sha256)
 
-- `/work/embed-write/output/moves/mv125-r313/freeze.json`: `b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd`
-- `experiments/preregistration/d112_mv125_factcg_published_format_rescore.json`: `e5ffd6d1bdf811eac13b5ef0cf735a800ea1113ce27b193c3dd1744683dafab2`
-- `experiments/d112_mv125_factcg_published_format_rescore.py`: `d00e0d523b5431f9c990f25d299309e093363fe4dc9960037e87aa2f686229d6`
+- `/work/embed-write/output/moves/mv125-r313/freeze.json`: `09518b8445004386adfbe3fb02b5eaeb0e174897f9b2aba7b0f75758e503995f`
+- `experiments/preregistration/d112_mv125_factcg_published_format_rescore.json`: `81737e36965dfdeb0b3d59cc7d9099e4a32e59bab0867465597d1a98102d9acb`
+- `experiments/d112_mv125_factcg_published_format_rescore.py`: `68436ebeb388dcc864d4a3c662585b6f5afa3fca7ea0b8560ff58df449c17add`
+- Superseded by the amendment (head `993958ae`, never audited, never run): `freeze.json` `b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd`, record `e5ffd6d1bdf811eac13b5ef0cf735a800ea1113ce27b193c3dd1744683dafab2`, module `d00e0d523b5431f9c990f25d299309e093363fe4dc9960037e87aa2f686229d6`
 - Audited outputs the re-score starts from: `mv115-r313/results.json` `f92455ed06ff6489947b09bdabe7efdaaa692d0be36b83c973e856b08197a1dd`, `mv115-r313/zeroshot_scores.npz` `82ec18131d142e42de16bbba7e2ce574566bd46ed64628b7711ee3cf3e038c91`, `mv121-r313/results.json` `187f721728b31632883e786a850360fabf681ae9b32122ce468c06141ed90818`, `mv121-r313/nli_relocation_scores.npz` `df2ca07bc360f2c400568a10350af93fad0b5c42269fdf97b0638ce80096519c`
 - Private `pins.json` of the public source: `351bf289a221d86043cc587b73db73aa366585a189e4c4676f7ad0cb8dd93e2f`
 - All `83` upstream digests are in the record under `upstream_sha256`.
@@ -178,17 +220,22 @@ All `cpu:2`, thread cap `2`, released. The checks at the final head (tests, `ver
 | Tokenizer-only comparison of the two templates (first session) | `52de1cd41f` | one input id differs; no weights |
 | Development runs of the new tests | `ae46d518d6`, `7200f3e895`, `ffaf230a63`, `25165d861c` | last run: `29` tests OK |
 | Tests with the test file alone (red) | `14ccfd5f31` | `29` of `29` errors (`ModuleNotFoundError`) |
-| `freeze` and `verify-freeze` | `4ca9a2c735` | `ok = true`, `files = ["freeze.json"]`, `83` upstream files hashed |
+| `freeze` and `verify-freeze` (superseded freeze) | `4ca9a2c735` | `ok = true`, `files = ["freeze.json"]`, `83` upstream files hashed |
+| Amendment: amended test file alone (red) | `1e9ba92c43` | `34` tests, `11` not passing (`8` errors, `3` failures) |
+| Amendment: tests with the amended module | `5930748975` | `34` tests OK, `0` skipped |
+| Amendment: `freeze` and `verify-freeze` | `e660b9ba24` | `ok = true`, `files = ["freeze.json"]`, `83` upstream files hashed |
 
 ## Residuals
 
 1. **The sentence re-joining of `nltk` is not reproduced** (D-124). The authors' top-level scorer splits a document into sentences and joins them by newlines before the prompt is built; for a multi-sentence premise this can change the text. Here the premise goes into the prompt unchanged, as in the direct `Inferencer.tokenize` form and in training.
-2. **The `512`-token check can refuse.** MV-115's hypothesis is a joined claim paragraph, not one sentence, and the template adds a few dozen tokens (not measured in Step 1). Whether `0` prompts exceed `512` tokens is not known in Step 1 (no data read). If the check refuses, Step 2 ends with a refusal and no score; the planner then decides (for example, a re-freeze at the authors' `2048`), not the run.
-3. **The exact tokenizer keywords of `score` ran only against stubs.** Step 1 loads no tokenizer. The first session tokenized one synthetic pair with both templates (lease `52de1cd41f`); the keyword names were checked against the installed `transformers 5.27.1` source by reading. The control check in Step 2 is the first real call, before any real data.
-4. **Code pins are `22` files, not the whole import closure.** The run's repo-local import closure is `96` files; the `74` others are reached only through the two rows' modules and were not pinned by those rows either. D-123 item 1 (run from the audited tree) covers them.
-5. **The control margin is a judgment.** `2.0` log-odds with a sign condition on both medians was chosen without scores. The plain-pair call may pass it too; the control shows that the published format separates, not that the plain-pair call does not.
-6. **The identical-pair reading does not gate.** In MV-121, `99 %` of FactCG aggregates exceeded the identical-sentence control under the plain-pair call; Step 2 shows the reading for all three calls side by side.
-7. **Replay-guard tolerances are loose on purpose** (median absolute difference `0.1`, Pearson `0.99`): a re-run under `bfloat16` autocast with other batch compositions does not reproduce stored scores bit for bit. The guard detects a wrong pair order, not small numeric drift. The parity lock (`1e-12`) is on the evaluators, with the stored scores.
-8. **Padding.** The pad token is set as the inference code sets it; under the attention mask this should not move a logit. Training padded differently (to the maximum length, with the pad token).
-9. **MV-116** has the same plain-pair call and is not re-scored here.
-10. **Latency under the templates** is for prompts a few dozen tokens longer than the plain pairs; the latency axes are shown and are outside the summary axis.
+2. **Prompt lengths are not known in Step 1.** The planner amendment took the `512`-token stop condition away; the stop bound is now the authors' `2048`. How many prompts exceed `512` tokens is reported by Step 2, not known here. The `2048` check can still refuse (no data was read), and so can the `550`-word chunk rule; either ends Step 2 without a score and goes back to the planner.
+3. **Where a plain pair exceeded `512` tokens the comparison is not like for like.** The audited plain-pair score of such a pair was made on truncated input; the published-format score sees the whole text. The paired differences then mix the effect of the format with the effect of the longer input. `prompt_length_report` gives the count and share of such pairs under the plain-pair call, and of the template prompts over `512` tokens (a template prompt is a few dozen tokens longer than its plain pair, so it can exceed `512` where the pair did not). No separate analysis of those pairs is frozen.
+4. **The batch bound is analytic.** It was fixed without a GPU run; `peak_vram_mb` of Step 2 is its first measurement. Batches of long prompts are small (`2` prompts at `2048` tokens), so a row with many long prompts runs longer than the `35m` estimate assumes.
+5. **The exact tokenizer keywords of `score` ran only against stubs.** Step 1 loads no tokenizer. The first session tokenized one synthetic pair with both templates (lease `52de1cd41f`); the keyword names were checked against the installed `transformers 5.27.1` source by reading. The control check in Step 2 is the first real call, before any real data.
+6. **Code pins are `22` files, not the whole import closure.** The run's repo-local import closure is `96` files; the `74` others are reached only through the two rows' modules and were not pinned by those rows either. D-123 item 1 (run from the audited tree) covers them.
+7. **The control margin is a judgment.** `2.0` log-odds with a sign condition on both medians was chosen without scores. The plain-pair call may pass it too; the control shows that the published format separates, not that the plain-pair call does not.
+8. **The identical-pair reading does not gate.** In MV-121, `99 %` of FactCG aggregates exceeded the identical-sentence control under the plain-pair call; Step 2 shows the reading for all three calls side by side.
+9. **Replay-guard tolerances are loose on purpose** (median absolute difference `0.1`, Pearson `0.99`): a re-run under `bfloat16` autocast with other batch compositions does not reproduce stored scores bit for bit. The guard detects a wrong pair order, not small numeric drift. The parity lock (`1e-12`) is on the evaluators, with the stored scores.
+10. **Padding.** The pad token is set as the inference code sets it; under the attention mask this should not move a logit. Training padded differently (to the maximum length, with the pad token).
+11. **MV-116** has the same plain-pair call and is not re-scored here.
+12. **Latency under the templates** is for prompts a few dozen tokens longer than the plain pairs, and for units with prompts over `512` tokens it includes the extra forward passes of the batch bound and input the plain-pair call cut off; the latency axes are shown and are outside the summary axis.
