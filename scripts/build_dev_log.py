@@ -5421,7 +5421,7 @@ def render_html(
 <p class="kicker">Dev log</p>
 <h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
-<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div>{built_meta}<div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
+<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div>{built_meta}<div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
@@ -5453,7 +5453,7 @@ def render_html(
 <section id="sec-backlog">
 <h2>Backlog</h2>
 <p><a href="#fig-burndown">Fig. 2</a>.</p>
-<figure id="fig-burndown" data-nonum>{burndown_svg}<figcaption><span class="lbl">Figure 2.</span> docs/todo.md ({done_tasks} done, {open_tasks} open / {total_tasks}).</figcaption></figure>
+<figure id="fig-burndown" data-nonum>{burndown_svg}<figcaption><span class="lbl">Figure 2.</span> docs/todo.md.</figcaption></figure>
 </section>
 <details id="provenance">
 <summary>Provenance</summary>
