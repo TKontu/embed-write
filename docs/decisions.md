@@ -2159,3 +2159,20 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** public and synthetic text only; the three admission bars; the panel informs and decides nothing about the wording; one independent audit before any request.
 - **How it reaches the freeze:** Planner Amendment 3 to lane A593. Its second amendment (D-145) was delivered at `395da7d7` before this ruling arrived; the audit that had begun was stopped, and one audit now covers both.
 - **Overturn:** the operator; the loop-manager for the design (D-031).
+
+## D-147 — Claude Sonnet as a fourth outside judge, Haiku only through admission, under a key of its own with 100 USD in all (2026-12-19, operator ruling via loop-manager; the design by the planner, supervised round 2 after round 261, D-031; before any request)
+
+- **Operator's words:** "You are also authorized to use claude api. 100 usd budget, but use sonnet/haiku only".
+- **Limits (ruled, or the loop-manager's reading kept by the planner):**
+  1. `100` USD **in all for this key**, every later row included, enforced in code before each request and logged apart from MV-132's spending: one ledger file for the key, not one for each row.
+  2. Only the ids `claude-sonnet-5-5` and `claude-haiku-5-5`. Any other id is refused in code, at the one place that sends.
+  3. Public and synthetic text only, under the private-text guard of D-145 and D-146. Private text to outside judges is not allowed.
+  4. The key stands in the main checkout's gitignored `.env` as `CLAUDE_JUDGE_API_KEY`. The judge's code reads it from that file by that name. It is never printed, never put into an environment variable, and never called `ANTHROPIC_API_KEY`: a Claude Code lane that finds that name could be billed to it.
+- **Decided (row MV-133, a freeze of its own):**
+  1. **Nothing of MV-132 waits or changes.** The new module imports its code and edits none of it.
+  2. **Sonnet:** the same three admission checks and bars, the same finished prompts, one sentence a call, three reads, the majority as its label; then use one (P, M and C) and use two on the same sentences and pairs as MV-132.
+  3. **Haiku:** admission only. It says whether Haiku can serve for volume in later rows; it reads neither use.
+  4. **Sealed like MV-132 (D-146 items 5 and 6):** no label, count or agreement is shown or stored outside the journals before MV-127's wording is final.
+  5. **Reported beside MV-132's panel,** never counted into its end: Sonnet with each judge and each local reader. It decides nothing about the wording.
+- **What stands in every record:** Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings, so **a Claude judge is not independent on which wording is better**. It is worth more on the sentences on which Qwen and Gemma differ (use two), and later for MV-130 and MV-131, each with a freeze of its own.
+- **Overturn:** the operator for the limits; the loop-manager for the design (D-031).
