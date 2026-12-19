@@ -1895,6 +1895,19 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's. The freeze is taken again (`v3`) and audited again before the operator is asked to start the run. **Unchanged:** D-126 items 1, 3, 4 and 5, D-119, D-121, and the rule that nothing of `test_half` is read before the operator's word.
 - **Overturn:** the operator any item; the loop manager any planner choice (D-031).
 
+## D-130 — The scheme page may be shown if the whole task takes at most 15 minutes; `test_half` stays closed (2026-12-19, operator ruling via loop-manager, 07:44Z)
+
+*(Placed beside D-126 and D-129, which it answers. D-128 is reserved for PR #1660.)*
+
+- **Asked:** may the scheme page of row MV-124 be shown (open item `MV-43-release`)? **Operator's words:** "As recommended. Make it max 15 minutes".
+- **Ruled:**
+  1. **Yes, the page may be shown, and the whole task, reading and answering, takes at most 15 minutes.** The third build (`scheme-public-r313-c`, `2,621` words, `60` examples, 30 to 45 minutes) is not shown. D-110 item 1's hold is lifted for the short page only.
+  2. **`test_half` is NOT authorized.** The operator waits until they have seen the short page and MV-123's new freeze has passed its audit. This entry authorizes nothing of MV-123 Step 2.
+  3. **The formal gate runs** of section 3 of `docs/gate-readiness-brief-r313.md` stay on hold.
+- **How the page is shortened (planner, on the loop-manager's proposal, D-031; fixed before the build):** whole arXiv sections only, `1,000` to `1,200` words in all (`6` of the `9` doubtful examples of the third build stand in its two Gutenberg sections); at most `2` examples a label; one question a label, with "Keep" as the quick answer; each definition in one plain sentence, the full wording behind a click; all `16` labels and the dropped `scope_or_limitation` covered, those without an example by definition only. Sections and examples are chosen by a rule committed before any count. **Time estimate:** every word shown without a click at `200` a minute, plus `15` seconds for each question; the build refuses above `13` minutes, which leaves `2` in reserve.
+- **Before the operator gets a link:** an independent D-023 audit on Opus, then the loop-manager's own look in a browser. Nothing is linked live before that.
+- **Unchanged:** D-100 (the answers are a touchpoint, not ground truth), D-079, D-080, D-119, D-121 item 2, I9. **Overturn:** items 1 to 3 the operator; the page's rule the loop-manager (D-031).
+
 ## D-127 — Every round, lane and subagent names its model; Fable only where it is chosen (2026-12-19, operator ruling via loop-manager, 06:06Z)
 
 - **Ruling (operator's words):** "Ensure we are not using fable nondeliberatly in the loop."
