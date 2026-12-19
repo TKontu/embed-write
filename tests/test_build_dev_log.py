@@ -38,7 +38,8 @@ BUILDER_SRC = REPO_ROOT / "scripts" / "build_dev_log.py"
 # fails the test that did it): a docs reader of the builder called with a path inside the live
 # checkout; a file opened or a directory listed below the live docs by anything in this process
 # (a copy being made, a symlinked folder, a private function of the builder); and a child
-# process whose command line reads them (the builder without a root of its own, git, a path).
+# process whose command line reads them (the builder without a root of its own, git, a path, or
+# one of these inside `os.system`, `bash -c` or `python -c`). `_child_reads_live` names its limits.
 DOCS = pathlib.Path("/nonexistent/dev-log-fixture-not-built")
 _FIXTURE_TMP: tempfile.TemporaryDirectory[str] | None = None
 
@@ -269,6 +270,18 @@ def _in_live_docs(real: str) -> str:
     return ""
 
 
+def _command_reads_live(command: object, cwd: object = None) -> str:
+    """What a command string reads of the live checkout: a shell line, or the program of `python -c`.
+
+    The string is cut into words at blanks, quotes, brackets and shell signs, and the words are read
+    as a command line; from each word `git` on they are read as a git call as well.
+    """
+    text = os.fsdecode(command) if isinstance(command, (str, bytes)) else ""
+    words = [w for w in re.split(r"[\s'\"`()\[\]{}<>|;&$,:=]+", text) if w]
+    calls = [["sh", *words], *(words[i:] for i, w in enumerate(words) if os.path.basename(w) == "git")]
+    return next((found for call in calls if (found := _child_reads_live(call, cwd))), "")
+
+
 def _child_reads_live(argv: object, cwd: object = None) -> str:
     """What the command line of a child process reads of the live checkout, or "" when nothing.
 
@@ -278,12 +291,26 @@ def _child_reads_live(argv: object, cwd: object = None) -> str:
     2. git on the live checkout (`-C`, the working directory or an argument), with a subcommand
        that hands out file content or history;
     3. any argument that is the live checkout itself or a path below its docs, alone or as the
-       value of `--option=value` or of a `file://` address.
+       value of `--option=value` or of a `file://` address;
+    4. the string after `-c` (`bash -c`, `python -c`), read by its words (`_command_reads_live`).
+       The string of `os.system` is read the same way.
+
+    Not seen, because only running the child would show it: a path the child puts together itself
+    (a variable, a wildcard, joined strings), what a script file it starts reads, and a process
+    started without `subprocess` or `os.system` (`os.posix_spawn`, `os.exec*`). In this process
+    a read through a directory descriptor (`dir_fd`) and a check that a file exists are not seen.
+    A word that only looks like a live path is reported: the guard errs towards a red test.
     """
     live = str(_WATCH["live"])
     args = [os.fsdecode(a) for a in (argv if isinstance(argv, (list, tuple)) else [argv]) if isinstance(a, (str, bytes, os.PathLike))]
     if not args:
         return ""
+    if os.path.basename(args[0]) != "git":
+        at = next((i for i, a in enumerate(args[1:-1], 1) if re.fullmatch(r"-[a-zA-Z]*c", a)), 0)
+        if at:  # the string is read by its words, once; what stands beside it is read below
+            found = _command_reads_live(args.pop(at + 1), cwd)
+            if found:
+                return found
     base = _real(cwd) or os.getcwd()
     if any("build_dev_log" in a for a in args):
         repos = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--repo"]
@@ -333,6 +360,10 @@ def _audit(event: str, args: tuple) -> None:
             _LIVE_READS.append(f"{'open' if event == 'open' else 'list'} {rel}")
     elif event == "subprocess.Popen":
         found = _child_reads_live(args[1], args[2]) if len(args) > 2 else ""
+        if found:
+            _LIVE_READS.append(found)
+    elif event == "os.system" and args:
+        found = _command_reads_live(args[0])
         if found:
             _LIVE_READS.append(found)
 
@@ -6376,6 +6407,21 @@ class TestBuildDevLog(unittest.TestCase):
                 (["cat", str(DOCS / "docs" / "todo.md")], None, False),
                 (["cat", "docs/todo.md"], pinned, False),
                 ([sys.executable, "-c", "pass"], live, False),  # a working directory alone reads nothing
+                # Finding 3 of the review of PR #1656: a command inside a string.
+                (["bash", "-c", "cat docs/todo.md"], live, True),
+                (["bash", "-lc", "cd docs && cat todo.md"], live, True),
+                (["/bin/sh", "-c", "cat docs/todo.md"], live, True),  # what `shell=True` starts
+                (["bash", "-c", f"wc -l <{link}/docs/decisions.md"], None, True),
+                (["bash", "-c", "git show HEAD:docs/todo.md"], live, True),
+                (["bash", "-c", "git log --format=%H"], live, True),
+                (["bash", "-c", "python scripts/build_dev_log.py --out x"], live, True),
+                (["bash", "-c", f"python scripts/build_dev_log.py --repo={pinned} --out x"], live, False),
+                (["bash", "-c", "cat docs/todo.md"], pinned, False),
+                (["bash", "-c", "echo done"], live, False),
+                ([sys.executable, "-c", "print(open('docs/todo.md').read())"], live, True),
+                ([sys.executable, "-c", "import pathlib; pathlib.Path('docs/todo.md').read_text()"], live, True),
+                ([sys.executable, "-c", "print(open('docs/todo.md').read())"], pinned, False),
+                ([sys.executable, "-c", "from scripts import build_dev_log as b; b.main(['--out', 'x'])"], live, True),
             ):
                 self.assertEqual(bool(_child_reads_live(argv, cwd)), reads_live, f"{argv} in {cwd}")
             # The hook hands every child of this process to that reading.
@@ -6387,6 +6433,14 @@ class TestBuildDevLog(unittest.TestCase):
                 )
             )
             self.assertEqual(reads, ["child: docs/todo.md"])
+            # The three routes of that finding, run: `os.system`, `bash -c` and `python -c`.
+            reads = seen(lambda: os.system(f"cat '{link}/docs/todo.md' > /dev/null"))
+            self.assertEqual(reads, ["child: docs/todo.md"])
+            self.assertEqual(_command_reads_live("cat docs/todo.md", live), "child: docs/todo.md")
+            for argv in (["bash", "-c", "cat docs/todo.md"], [sys.executable, "-c", "open('docs/todo.md').close()"]):
+                reads = seen(lambda argv=argv: subprocess.run(argv, cwd=live, capture_output=True, check=True))
+                self.assertEqual(reads, ["child: docs/todo.md"], argv)
+            self.assertEqual(seen(lambda: os.system("true")), [])
 
             # A reader given the pinned state or a temporary copy is not recorded, nor is a copy
             # of the pinned state, nor a child that is given the pinned state as its root.
