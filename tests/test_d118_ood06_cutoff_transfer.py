@@ -801,7 +801,7 @@ class RecordAndRunbookTests(unittest.TestCase):
         self.assertEqual(rec['row'], 'OOD-06')
         self.assertEqual(rec['gate'], 'd118_ood06_cutoff_transfer')
         self.assertEqual(rec['rule'], mod.rule_spec())
-        self.assertIn(rec['status'], ('rule_fixed_cutoffs_pending', 'frozen'))
+        self.assertEqual(rec['status'], 'frozen')
         rule = rec['rule']
         self.assertEqual(rule['arms'], list(mod.ARMS))
         self.assertEqual(sorted(rule['arms_left_out']),
@@ -843,6 +843,27 @@ class RecordAndRunbookTests(unittest.TestCase):
                        'no bar for recall'):
             self.assertIn(needle, text)
         self.assertIsNone(re.search(r'(mv117|ood04)_[ABC]_\d{4}', text))
+
+    def test_runbook_gives_the_frozen_cutoffs_and_hashes_of_the_record(self) -> None:
+        text = RUNBOOK.read_text(encoding='utf-8')
+        rec = json.loads(mod.RECORD.read_text(encoding='utf-8'))
+        self.assertEqual(sorted(rec['cutoffs']), sorted(mod.ARMS))
+        for arm in mod.ARMS:
+            entry = rec['cutoffs'][arm]
+            self.assertEqual(float.fromhex(entry['cutoff_hex']), entry['cutoff'])
+            self.assertIn(f"`{entry['cutoff']!r}`", text)
+            self.assertIn(f"`{entry['cutoff_hex']}`", text)
+            at = entry['mv117_at_cutoff']
+            for metric in ('recall_paraphrase', 'recap_specificity', 'topical_overlap_specificity',
+                           'non_paraphrase_specificity', 'youden_j'):
+                self.assertIn(f'`{at[metric]:.4f}`', text, msg=(arm, metric))
+        hashes = [rec['freeze_sha256'], rec['cutoffs_sha256'], _sha(mod.RECORD)]
+        hashes += list(rec['code_sha256'].values())
+        hashes += [h for group in rec['upstream_sha256'].values() for h in group.values()]
+        for h in hashes:
+            self.assertIn(h, text)
+        self.assertEqual(rec['code_sha256'], {rel: _sha(REPO / rel) for rel in mod.CODE_FILES})
+        self.assertEqual(rec['upstream_sha256'], mod.DEFAULT_EXPECTED_SHA256)
 
 
 if __name__ == '__main__':

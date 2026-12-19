@@ -90,15 +90,60 @@ Step 2 expects the population of OOD-04's results record (section 4) and refuses
 
 ## 7. Order of work
 
-Filled in after the freeze. At this commit `fit-cutoff` has not run and no MV-117 score value has been read.
+Every run below is under a `gq` lease with claim `cpu:2` and `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2` (D-069, D-081). Times are UTC on 2026-12-19.
+
+| Step | Commit or lease | When | Outcome |
+| --- | --- | --- | --- |
+| (i) Red: the test file alone | commit `4669075e88fd9e51797d006e8d030ff0809c6a60`, lease `311801957d` | 03:25 | exit `1`: `ImportError`, the module did not exist; `1` error, none of the `35` tests loaded |
+| (ii) Module and record with the rule, the arms and the bars | commit `3f0dff399ea4a2f34a00ff6f34fde4484784e154`, committed 03:31:38; tests lease `c1c48bad70` | 03:31 | `35` tests OK, `0` failed, `0` skipped. The record had `"cutoffs": null` |
+| (iii) `fit-cutoff` | lease `c680e9456b` | started 03:32:09 (`started_at_utc` in `cutoffs.json`) | exit `0`; `523` pairs read once: `318` planted, `60` recap, `145` topical; no OOD-04 file opened |
+| (iv) `freeze` | lease `894358ece1` | 03:32:22 (`frozen_at_utc`) | exit `0`; `5` upstream files and `2` code files hashed; OOD-04's two files hashed only |
+| `verify-freeze` | lease `0f74c67aea` | 03:32 | `ok = true`, `files = ["cutoffs.json", "freeze.json"]` |
+
+The module is byte-identical from commit (ii) to the freeze (`b752b87b…c199`), so the rule that chose the cut-offs is the rule committed before they were fit. Between (i) and (ii) the test file changed in two ways, both in commit (ii): three checks that no pair key leaks matched the field name `mv117_at_cutoff` and now match pair keys only, and the fixture for the tie test was corrected to hold a real tie.
 
 ## 8. The frozen cut-offs
 
-Filled in after the freeze.
+Branch 1 found no cut-off named for any arm in MV-117's `results.json` or its record, so every arm takes branch 2 (Youden's J). Each maximum is unique: no tie had to be broken.
 
-## 9. Pinned hashes
+| Arm | Frozen cut-off (flag when score `>=`) | Exact (hex) | Branch | Distinct scores among `523` |
+| --- | ---: | --- | --- | ---: |
+| `deberta_nli_bidir_min` (**primary**) | `5.5625` | `0x1.6400000000000p+2` | 2, Youden's J | `315` |
+| `bge_cosine` | `0.8466656620643117` | `0x1.b17e29626cc09p-1` | 2, Youden's J | `523` |
+| `factcg_bidir_min` | `1.197265625` | `0x1.3280000000000p+0` | 2, Youden's J | `343` |
 
-Filled in after the freeze.
+**MV-117's own recall and specificity at these cut-offs** (basis: MV-117's `523` scored pairs from `24` private discovery documents, labels built by rule and by local LLMs, no expert judgment; in-sample, because the cut-off was chosen on these same pairs):
+
+| Arm | Recall on paraphrases (`318`) | Recap specificity (`60`) | Topical-overlap specificity (`145`) | Specificity on all non-paraphrase pairs (`205`) | Youden's J |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `deberta_nli_bidir_min` | `0.9434` (`300`) | `0.9833` (`59`) | `0.9793` (`142`) | `0.9805` (`201`) | `0.9239` |
+| `bge_cosine` | `0.9182` (`292`) | `0.7500` (`45`) | `0.8759` (`127`) | `0.8390` (`172`) | `0.7573` |
+| `factcg_bidir_min` | `0.6950` (`221`) | `0.3500` (`21`) | `0.4069` (`59`) | `0.3902` (`80`) | `0.0852` |
+
+For comparison, MV-117's results record gives for `deberta_nli_bidir_min`, with cut-offs set out of fold, recap specificity `0.9833` and topical-overlap specificity `0.9724`. The `bge_cosine` cut-off came out close to the `0.85` of pair mining; it was not taken from it. The `factcg_bidir_min` cut-off has J near zero: the score barely separates the classes in MV-117, and its public reading will carry little.
+
+Nothing here says what these cut-offs do on the public documents. That is Step 2.
+
+## 9. Pinned hashes (SHA-256 of raw bytes, through `os.path.realpath`)
+
+- **Private folder `/work/embed-write/output/public-ood/ood06-r313/`** (`2` files):
+  - `freeze.json` (`10,208` bytes): `2abd0e7334ebf0597fffad521acc2e672d6a5f95fcafbd3439bc00a72c63239b`
+  - `cutoffs.json` (`3,047` bytes): `7963f35d0f0fab18b76b6843528d642695b97340ebc0945f5b01b04c8f9f8987`
+- **Record** `experiments/preregistration/d118_ood06_cutoff_transfer.json`: `51de4f22719e78240db388f60491d72a6067ff7324cf3800727eba731f110d7c` (equal to `freeze.json` plus its hash)
+- **Code the run imports** (`2` files; the module imports the standard library and numpy `2.5.5` only):
+  - `experiments/d118_ood06_cutoff_transfer.py`: `b752b87b6ae7e9aacca96c6709d0ad454536a4c8701b1fb7c593b50a4eccc199`
+  - `experiments/__init__.py`: `d4b1271070ed50649e17d0888e43afbe6a57942f252fbfc1ebd1ecf281f47892`
+- **MV-117's inputs** (`/work/embed-write/output/moves/mv117-r313/` and its tracked record):
+  - `fast_scores.npz`: `5431a5e2f533b67204c7f8d6879a52d1db28cbbd339ee096a2aeab9614436e79`
+  - `results.json`: `8bd2b132fddfa5baf5dcb9922b06d390bebc5187aa1e652db0deff6731f008b3`
+  - `experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json`: `a0e444b4dabdf824ed558525d30d5cbf277e7e62e09bddced85af1acecbd88c4`
+- **OOD-04's stored score and label files** (`/work/embed-write/output/public-ood-rd04/`; hashed, not parsed):
+  - `fast_scores.npz`: `bea4585fcd40e1a0f7d4147f03992aa445b4e8a0e1a04bb6e04e9a123158a8ef`
+  - `pairs_manifest.json`: `4bb081cee2dc739a74bc507229ea9b0bd4971f6b04e25f6dd3923a8142f5ed51`
+
+The four hashes of files in the private folders equal the ones in the tracked results records of MV-117 (section 7) and OOD-04 (section 12); the hash of MV-117's tracked record equals the one in MV-117's Step 1 record. `verify-freeze` refuses on a changed code file, a changed upstream file, a changed cut-off, an extra or missing file in the private folder, and a changed record; the tests show each refusal.
+
+**While Step 2 has not run (D-123 item 1):** nothing that changes the two code files or MV-117's tracked record may merge, or Step 2 runs from a worktree at this PR's audited head.
 
 ## 10. Step 2 commands (not run in this lane; only after the D-034 audit and merge)
 
