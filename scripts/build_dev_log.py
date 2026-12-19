@@ -695,6 +695,7 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "gate": "D-135",
         "lead": "A candidate mark for the author’s own conclusion",
         "ended": "shown_to_the_operator_as_a_candidate",
+        # Said while the row of MV-127 is open; its parser says what is shown after that.
         "limit": "a candidate for the operator, not in the scheme",
         "scope": "D-135 agreement of two local readers on the candidate mark states_own_conclusion",
     },
@@ -4893,12 +4894,17 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         n_docs = str(int(rec.fig(src_re)) + int(rec.fig(src_re, 2)) + int(n_private))
         rec.fig(r"(nothing is added to the scheme and nothing is trained on the mark)")
         spend = rec.fig(r"`\$([0-9.]+)` USD")
+        # The operator decides on this mark before the scheme is frozen, and no record read here holds
+        # the answer. So once the row of MV-127 is ticked the page says only what the mark was when read.
+        said, verdict = entry["limit"], "candidate, not in the scheme;"
+        if parse_row_states(repo_root).get("MV-127"):
+            said, verdict = "a candidate when it was read", "candidate when read;"
         return {
             "item": entry["item"],
             "status_cls": "warn",
             "status_label": "Provisional",
             "reading": (
-                f"{entry['scope']}: {entry['limit']} (kappa {kappa} [{lo}, {hi}], {bar}; {papers} on the arXiv papers alone, "
+                f"{entry['scope']}: {said} (kappa {kappa} [{lo}, {hi}], {bar}; {papers} on the arXiv papers alone, "
                 f"below that bar; yes from Gemma {rec.fig(yes_re)}, from Qwen {rec.fig(yes_re, 2)}) "
                 "(D-023 audited; agreement is not correctness; not a gate pass)."
             ),
@@ -4908,7 +4914,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "basis": "LLM-built (D-023 audited; two local models read one frozen wording; no expert judgment)",
             "source": rel_path,
-            "verdict": "candidate, not in the scheme;",
+            "verdict": verdict,
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": f"{kappa} [{lo}, {hi}], papers {papers}",
@@ -4918,7 +4924,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": n_docs,
             "docs_said": "public and private",
-            "outcome": entry["limit"],
+            "outcome": said,
         }
 
     if kind == "mv127_definition_round":
@@ -4943,6 +4949,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         roles = rec.fig(r"(?s)### Each role, all sources\n(.*?)\n#")
         weak_re = r"\| `%s` \| [^|]+ \| ([0-9.]+) \([^)]*\) weak \|"
         weak = {name: rec.fig(weak_re % name, within=roles) for name in ("provide_background_or_context", "compare_or_contrast")}
+        role_bar = rec.fig(r"`pass`: at least ([0-9.]+) with its lower end")
         # What the operator ruled (D-151) and why M is kept (D-152) stand in the decisions, not in a record.
         rulings = _Record("docs/decisions.md", (repo_root / "docs" / "decisions.md").read_text(encoding="utf-8"))
         ruled = rulings.fig(r"\n## (D-\d+) — Background and compare-or-contrast are accepted into the scheme [^\n]*operator ruling")
@@ -4976,7 +4983,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "tldr": (
                 f"wording {kept} is kept because it removes {clashes} contradictions and passes every bar, {entry['limit']} than "
                 f"the present one (kappa {k_m} against {k_p}, {n_sent} sentences); background and comparison are weak "
-                f"({_fmt_fig(weak['provide_background_or_context'], 2)}, {_fmt_fig(weak['compare_or_contrast'], 2)}), accepted by "
+                f"({_fmt_fig(weak['provide_background_or_context'], 2)}, {_fmt_fig(weak['compare_or_contrast'], 2)}; bar {role_bar}), accepted by "
                 "the operator’s ruling, not a measurement"
             ),
             "docs": "",
