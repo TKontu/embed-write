@@ -7,6 +7,7 @@ import datetime
 import functools
 import hashlib
 import html
+import inspect
 import json
 import os
 import pathlib
@@ -31,9 +32,12 @@ BUILDER_SRC = REPO_ROOT / "scripts" / "build_dev_log.py"
 # `REPO_ROOT` (the live checkout) is read only where a test needs the repository itself, and in
 # `test_live_build_holds_what_stays_true_when_main_moves`, which asserts nothing that a later
 # merge of a result, a row note or a decision could change. `test_live_docs_are_read_only_where_
-# allowed` keeps it so, in two ways: it reads this file for every way of naming the live checkout,
-# and `_watch_live_root` records at run time every docs reader of the builder that is called
-# with a path inside it, whatever the path was called (`tearDown` fails the test that did it).
+# allowed` keeps it so. It reads this file for every way of naming the live checkout, and
+# `_watch_live_root` records three things at run time, whatever a path was called (`tearDown`
+# fails the test that did it): a docs reader of the builder called with a path inside the live
+# checkout; a file opened or a directory listed below the live docs by anything in this process
+# (a copy being made, a symlinked folder, a private function of the builder); and a child
+# process whose command line reads them (the builder without a root of its own, git, a path).
 DOCS = pathlib.Path("/nonexistent/dev-log-fixture-not-built")
 _FIXTURE_TMP: tempfile.TemporaryDirectory[str] | None = None
 
@@ -49,25 +53,33 @@ FIXTURE_NEXT = (
 )
 FIXTURE_COURSE = " newest rulings D-118, D-122, D-123."
 
-# The tests that may read the live checkout through the builder, and why.
+# The tests that may read the live checkout, and why.
 _LIVE_ROOT_TESTS = {
     "test_backlog_history_git_extraction_and_no_git_fallback": "git history of the checkout: shape only",
     "test_live_build_holds_what_stays_true_when_main_moves": "the live invariants",
     "test_live_docs_are_read_only_where_allowed": "the guard proves that it sees such a read",
 }
-# The docs readers of the builder; a call of one with a path inside the live checkout is recorded.
-_LIVE_READERS = (
-    "build_dev_log",
-    "validate_repo_root",
-    "parse_todo_md",
-    "parse_decisions_md",
-    "parse_audited_readings",
-    "parse_record_index",
-    "parse_row_states",
-    "parse_backlog_history",
-)
+# The docs readers of the builder are found, not listed: every function of it with a
+# `pathlib.Path` parameter (`_docs_readers`), so a new one is watched from the day it is written.
+# These three take a path and read no docs, each for the reason given.
+_NOT_DOCS_READERS = {
+    "validate_output_dir": "decides where the page may be written; its git calls hand out no file content",
+    "_find_git_root": "looks for `.git` above an output directory",
+    "_sha256": "hashes a template asset or a written page",
+}
+# What the builder reads of a checkout. A file opened or a directory listed below these, in the
+# live checkout, is a read of the live docs.
+_LIVE_DOC_DIRS = ("docs", "experiments/results")
+# git subcommands that hand out neither file content nor history.
+_GIT_NO_CONTENT = frozenset({"check-ignore", "ls-files", "rev-parse"})
+# git subcommands that read the repository named in their arguments, wherever they are started.
+_GIT_READS_ITS_ARGUMENT = frozenset({"clone", "init", "ls-remote"})
 _LIVE_READS: list[str] = []
 _UNWATCHED: dict[str, object] = {}
+# State of the recorder: `on` between `setUp` and `tearDown` of a test, `live` the resolved live
+# checkout, `hooked` once the audit hook is installed (a hook cannot be removed, so it is
+# installed once and does nothing while `on` is false).
+_WATCH: dict[str, object] = {"on": False, "live": "", "hooked": False}
 
 _FIXTURE_TODO = """# TODO (fixture)
 
@@ -216,11 +228,119 @@ def _live_root_uses(source: str) -> dict[str, int]:
     return users
 
 
+def _docs_readers() -> list[str]:
+    """Every function of the builder with a `pathlib.Path` parameter, but for `_NOT_DOCS_READERS`."""
+    from scripts import build_dev_log
+
+    names = []
+    for name, fn in vars(build_dev_log).items():
+        if not inspect.isfunction(fn) or fn.__module__ != build_dev_log.__name__ or name in _NOT_DOCS_READERS:
+            continue
+        if any("pathlib.Path" in str(p.annotation) for p in inspect.signature(fn).parameters.values()):
+            names.append(name)
+    return sorted(names)
+
+
+def _real(path: object, base: str = "") -> str:
+    """`path` with symlinks resolved, relative to `base`; "" for what is not a path (a file descriptor)."""
+    if isinstance(path, os.PathLike):
+        path = os.fspath(path)
+    if isinstance(path, bytes):
+        path = os.fsdecode(path)
+    if not isinstance(path, str) or not path or "\0" in path:
+        return ""
+    try:
+        return os.path.realpath(os.path.join(base, path) if base else path)
+    except (OSError, ValueError):
+        return ""
+
+
+def _below(real: str, top: str) -> bool:
+    return bool(real) and (real == top or real.startswith(top + os.sep))
+
+
+def _in_live_docs(real: str) -> str:
+    """A resolved path as `docs/...` or `experiments/results/...` of the live checkout, or ""."""
+    live = str(_WATCH["live"])
+    if any(_below(real, os.path.join(live, top)) for top in _LIVE_DOC_DIRS):
+        return os.path.relpath(real, live)
+    return ""
+
+
+def _child_reads_live(argv: object, cwd: object = None) -> str:
+    """What the command line of a child process reads of the live checkout, or "" when nothing.
+
+    A child runs outside the recorder, so its command line is read instead:
+    1. the builder without `--repo`, or with a `--repo` inside the live checkout, builds from the
+       live docs (without the option it falls back to the checkout its script is in);
+    2. git on the live checkout (`-C`, the working directory or an argument), with a subcommand
+       that hands out file content or history;
+    3. any argument that is the live checkout itself or a path below its docs, alone or as the
+       value of `--option=value` or of a `file://` address.
+    """
+    live = str(_WATCH["live"])
+    args = [os.fsdecode(a) for a in (argv if isinstance(argv, (list, tuple)) else [argv]) if isinstance(a, (str, bytes, os.PathLike))]
+    if not args:
+        return ""
+    base = _real(cwd) or os.getcwd()
+    if any("build_dev_log" in a for a in args):
+        repos = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--repo"]
+        repos += [a.split("=", 1)[1] for a in args if a.startswith("--repo=")]
+        if not repos or any(_below(_real(repo, base), live) for repo in repos):
+            return "child: the builder on the live checkout"
+    values = [v for a in args[1:] for v in {a, a.split("=", 1)[-1], a.removeprefix("file://")}]
+    if os.path.basename(args[0]) == "git":
+        git_dir, sub, i = base, "", 1
+        while i < len(args):
+            if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+                if args[i] == "-C" and i + 1 < len(args):
+                    git_dir = _real(args[i + 1], git_dir)
+                i += 2
+            elif args[i].startswith("-"):
+                i += 1
+            else:
+                sub = args[i]
+                break
+        if sub in _GIT_NO_CONTENT:
+            return ""
+        # A bare word is a subcommand, a revision or a path inside `git_dir`; only an absolute
+        # value can name another checkout. `clone` and `init` read the repository their
+        # arguments name, not the one they are started in.
+        here = _below(git_dir, live) and sub not in _GIT_READS_ITS_ARGUMENT
+        if here or any(os.path.isabs(v) and _below(_real(v), live) for v in values):
+            return f"child: git {sub} on the live checkout"
+        return ""
+    for value in values:
+        real = _real(value, base)
+        if real == live or _in_live_docs(real):
+            return f"child: {os.path.relpath(real, live)}"
+    return ""
+
+
+def _audit(event: str, args: tuple) -> None:
+    """Audit hook: while a test runs, record what this process opens, lists or starts on the live docs."""
+    if not _WATCH["on"]:
+        return
+    if event == "open" or event in ("os.scandir", "os.listdir"):
+        real = _real(args[0]) if args else ""
+        rel = _in_live_docs(real)
+        # An opened directory is not a read, and `shutil.rmtree` opens each folder of a temporary
+        # tree by its bare name beside a directory descriptor (the event does not carry the
+        # descriptor): a folder `docs` would look like the live one. A listing is its own event.
+        if rel and not (event == "open" and os.path.isdir(real)):
+            _LIVE_READS.append(f"{'open' if event == 'open' else 'list'} {rel}")
+    elif event == "subprocess.Popen":
+        found = _child_reads_live(args[1], args[2]) if len(args) > 2 else ""
+        if found:
+            _LIVE_READS.append(found)
+
+
 def _watch_live_root() -> None:
-    """Run-time half of the guard: record each docs reader called with a path inside the live checkout."""
+    """Run-time half of the guard: the recorder of the docs readers and the audit hook."""
     from scripts import build_dev_log
 
     live = REPO_ROOT.resolve()
+    _WATCH["live"] = os.path.realpath(live)
 
     def watched(name: str, fn):
         @functools.wraps(fn)
@@ -228,15 +348,18 @@ def _watch_live_root() -> None:
             for value in (*args, *kwargs.values()):
                 if isinstance(value, pathlib.Path):  # every path the builder takes is a `pathlib.Path`
                     resolved = value.resolve()
-                    if resolved == live or live in resolved.parents:
+                    if _WATCH["on"] and (resolved == live or live in resolved.parents):
                         _LIVE_READS.append(name)
             return fn(*args, **kwargs)
 
         return wrapper
 
-    for name in _LIVE_READERS:
+    for name in _docs_readers():
         _UNWATCHED[name] = getattr(build_dev_log, name)
         setattr(build_dev_log, name, watched(name, _UNWATCHED[name]))
+    if not _WATCH["hooked"]:
+        sys.addaudithook(_audit)
+        _WATCH["hooked"] = True
 
 
 def _write_fixture_repo(dst: pathlib.Path) -> pathlib.Path:
@@ -266,6 +389,7 @@ def setUpModule() -> None:
 def tearDownModule() -> None:
     from scripts import build_dev_log
 
+    _WATCH["on"] = False
     for name, fn in _UNWATCHED.items():
         setattr(build_dev_log, name, fn)
     _UNWATCHED.clear()
@@ -322,9 +446,11 @@ class TestBuildDevLog(unittest.TestCase):
 
     def setUp(self) -> None:
         _LIVE_READS.clear()
+        _WATCH["on"] = True
 
     def tearDown(self) -> None:
         # D-123 item 6: only the tests named in `_LIVE_ROOT_TESTS` read the live checkout.
+        _WATCH["on"] = False
         if self._testMethodName not in _LIVE_ROOT_TESTS:
             self.assertEqual(
                 _LIVE_READS, [], f"{self._testMethodName} read the live checkout through {sorted(set(_LIVE_READS))}"
@@ -5856,7 +5982,9 @@ class TestBuildDevLog(unittest.TestCase):
     def test_live_docs_are_read_only_where_allowed(self) -> None:
         # Guard for D-123 item 6: no other test may read the live docs, so none can pin their state.
         # Finding 3 of the review of PR #1647: the guard catches every way of reaching the live
-        # checkout, not one name. It has two halves.
+        # checkout, not one name. It has two halves. Finding 2 of the review of PR #1650: the
+        # run-time half also sees a copy being made, a private reader, a linked folder and a
+        # child process.
         from scripts import build_dev_log
 
         # 1) Static: every function of this file that names the live checkout in any form.
@@ -5894,33 +6022,127 @@ class TestBuildDevLog(unittest.TestCase):
             ["by_command_line", "by_default", "by_file", "by_import", "by_name", "by_omission", "by_string"],
         )
 
-        # 2) Run time: whatever a path is called, a docs reader of the builder that is given a path
-        #    inside the live checkout is recorded, and `tearDown` fails the test that did it. Shown
-        #    here on ways no reading of the source can see: a name put together at run time, a
-        #    symlink, a relative path, and a build that is given no root at all.
-        self.assertEqual(sorted(_UNWATCHED), sorted(_LIVE_READERS))
+        # 2) Run time: whatever a path is called. Three recorders, and `tearDown` fails the test
+        #    that fed one of them. (a) Every function of the builder that takes a path is a docs
+        #    reader and is watched, the private ones too; three are left out, each with its reason.
+        self.assertEqual(sorted(_UNWATCHED), _docs_readers())
+        for name in ("build_dev_log", "parse_audited_readings", "parse_record_index", "_parse_single_reading"):
+            self.assertIn(name, _UNWATCHED)
+        self.assertEqual(sorted(_NOT_DOCS_READERS), ["_find_git_root", "_sha256", "validate_output_dir"])
+        for name in _NOT_DOCS_READERS:
+            self.assertTrue(inspect.isfunction(getattr(build_dev_log, name)), f"{name} is not a function of the builder")
+            self.assertNotIn(name, _UNWATCHED)
         self.assertEqual(_LIVE_READS, [])
+
+        def seen(action) -> list[str]:
+            _LIVE_READS.clear()
+            action()
+            reads = list(_LIVE_READS)
+            _LIVE_READS.clear()
+            return reads
+
         hidden_root = getattr(build_dev_log, "_".join(("DEFAULT", "REPO", "ROOT")))
+        catalog = build_dev_log._READING_CATALOG
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
             link = tmp_path / "link-to-checkout"
             link.symlink_to(hidden_root, target_is_directory=True)
             relative = tmp_path / os.path.relpath(hidden_root.resolve(), tmp_path.resolve())
             self.assertIn("..", relative.parts)
-            build_dev_log.parse_row_states(hidden_root)
-            build_dev_log.parse_record_index(link)
-            build_dev_log.parse_todo_md(relative / "docs" / "todo.md")
-            self.assertEqual(_LIVE_READS, ["parse_row_states", "parse_record_index", "parse_todo_md"])
-            _LIVE_READS.clear()
+            # Ways no reading of the source can see: a name put together at run time, a symlink,
+            # a relative path, and a build that is given no root at all.
+            self.assertIn("parse_row_states", seen(lambda: build_dev_log.parse_row_states(hidden_root)))
+            self.assertIn("parse_record_index", seen(lambda: build_dev_log.parse_record_index(link)))
+            reads = seen(lambda: build_dev_log.parse_todo_md(relative / "docs" / "todo.md"))
+            self.assertEqual(reads, ["parse_todo_md", "open docs/todo.md"])
             build = getattr(build_dev_log, "build_" + "dev_log")
-            build(out_dir=tmp_path / "out", template_dir=_resolve_template_dir(tmp_path), built_at=self._STAMP)
-            self.assertIn("validate_repo_root", _LIVE_READS)
-            self.assertTrue({"parse_todo_md", "parse_decisions_md", "parse_audited_readings"} <= set(_LIVE_READS))
-            # A reader given the pinned state or a temporary copy is not recorded.
-            _LIVE_READS.clear()
-            build_dev_log.parse_row_states(DOCS)
-            build_dev_log.parse_record_index(_copy_fixture(tmp_path / "copy"))
-            self._build(DOCS, tmp_path / "pinned-out")
+            reads = seen(
+                lambda: build(out_dir=tmp_path / "out", template_dir=_resolve_template_dir(tmp_path), built_at=self._STAMP)
+            )
+            self.assertTrue(
+                {"validate_repo_root", "parse_todo_md", "parse_decisions_md", "parse_audited_readings"} <= set(reads)
+            )
+
+            # (b) Finding 2 of the review of PR #1650: four reads of the live docs that slipped
+            #     the guard. The audit hook sees every file opened and every directory listed
+            #     below the live docs by anything in this process, through any name or link.
+            # A private reader of the builder, called alone:
+            reads = seen(lambda: build_dev_log._parse_single_reading(hidden_root, catalog[0]))
+            self.assertEqual(reads, ["_parse_single_reading", f"open {catalog[0]['path']}"])
+            # Docs copied out of the live checkout, to be read from the copy. The pinned state is
+            # made once, before any test runs; a test that makes one of its own is seen.
+            reads = seen(lambda: shutil.copyfile(hidden_root / "docs" / "decisions.md", tmp_path / "decisions-copy.md"))
+            self.assertEqual(reads, ["open docs/decisions.md"])
+            reads = seen(lambda: _write_fixture_repo(tmp_path / "second-fixture"))
+            self.assertEqual(reads, [f"open {entry['path']}" for entry in catalog])
+            reads = seen(lambda: shutil.copytree(hidden_root / "experiments" / "results", tmp_path / "results-copy"))
+            self.assertIn("list experiments/results", reads)
+            self.assertIn("open experiments/results/G-01.md", reads)
+            # A checkout of its own whose `docs/discovery` is a link into the live one: the
+            # reader is given a temporary root, and what it lists and opens is the live folder.
+            linked = _copy_fixture(tmp_path / "linked")
+            shutil.rmtree(linked / "docs" / "discovery")
+            (linked / "docs" / "discovery").symlink_to(hidden_root / "docs" / "discovery", target_is_directory=True)
+            reads = seen(lambda: build_dev_log.parse_record_index(linked))
+            self.assertNotIn("parse_record_index", reads)
+            self.assertIn("list docs/discovery", reads)
+            self.assertTrue([r for r in reads if r.startswith("open docs/discovery/")], reads)
+            reads = seen(lambda: build_dev_log._parse_single_reading(linked, catalog[-2]))
+            self.assertEqual(reads, [f"open {catalog[-2]['path']}"])
+            self.assertTrue(catalog[-2]["path"].startswith("docs/discovery/"))
+
+            # (c) A child process is outside both recorders, so its command line is read.
+            builder, live, pinned = str(BUILDER_SRC), str(hidden_root), str(DOCS)
+            for argv, cwd, reads_live in (
+                ([sys.executable, builder, "--out", "x"], None, True),  # no root given: the script's own checkout
+                ([sys.executable, builder, "--repo", live, "--out", "x"], None, True),
+                ([sys.executable, builder, f"--repo={link}", "--out", "x"], None, True),
+                ([sys.executable, builder, "--repo", ".", "--out", "x"], live, True),
+                ([sys.executable, "-m", "scripts.build_dev_log", "--out", "x"], live, True),
+                ([sys.executable, builder, "--repo", pinned, "--out", "x"], live, False),
+                ([sys.executable, builder, f"--repo={pinned}", "--out", "x"], None, False),
+                (["git", "-C", live, "show", "HEAD:docs/todo.md"], None, True),
+                (["git", "log", "--format=%H", "--", "docs/todo.md"], live, True),
+                (["git", "-C", str(link), "cat-file", "--batch"], None, True),
+                (["git", "clone", "-q", f"file://{live}", "x"], None, True),
+                (["git", "-C", live, "check-ignore", "-q", "docs"], None, False),  # hands out no content
+                (["git", "-C", live, "rev-parse", "--is-shallow-repository"], None, False),
+                (["git", "-C", str(tmp_path), "log", "--format=%H"], None, False),
+                (["git", "clone", "-q", f"file://{tmp_path}", "x"], live, False),
+                (["git", "clone", "-q", live, "x"], str(tmp_path), True),
+                (["cat", "docs/todo.md"], live, True),
+                (["cat", str(link / "docs" / "decisions.md")], None, True),
+                (["tar", "-cf", "x.tar", f"--directory={live}", "docs"], None, True),
+                (["cp", "-r", live, "x"], None, True),
+                (["cat", str(DOCS / "docs" / "todo.md")], None, False),
+                (["cat", "docs/todo.md"], pinned, False),
+                ([sys.executable, "-c", "pass"], live, False),  # a working directory alone reads nothing
+            ):
+                self.assertEqual(bool(_child_reads_live(argv, cwd)), reads_live, f"{argv} in {cwd}")
+            # The hook hands every child of this process to that reading.
+            reads = seen(lambda: subprocess.run([sys.executable, builder, "--help"], capture_output=True, check=True))
+            self.assertEqual(reads, ["child: the builder on the live checkout"])
+            reads = seen(
+                lambda: subprocess.run(
+                    [sys.executable, "-c", "pass", str(link / "docs" / "todo.md")], capture_output=True, check=True
+                )
+            )
+            self.assertEqual(reads, ["child: docs/todo.md"])
+
+            # A reader given the pinned state or a temporary copy is not recorded, nor is a copy
+            # of the pinned state, nor a child that is given the pinned state as its root.
+            def on_the_pinned_state() -> None:
+                build_dev_log.parse_row_states(DOCS)
+                build_dev_log.parse_record_index(_copy_fixture(tmp_path / "copy"))
+                build_dev_log._parse_single_reading(DOCS, catalog[0])
+                self._build(DOCS, tmp_path / "pinned-out")
+                subprocess.run([sys.executable, builder, "--repo", pinned, "--help"], capture_output=True, check=True)
+
+            self.assertEqual(seen(on_the_pinned_state), [])
+            # Outside a test the recorders are off: nothing is recorded, whatever is read.
+            _WATCH["on"] = False
+            build_dev_log.parse_row_states(hidden_root)
+            _WATCH["on"] = True
             self.assertEqual(_LIVE_READS, [])
         # Every test but the named ones is held to an empty record by `tearDown`.
         self.assertEqual(
