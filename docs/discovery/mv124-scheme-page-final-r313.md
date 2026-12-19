@@ -465,7 +465,13 @@ byte-identical in freeze and page (lease `896012ca9f`). Targeted tests at `cffdf
 check of the script's own, which expected nothing to be decided at first sight; every other check had passed. The
 synthetic answers are removed; 39 screenshots are in `mv124f-r313/look/shots/`.
 
-@@CHECKS@@
+**Figures, gates, privacy** (lease `7ef711061a`). `look/figures.py` compares every figure on the new page, in sections 6 and 7 and in
+this section, and every hash in this file, with the stored results, the freeze and the look: 376 comparisons, 0
+mismatches. 18 of them hold each label against the first build: nothing but the two roles' question, date and the one
+sentence differs. `analysis.signal_gates`: 0 violations. The page rules of section 9 hold as there; "18 questions" and a
+bar of 0.50 stand nowhere on the page. Privacy scan of the tracked files this branch changes against `main`, and of the page:
+0 private sequences, titles or ids, 0 secrets. What its patterns did find was read one by one: the same harmless words as in
+section 10.
 
 **What still reads badly** (an LLM's reading of the screenshots; nothing was changed for it). Points 2 to 5, 7, 8 and 9 of section 12
 stand. Point 1 is now said openly on the page but not cured, and point 6 is met except for its last sentence. New:
