@@ -598,7 +598,7 @@ class BuildTest(unittest.TestCase):
         (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
         got, doc = self.built()
         self.assertEqual((got['candidates'], got['examples'], got['definition_only'], got['dropped'],
-                          got['questions']), (4, 6, 1, 1, 5))
+                          got['questions'], got['sources']), (4, 6, 1, 1, 5, 2))
         self.assertEqual(got['estimate'], rs.estimate(data))
         key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
         self.assertEqual(sorted(key['choices']), ['d001', 'q001', 'q002', 'q003', 'q004'])

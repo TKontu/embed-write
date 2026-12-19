@@ -510,7 +510,7 @@ def build(out, root, page=PAGE) -> dict:
         result['dropped'] = len(dropped_shows)
     if only:
         result['definition_only'] = len(only)
-    sources = sum(a['side'] == 'left' for a in view['annotations'])
+    sources = sum(a['kind'] == 'source' for a in view['annotations'])
     if sources:
         result['sources'] = sources
     if took:  # an example is a highlighted place, with the question or without one
