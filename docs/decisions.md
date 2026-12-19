@@ -2119,3 +2119,16 @@ expert judged anything; none is gate evidence.
   3. Both rules can only move an outcome to its default.
 - **Blind:** MV-127's first reader was at about `200` of its requests; nothing was scored, and neither the planner nor the auditor has opened an answer.
 - **Overturn:** the loop-manager (D-031).
+
+## D-144 — The outside judges are DeepSeek and MiniMax-M3; Kimi is not asked in MV-132 (2026-12-19, planner, supervised round 2 after round 261, on the cost figures of PR #1670; delegated, D-031; amends D-138 and D-139 for this row, before any request and before the audit)
+
+- **The question (D-139, cost):** if fewer than `200` sentences fit for use one, the lane reports the price and the planner decides before the audit. Lane A593 reports: at list prices without cache discounts, admission of all three judges takes `6.11` of the row's `10.00` USD, and `45` sentences are then left for use one with three judges, `117` with DeepSeek and MiniMax. The smallest number that gives any figure is `40`.
+- **Decided:**
+  1. **Kimi (`kimi-k2.6`) is not asked.** It takes `3.74` of the `6.11` USD, and its provider plans to retire it at the end of December 2026 (its pages, read on 2026-12-19), so it could not serve MV-128, MV-130 or MV-131 later, which is the use a judge is admitted for.
+  2. **DeepSeek (`deepseek-flash`) and MiniMax-M3 stay.** By the same estimate the whole row then fits with all `200` sentences: `2.36` for admission, `5.32` for use one and `1.11` for use two, `8.79` USD together.
+  3. **The rest of the freeze stands:** the `10.00` USD, the seeded order until `200` sentences or until the money ends, the prompts, samples, seeds and bars. Two admitted judges are a panel of two (D-138 item 3).
+  4. `deepseek-flash` instead of OOD-05's `deepseek-v4-pro` is accepted: with the other model admission alone costs `5.18` USD. The repeat figures in D-138 belong to the other model and say little about this one.
+- **Not chosen:** the lane recommends keeping the frozen rule with three judges. A difference between two wordings on `45` sentences would say almost nothing. Raising the row's cap spends more money on a model that is about to go.
+- **What is lost:** a third, independent view; with two judges there is one judge pair. DeepSeek still labelled the public top-up, so only MiniMax is independent of a model trained on that.
+- **How it reaches the freeze:** Planner Amendment 1 to lane A593, then one D-034 audit of the whole. It holds nothing up: use one waits for MV-127's rule.
+- **Overturn:** the operator for who may judge (D-138); the loop-manager for the design (D-031).
