@@ -3,8 +3,12 @@
 > **Disclaimer (D-034, D-110, D-112, D-119):** strictly **LLM-built / provisional**. The reference is the agreement of two local language models; no expert or operator judged a label. Not a gate pass; decides nothing for MV-33, MV-43, MV-44 or MV-46. **Step 2 has not run and is the operator's alone** (D-119, D-121 item 2).
 
 - **Row and lane:** MV-123 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A582` (2026-12-19), Claude Code CLI, Claude Opus 5.5. It is the reissue of `R313/A578`, which stopped before any code.
+- **This is freeze version 2.** Version 1 (`18367293…`, head `b131671f`) was never merged and no run used it. The D-034 audit of PR #1655 found two faults that could spend the shot without a result; they and five smaller findings are repaired here.
 - **Files:** `experiments/d119_mv123_test_half_one_shot_eval.py` (caller: its command line; unwired by design, MV-123 Step 2 is the only user), its test file, `experiments/preregistration/d119_mv123_test_half_one_shot_eval.json`, this note, and the private `output/moves/mv123-r313/freeze.json`, the only file in that folder.
-- **The ruling this follows** (requirements 3, 3a, 3b and 6 of the packet) is being recorded by the planner as D-126 and was not on `main` at this lane's base.
+- **The ruling this follows** is D-126, on `main` since this lane's base; the record's wording was checked against it. It describes the reference as the scheme behind `59.9 %` of the training labels. D-126 item 3 keeps OOD-01's rules unchanged and names two mark readings, at `0.50` and at the bundle's thresholds. OOD-01's rule text says `0.50`, so the verdict is read there and the other figures stand beside it.
+- **No pinned file changed on `main`** between the base and `b2afd1c9`, so nothing was merged into the branch.
+
+> **Likely outcome as frozen: `underpowered`.** From counts in tracked records, `primary` should hold about `1,035` sentences, and it needs about `1,530`. The planner can change this before the freeze is accepted; see "How large `primary` is likely to be".
 
 ## What Step 2 measures
 
@@ -33,6 +37,30 @@ OOD-01's protocol on `test_half`, with MV-122's serve bundle in the place of MV-
 | `all_planned_without_mv33_documents` | all planned, without the same documents | sensitivity reading |
 
 MV-42's readers were shown whole sections, so a `primary` sentence may have stood before them as context. Step 2 counts those.
+
+### How large `primary` is likely to be
+
+`underpowered` is read below `1,000` sentences with an agreed role. At OOD-01's role agreement (`65.35 %` of complete sentences) that takes about **`1,530` primary sentences**.
+
+**It is very unlikely to get there.** No data was read for this estimate, only counts in tracked records:
+
+- **The test half** holds `11,826` sentences in MV-40's pool: `27,568` less the discovery half's `3,007` and `12,735` (`open_labels.json`, `open_labels_more.json`). MV-42 read `2,502` of them, `21 %`.
+- **The plan is not spread like the text.** It takes up to `84` sentences from every document, and MV-42 also went round the documents evenly. So it read small documents whole: in the discovery half, only `15` of `33` documents had text left after `3,007` sentences.
+- **Simulation:** `800` sets of `29` invented documents, kept only if MV-40's draw and OOD-01's planner gave about the recorded counts (set 1: `94` stretches, `65` sections, `29` documents; set 2: `63`, `49`, `22`).
+
+| In the simulation | Median | 95 % of the sets |
+| --- | ---: | ---: |
+| Planned sentences | about 2,065 | 1,860 to 2,280 |
+| of these read by MV-42 | about 1,030 | 780 to 1,280 |
+| **`primary`** | **about 1,035** | **730 to 1,360** |
+
+`primary` reached `1,530` in `0.25 %` of the sets. The median gives about `670` agreed roles. The shape of the documents is assumed, so the figures are rough, but the gap is wide.
+
+**The rule was not changed.** What the planner could change before accepting the freeze (each needs a new freeze):
+
+1. **Read the verdicts on `all_planned`, with `primary` beside it (recommended).** About `2,065` sentences give about `1,350` agreed roles. Cost: about half were read by MV-42, which shaped the label schemes but trained nothing.
+2. **Lower the floor** to about `600` agreed roles. `primary` stays clean and the intervals are wider.
+3. **Plan only from sentences MV-42 did not read.** At `84` a document this gives a median of about `1,360`, still too few, so the number per document would have to rise as well. That leaves OOD-01's plan, and fewer documents carry the result.
 
 ## Verdict rules
 
@@ -69,7 +97,13 @@ MV-84's and OOD-01's `epistemic_certainty` row is their `boosted` head. OOD-01's
 
 - **`label` runs unchanged in a private instance of the module.** Only its check of OOD-01's own freeze is replaced, by this freeze, lock and marker. It also asks `scope_or_limitation`, which nothing here reads.
 - **Prompt length:** OOD-01's `45,000` bytes described its public pool. Private prompts reached `50,571` bytes in MV-67, so the bound is `90,000` (about `20,000` tokens; the smaller reader takes `32,768`).
-- **Sections left out before the plan is drawn, and counted:** those over that bound, and those with a paragraph the bundle cannot tokenize (its limit is `2,048` tokens). Without the second rule `predict` could stop after the shot was spent.
+- **OOD-01's second bound is dropped:** `20,000` bytes for a mark prompt. It described the public pool, where it left nothing out. Here it would remove sections for a prompt that holds `10` sentences with their neighbours, not the section. Effect: a longer mark prompt is sent, and if the reader cannot take it that chunk fails by the attempts rule. `open` stores the longest prompt of each kind.
+- **Sections left out before the plan is drawn, and counted:**
+  - those over the `90,000` bytes;
+  - those the bundle refuses for length (a paragraph over `2,048` tokens). Any other refusal of the tokenizer stops `open`;
+  - those with a unit equal to a training unit of MV-122, so that `predict` never meets one;
+  - those the store lacks or gives with another number of sentences.
+- **Failed chunks:** up to `3` counted attempts for each chunk, where OOD-01 made one retry. See "Labelling: passes and failed chunks".
 - **Short documents stay in** with what they have and are counted; OOD-01 admitted only documents of `100` sentences or more.
 - **Cards:** a reader may run on either 3090; alias, lease and served file are stored.
 
@@ -81,58 +115,108 @@ The packet says MV-42's sentences are identified from its stored sets. MV-42 sto
 
 ## The lock and the one shot
 
-- **Lock:** every Step 2 stage refuses unless `experiments/preregistration/d119_mv123_operator_authorization.json` is committed at `HEAD`, names this freeze's hash, and names a decision whose section in `docs/decisions.md` at `HEAD` mentions MV-123. This lane did not create it. No flag or environment variable opens the lock. Its form:
+Every Step 2 stage refuses unless all of this holds:
+
+- `experiments/preregistration/d119_mv123_operator_authorization.json` is committed at `HEAD` **and** stands at `origin/main` with the same bytes.
+- It names this freeze's hash and a decision.
+- That decision stands once in `docs/decisions.md` **at `origin/main`**, its heading holds the words `operator ruling`, and the sentence below is a line of its own in it, plain or as a bullet.
+
+D-126, or any decision that only mentions MV-123, does not open it. Neither does a flag, an environment variable (`GIT_*` is cleared) or another clone. This lane did not create the file.
+
+**What the planner writes once the operator has said yes.** The authorization file:
 
 ```json
-{"row": "MV-123", "authorizes": "step2", "freeze_sha256": "18367293afaedab548874484bbf8ed382b210a590b13d5cc4b700ce1aa85fa64", "decision": "D-nnn"}
+{"row": "MV-123", "authorizes": "step2", "freeze_sha256": "b640c6c818de0b1e475588cc2fbd9ab90e4ad708baf12fb2004e9979213d0fb4", "decision": "D-nnn"}
 ```
 
-- **Marker:** `open` checks everything it can first (pins, bundle, cutoff, text store), then writes `opened.json`, then reads. It is the only stage that reads the corpus.
+The decision in `docs/decisions.md`, with the third line exactly as it stands here:
+
+```text
+## D-nnn — MV-123 Step 2 may run (YYYY-MM-DD, operator ruling via loop-manager)
+
+- MV-123 Step 2 is authorized for freeze b640c6c818de0b1e475588cc2fbd9ab90e4ad708baf12fb2004e9979213d0fb4.
+- **Operator's words:** "..."
+```
+
+Merge both to `main`, then run `git fetch origin` in the checkout that will run Step 2: the lock reads the local `origin/main`.
+
+**One shot**
+
+- **Before the marker**, `open` makes every check that does not need the text: freeze, bundle and cutoff, free disk space, gateway key and both readers offered, the training venv loading the bundle and scoring an invented sentence, the training-unit digest in both interpreters, the number of documents, the overlap with training documents, the MV-42 pin and sets, and the bytes of the text store.
+- **`preflight`** makes the same checks, writes nothing and can be run any number of times. Before the operator's word it checks what needs none, says what waits and ends with status 1.
+- **Then** `open` writes `opened.json` and reads the text once. The reader itself checks the lock, the folder and the marker, and reads only in the process that wrote it. Only the output folder named in the freeze is accepted.
 - **If `open` fails after the marker**, the shot is spent and nothing can be finished.
-- **If a later stage fails**, `predict`, `label`, `label-certainty` and `evaluate` can be finished from `run/sections.jsonl`, `run/eval_plan.json` and `run/population.json`, without the corpus.
+- **If a later stage fails**, it can be finished from the files in `run/`, without the corpus.
 - **Same checkout throughout:** the marker holds the git tree, so no commit may be made between `open` and `evaluate`.
 
-# DO NOT RUN THIS BLOCK WITHOUT THE OPERATOR'S AUTHORIZATION FILE AT `HEAD`
+**What can still refuse after the marker, and why not earlier**
 
-Run from the root of a checkout that holds the authorization, one command at a time, each after the one before has ended well. If a file pinned below has changed on `main`, D-123 item 1 applies: use a worktree at this freeze's audited head and commit only the authorization and its decision there.
+| Stage | Refusal | Why it cannot come earlier |
+| --- | --- | --- |
+| `open` | the store cannot be parsed or lacks a sentence's text | finding out means reading `test_half`; the bytes are pinned, and MV-40 read every section of this order through the same function |
+| `open` | the tokenizer refuses for a reason other than length | depends on the text; the same tokenizer has just read every training section |
+| `open` | no section is left | depends on the text; there is then nothing to evaluate |
+| `open` | machine, process or disk fails | free space is checked; the rest cannot be |
+| `predict` | a probability is not finite | depends on the text; an invented sentence is scored before |
+| `predict` | a unit equals a training unit | cannot happen, since `open` leaves such sections out; kept as the assertion the row asks for |
+| `label`, `evaluate` | the gateway is away, so labelling is unfinished | can happen at any time; **nothing is lost**, run the stage again |
+| all later stages | the authorization, the tree, a pinned file or a stored file has changed | happens afterwards; **nothing is lost** once it is undone |
+
+**Counted, not refused:** more than `10 %` of the sections left out for length, or a document that keeps no section. Both depend on the text, so neither can be known before the marker. They stand in `results.json` under `cautions`, and no verdict reads them.
+
+# DO NOT RUN THIS BLOCK WITHOUT THE OPERATOR'S AUTHORIZATION FILE AT `HEAD` AND AT `origin/main`
+
+Run from the root of a checkout that holds the authorization, one command at a time, each after the one before has ended well. If a file pinned below has changed on `main`, D-123 item 1 applies: use a worktree at this freeze's audited head and commit only the authorization there, with the same bytes as on `main`. The decision is read at `origin/main`.
 
 ```sh
 # 1. verify_freeze
 /work/gpuqueue/bin/gq run -c cpu:2 -e 3m -n "embed-write MV-123 Step 2 verify-freeze" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval verify-freeze
-# 2. open
-/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n "embed-write MV-123 Step 2 open" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval open
-# 3. predict
+# 2. preflight
+/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n "embed-write MV-123 Step 2 preflight" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval preflight
+# 3. open
+/work/gpuqueue/bin/gq run -c cpu:2 -e 15m -n "embed-write MV-123 Step 2 open" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval open
+# 4. predict
 /work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 10m -n "embed-write MV-123 Step 2 predict" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval predict
-# 4. label_A
+# 5. label_A
 /work/gpuqueue/bin/gq run -c llm=gemma-26b -c cpu:2 -e 50m -n "embed-write MV-123 Step 2 label A" -- bash -c 'rc=0; env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval label --reader A --model "$GQ_MODEL" || rc=1; env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval label --relabel --reader A --model "$GQ_MODEL" || rc=1; env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval label-certainty --reader A --model "$GQ_MODEL" || rc=1; n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[02][.])?gemma-26b( |$)"); if [ "$n" = 1 ]; then . /work/gpuqueue/.env; printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$GQ_MODEL" || echo "unload failed"; else echo "left loaded: $n leases name the model"; fi; exit $rc'
-# 5. label_B
+# 6. label_B
 /work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -c cpu:2 -e 2h -n "embed-write MV-123 Step 2 label B" -- bash -c 'rc=0; env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval label --reader B --model "$GQ_MODEL" || rc=1; env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval label --relabel --reader B --model "$GQ_MODEL" || rc=1; env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval label-certainty --reader B --model "$GQ_MODEL" || rc=1; n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[02][.])?qwen3[.]8-27b-hq( |$)"); if [ "$n" = 1 ]; then . /work/gpuqueue/.env; printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$GQ_MODEL" || echo "unload failed"; else echo "left loaded: $n leases name the model"; fi; exit $rc'
-# 6. evaluate
+# 7. evaluate
 /work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n "embed-write MV-123 Step 2 evaluate" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_mv123_test_half_one_shot_eval evaluate
 ```
 
-- **Retry:** if a labelling stage reports `non_ok_chunks` above `0`, run that reader's command once more. Only chunks without a full answer are asked again, and stages already complete say so and are skipped, so that second command ends with status 1. `evaluate` refuses until each stage is complete or has had its retry. A pass in which the connection failed does not count.
+### Labelling: passes and failed chunks
+
+- **A command is one pass.** It asks every chunk that has no full answer and fewer than `3` counted failures. Run a reader's command again until `open_chunks` is `0` in all three of its stages. A stage with nothing left to ask says it is complete and is skipped, so a repeated command can end with status 1.
+- **A failure** is an HTTP error, a timeout, a reply without a full answer, or a reply that breaks the parser. After the third, the chunk is recorded as failed with its reason and stays out. `evaluate` then runs, and its verdicts follow the `0.95` coverage rule.
+- **An outage uses up nothing.** A failure counts only if the gateway is seen to answer after it: a later chunk of the pass, or an invented control question at its end. If a pass answers nothing at all, find out why before the next one.
+- **Timeouts are slow:** one chunk that always times out can take `45` minutes a pass. Revise the lease.
 - **Estimates** scale OOD-01's times (`43m` and `2h13m` for `3,360` sentences) to at most `2,436`, with the second certainty reading and a model load added.
 - **Bounds:** one section at a time in `predict`, at most `10` sentences a request in labelling, one document's text at a time in `open`; the planned sections of `29` documents are held in memory.
 - **The model is unloaded** at the end of each reader's command (D-089), also after a failure, unless another lease names it.
 - **Then:** the results record, and the D-023 clean-room audit.
 
-## Step 1 evidence
+## Step 1 evidence, version 2
+
+The checks at the final head, with their leases, stand in the PR and in `A582-2.json`.
 
 | Step | `gq` lease | Outcome |
 | --- | --- | --- |
-| Failing tests first, commit `b35d0df6` | see the PR | `1` load error: the module did not exist (`29` tests behind it) |
-| Tests | `b2ff524752`, then `6e8f91a66c` | `33` passed, `0` skipped |
-| Synthetic PyTorch run of `predict` on the CPU | `9b6c827733` | a tiny random network on invented text; the real weights were not loaded |
-| `freeze` and `verify-freeze` | `1f539225d4` | `ok = true`, `files = ["freeze.json"]` |
-| `analysis.signal_gates` | `3d52c2a057` | `0` violations |
+| Version 1: failing tests first, commit `b35d0df6` | see the PR | `1` load error: the module did not exist |
+| Version 1: tests | `b2ff524752` | **`1` failure in `33`** (this table used to say `33` passed) |
+| Version 1: tests, next run | `6e8f91a66c` | `33` passed, `0` skipped |
+| Repair: failing tests first, commit `f5275fad` | `980335416b` | `51` run, `29` of them failing |
+| Repair: tests with the code | `613564ade0`, then `8625379b17` | `2` failed in `51`; then `1` failed in `51`, the runbook test, which needs this freeze |
+| Repair: `probe-bundle`, `open` and `predict` in the training venv, on the CPU | `c9c3592646` | a tiny random network on invented text; the real weights were not loaded |
+| Repair: estimate of `primary` | `6f4200a010` | `800` sets of invented documents |
+| `freeze` and `verify-freeze`, version 2 | `b0be3a067e` | `ok = true`, `files = ["freeze.json"]` |
 
 **Blindness:** `freeze` and `verify-freeze` hash files as raw bytes and parse none of them. `0` LLM calls, `0` GPU runs, `$0.00`. `frame.jsonl` and `membership.jsonl` cover the whole corpus, `test_half` included; they were hashed as raw bytes and not read. The first use of the real text store, the real weights and the gateway is in Step 2.
 
 ## Pinned hashes (SHA-256)
 
-- `freeze.json` (private): `18367293afaedab548874484bbf8ed382b210a590b13d5cc4b700ce1aa85fa64`
-- `experiments/preregistration/d119_mv123_test_half_one_shot_eval.json`: `5b09ed1a44e2865db138106f0d5aff190b3e62dd1f4e359a9d2be785f26f8fec`
+- `freeze.json` (private): `b640c6c818de0b1e475588cc2fbd9ab90e4ad708baf12fb2004e9979213d0fb4`
+- `experiments/preregistration/d119_mv123_test_half_one_shot_eval.json`: `9d00d835dc45ab2f9f8a774d432616c07bd553f6d3af3538e118aa2400245e27`
 - `bundle_sha256` (the manifest's own digest): `7a13a7f93dd7f521a163e0b1df681467817397575d4bb382607f842e3a81c93f`
 
 | Upstream file | SHA-256 |
@@ -183,7 +267,7 @@ Every repository module the run loads is pinned, `78` in all; a test compares th
 | `experiments/d114_atomic_scheme.py` | `fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb` |
 | `experiments/d116_public_ood_eval.py` | `7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2` |
 | `experiments/d119_mv122_production_checkpoint.py` | `73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a` |
-| `experiments/d119_mv123_test_half_one_shot_eval.py` | `8f720c84c616ad0cc1ee0f7ec459fb0a3dd822c2b20c12374e1a15de41a369de` |
+| `experiments/d119_mv123_test_half_one_shot_eval.py` | `15dffd247a133f5165d8d74d71b63ef6c34779d1a5a6d33a8166a4f429baab1c` |
 | `experiments/epistemic_anchor.py` | `d37faec173856594081ad79c13ded12468b85ff1349be34d9a42221ebe0e5b0a` |
 | `experiments/epistemic_corpus.py` | `033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91` |
 | `experiments/epistemic_critic.py` | `c8aa024846b49e594319eddc3fe1586bf851e733edbaaaed1dd8dce34c19f3f1` |

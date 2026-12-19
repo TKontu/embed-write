@@ -6,7 +6,6 @@ GPU and the gateway; the prompts, parser, planner, agreement rule and verdict ru
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import io
 import json
 import math
@@ -168,7 +167,7 @@ class Base(unittest.TestCase):
         for name, value in fresh.items():
             self.enterContext(mock.patch.object(FakeReader, name, value))
         self.enterContext(mock.patch.object(v3run, 'LocalClient', FakeReader))
-        self.enterContext(mock.patch.object(mod, '_ask_training_venv', self.training_venv, create=True))
+        self.enterContext(mock.patch.object(mod, '_ask_training_venv', self.training_venv))
 
     def training_venv(self):
         return {'reference_units_sha256': self.units_sha256, 'scored_sentences': 1, 'finite': True}
@@ -216,12 +215,11 @@ class Base(unittest.TestCase):
             (self.repo / 'docs/decisions.md').write_text('## D-899 — an older one (2026-12-01, planner)\n- words\n')
             git(self.repo, 'init', '-q')
             self.commit()
-        self.enterContext(mock.patch.object(mod, '_lock_root', lambda: self.repo, create=True))
+        self.enterContext(mock.patch.object(mod, '_lock_root', lambda: self.repo))
         names = {g: tuple(n for n in ns if (dirs[g] / n).exists()) for g, ns in mod.UPSTREAM.items()}
         self.enterContext(mock.patch.object(mod, 'UPSTREAM', names))
-        more = {'repo': self.repo} if 'repo' in {f.name for f in dataclasses.fields(mod.Inputs)} else {}
         return mod.Inputs(dirs=dirs, expected_sha256=None, bundle_sha256=manifest['bundle_sha256'],
-                          expected_training_docs=4 if leak else 3, **more)
+                          expected_training_docs=4 if leak else 3)
 
     def frozen(self, **kw):
         inputs = self.fixture(**kw)
@@ -472,8 +470,6 @@ class Lock(Base):
         (self.repo / 'docs/decisions.md').write_text('## D-1 — nothing\n')
         git(self.repo, 'init', '-q')
         self.commit()
-        if hasattr(inputs, 'repo'):
-            inputs = mod.replace(inputs, repo=self.repo)
         with mock.patch.dict(os.environ, {'GIT_DIR': str(opened / '.git'), 'GIT_WORK_TREE': str(opened)}):
             self.refused(inputs, 'operator')
 
@@ -722,7 +718,7 @@ class OneShot(Base):
         (self.root / 'frame.jsonl').write_text('x')
         record = {'inputs': {'frame.jsonl': {'path': 'frame.jsonl', 'sha256': '0' * 64}}}
         with mock.patch.object(mz, 'load_record', return_value=record), \
-                mock.patch.object(mod.CorpusText, 'NAMES', ('frame.jsonl',)), \
+                mock.patch.object(mod.CorpusText, 'NAMES', ('frame.jsonl',)), self.sets(), \
                 self.assertRaisesRegex(SystemExit, 'differs from the record'):
             mod.open_test_half(inputs, text_source=mod.CorpusText(self.root, self.out), **self.kw())
         self.assertFalse((self.out / 'opened.json').exists())
@@ -757,7 +753,8 @@ class Preflight(Base):
                 ('no key', mock.patch.object(FakeReader, 'key', None), 'key'),
                 ('one reader missing', mock.patch.object(FakeReader, 'listing', listed('c0.gemma-26b')), 'qwen'),
                 ('no list', mock.patch.object(FakeReader, 'listing', b'{"data": null}'), 'list of models'),
-                ('gateway down', mock.patch.object(FakeReader, 'listing', v3run._TransientError('x')), 'list of models'),
+                ('gateway down', mock.patch.object(FakeReader, 'listing', v3run._TransientError('x')),
+                 'list of models'),
                 ('training venv', mock.patch.object(mod, '_ask_training_venv', side_effect=SystemExit('refused: venv')),
                  'venv'),
                 ('other units there', mock.patch.object(mod, '_ask_training_venv', return_value={
@@ -858,7 +855,7 @@ class Run(Base):
                             primary['calibration']['role']['with_temperature']['nll'])
         with self.assertRaisesRegex(SystemExit, 'overwrite'):
             mod.evaluate(inputs, **self.kw())
-        log = [json.loads(x) for x in (self.out / 'run/stages.jsonl').read_text().splitlines()]
+        log = [json.loads(x) for x in (self.out / 'run/stages.jsonl').read_text().splitlines() if x]
         self.assertIn('some/served-file', json.dumps(log))
 
     def first_chunk(self):
@@ -947,18 +944,22 @@ class Run(Base):
                     self.one_pass(inputs, *stage)
                 with (self.out / f'run/{name}.jsonl').open('a') as fh:
                     fh.write('{"chunk_id": "torn')
+                with (self.out / 'run/stages.jsonl').open('a') as fh:
+                    fh.write('{"event": "pass", "stage')
                 self.assertEqual(self.one_pass(inputs, *stage)['open_chunks'], 0)
 
     def test_what_the_gateway_says_of_the_model_never_stops_a_stage(self):
         inputs, _, _ = self.predicted()
         replies = (b'{"data": null}', b'null', b'[1]', b'\xff\xfe', b'{"data": [{"id": "c0.gemma-26b", "x": NaN}]}',
-                   b'{"data": [{"id": "c0.gemma-26b", "x": "\\ud800"}]}', RuntimeError('odd'), v3run._TransientError('x'))
+                   b'{"data": [{"id": "c0.gemma-26b", "x": "\\ud800"}]}', RuntimeError('odd'),
+                   v3run._TransientError('x'))
         for reply in replies:
             with self.subTest(reply=reply), mock.patch.object(FakeReader, 'listing', reply):
                 json.dumps(mod._served(FakeReader(), 'c0.gemma-26b'), allow_nan=False)
         with mock.patch.object(FakeReader, 'listing', replies[0]):
             self.assertEqual(self.one_pass(inputs, 'label', 'A')['open_chunks'], 0)
-        with mock.patch.object(mod, '_served', side_effect=RuntimeError('killed here')), self.assertRaises(RuntimeError):
+        with mock.patch.object(mod, '_served', side_effect=RuntimeError('killed here')), \
+                self.assertRaises(RuntimeError):
             self.one_pass(inputs, 'relabel', 'A')
         with self.assertRaisesRegex(SystemExit, 'complete'):  # the pass was logged before the gateway was asked
             self.one_pass(inputs, 'relabel', 'A')

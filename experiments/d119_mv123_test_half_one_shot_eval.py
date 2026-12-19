@@ -2,8 +2,10 @@
 
 Step 1 (this freeze) runs nothing on ``test_half``. ``freeze`` and ``verify-freeze`` hash the pinned files as raw bytes
 and parse none of them. Step 2 is the operator's alone: every other stage refuses unless the tracked file
-``experiments/preregistration/d119_mv123_operator_authorization.json`` stands at ``HEAD``, names this freeze's hash and
-names the decision in ``docs/decisions.md`` that carries the operator's words. No flag or variable opens the lock.
+``experiments/preregistration/d119_mv123_operator_authorization.json`` stands at ``HEAD`` and, with the same bytes, at
+the local ``origin/main``, names this freeze's hash and names an operator ruling in ``docs/decisions.md`` there that
+says so in a fixed sentence. No flag or variable opens the lock. Two commands need no lock and read nothing of
+``test_half``: ``probe-bundle`` and the part of ``preflight`` that comes before it.
 
 The evaluation is OOD-01's protocol with MV-122's bundle in the place of MV-84: its sentence planner, its D-112 v3
 dual-reader labelling, agreement rule, completeness mask, relabel subset, statistics and verdict rules are called from
@@ -13,7 +15,8 @@ Caller: its own command line, unwired in product code by design; MV-123 Step 2 i
 
     python -m experiments.d119_mv123_test_half_one_shot_eval COMMAND
 
-with COMMAND one of ``freeze``, ``verify-freeze``, ``open``, ``predict``, ``label``, ``label-certainty``, ``evaluate``.
+with COMMAND one of ``freeze``, ``verify-freeze``, ``preflight``, ``probe-bundle``, ``open``, ``predict``, ``label``,
+``label-certainty``, ``evaluate``.
 
 ``open`` is the only stage that reads the corpus. It writes ``opened.json`` before its first read, and that marker makes
 the shot spent. All later stages work from the files ``open`` stored under ``run/``.
@@ -25,6 +28,7 @@ Everything is LLM-built and provisional: no expert or operator judgment, not a g
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import dataclass, field, replace
 import datetime
 import json
@@ -32,6 +36,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -52,16 +57,18 @@ from experiments import move_tagger_multi as mtm
 from experiments import move_tagger_serve as mts
 from experiments import moves_reader_budget as budget
 from experiments import moves_zones as mz
-from experiments import open_labels as ol
 
 ROW, GATE = 'MV-123', 'd119_mv123_test_half_one_shot_eval'
 REPO = Path(__file__).resolve().parents[1]
 OUTPUT = Path('/work/embed-write/output')
 MOVES = OUTPUT / 'moves'
 OUT = MOVES / 'mv123-r313'
+VERSION, SUPERSEDES = 2, '18367293afaedab548874484bbf8ed382b210a590b13d5cc4b700ce1aa85fa64'  # v1: no run used it
 RECORD = preregistration.DEFAULT_ROOT / f'{GATE}.json'
 AUTHORIZATION = 'experiments/preregistration/d119_mv123_operator_authorization.json'
 DECISIONS = 'docs/decisions.md'
+AUTHORIZING_SENTENCE = 'MV-123 Step 2 is authorized for freeze {}.'  # a line of its own, or a bullet of its own
+RULING_WORDS = 'operator ruling'  # in the heading of that decision
 CORPUS_RECORD = 'experiments/preregistration/moves_zones_2.json'
 
 ROLE_CLASSES = ood.ROLE_CLASSES
@@ -69,14 +76,24 @@ PASSING_MARKS = ood.PASSING_MARKS
 CERTAINTY = 'epistemic_certainty'
 READERS = {'A': 'gemma-26b', 'B': 'qwen3.8-27b-hq'}
 LABEL_STAGES = tuple((stage, reader) for reader in READERS for stage in ('label', 'relabel', 'certainty'))
-MAX_PASSES = 2  # one full pass and one retry of chunks without a full answer, as OOD-01 ran them; a pass in which the
-# gateway failed does not count, so an outage costs no pass
+# Failed attempts a chunk may have. OOD-01 made one retry by hand; a third covers a gateway that fails in mid-pass. A
+# failure counts only if the gateway is seen to answer after it: a later chunk in the pass, or the control request at
+# its end.
+MAX_ATTEMPTS = 3
+CONTROL_PROMPT = 'Is a kettle used to boil water? Answer with one word, yes or no.'  # invented; no text of any document
+JOURNALS = {'label': 'labels', 'relabel': 'relabel', 'certainty': 'certainty'}
 
 STRETCH_SEED, RELABEL_SEED, BOOTSTRAP_SEED, BOOTSTRAP_DRAWS = 123000, 123050, 123100, 2000
 EXPECTED_TEST_DOCS, MIN_AGREED_ROLES = 29, 1000
 # OOD-01's 45,000 bytes described its own public pool. Private v3 prompts reached 50,571 bytes (10,953 tokens, MV-67);
 # 90,000 bytes are about 20,000 tokens, which with a reply of 4,096 fits the smaller reader's 32,768.
 MAX_ROLE_PROMPT_BYTES = 90_000
+# The only refusals of move_tagger_multi that mean "too long"; any other refusal of the tokenizer stops the stage.
+LENGTH_REFUSALS = ('refused: a paragraph exceeds max_tokens', 'refused: a section cannot be cut within max_tokens',
+                   'refused: heading alone exceeds max_tokens')
+LENGTH_CAUTION = 0.10  # share of sections left out for length over which the result carries a caution
+MIN_FREE_BYTES = 2 ** 30
+INVENTED = ('The kettle stands on the shelf.', 'It boils water in about four minutes.')
 ROLE_ERROR_BAR, MARK_ERROR_BAR = 0.30, 0.10
 POPULATIONS = ('primary', 'all_planned', 'primary_without_mv33_documents', 'all_planned_without_mv33_documents')
 
@@ -237,8 +254,18 @@ SPEC = {
         'reader_card': 'a reader may run on either card; alias and served file are stored with the labels',
         'prompt_budget': f'a section whose longest role prompt could pass {MAX_ROLE_PROMPT_BYTES} bytes is left out '
                          "before the plan is drawn and counted; OOD-01's 45,000 bytes fitted its own public pool",
-        'encoder_limit': "a section the bundle cannot tokenize (a paragraph over the encoder's token limit) is also "
-                         'left out before the plan and counted, since predict would otherwise stop after the opening',
+        'mark_prompt_budget': "OOD-01's second bound, 20,000 bytes for a mark prompt, is dropped. Reason: it described "
+                              'its public pool, where it left nothing out, and here it would remove sections for a '
+                              'prompt that holds 10 sentences with their neighbours and not the section. Effect: a '
+                              'longer mark prompt is sent; if the reader cannot take it, that chunk fails by the '
+                              'attempts rule and stays out. `open` stores the longest of both kinds of prompt',
+        'encoder_limit': "a section the bundle refuses for length (a paragraph over the encoder's token limit) is also "
+                         'left out before the plan and counted, since predict would otherwise stop after the opening. '
+                         'Any other refusal of the tokenizer stops `open`',
+        'training_text': 'a section with a unit equal to a training unit of MV-122 is left out before the plan and '
+                         'counted, so that predict never meets one',
+        'unreadable': 'a section of the test order that the store lacks, or gives with another number of sentences, is '
+                      'left out and counted',
         'verdicts': 'the STEM against prose verdict has no counterpart here and is left out',
         'scoring': 'one checkpoint instead of the mean of 15; marks beside 0.50 at the thresholds of the bundle',
         'coverage': 'under 0.95 OOD-01 stops; here the figures are still written and each verdict reads '
@@ -253,13 +280,18 @@ SPEC = {
                                     'source: docs/discovery/d112-pooled-5x-large-rehearsal-r313.md',
         'reader_identity': 'by alias and by what the gateway reports at run time; no earlier row recorded a weight '
                            'hash of the readers, so it cannot be shown that the served files are the same',
-        'passes': f'{MAX_PASSES} a stage, or one if every chunk was answered: the second asks only chunks without a '
-                  'full answer; a pass with a failed connection does not count; evaluate waits for both',
+        'attempts': f'a pass asks every chunk that has no full answer and fewer than {MAX_ATTEMPTS} failed attempts. '
+                    'An HTTP error, a timeout, a reply without a full answer and a reply that breaks the parser are '
+                    'all failures. A failure counts only if the gateway is seen to answer after it: a later chunk of '
+                    'the pass is answered, or an invented control request at its end is. So an outage uses up '
+                    'nothing. OOD-01 made one retry',
+        'after_the_attempts': 'the chunk stays failed with its reason, its sentences have no reference label, and the '
+                              'completeness mask and the 0.95 coverage rule judge the rest; evaluate runs',
     },
     'text_source': {
         'documents': "MV-40's frozen test order (mv40-r313/freeze.json, test.order) names the documents and sections",
         'text': f'the store of the tracked record {CORPUS_RECORD}: frame.jsonl, membership.jsonl and the converted '
-                'sources, read by moves_zones and open_labels as MV-40 and MV-42 read them',
+                'sources, read by the functions of moves_zones that MV-40 and MV-42 read them with',
         'converted_sources': 'a folder; its manifest digest stands in the tracked record and is checked in Step 2 '
                              'before the marker. Step 1 did not walk it, since its file names are document names',
     },
@@ -281,6 +313,10 @@ SPEC = {
         'limit': "MV-42's readers were shown whole sections, so a primary sentence may have stood before them as "
                  'context; the share in such sections is counted',
         'verdicts_from': 'primary only',
+        'size': "underpowered needs fewer than 1,000 agreed roles. At OOD-01's role agreement of 65.35 % that is about "
+                '1,530 primary sentences. From counts in tracked records, MV-42 is expected to have read so many of '
+                'the planned sentences that primary stays under this; see the runbook',
+        'decision': 'D-126 items 1 to 4; its wording was checked against this record for version 2',
     },
     'metrics': {
         'bootstrap': {'unit': 'document', 'draws': BOOTSTRAP_DRAWS, 'seed': BOOTSTRAP_SEED},
@@ -304,9 +340,41 @@ SPEC = {
     },
     'one_shot': {
         'marker': 'opened.json is written before the first read; a crash after it is a spent shot',
+        'before_the_marker': 'preflight and open make the same checks: the freeze, the bundle and its cutoff, free '
+                             'disk space, the gateway key and both readers offered, the training venv loading the '
+                             'bundle and scoring an invented sentence, the training-unit digest in both '
+                             'interpreters, the number of documents, the overlap with the training documents, the '
+                             'MV-42 pin and sets, and the raw bytes of the text store',
+        'reader': 'the text is read once, by the process that wrote the marker, and the reader checks lock, folder and '
+                  'marker itself',
+        'length_caution': f'more than {LENGTH_CAUTION:.0%} of the sections left out for length, or a document without '
+                          'a section, cannot be known before the marker, since it depends on the text. Both are '
+                          'counted and stand in the result as cautions; no verdict reads them',
         'after_a_crash_in_open': 'nothing can be finished: run/open.json is missing and the corpus is not read again',
-        'after_a_crash_later': 'predict, label, label-certainty and evaluate can be finished from run/sections.jsonl, '
-                               'run/eval_plan.json and run/population.json without the corpus',
+        'after_a_crash_later': 'predict, label, label-certainty and evaluate can be finished from the files in run/ '
+                               'without the corpus',
+        'refusals_still_possible_after_the_marker': [
+            {'stage': 'open', 'refusal': 'the store cannot be parsed, or lacks the text of a sentence it lists',
+             'why_not_earlier': 'finding out means reading test_half. The bytes are pinned, and MV-40 read every '
+                                'section of this order through the same function'},
+            {'stage': 'open', 'refusal': 'the tokenizer refuses a section for a reason other than length',
+             'why_not_earlier': 'it depends on the text. The same tokenizer has just read every training section'},
+            {'stage': 'open', 'refusal': 'no section is left to plan from',
+             'why_not_earlier': 'it depends on the length of the text. There is then nothing to evaluate'},
+            {'stage': 'open', 'refusal': 'the machine, the process or the disk fails',
+             'why_not_earlier': 'free space is checked before; the rest cannot be'},
+            {'stage': 'predict', 'refusal': 'a probability is not finite, or a unit equals a training unit',
+             'why_not_earlier': 'the first depends on the text; an invented sentence is scored before. The second '
+                                'cannot happen, since open has left such sections out, and stays as the assertion the '
+                                'row asks for'},
+            {'stage': 'label, label-certainty', 'refusal': 'labelling stays unfinished while the gateway is away',
+             'why_not_earlier': 'an outage can come at any time. Nothing is lost: the stage is run again'},
+            {'stage': 'evaluate', 'refusal': 'labelling has not finished',
+             'why_not_earlier': 'only an outage or a stopped pass leaves a chunk open; every chunk is answered or '
+                                f'failed after {MAX_ATTEMPTS} counted attempts'},
+            {'stage': 'all later stages', 'refusal': 'the authorization, the tree, a pinned file or a stored file has '
+                                                     'changed',
+             'why_not_earlier': 'it happens afterwards. Nothing is lost: the stage runs again once that is undone'}],
     },
     'reference_figures': REFERENCE_FIGURES,
 }
@@ -322,7 +390,6 @@ class Inputs:
         'mv122_bundle': MOVES / 'mv122-r313/bundle', 'mv122': MOVES / 'mv122-r313', 'mv84': MOVES / 'mv84-r313',
         'mv40': MOVES / 'mv40-r313', 'mv42': MOVES / 'mv42-r313', 'mv33': MOVES / 'mv33-r313', 'corpus': OUTPUT,
         'tracked': REPO})
-    repo: Path = REPO  # where the authorization is looked up
     expected_sha256: dict | None = None
     bundle_sha256: str = BUNDLE_SHA256
     expected_training_docs: int = mv122.EXPECTED_DISCOVERY_DOCS
@@ -387,7 +454,8 @@ def step2_commands() -> dict:
             'else echo "left loaded: $n leases name the model"; fi; exit $rc\'')
     return {
         'verify_freeze': head(['cpu:2'], '3m', 'verify-freeze') + f'{gate} verify-freeze',
-        'open': head(['cpu:2'], '10m', 'open') + f'{gate} open',
+        'preflight': head(['cpu:2'], '10m', 'preflight') + f'{gate} preflight',
+        'open': head(['cpu:2'], '15m', 'open') + f'{gate} open',
         'predict': head(['gpu.3090:1', 'cpu:4'], '10m', 'predict')
         + f'{env(4, mv122.TRAIN_PYTHON, offline)} predict',
         'label_A': labelling('A', '50m'),
@@ -396,12 +464,14 @@ def step2_commands() -> dict:
     }
 
 
-def _freeze_body(inputs: Inputs) -> dict:
+def _freeze_body(inputs: Inputs, out: Path) -> dict:
     return {
         'gate': GATE, 'row': ROW, 'decision': 'D-119', 'provisional': True, 'not_a_gate_pass': True,
+        'version': VERSION, 'supersedes_freeze_sha256': SUPERSEDES, 'output_folder': str(Path(out).resolve()),
         'disclaimer': DISCLAIMER, **STEP1_COUNTERS, 'spec': SPEC, 'bundle_sha256': inputs.bundle_sha256,
-        'step2_precondition': f'the operator authorizes it: {AUTHORIZATION} at HEAD, with this freeze hash and the '
-                              'decision that carries the operator\'s words',
+        'step2_precondition': f'the operator authorizes it: {AUTHORIZATION} at HEAD and at origin/main, with this '
+                              f'freeze hash and the decision; its heading at origin/main holds "{RULING_WORDS}" '
+                              f'and a line of its own reads "{AUTHORIZING_SENTENCE.format("<sha256>")}"',
         'step2_commands': step2_commands(), 'code_sha256': _code_hashes(), 'upstream_sha256': verify_inputs(inputs),
     }
 
@@ -410,7 +480,7 @@ def freeze(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path = 
     out = mts._check_private_out(out)
     if out.exists() and {p.name for p in out.iterdir()} - {'freeze.json'}:
         raise SystemExit('refused: the output folder already holds files other than freeze.json')
-    body = _freeze_body(inputs)
+    body = _freeze_body(inputs, out)
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     mtm._atomic_json(out / 'freeze.json', body)
     digest = mtm._sha256_file(out / 'freeze.json')
@@ -425,7 +495,7 @@ def verify_freeze(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: 
     present = sorted(p.name for p in out.iterdir())
     if not allow_step2 and present != ['freeze.json']:
         raise SystemExit(f'refused: the Step 1 folder must hold strictly freeze.json, found {present}')
-    now = json.loads(json.dumps(_freeze_body(inputs), allow_nan=False))
+    now = json.loads(json.dumps(_freeze_body(inputs, out), allow_nan=False))
     for group, names in now['upstream_sha256'].items():
         for name, digest in names.items():
             if held.get('upstream_sha256', {}).get(group, {}).get(name) != digest:
@@ -444,16 +514,27 @@ def verify_freeze(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: 
 
 # --- the lock, the marker and the bundle ---------------------------------------------------------------------------
 
-def _git(repo: Path, *args) -> str | None:
-    got = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, check=False)
+def _lock_root() -> Path:
+    """The lock is looked up in the repository this module stands in, and nowhere else."""
+    return REPO
+
+
+def _git(*args) -> bytes | None:
+    """Output of a git command in that repository, whatever GIT_DIR and its like say; None if it fails."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    got = subprocess.run(['git', '--no-replace-objects', '-C', str(_lock_root()), *args], capture_output=True,
+                         env=env, check=False)
     return got.stdout if got.returncode == 0 else None
 
 
-def authorization(repo: Path, freeze_sha256: str) -> dict:
-    """The operator's authorization as it stands at HEAD, or a refusal. The working copy does not count."""
-    raw = _git(repo, 'show', f'HEAD:{AUTHORIZATION}')
+def authorization(freeze_sha256: str) -> dict:
+    """The operator's authorization, or a refusal. It counts as it stands at HEAD and at the local origin/main; the
+    working copy does not, and the decision it names is read at origin/main."""
+    raw = _git('show', f'HEAD:{AUTHORIZATION}')
     if raw is None:
         raise SystemExit(f'refused: Step 2 is the operator\'s alone and {AUTHORIZATION} is not at HEAD')
+    if _git('show', f'refs/remotes/origin/main:{AUTHORIZATION}') != raw:
+        raise SystemExit(f'refused: {AUTHORIZATION} does not stand at origin/main as it does at HEAD')
     try:
         held = json.loads(raw)
     except ValueError:
@@ -463,12 +544,25 @@ def authorization(repo: Path, freeze_sha256: str) -> dict:
     if held.get('freeze_sha256') != freeze_sha256:
         raise SystemExit('refused: the authorization names another freeze')
     decision = held.get('decision')
-    text = _git(repo, 'show', f'HEAD:{DECISIONS}') or ''
-    section = re.search(rf'^## {decision} .*?(?=^## |\Z)', text, re.M | re.S) \
-        if isinstance(decision, str) and re.fullmatch(r'D-\d+', decision) else None
-    if section is None or ROW not in section[0]:
-        raise SystemExit(f'refused: the decision it names does not stand in {DECISIONS} at HEAD with {ROW} in it')
-    return {'decision': decision, 'authorization_sha256': ood._sha256_bytes(raw.encode('utf-8'))}
+    text = (_git('show', f'refs/remotes/origin/main:{DECISIONS}') or b'').decode('utf-8', 'replace')
+    sections = re.findall(rf'^## {decision} (.*)\n((?:(?!## ).*(?:\n|\Z))*)', text, re.M) \
+        if isinstance(decision, str) and re.fullmatch(r'D-\d+', decision) else []
+    sentence = AUTHORIZING_SENTENCE.format(freeze_sha256)
+    if len(sections) != 1 or RULING_WORDS not in sections[0][0] or not any(
+            line.strip().removeprefix('- ') == sentence for line in sections[0][1].splitlines()):
+        raise SystemExit(f'refused: the decision it names does not stand once in {DECISIONS} at origin/main with '
+                         f'"{RULING_WORDS}" in its heading and the line "{sentence}"')
+    return {'decision': decision, 'authorization_sha256': ood._sha256_bytes(raw)}
+
+
+def _own_folder(out: Path) -> str:
+    """SHA-256 of the freeze in ``out``, if that is the folder the freeze names."""
+    path = Path(out) / 'freeze.json'
+    if not path.is_file():
+        raise SystemExit('refused: freeze.json is missing')
+    if mtm._load_json(path, 'freeze.json').get('output_folder') != str(Path(out).resolve()):
+        raise SystemExit('refused: this is not the output folder that the freeze names')
+    return mtm._sha256_file(path)
 
 
 def _bundle(inputs: Inputs) -> tuple:
@@ -481,19 +575,25 @@ def _bundle(inputs: Inputs) -> tuple:
     return folder, manifest, calibration
 
 
+def _frozen(inputs: Inputs, out: Path, record_path: Path) -> SimpleNamespace:
+    """The freeze checked and the bundle loaded. No lock: neither touches test_half."""
+    out, digest = Path(out), _own_folder(out)
+    verify_freeze(inputs, out=out, record_path=record_path, allow_step2=True)
+    folder, manifest, calibration = _bundle(inputs)
+    return SimpleNamespace(out=out, run=out / 'run', marker=out / 'opened.json', digest=digest, bundle=folder,
+                           manifest=manifest, calibration=calibration)
+
+
 def _start(inputs: Inputs, out: Path, record_path: Path, *, first: bool = False) -> SimpleNamespace:
-    """Every Step 2 stage begins here: the lock, the marker, the freeze and the bundle, in this order."""
-    out = Path(out)
-    if not (out / 'freeze.json').is_file():
-        raise SystemExit('refused: freeze.json is missing')
-    digest = mtm._sha256_file(out / 'freeze.json')
-    allowed = authorization(inputs.repo, digest)
+    """Every Step 2 stage begins here: the folder, the lock, the marker, the freeze and the bundle, in this order."""
+    out, digest = Path(out), _own_folder(out)
+    allowed = authorization(digest)
     marker, run = out / 'opened.json', out / 'run'
-    if _git(inputs.repo, 'status', '--porcelain', '--untracked-files=no') != '':
+    if _git('status', '--porcelain', '--untracked-files=no') != b'':
         raise SystemExit('refused: tracked files differ from HEAD')
-    tree = (_git(inputs.repo, 'rev-parse', 'HEAD^{tree}') or '').strip()
+    tree = (_git('rev-parse', 'HEAD^{tree}') or b'').decode().strip()
     if first:
-        if marker.exists() or run.exists():
+        if os.path.lexists(marker) or os.path.lexists(run):
             raise SystemExit('refused: the one shot is spent, test_half was opened before')
     else:
         if not marker.is_file():
@@ -503,19 +603,37 @@ def _start(inputs: Inputs, out: Path, record_path: Path, *, first: bool = False)
             raise SystemExit('refused: the marker belongs to another attempt (freeze or tree differs)')
         if not (run / 'open.json').is_file():
             raise SystemExit('refused: the shot is spent and `open` stored nothing to go on from')
-    verify_freeze(inputs, out=out, record_path=record_path, allow_step2=True)
-    folder, manifest, calibration = _bundle(inputs)
-    return SimpleNamespace(out=out, run=run, marker=marker, digest=digest, tree=tree, allowed=allowed, bundle=folder,
-                           manifest=manifest, calibration=calibration)
+    at = _frozen(inputs, out, record_path)
+    at.allowed, at.tree = allowed, tree
+    return at
+
+
+_ATTEMPT = None  # what this process wrote into the marker, until the text has been read
 
 
 def _write_marker(at: SimpleNamespace) -> None:
+    global _ATTEMPT
+    attempt = secrets.token_hex(16)
     text = json.dumps({'row': ROW, 'opened_at': _now(), 'freeze_sha256': at.digest, 'tree': at.tree, **at.allowed,
-                       'lease': mts._gq_lease()}, indent=2) + '\n'
+                       'attempt': attempt, 'lease': mts._gq_lease()}, indent=2) + '\n'
     with at.marker.open('x', encoding='utf-8') as fh:  # fails if another process was first
         fh.write(text)
         fh.flush()
         os.fsync(fh.fileno())
+    _ATTEMPT = attempt
+
+
+def _allow_one_read(out: Path) -> None:
+    """Called by the reader of the text itself: lock, folder, and a marker that this process wrote and has not used."""
+    global _ATTEMPT
+    digest = _own_folder(out)
+    authorization(digest)
+    marker, mine = Path(out) / 'opened.json', _ATTEMPT
+    held = mtm._load_json(marker, 'opened.json') if marker.is_file() else {}
+    if mine is None or held.get('attempt') != mine or held.get('freeze_sha256') != digest \
+            or os.path.lexists(Path(out) / 'run'):
+        raise SystemExit('refused: the text is read once, by `open`, in the process that has just written the marker')
+    _ATTEMPT = None
 
 
 def _now() -> str:
@@ -526,39 +644,112 @@ def _log(run: Path, **entry) -> None:
     entry = {**entry, 'at': _now(), 'lease': mts._gq_lease(), 'unpinned_modules': sorted(loaded_modules()
                                                                                         - set(CODE_FILES))}
     with (run / 'stages.jsonl').open('a', encoding='utf-8') as fh:
-        fh.write(json.dumps(entry, ensure_ascii=False, allow_nan=False) + '\n')
+        # plain ASCII, since it may hold what the gateway said; a line of its own even after one left unfinished
+        fh.write('\n' + json.dumps(entry, allow_nan=False) + '\n')
 
 
 def _logged(run: Path) -> list:
-    path = run / 'stages.jsonl'
-    return ood._read_jsonl(path, 'stages.jsonl') if path.is_file() else []
+    """The stage log. Both readers may write to it at once, so a line that a killed process left unfinished is passed
+    over and never cut off; a pass that was not logged whole counts no failure that nothing followed."""
+    out, path = [], run / 'stages.jsonl'
+    for raw in path.read_bytes().splitlines() if path.is_file() else ():
+        try:
+            out.append(json.loads(raw))
+        except ValueError:
+            continue
+    return out
 
 
-# --- open: the only stage that reads the corpus ----------------------------------------------------------------------
+def _journal(path: Path) -> list:
+    return ood._read_jsonl(path, path.name) if path.is_file() else []
 
-class CorpusText:
-    """The private text as MV-40 and MV-42 read it, through the tracked record ``moves_zones_2``."""
-    NAMES = ('frame.jsonl', 'membership', 'converted_sources')
 
-    def __init__(self, root: Path = OUTPUT):
-        self.root = Path(root)
+def _cut_unfinished_line(path: Path) -> None:
+    """Only for a stage's own journal, before it goes on: one process writes there at a time."""
+    raw = path.read_bytes() if path.is_file() else b''
+    if raw and not raw.endswith(b'\n'):
+        with path.open('r+b') as fh:
+            fh.truncate(raw.rfind(b'\n') + 1)
 
-    def check(self) -> None:
-        """Raw bytes only, so that a changed store is found before the marker is written."""
-        self.record = mz.load_record(None, mz.GATE_2)
-        self.paths = mz.check_inputs(self.record, self.root, self.NAMES)
 
-    def sections(self, keys: list) -> list:
-        table = mz.sections_of(mz.read_membership(self.paths['membership']))
-        area_of = mz.areas_of(self.paths['frame.jsonl'])
-        missing = [k for k in keys if k not in table]
-        if missing:
-            raise SystemExit(f'refused: {len(missing)} section(s) of the test order are not in the store')
-        views = ol._checked_views(self.root, self.record, table, keys)
-        return [{'doc': k[0], 'section': k[1], 'area': area_of[k[0]], 'use': 'main', 'heading': views[k]['heading'],
-                 'domain': area_of[k[0]], 'super_domain': 'private_test_half', 'source': 'private',
-                 'n_sentences': len(table[k]['sentences']),
-                 'paragraphs': [{'paragraph': i, **p} for i, p in enumerate(views[k]['paragraphs'])]} for k in keys]
+# --- everything that can be known before the marker ------------------------------------------------------------------
+
+def _gateway_offers() -> dict:
+    """The aliases under which the local gateway offers each reader. No model is loaded and no request is answered."""
+    client = v3run.LocalClient()  # refuses without a key
+    if not client.key:
+        raise SystemExit('refused: no key for the local gateway')
+    try:
+        listed = {m['id'] for m in json.loads(client._request(f"{client.ep['v1']}/models", None, 60.0)[1])['data']}
+    except Exception as exc:  # whatever it answered, it is no list
+        raise SystemExit(f'refused: the gateway gave no list of models ({type(exc).__name__})') from None
+    offered = {reader: [a for a in (f'c0.{name}', f'c2.{name}') if a in listed] for reader, name in READERS.items()}
+    for reader, aliases in offered.items():
+        if not aliases:
+            raise SystemExit(f'refused: the gateway does not offer reader {reader}, {READERS[reader]}')
+    return offered
+
+
+def _training_units(inputs: Inputs, at: SimpleNamespace) -> list:
+    """MV-122's training units, tokenized anew and equal to the digest it stored."""
+    units = [u for its in mv122._discovery_units(mv122.Inputs(mv84_dir=Path(inputs.dirs['mv84'])), at.manifest,
+                                                 at.bundle) for u in its]
+    summary = mtm._load_json(Path(inputs.dirs['mv122']) / 'checkpoint/train_summary.json', 'train_summary.json')
+    if mv122._units_digest(units) != summary['reference_units_sha256']:
+        raise SystemExit("refused: the rebuilt training units differ from MV-122's stored digest")
+    return units
+
+
+def _engine(at: SimpleNamespace, factory, device) -> tuple:
+    """(engine, the bundle's model in it)"""
+    shim = SimpleNamespace(
+        config={'encoder': at.manifest['encoder'], 'input': at.manifest['input'],
+                'training': {'dropout': at.manifest['dropout']}},
+        active_heads=list(mv122.HEADS),
+        head_classes={h: list(ROLE_CLASSES) if h == 'role' else list(mtm.MARK_CLASSES) for h in mv122.HEADS})
+    engine = factory(shim, at.bundle, device=device)
+    return engine, engine.load(at.bundle / 'model.safetensors')
+
+
+def probe_bundle(inputs: Inputs = PRODUCTION, *, engine_factory=mv122.BundleEngine) -> dict:
+    """Run in the training venv, on the CPU: the bundle loads, scores an invented sentence, and the training units come
+    out as MV-122 stored them. Reads nothing of test_half."""
+    folder, manifest, _ = _bundle(inputs)
+    at = SimpleNamespace(bundle=folder, manifest=manifest)
+    units = mts._tokenize_checked({'heading': None, 'n_sentences': len(INVENTED), 'paragraphs': [
+        {'frame': list(INVENTED)}]}, manifest['encoder'], manifest['input'], _tokenizer(at))
+    engine, net = _engine(at, engine_factory, 'cpu')
+    probs = engine.probabilities(net, units)
+    for h in mv122.HEADS:
+        got = np.concatenate(probs[h], axis=0)
+        if got.shape != (len(INVENTED), len(ROLE_CLASSES) if h == 'role' else 2) or not np.isfinite(got).all():
+            raise SystemExit(f'refused: the bundle gives no finite probabilities for {h}')
+    return {'reference_units_sha256': mv122._units_digest(_training_units(inputs, at)),
+            'scored_sentences': len(INVENTED), 'finite': True}
+
+
+def _ask_training_venv() -> dict:
+    """``probe-bundle`` in the interpreter that ``predict`` will run in, with the cards hidden."""
+    env = {**os.environ, 'PYTHONPATH': str(REPO), 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1',
+           'USE_HUB_KERNELS': 'NO', 'CUDA_VISIBLE_DEVICES': ''}
+    try:
+        got = subprocess.run([mv122.TRAIN_PYTHON, '-m', f'experiments.{GATE}', 'probe-bundle'], cwd=REPO, env=env,
+                             capture_output=True, text=True, timeout=1800, check=True)
+        return json.loads(got.stdout[got.stdout.index('{'):])
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        last = (getattr(exc, 'stderr', None) or str(exc)).strip().splitlines()[-1:]
+        raise SystemExit(f'refused: the training venv cannot use the bundle: {last}') from None
+
+
+def _ready(inputs: Inputs, at: SimpleNamespace) -> SimpleNamespace:
+    """What can be checked without the operator's word."""
+    if shutil.disk_usage(at.out).free < MIN_FREE_BYTES:
+        raise SystemExit('refused: less than 1 GiB is free for the output')
+    offered, training = _gateway_offers(), _training_units(inputs, at)
+    if _ask_training_venv().get('reference_units_sha256') != mv122._units_digest(training):
+        raise SystemExit('refused: the training venv builds other training units')
+    return SimpleNamespace(offered=offered, training_ids={mtm._sha256_obj(u['ids']) for u in training},
+                           training_units=len(training))
 
 
 def _training_keys(inputs: Inputs) -> set:
@@ -569,6 +760,73 @@ def _training_keys(inputs: Inputs) -> set:
     return keys
 
 
+def _order(inputs: Inputs) -> SimpleNamespace:
+    """The test order, checked: ids from pinned files, no text. Only behind the lock."""
+    training = _training_keys(inputs)
+    order_path = Path(inputs.dirs['mv40']) / 'freeze.json'
+    order = mtm._load_json(order_path, 'mv40/freeze.json')
+    keys = sorted({tuple(s['section']) for s in order['test']['order']})
+    docs = {doc for doc, _ in keys}
+    if docs & {doc for doc, _ in training}:
+        raise SystemExit("refused: test_half documents overlap MV-122's training documents")
+    if len(docs) != EXPECTED_TEST_DOCS:
+        raise SystemExit(f'refused: the test order names {len(docs)} documents, not {EXPECTED_TEST_DOCS}')
+    mv42 = mtm._load_json(Path(inputs.dirs['mv42']) / 'freeze.json', 'mv42/freeze.json')
+    if mv42['inputs_sha256']['mv40_freeze'] != mtm._sha256_file(order_path):
+        raise SystemExit("refused: MV-42 drew its sets from another MV-40 freeze")
+    read = [stretch for its in ct.sets_of(order).values() for stretch in its]
+    mv33 = mtm._load_json(Path(inputs.dirs['mv33']) / 'freeze.json', 'mv33/freeze.json')
+    return SimpleNamespace(
+        keys=keys, docs=docs, section_overlap=len(set(keys) & training),
+        read_sentences={(tuple(key), i) for key, start, end in read for i in range(start, end)},
+        shown_sections={tuple(key) for key, _, _ in read},
+        mv33_docs={s['key'][0] for s in mv33['sections']} & docs)
+
+
+def preflight(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path = RECORD, text_source=None) -> dict:
+    """Every check ``open`` makes before its marker. It writes nothing and can be run any number of times. The checks
+    on the test order and the text store wait for the operator's word; without it ``ready`` is false."""
+    at = _frozen(inputs, out, record_path)
+    ready = _ready(inputs, at)
+    got = {'freeze_sha256': at.digest, 'readers_offered': ready.offered, 'training_units': ready.training_units}
+    try:
+        _start(inputs, out, record_path, first=True)
+    except SystemExit as exc:
+        return {'ready': False, 'waits_for': str(exc), **got}
+    chosen = _order(inputs)
+    (CorpusText(out=out) if text_source is None else text_source).check()
+    return {'ready': True, 'waits_for': None, **got, 'documents': len(chosen.docs), 'document_overlap': 0}
+
+
+# --- open: the only stage that reads the corpus ----------------------------------------------------------------------
+
+class CorpusText:
+    """The private text as MV-40 and MV-42 read it, through the tracked record ``moves_zones_2``."""
+    NAMES = ('frame.jsonl', 'membership', 'converted_sources')
+
+    def __init__(self, root: Path = OUTPUT, out: Path = OUT):
+        self.root, self.out = Path(root), Path(out)
+
+    def check(self) -> None:
+        """Raw bytes only, so that a changed store is found before the marker is written."""
+        self.record = mz.load_record(None, mz.GATE_2)
+        self.paths = mz.check_inputs(self.record, self.root, self.NAMES)
+
+    def sections(self, keys: list) -> list:
+        """The sections the store gives whole; the caller counts the rest."""
+        _allow_one_read(self.out)
+        table = mz.sections_of(mz.read_membership(self.paths['membership']))
+        area_of = mz.areas_of(self.paths['frame.jsonl'])
+        there = [k for k in keys if k in table]
+        views = mz.section_views(self.root, self.record, table, there)
+        return [{'doc': k[0], 'section': k[1], 'area': area_of[k[0]], 'use': 'main', 'heading': views[k]['heading'],
+                 'domain': area_of[k[0]], 'super_domain': 'private_test_half', 'source': 'private',
+                 'n_sentences': len(table[k]['sentences']),
+                 'paragraphs': [{'paragraph': i, **p} for i, p in enumerate(views[k]['paragraphs'])]}
+                for k in there
+                if sum(len(p['frame']) for p in views[k]['paragraphs']) == len(table[k]['sentences'])]
+
+
 def _tokenizer(at: SimpleNamespace):
     if at.manifest['encoder']['kind'] != 'hf':
         return None
@@ -576,12 +834,14 @@ def _tokenizer(at: SimpleNamespace):
     return tokenizers.Tokenizer.from_file(str(at.bundle / 'tokenizer.json'))
 
 
-def _fits_encoder(section: dict, at: SimpleNamespace, tokenizer) -> bool:
+def _units(section: dict, at: SimpleNamespace, tokenizer) -> list | None:
+    """The section as the encoder takes it, or None if it is too long. Any other refusal of the tokenizer goes on up."""
     try:
-        mts._tokenize_checked(section, at.manifest['encoder'], at.manifest['input'], tokenizer)
-    except SystemExit:  # how move_tagger_multi refuses a paragraph over max_tokens
-        return False
-    return True
+        return mts._tokenize_checked(section, at.manifest['encoder'], at.manifest['input'], tokenizer)
+    except SystemExit as exc:
+        if str(exc) not in LENGTH_REFUSALS:
+            raise
+        return None
 
 
 def _longest_role_prompt(section: dict, scheme: dict) -> int:
@@ -595,62 +855,66 @@ def open_test_half(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path:
                    text_source=None) -> dict:
     """Read the 29 documents once, draw the plan with OOD-01's planner and store what the later stages need."""
     at = _start(inputs, out, record_path, first=True)
-    text = CorpusText() if text_source is None else text_source
+    ready, chosen = _ready(inputs, at), _order(inputs)
+    text = CorpusText(out=out) if text_source is None else text_source
     text.check()
-    training = _training_keys(inputs)
     scheme, tokenizer = v3.build_v3_scheme(), _tokenizer(at)
     _write_marker(at)
 
-    order_path = Path(inputs.dirs['mv40']) / 'freeze.json'
-    order = mtm._load_json(order_path, 'mv40/freeze.json')
-    keys = sorted({tuple(s['section']) for s in order['test']['order']})
-    docs = {doc for doc, _ in keys}
-    if docs & {doc for doc, _ in training}:
-        raise SystemExit("refused: test_half documents overlap MV-122's training documents")
-    if len(docs) != EXPECTED_TEST_DOCS:
-        raise SystemExit(f'refused: the test order names {len(docs)} documents, not {EXPECTED_TEST_DOCS}')
-    mv42 = mtm._load_json(Path(inputs.dirs['mv42']) / 'freeze.json', 'mv42/freeze.json')
-    if mv42['inputs_sha256']['mv40_freeze'] != mtm._sha256_file(order_path):
-        raise SystemExit("refused: MV-42 drew its sets from another MV-40 freeze")
-    read = [stretch for its in ct.sets_of(order).values() for stretch in its]
-    read_sentences = {(tuple(key), i) for key, start, end in read for i in range(start, end)}
-    shown_sections = {tuple(key) for key, _, _ in read}
-    mv33 = mtm._load_json(Path(inputs.dirs['mv33']) / 'freeze.json', 'mv33/freeze.json')
-    mv33_docs = {s['key'][0] for s in mv33['sections']} & docs
-
-    every = text.sections(keys)
-    short = [s for s in every if _longest_role_prompt(s, scheme) <= MAX_ROLE_PROMPT_BYTES]
-    sections = [s for s in short if _fits_encoder(s, at, tokenizer)]
+    found = text.sections(chosen.keys)
+    sections, units, left_out = [], {}, Counter(unreadable=len(chosen.keys) - len(found))
+    for s in found:
+        its = _units(s, at, tokenizer) if _longest_role_prompt(s, scheme) <= MAX_ROLE_PROMPT_BYTES else 'prompt'
+        if its is None or its == 'prompt':
+            left_out['encoder' if its is None else 'length'] += 1
+        elif any(mtm._sha256_obj(u['ids']) in ready.training_ids for u in its):
+            left_out['training_text'] += 1
+        else:
+            sections.append(s)
+            units[s['doc'], s['section']] = its
+    if not sections:
+        raise SystemExit(f'refused: no section is left to plan from, left out: {dict(left_out)}')
     stretches = ood.select_eval_stretches(sections, seed=STRETCH_SEED)
     chunks, _ = ood.select_relabel_chunks(stretches, seed=RELABEL_SEED)
     population = [{'doc': st['doc'], 'section': st['section'], 'index': i,
-                   'read_by_mv42': ((st['doc'], st['section']), i) in read_sentences,
-                   'section_shown_to_mv42': (st['doc'], st['section']) in shown_sections,
-                   'mv33_document': st['doc'] in mv33_docs}
+                   'read_by_mv42': ((st['doc'], st['section']), i) in chosen.read_sentences,
+                   'section_shown_to_mv42': (st['doc'], st['section']) in chosen.shown_sections,
+                   'mv33_document': st['doc'] in chosen.mv33_docs}
                   for st in stretches for i in range(st['start'], st['end'])]
-    per_doc = {doc: 0 for doc in docs}
+    per_doc = dict.fromkeys(chosen.docs, 0)
     for row in population:
         per_doc[row['doc']] += 1
     used = {(st['doc'], st['section']) for st in stretches}
+    prompts = ood._assert_prompt_budgets(sections, stretches, max_role_prompt_bytes=math.inf,
+                                         max_mark_prompt_bytes=math.inf)  # only measures; no bound can refuse
     at.run.mkdir(mode=0o700)
     mv122._write_jsonl(at.run / 'sections.jsonl', [s for s in sections if (s['doc'], s['section']) in used])
+    mv122._write_jsonl(at.run / 'units.jsonl', [units[st['doc'], st['section']] for st in stretches])
     mtm._atomic_json(at.run / 'eval_plan.json', {'stretches': stretches, 'relabel_chunks': chunks})
     mtm._atomic_json(at.run / 'population.json', population)
     primary = [r for r in population if not r['read_by_mv42']]
+    too_long = (left_out['length'] + left_out['encoder']) / len(chosen.keys)
     summary = {
-        'row': ROW, 'freeze_sha256': at.digest, 'lease': mts._gq_lease(),
-        'files': {n: mtm._sha256_file(at.run / n) for n in ('sections.jsonl', 'eval_plan.json', 'population.json')},
+        'row': ROW, 'freeze_sha256': at.digest, 'lease': mts._gq_lease(), 'readers_offered': ready.offered,
+        'files': {n: mtm._sha256_file(at.run / n)
+                  for n in ('sections.jsonl', 'units.jsonl', 'eval_plan.json', 'population.json')},
         'counts': {
-            'documents': len(docs), 'sections': len(every), 'sections_left_out_for_length': len(every) - len(short),
-            'sections_left_out_for_encoder': len(short) - len(sections),
+            'documents': len(chosen.docs), 'sections': len(chosen.keys),
+            **{f'sections_left_out_for_{k}': left_out[k] for k in ('length', 'encoder', 'training_text')},
+            'sections_unreadable': left_out['unreadable'],
             'stretches': len(stretches), 'planned_sentences': len(population),
             'relabel_sentences': sum(c['n_sentences'] for c in chunks),
             'planned_read_by_mv42': len(population) - len(primary), 'primary_sentences': len(primary),
             'primary_in_sections_shown_to_mv42': sum(r['section_shown_to_mv42'] for r in primary),
             'documents_short_of_84': sum(n < ood.TARGET_SENTS_PER_DOC for n in per_doc.values()),
             'documents_without_a_sentence': sum(n == 0 for n in per_doc.values()),
-            'mv33_documents': len(mv33_docs)},
-        'isolation': {'document_overlap': 0, 'section_overlap': len(set(keys) & training)},
+            'mv33_documents': len(chosen.mv33_docs),
+            'longest_role_prompt_bytes': prompts['max_role_prompt_bytes'],
+            'longest_mark_prompt_bytes': prompts['max_mark_prompt_bytes']},
+        'cautions': {'share_of_sections_left_out_for_length': too_long,
+                     'over_10_percent_of_sections_left_out_for_length': too_long > LENGTH_CAUTION,
+                     'documents_without_a_section': len(chosen.docs - {s['doc'] for s in sections})},
+        'isolation': {'document_overlap': 0, 'section_overlap': chosen.section_overlap},
     }
     mtm._atomic_json(at.run / 'open.json', summary)  # last: without it nothing can go on
     return summary
@@ -681,28 +945,14 @@ def predict(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path =
         raise SystemExit('refused: predictions exist, and no stage will overwrite its output')
     if _label_files(at.run):
         raise SystemExit('refused: a reference label of test_half exists, so predictions can no longer come first')
-    sections, plan, _ = _stored(at.run)
-    by_key = {(s['doc'], s['section']): s for s in sections}
-    tokenizer = _tokenizer(at)
-    training = [u for its in mv122._discovery_units(mv122.Inputs(mv84_dir=Path(inputs.dirs['mv84'])), at.manifest,
-                                                    at.bundle) for u in its]
-    summary = mtm._load_json(Path(inputs.dirs['mv122']) / 'checkpoint/train_summary.json', 'train_summary.json')
-    if mv122._units_digest(training) != summary['reference_units_sha256']:
-        raise SystemExit("refused: the rebuilt training units differ from MV-122's stored digest")
+    plan = _stored(at.run)[1]
+    units = ood._read_jsonl(at.run / 'units.jsonl', 'units.jsonl')  # one list of units for each planned stretch
+    training = _training_units(inputs, at)
     seen = {mtm._sha256_obj(u['ids']) for u in training}
-    units = [mts._tokenize_checked(by_key[(st['doc'], st['section'])], at.manifest['encoder'], at.manifest['input'],
-                                   tokenizer) for st in plan['stretches']]
     shared = sum(mtm._sha256_obj(u['ids']) in seen for its in units for u in its)
-    if shared:
+    if shared:  # `open` has left such sections out
         raise SystemExit(f'refused: {shared} unit(s) of test_half equal a training unit of MV-122')
-
-    shim = SimpleNamespace(
-        config={'encoder': at.manifest['encoder'], 'input': at.manifest['input'],
-                'training': {'dropout': at.manifest['dropout']}},
-        active_heads=list(mv122.HEADS),
-        head_classes={h: list(ROLE_CLASSES) if h == 'role' else list(mtm.MARK_CLASSES) for h in mv122.HEADS})
-    engine = engine_factory(shim, at.bundle, device=device)
-    net = engine.load(at.bundle / 'model.safetensors')
+    engine, net = _engine(at, engine_factory, device)
     kept = {h: [] for h in mv122.HEADS}
     for st, its in zip(plan['stretches'], units, strict=True):
         probs = engine.probabilities(net, its)
@@ -742,18 +992,42 @@ def _predictions(run: Path) -> dict:
 
 # --- the reference labels --------------------------------------------------------------------------------------------
 
-def _passes(log: list, stage: str, reader: str) -> tuple:
-    """(passes that count, whether the stage is done: everything answered, or the retry used as well)."""
-    its = [e for e in log if (e['stage'], e.get('reader')) == (stage, reader) and e['transport_failures'] == 0]
-    return its, bool(its) and (its[-1]['non_ok_chunks'] == 0 or len(its) >= MAX_PASSES)
+def _chunks(plan: dict, stage: str) -> list:
+    return plan['relabel_chunks'] if stage == 'relabel' else \
+        [c for st in plan['stretches'] for c in ood._stretch_to_subchunks(st)]
 
 
-def _journal(path: Path) -> list:
-    return ood._read_jsonl(path, path.name) if path.is_file() else []
+def _standing(run: Path, stage: str, reader: str, plan: dict) -> dict:
+    """{chunk id: (state, reason)}: ``answered``, ``failed`` for good, or ``open``, that is still to be asked.
+
+    A failed attempt counts if the gateway is seen to answer after it: a later row of the same pass is answered, or the
+    control request at the end of the pass was. A pass that was killed has no such request."""
+    rows, parts, at = _journal(run / f'{JOURNALS[stage]}_{reader}.jsonl'), [], 0
+    for e in _logged(run):
+        if (e.get('event'), e.get('stage'), e.get('reader')) == ('pass', stage, reader):
+            start, end = e['rows']
+            parts += [(rows[at:start], False), (rows[start:end], e['gateway_answers'])]
+            at = end
+    parts.append((rows[at:], False))
+    answered, failures, reason = set(), Counter(), {}
+    for part, answers in parts:
+        last = max((i for i, r in enumerate(part) if r['status'] == 'ok'), default=-1)
+        for i, r in enumerate(part):
+            if r['status'] == 'ok':
+                answered.add(r['chunk_id'])
+            else:
+                reason[r['chunk_id']] = r.get('error') or 'no full answer in the reply'
+                failures[r['chunk_id']] += i < last or answers
+    out = {}
+    for c in _chunks(plan, stage):
+        c = c['chunk_id']
+        out[c] = ('answered', None) if c in answered else \
+            ('failed' if failures[c] >= MAX_ATTEMPTS else 'open', reason.get(c))
+    return out
 
 
-def _transport_failures(rows: list) -> int:
-    return sum(r['status'] != 'ok' and str(r.get('error')).startswith('transport') for r in rows)
+def _count(standing: dict, state: str) -> int:
+    return sum(s == state for s, _ in standing.values())
 
 
 def _start_labels(inputs, out, record_path, stage, reader, model) -> SimpleNamespace:
@@ -763,87 +1037,132 @@ def _start_labels(inputs, out, record_path, stage, reader, model) -> SimpleNames
         raise SystemExit(f'refused: reader {reader} is {READERS[reader]} on card c0 or c2')
     at = _start(inputs, out, record_path)
     _predictions(at.run)
-    _stored(at.run)
+    at.sections, at.plan, _ = _stored(at.run)
     if (at.run / 'results.json').exists():
         raise SystemExit('refused: the evaluation has been read, no label is added after it')
-    passes, done = _passes(_logged(at.run), stage, reader)
-    if done:
-        raise SystemExit(f'refused: {stage} {reader} is complete' if passes[-1]['non_ok_chunks'] == 0 else
-                         f'refused: {stage} {reader} has had its {MAX_PASSES} passes')
+    at.journal = at.run / f'{JOURNALS[stage]}_{reader}.jsonl'
+    _cut_unfinished_line(at.journal)
+    at.standing = _standing(at.run, stage, reader, at.plan)
+    if not _count(at.standing, 'open'):
+        raise SystemExit(f"refused: {stage} {reader} is complete, {_count(at.standing, 'failed')} chunk(s) failed "
+                         f'{MAX_ATTEMPTS} times and stay out')
+    at.before = len(_journal(at.journal))
     return at
 
 
+def _failure(chunk: dict, reader: str, model: str, error: str | None) -> dict:
+    return {**{k: chunk[k] for k in ('chunk_id', 'doc', 'section', 'start')}, 'reader': reader, 'model': model,
+            'lease': mts._gq_lease(), 'status': 'partial', 'error': error, 'sentences': [], 'answers': []}
+
+
+def _append(path: Path, row: dict) -> None:
+    with path.open('a', encoding='utf-8') as fh:
+        fh.write(json.dumps(row) + '\n')
+
+
+def _gateway_answers(client, model: str) -> bool:
+    """Whether the model gives any text to an invented question, with the settings of the labelling requests."""
+    try:
+        reply, _ = ood._chat_with_retry(
+            client, model, CONTROL_PROMPT, max_tokens=ood.LABEL_MAX_TOKENS, timeout=ood.LABEL_TIMEOUT,
+            transient_exc=v3run._TransientError, max_retries=v3run.MAX_HTTP_RETRIES, backoff_base=0)
+        return bool((reply or {}).get('text'))
+    except Exception:  # the control request decides about a pass and must not end it
+        return False
+
+
 def _served(client, alias: str) -> dict:
-    """What the gateway says about the model it serves under this alias, asked after it has loaded."""
+    """What the gateway says about the model it serves under this alias, asked after it has loaded. Never raises."""
     out = {}
-    for name, url in (('gateway', f"{client.ep['v1']}/models"),
-                      ('upstream', f"{client.ep['root']}/upstream/{alias}/v1/models")):
+    for name, path in (('gateway', 'v1'), ('upstream', 'root')):
+        raw = None
         try:
-            data = json.loads(client._request(url, None, 60.0)[1]).get('data', [])
-            out[name] = [m for m in data if isinstance(m, dict) and (name == 'upstream' or m.get('id') == alias)]
-        except (v3run._TransientError, ValueError, AttributeError) as exc:
-            out[name] = f'not reported: {type(exc).__name__}'
+            url = client.ep[path] + ('/models' if name == 'gateway' else f'/upstream/{alias}/v1/models')
+            raw = client._request(url, None, 60.0)[1]
+            out[name] = _clean([m for m in json.loads(raw)['data']
+                                if isinstance(m, dict) and (name == 'upstream' or m.get('id') == alias)])
+        except Exception as exc:
+            out[name] = {'not_reported': type(exc).__name__,
+                         'reply': raw[:2000].decode('utf-8', 'replace') if isinstance(raw, bytes) else None}
     return out
+
+
+def _end_pass(at: SimpleNamespace, stage: str, reader: str, model: str) -> dict:
+    """Log the pass first, then ask what was served and log that by itself."""
+    client, rows = v3run.LocalClient(), _journal(at.journal)
+    answers = bool(rows[at.before:]) and (rows[-1]['status'] == 'ok' or _gateway_answers(client, model))
+    _log(at.run, event='pass', stage=stage, reader=reader, model=model, rows=[at.before, len(rows)],
+         gateway_answers=answers)
+    standing = _standing(at.run, stage, reader, at.plan)
+    entry = {'stage': stage, 'reader': reader, 'model': model, 'gateway_answers': answers,
+             **{f'{state}_chunks': _count(standing, state) for state in ('answered', 'failed', 'open')}}
+    _log(at.run, event='served', stage=stage, reader=reader, model=model, served=_served(client, model))
+    return entry
 
 
 def label(inputs: Inputs = PRODUCTION, *, reader: str, model: str, relabel: bool = False, out: Path = OUT,
           record_path: Path = RECORD, backoff_base: float = 1.0) -> dict:
-    """OOD-01's ``label``, unchanged, over the stored plan. Answered chunks are never asked again."""
+    """One pass of OOD-01's ``label``, unchanged, over the chunks that are still open."""
     stage = 'relabel' if relabel else 'label'
     at = _start_labels(inputs, out, record_path, stage, reader, model)
-    path = at.run / f"{'relabel' if relabel else 'labels'}_{reader}.jsonl"
-    before = len(_journal(path))
+    skip = {c for c, (state, _) in at.standing.items() if state == 'failed'}
     own = budget._private_module(ood)
     own.verify_freeze = lambda **_: None  # it checks OOD-01's public folder; `_start` has checked this freeze
-    got = own.label(at.run, reader=reader, model=model, relabel=relabel, backoff_base=backoff_base)
-    entry = {'stage': stage, 'reader': reader, 'model': model, 'ok_chunks': got['ok_chunks'],
-             'non_ok_chunks': got['non_ok_chunks'],
-             'transport_failures': _transport_failures(_journal(path)[before:]),
-             'served': _served(v3run.LocalClient(), model)}
-    _log(at.run, **entry)
-    return entry
+
+    def rows(path, name='jsonl'):  # `label` passes over the chunks its journal shows as answered
+        return ood._read_jsonl(path, name) + (
+            [{'status': 'ok', 'chunk_id': c} for c in sorted(skip)] if Path(path) == at.journal else [])
+    own._read_jsonl = rows
+    while True:
+        try:
+            own.label(at.run, reader=reader, model=model, relabel=relabel, backoff_base=backoff_base)
+            break
+        except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as exc:
+            # a reply that breaks the pinned parser is a failure of its chunk, the first that this pass has no row for
+            skip |= {r['chunk_id'] for r in _journal(at.journal)[at.before:]}
+            chunk = next((c for c in _chunks(at.plan, stage) if c['chunk_id'] not in skip
+                          and at.standing[c['chunk_id']][0] == 'open'), None)
+            if chunk is None:
+                raise
+            _append(at.journal, _failure(chunk, reader, model, f'crash:{type(exc).__name__}'))
+            skip.add(chunk['chunk_id'])
+    return _end_pass(at, stage, reader, model)
+
+
+def _ask_certainty(client, model, section, chunk, mark, backoff_base) -> tuple:
+    """(answers or None, error) of one chunk, with OOD-01's retries."""
+    span = (chunk['start'], chunk['end'])
+    prompt, error = v4.build_mark_prompt(section, span, mark), None
+    for _ in range(v3run.MAX_PARSE_ATTEMPTS):
+        reply, failure = ood._chat_with_retry(
+            client, model, prompt, max_tokens=ood.LABEL_MAX_TOKENS, timeout=ood.LABEL_TIMEOUT,
+            transient_exc=v3run._TransientError, max_retries=v3run.MAX_HTTP_RETRIES, backoff_base=backoff_base)
+        error = f'transport:{failure}' if reply is None else None
+        try:
+            got = v4.parse_marks((reply or {}).get('text') or '', span[1] - span[0])
+        except ValueError as exc:  # int() refuses a run of more than 4,300 digits
+            error = f'crash:{type(exc).__name__}'
+            continue
+        if None not in got:
+            return got, None
+    return None, error
 
 
 def label_certainty(inputs: Inputs = PRODUCTION, *, reader: str, model: str, out: Path = OUT,
                     record_path: Path = RECORD, backoff_base: float = 1.0) -> dict:
-    """The one mark read under a second definition: D-112 v4 ``epistemic_certainty``, same chunks and retries."""
+    """The one mark read under a second definition: D-112 v4 ``epistemic_certainty``, same chunks and attempts."""
     at = _start_labels(inputs, out, record_path, 'certainty', reader, model)
-    sections, plan, _ = _stored(at.run)
-    by_key = {(s['doc'], s['section']): s for s in sections}
+    by_key = {(s['doc'], s['section']): s for s in at.sections}
     mark = next(m for m in v4.build_hybrid_scheme()['marks'] if m['name'] == CERTAINTY)
-    path = at.run / f'certainty_{reader}.jsonl'
-    before = _journal(path)
-    done = {r['chunk_id'] for r in before if r['status'] == 'ok'}
-    client, ok, failed = v3run.LocalClient(), len(done), 0
-    with path.open('a', encoding='utf-8') as fh:
-        for chunk in (c for st in plan['stretches'] for c in ood._stretch_to_subchunks(st)):
-            if chunk['chunk_id'] in done:
-                continue
-            span = (chunk['start'], chunk['end'])
-            prompt = v4.build_mark_prompt(by_key[(chunk['doc'], chunk['section'])], span, mark)
-            answers = error = None
-            for _ in range(v3run.MAX_PARSE_ATTEMPTS):
-                reply, failure = ood._chat_with_retry(
-                    client, model, prompt, max_tokens=ood.LABEL_MAX_TOKENS, timeout=ood.LABEL_TIMEOUT,
-                    transient_exc=v3run._TransientError, max_retries=v3run.MAX_HTTP_RETRIES,
-                    backoff_base=backoff_base)
-                error = f'transport:{failure}' if reply is None else None
-                got = v4.parse_marks((reply or {}).get('text') or '', span[1] - span[0])
-                if None not in got:
-                    answers = got
-                    break
-            ok, failed = ok + (answers is not None), failed + (answers is None)
-            fh.write(json.dumps({'chunk_id': chunk['chunk_id'], 'doc': chunk['doc'], 'section': chunk['section'],
-                                 'start': span[0], 'reader': reader, 'model': model, 'lease': mts._gq_lease(),
-                                 'status': 'partial' if answers is None else 'ok', 'error': error,
-                                 'answers': answers or []},
-                                ensure_ascii=False) + '\n')
-            fh.flush()
-    entry = {'stage': 'certainty', 'reader': reader, 'model': model, 'ok_chunks': ok, 'non_ok_chunks': failed,
-             'transport_failures': _transport_failures(_journal(path)[len(before):]),
-             'served': _served(client, model)}
-    _log(at.run, **entry)
-    return entry
+    client = v3run.LocalClient()
+    for chunk in _chunks(at.plan, 'certainty'):
+        if at.standing[chunk['chunk_id']][0] != 'open':
+            continue
+        answers, error = _ask_certainty(client, model, by_key[chunk['doc'], chunk['section']], chunk, mark,
+                                        backoff_base)
+        row = _failure(chunk, reader, model, error)
+        _append(at.journal, row if answers is None else {**row, 'status': 'ok', 'answers': answers})
+    return _end_pass(at, 'certainty', reader, model)
 
 
 # --- evaluate -----------------------------------------------------------------------------------------------------
@@ -854,7 +1173,7 @@ def _num(x) -> float:
 
 
 def _clean(x):
-    """JSON without NaN: a figure that could not be computed is null."""
+    """JSON without NaN: a number that is not finite is null."""
     if isinstance(x, dict):
         return {k: _clean(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
@@ -1001,10 +1320,11 @@ def evaluate(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path 
         raise SystemExit('refused: results.json exists, and no stage will overwrite its output')
     meta = _predictions(at.run)
     _, plan, population = _stored(at.run)
-    log = _logged(at.run)
-    missing = [s for s in LABEL_STAGES if not _passes(log, *s)[1]]
+    opened = mtm._load_json(at.run / 'open.json', 'open.json')
+    standing = {' '.join(s): _standing(at.run, *s, plan) for s in LABEL_STAGES}
+    missing = {name: _count(its, 'open') for name, its in standing.items() if _count(its, 'open')}
     if missing:
-        raise SystemExit(f'refused: labelling has not finished: {missing}')
+        raise SystemExit(f'refused: labelling has not finished, chunks still to be asked: {missing}')
     table = ood._build_table_compat(at.run, plan['stretches'], min_coverage=0.0)  # coverage is judged in the verdicts
     rows = ood._read_jsonl(table, 'table_compat.jsonl')
     certainty = {x: _certainty_answers(at.run, x) for x in READERS}
@@ -1039,7 +1359,9 @@ def evaluate(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path 
         'row': ROW, 'disclaimer': DISCLAIMER, 'freeze_sha256': at.digest, 'bundle_sha256': at.manifest['bundle_sha256'],
         **at.allowed, 'predictions_sha256': meta['predictions_sha256'], 'table_sha256': mtm._sha256_file(table),
         'label_files_sha256': {n: mtm._sha256_file(at.run / n) for n in _label_files(at.run)},
-        'counts': mtm._load_json(at.run / 'open.json', 'open.json')['counts'], 'verdicts': evaluate_verdicts(metrics),
+        'failed_chunks': {name: {'chunks': _count(its, 'failed'), 'attempts_allowed': MAX_ATTEMPTS, 'reasons': dict(
+            Counter(why for state, why in its.values() if state == 'failed'))} for name, its in standing.items()},
+        'counts': opened['counts'], 'cautions': opened['cautions'], 'verdicts': evaluate_verdicts(metrics),
         'verdict_metrics': metrics, 'verdicts_from': 'primary', 'readings': readings,
         'sensitivity_readings': list(POPULATIONS[1:]), 'intra_reader_relabel': again,
         'caution': POPULATIONS_DIFFER, 'lease': mts._gq_lease(), 'cloud_spend_usd': 0.0})
@@ -1053,8 +1375,9 @@ def evaluate(inputs: Inputs = PRODUCTION, *, out: Path = OUT, record_path: Path 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog=f'python -m experiments.{GATE}', allow_abbrev=False)
     sub = parser.add_subparsers(dest='command', required=True)
-    commands = {'freeze': freeze, 'verify-freeze': verify_freeze, 'open': open_test_half, 'predict': predict,
-                'label': label, 'label-certainty': label_certainty, 'evaluate': evaluate}
+    commands = {'freeze': freeze, 'verify-freeze': verify_freeze, 'preflight': preflight,
+                'probe-bundle': probe_bundle, 'open': open_test_half, 'predict': predict, 'label': label,
+                'label-certainty': label_certainty, 'evaluate': evaluate}
     for name in commands:
         p = sub.add_parser(name, allow_abbrev=False)
         if name.startswith('label'):
@@ -1063,8 +1386,9 @@ def main(argv=None) -> int:
         if name == 'label':
             p.add_argument('--relabel', action='store_true')
     args = vars(parser.parse_args(argv))
-    print(json.dumps(commands[args.pop('command')](PRODUCTION, **args), indent=2, ensure_ascii=False))
-    return 0
+    got = commands[args.pop('command')](PRODUCTION, **args)
+    print(json.dumps(got, indent=2, ensure_ascii=False))
+    return 0 if got.get('ready', True) else 1
 
 
 if __name__ == '__main__':
