@@ -4504,7 +4504,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.6439/0.6262",
                 "0.4853–0.5187",
                 "137.46ms",
-                "MV-117/118",
+                "<td>MV-117–119/121</td>",
                 "OOD-03",
                 "$3.41 / $50.00 USD",
                 str(fx_todo["done_tasks"]),
@@ -5042,7 +5042,7 @@ class TestBuildDevLog(unittest.TestCase):
             #    identifier and exact figures; the older ones share one row, without intervals.
             rows = self._table_rows(html_text)
             self.assertEqual(
-                rows["MV-117/118/119/121"],
+                rows["MV-117–119/121"],
                 "RD-02/G-07.3/G-07.2/G-05 | clears_rd02_bar_cross_model 0.9924;"
                 " fast_sec_clears_ablation_and_len_ctrl_bar 0.8146 B1 14.4583→8.8333FF;"
                 " no_gain_over_mv110_and_mv112 0.6773 vs 0.6863/0.6930;"
@@ -5058,7 +5058,23 @@ class TestBuildDevLog(unittest.TestCase):
                 "D-118 | strong_ood_rd02_generalization, cut-off refit: transfer-only reading partial (audit);"
                 " 0.9889 [0.9832, 0.9941]",
             )
-            self.assertEqual(list(rows)[-4:], ["MV-117/118/119/121", "MV-120", "MV-122", "OOD-04"])
+            self.assertEqual(list(rows)[-4:], ["MV-117–119/121", "MV-120", "MV-122", "OOD-04"])
+            # The label of the shared row stays narrow as results join it (a phone shows the table
+            # in a box that scrolls sideways; a longer first column pushes every result further
+            # out): the family is said once, and three or more rows in a row by number are a
+            # range, as the older typed rows above write them.
+            for items, label in (
+                (["MV-117"], "MV-117"),
+                (["MV-117", "MV-118"], "MV-117/118"),
+                (["MV-117", "MV-118", "MV-119"], "MV-117–119"),
+                (["MV-117", "MV-118", "MV-119", "MV-121"], "MV-117–119/121"),
+                (["MV-117", "MV-118", "MV-119", "MV-121", "MV-120"], "MV-117–119/121/120"),
+                (["MV-117", "MV-118", "MV-119", "MV-120", "MV-121", "MV-122"], "MV-117–122"),
+                (["MV-121", "MV-122", "OOD-04"], "MV-121/122/OOD-04"),
+                (["OOD-04", "OOD-05", "OOD-06", "MV-126", "MV-127"], "OOD-04–06/MV-126/MV-127"),
+                (["MV-119", "MV-120", "MV-121", "MV-123", "MV-124", "MV-125"], "MV-119–121/123–125"),
+            ):
+                self.assertEqual(build_dev_log._shared_label(items), label, items)
             wide_rows = self._table_rows(wide_html)
             self.assertEqual(
                 wide_rows["MV-117/118"],
@@ -5295,9 +5311,9 @@ class TestBuildDevLog(unittest.TestCase):
             for older in ("MV-120", "MV-121", "MV-119", "MV-118", "MV-117"):
                 self.assertNotIn(older, two_newest)
             two_rows = self._table_rows(two_html)
-            self.assertEqual(list(two_rows)[-3:], ["MV-117/118/119/121/120", "MV-122", "OOD-04"])
+            self.assertEqual(list(two_rows)[-3:], ["MV-117–119/121/120", "MV-122", "OOD-04"])
             self.assertEqual(
-                two_rows["MV-117/118/119/121/120"],
+                two_rows["MV-117–119/121/120"],
                 "RD-02/G-07.3/G-07.2/G-05/G-06 | clears_rd02_bar_cross_model 0.9924;"
                 " fast_sec_clears_ablation_and_len_ctrl_bar 0.8146 B1 14.4583→8.8333FF;"
                 " no_gain_over_mv110_and_mv112 0.6773 vs 0.6863/0.6930;"
@@ -6558,7 +6574,7 @@ class TestBuildDevLog(unittest.TestCase):
             for attrs, text in cells:
                 self.assertNotIn(text.strip(), ("", "-"), f"Empty or placeholder cell in #tab-trajectory row: {row}")
             self.assertIn(spans, ([1, 1, 1, 1, 1], [1, 1, 3]), f"Unexpected cell layout in #tab-trajectory row: {row}")
-        for run_label in ("MV-83–108/OOD-02", "MV-109/110/112", "MV-111/113", "MV-114–116", "MV-117/118/119/121", "MV-120", "MV-122", "OOD-04"):
+        for run_label in ("MV-83–108/OOD-02", "MV-109/110/112", "MV-111/113", "MV-114–116", "MV-117–119/121", "MV-120", "MV-122", "OOD-04"):
             self.assertIn(run_label, rows_by_run, f"Missing row {run_label!r}")
             self.assertEqual(len(rows_by_run[run_label]), 3, f"{run_label}: the result spans the three value columns")
             self.assertIn("colspan=3", rows_by_run[run_label][2][0])
