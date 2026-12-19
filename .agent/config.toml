@@ -42,6 +42,9 @@ consult = "gemini-4-carbon-high"
 planner = "gpt-6.2-astra"
 increment = "gpt-6.2-astra"
 
+[supervisor.models.opencode]  # lanes only; the model D-008 approved
+increment = "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1017"
+
 [supervisor]
 # Herdr names are global across repos; keeps the planner at round-planner-embed-write
 name = "embed-write"
