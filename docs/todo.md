@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 114 | 81 | 17 | 16 | 26 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 114 | 81 | 17 | 16 | 28 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 48 | 46 | 0 | 2 | 18 |
@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 131 | 115 | 11 | 5 | 91 |
-| **Total** | | **505** | **442** | **39** | **24** | **212** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 132 | 116 | 11 | 5 | 91 |
+| **Total** | | **506** | **443** | **39** | **24** | **214** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -85,7 +85,7 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 ## Critical path
 
-**DeepSeek spend on this line (D-094, amended by D-117: total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 3.41 USD after MV-40, MV-56, MV-42, and OOD-02** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 + `1.869818` OOD-02 cumulative = `3.409418` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+**DeepSeek spend on this line (D-094, amended by D-117: total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 6.26 USD after MV-40, MV-56, MV-42, OOD-02 and OOD-05** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 + `1.869818` OOD-02 + `2.853610` OOD-05 = `6.263028` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
 
 **Strategic Round 256 (`D-121`, 2026-12-18, D-014 strong model `claude-fable-5-2`, delegated D-031; first round after the `agy` halt, D-120):** Re-read `docs/architecture.md` and `docs/decisions.md` against `main` (`9bd2cf9b`): Phase 0 open, 0 of 12 gates `passed`, 206 of 500 rows done, locked private `test_half` untouched, no person's judgment on the present scheme since D-084. **The order of D-118 stands:** (1) finish the rescue wave: publish `MV-119` Step 2 (`A556`), resume `MV-120` Step 2 (`A561`), run `MV-121` Step 2 after its Step 1 audit; (2) `OOD-04` Step 2 on public text; (3) Track E wiring behind flags (`RD-02`/`LY-01`, `PR #1634`); (4) the gate-readiness brief. **One change:** the brief and the request to open `test_half` (`MV-123` Step 2) wait for a page that shows a person the scheme `MV-122` trains: new row **`MV-124`** (`[A→H]`, public OOD-01 text, stored labels, no model call, held offline under D-110 item 1; dashboard item `MV-43-release` asks the operator whether it may be shown without MV-33's marks). **Biggest risk reduced:** the one-shot `test_half` evaluation being spent on a scheme no person has looked at since it was widened. Operator-directed work of D-119 goes on unchanged (`OOD-05` `A562`, `MV-122` `A563`, Claude Opus 5.5 on Claude Code per D-120). New row **`LP-20`** repairs the red nightly after `MV-119` Step 2 merges.
 
