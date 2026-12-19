@@ -6,9 +6,11 @@ GPU and the gateway; the prompts, parser, planner, agreement rule and verdict ru
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shlex
@@ -28,6 +30,7 @@ from experiments import d112_v4_hybrid_scheme as v4
 from experiments import d116_public_ood_eval as ood
 from experiments import d119_mv122_production_checkpoint as mv122
 from experiments import move_tagger_multi as mtm
+from experiments import move_tagger_serve as mts
 from experiments import moves_paragraphs
 from experiments import moves_zones as mz
 
@@ -119,20 +122,36 @@ class FakeReader:
     prompts: list = []
     break_at = None
     down = False
+    failing: dict = {}  # a sentence as asked -> how every request that asks for it fails
+    down_after = None  # the gateway goes away after so many requests
+    key = 'k'
+    listing = json.dumps({'data': [{'id': f'{card}.{name}', 'root': 'some/served-file'}
+                                   for card in ('c0', 'c2') for name in mod.READERS.values()]}).encode()
 
     def __init__(self, base_url=None):
         self.ep = {'v1': 'http://127.0.0.1:1/v1', 'root': 'http://127.0.0.1:1'}
 
     def _request(self, url, data, timeout):
-        return 200, json.dumps({'data': [{'id': 'c0.gemma-26b', 'root': 'some/served-file'}]}).encode()
+        if isinstance(FakeReader.listing, Exception):
+            raise FakeReader.listing
+        return 200, FakeReader.listing
 
     def chat(self, alias, prompt, *, max_tokens, timeout):
         FakeReader.prompts.append(prompt)
-        if FakeReader.down:
+        if FakeReader.down or (FakeReader.down_after is not None and len(FakeReader.prompts) > FakeReader.down_after):
             raise v3run._TransientError('connection')
+        if 'SENTENCE:' not in prompt:
+            return {'text': 'yes', 'finish_reason': 'stop', 'cut': False}
         is_role = 'Sentences to label:' in prompt
         asked = prompt.split('Sentences to label:')[-1] if is_role else prompt
         at = [int(x) for x in re.findall(r'SENTENCE: \S+ \S+ kettle @(\d+)@', asked)]
+        for words, how in FakeReader.failing.items():
+            if f'SENTENCE: {words}' in asked:
+                if how == 'malformed':  # what LocalClient makes of {"data": null}
+                    return {'text': None, 'finish_reason': None, 'cut': False}
+                if how == 'digits':  # int() refuses more than 4,300 digits, and the pinned parser calls it
+                    return {'text': '1' * 5000 + '. yes', 'finish_reason': 'length', 'cut': True}
+                raise v3run._TransientError(how)
         if FakeReader.break_at is not None and FakeReader.break_at in at:
             return {'text': 'no answer', 'finish_reason': 'stop', 'cut': False}
         said = [role_at(i) if is_role else ('yes' if i % 4 == 0 else 'no') for i in at]
@@ -145,7 +164,14 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.out, self.record = self.root / 'out', self.root / 'record.json'
-        FakeReader.prompts, FakeReader.break_at, FakeReader.down = [], None, False
+        fresh = {'prompts': [], 'break_at': None, 'down': False, 'failing': {}, 'down_after': None}
+        for name, value in fresh.items():
+            self.enterContext(mock.patch.object(FakeReader, name, value))
+        self.enterContext(mock.patch.object(v3run, 'LocalClient', FakeReader))
+        self.enterContext(mock.patch.object(mod, '_ask_training_venv', self.training_venv, create=True))
+
+    def training_venv(self):
+        return {'reference_units_sha256': self.units_sha256, 'scored_sentences': 1, 'finite': True}
 
     def fixture(self, *, role_tau=0.5, leak=False):
         r = self.root / 'in'
@@ -168,8 +194,9 @@ class Base(unittest.TestCase):
         units = [u for s in mv122._discovery_units(mv122.Inputs(mv84_dir=dirs['mv84']), manifest, dirs['mv122_bundle'])
                  for u in s]
         (dirs['mv122'] / 'checkpoint').mkdir()
+        self.units_sha256 = mv122._units_digest(units)
         (dirs['mv122'] / 'checkpoint/train_summary.json').write_text(json.dumps(
-            {'reference_units_sha256': mv122._units_digest(units)}))
+            {'reference_units_sha256': self.units_sha256}))
         order = [{'section': [test_doc(i), f's{k}'], 'start': 0, 'end': 20}
                  for i in range(N_DOCS) for k in range(SECTIONS)]
         (dirs['mv40'] / 'freeze.json').write_text(json.dumps({'test': {'order': order}, 'discovery': {'order': []}}))
@@ -183,30 +210,48 @@ class Base(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if not path.exists() and group != 'mv122_bundle':
                     path.write_bytes(b'\xff\x00 unparseable')
-        if not (r / 'repo').exists():
-            (r / 'repo/docs').mkdir(parents=True)
-            (r / 'repo/docs/decisions.md').write_text('## D-900 — the operator opens MV-123 Step 2\n- words\n\n'
-                                                      '## D-901 — something else\n- no row named\n')
-            git(r / 'repo', 'init', '-q')
-            git(r / 'repo', 'add', '-A')
-            git(r / 'repo', 'commit', '-qm', 'base')
+        self.repo = r / 'repo'
+        if not self.repo.exists():
+            (self.repo / 'docs').mkdir(parents=True)
+            (self.repo / 'docs/decisions.md').write_text('## D-899 — an older one (2026-12-01, planner)\n- words\n')
+            git(self.repo, 'init', '-q')
+            self.commit()
+        self.enterContext(mock.patch.object(mod, '_lock_root', lambda: self.repo, create=True))
         names = {g: tuple(n for n in ns if (dirs[g] / n).exists()) for g, ns in mod.UPSTREAM.items()}
         self.enterContext(mock.patch.object(mod, 'UPSTREAM', names))
-        return mod.Inputs(dirs=dirs, repo=r / 'repo', expected_sha256=None,
-                          bundle_sha256=manifest['bundle_sha256'], expected_training_docs=4 if leak else 3)
+        more = {'repo': self.repo} if 'repo' in {f.name for f in dataclasses.fields(mod.Inputs)} else {}
+        return mod.Inputs(dirs=dirs, expected_sha256=None, bundle_sha256=manifest['bundle_sha256'],
+                          expected_training_docs=4 if leak else 3, **more)
 
     def frozen(self, **kw):
         inputs = self.fixture(**kw)
         mod.freeze(inputs, out=self.out, record_path=self.record)
         return inputs
 
-    def authorize(self, inputs, *, sha=None, decision='D-900', **more):
-        path = inputs.repo / mod.AUTHORIZATION
+    def commit(self, *, pushed=True):
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-qm', 'x', '--allow-empty')
+        if pushed:
+            git(self.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+    def decide(self, text, number='D-900', heading='MV-123 may run (2026-12-20, operator ruling via loop-manager)'):
+        path = self.repo / 'docs/decisions.md'
+        path.write_text(path.read_text() + f'\n## {number} — {heading}\n\n{text}\n')
+
+    def digest(self):
+        return mtm._sha256_file(self.out / 'freeze.json')
+
+    def sentence(self, sha=None):
+        return f'MV-123 Step 2 is authorized for freeze {sha or self.digest()}.'
+
+    def authorize(self, inputs=None, *, sha=None, decision='D-900', decided=True, pushed=True, **more):
+        if decided and '## D-900 ' not in (self.repo / 'docs/decisions.md').read_text():
+            self.decide(f'- **Operator\'s words:** "yes"\n- {self.sentence()}')
+        path = self.repo / mod.AUTHORIZATION
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({'row': 'MV-123', 'authorizes': 'step2', 'decision': decision,
-                                    'freeze_sha256': sha or mtm._sha256_file(self.out / 'freeze.json'), **more}))
-        git(inputs.repo, 'add', '-A')
-        git(inputs.repo, 'commit', '-qm', 'authorize', '--allow-empty')
+                                    'freeze_sha256': sha or self.digest(), **more}))
+        self.commit(pushed=pushed)
 
     def kw(self):
         return {'out': self.out, 'record_path': self.record}
@@ -234,13 +279,19 @@ class Base(unittest.TestCase):
         return inputs, meta, said.getvalue()
 
     def label_all(self, inputs, stages=mod.LABEL_STAGES):
-        with mock.patch.object(v3run, 'LocalClient', FakeReader):
-            for stage, reader in stages:
-                alias = f'c0.{mod.READERS[reader]}'
-                if stage == 'certainty':
-                    mod.label_certainty(inputs, reader=reader, model=alias, **self.kw())
-                else:
-                    mod.label(inputs, reader=reader, model=alias, relabel=stage == 'relabel', **self.kw())
+        for stage, reader in stages:
+            self.one_pass(inputs, stage, reader)
+
+    def one_pass(self, inputs, stage, reader):
+        kw = dict(reader=reader, model=f'c0.{mod.READERS[reader]}', backoff_base=0, **self.kw())
+        return mod.label_certainty(inputs, **kw) if stage == 'certainty' else \
+            mod.label(inputs, relabel=stage == 'relabel', **kw)
+
+    def open_as_it_is(self, source, **patches):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        with self.sets():
+            return inputs, mod.open_test_half(inputs, text_source=source, **self.kw())
 
 
 class Freeze(Base):
@@ -321,6 +372,18 @@ class Freeze(Base):
                     'ood_marks_generalization_verdict'):
             self.assertEqual(mod.SPEC['verdict_rules'][key], ood.VERDICT_RULES[key])
         self.assertNotIn('untouched', mod.DISCLAIMER)
+        for words in ('20,000', '1,530', '65.35', 'D-126'):
+            self.assertIn(words, spec)
+        after = mod.SPEC['one_shot']['refusals_still_possible_after_the_marker']
+        self.assertTrue(after and all({'stage', 'refusal', 'why_not_earlier'} <= set(x) for x in after))
+
+    def test_the_runbook_gives_the_exact_form_of_the_decision(self):
+        record = json.loads(mod.RECORD.read_text())
+        text = (mod.REPO / 'docs/discovery/d119-mv123-test-half-one-shot-eval-r313.md').read_text()
+        self.assertIn(f"- {mod.AUTHORIZING_SENTENCE.format(record['freeze_sha256'])}\n", text)
+        self.assertIn('operator ruling', text)
+        for line in record['step2_commands'].values():
+            self.assertIn(line, text)
 
 
 class Lock(Base):
@@ -346,7 +409,7 @@ class Lock(Base):
 
     def test_flag_environment_or_untracked_file_alone_does_not_open(self):
         inputs = self.frozen()
-        path = inputs.repo / mod.AUTHORIZATION
+        path = self.repo / mod.AUTHORIZATION
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({'row': 'MV-123', 'authorizes': 'step2', 'decision': 'D-900',
                                     'freeze_sha256': mtm._sha256_file(self.out / 'freeze.json')}))
@@ -358,10 +421,86 @@ class Lock(Base):
     def test_refused_with_a_wrong_hash_decision_or_row(self):
         inputs = self.frozen()
         for change, pattern in (({'sha': '0' * 64}, 'freeze'), ({'decision': 'D-999'}, 'decision'),
-                                ({'decision': 'D-901'}, 'decision'), ({'row': 'MV-124'}, 'MV-123'),
+                                ({'decision': 'D-899'}, 'operator ruling'), ({'row': 'MV-124'}, 'MV-123'),
                                 ({'authorizes': True}, 'MV-123')):
             self.authorize(inputs, **change)
             self.refused(inputs, pattern)
+
+    def test_a_decision_that_only_mentions_the_row_does_not_open_it(self):
+        inputs = self.frozen()
+        ruling = 'x (2026-12-20, operator ruling via loop-manager)'
+        for number, heading, text in (
+                # as D-126 on main: names the row, the half and the operator, and is the planner's
+                ('D-126', 'what the one-shot `test_half` evaluation is measured against (MV-123) (2026-12-19, planner; '
+                          'delegated, D-031)', f'- Step 2 stays the operator\'s.\n- {self.sentence()}'),
+                ('D-910', ruling, '- MV-123 Step 2 is not to run before January.'),
+                ('D-911', ruling, f'- {self.sentence("0" * 64)}'),
+                ('D-912', ruling, f'- {self.sentence()[:-1]} once the page has been read.'),
+                ('D-913', ruling, f'- The operator was asked to say "{self.sentence()}" and said no.'),
+                ('D-914', ruling, f'- {self.sentence().lower()}')):
+            self.decide(text, number, heading)
+            self.authorize(inputs, decision=number, decided=False)
+            with self.subTest(decision=number):
+                self.refused(inputs, 'operator ruling')
+
+    def test_file_and_decision_must_stand_on_origin_main_too(self):
+        inputs = self.frozen()
+        self.authorize(inputs, pushed=False)
+        self.refused(inputs, 'origin/main')
+        git(self.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.assertEqual(mod.authorization(self.digest())['decision'], 'D-900')
+        self.authorize(inputs, note='reworded', pushed=False)
+        self.refused(inputs, 'origin/main')
+        # the file on main, its decision only here
+        git(self.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.decide(f'- {self.sentence()}', 'D-920')
+        self.authorize(inputs, decision='D-920', pushed=False)
+        head = subprocess.run(['git', '-C', str(self.repo), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        git(self.repo, 'checkout', '-q', 'HEAD~1', '--', 'docs/decisions.md')
+        git(self.repo, 'commit', '-qm', 'main has the file, not the decision')
+        git(self.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        git(self.repo, 'checkout', '-q', '--detach', head)
+        self.refused(inputs, 'decision')
+
+    def test_git_variables_do_not_point_the_lock_at_another_clone(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        opened = self.repo
+        self.repo = self.root / 'plain'
+        (self.repo / 'docs').mkdir(parents=True)
+        (self.repo / 'docs/decisions.md').write_text('## D-1 — nothing\n')
+        git(self.repo, 'init', '-q')
+        self.commit()
+        if hasattr(inputs, 'repo'):
+            inputs = mod.replace(inputs, repo=self.repo)
+        with mock.patch.dict(os.environ, {'GIT_DIR': str(opened / '.git'), 'GIT_WORK_TREE': str(opened)}):
+            self.refused(inputs, 'operator')
+
+    def test_the_text_reader_checks_the_lock_itself(self):
+        inputs = self.frozen()
+        with mock.patch.object(mz, 'read_membership', side_effect=AssertionError('the store was read')):
+            for prepare, pattern in ((lambda: None, 'operator'), (lambda: self.authorize(inputs), 'marker')):
+                prepare()
+                reader = mod.CorpusText(self.root, self.out)
+                reader.record, reader.paths = {}, {'membership': 'm', 'frame.jsonl': 'f'}
+                with self.assertRaisesRegex(SystemExit, pattern):
+                    reader.sections([(test_doc(0), 's0')])
+
+    def test_after_the_run_the_text_reader_reads_nothing_more(self):
+        self.opened()
+        reader = mod.CorpusText(self.root, self.out)
+        reader.record, reader.paths = {}, {'membership': 'm', 'frame.jsonl': 'f'}
+        with self.assertRaisesRegex(SystemExit, 'marker'):
+            reader.sections([(test_doc(0), 's0')])
+
+    def test_another_output_folder_is_refused_by_every_stage(self):
+        inputs, _, _ = self.opened()
+        other = self.root / 'other'
+        other.mkdir()
+        (other / 'freeze.json').write_bytes((self.out / 'freeze.json').read_bytes())
+        self.out = other
+        self.refused(inputs, 'output folder')
 
     def test_a_null_role_cutoff_is_refused_before_the_marker(self):
         inputs = self.frozen(role_tau=None)
@@ -385,6 +524,7 @@ class OneShot(Base):
     def test_marker_stands_before_the_first_read(self):
         inputs, source, summary = self.opened()
         self.assertEqual(source.events, [('check', False), ('read', True)])
+        self.assertEqual(json.loads((self.out / 'freeze.json').read_text())['output_folder'], str(self.out))
         marker = json.loads((self.out / 'opened.json').read_text())
         self.assertEqual(marker['freeze_sha256'], mtm._sha256_file(self.out / 'freeze.json'))
         self.assertTrue(marker['opened_at'] and marker['tree'])
@@ -427,6 +567,81 @@ class OneShot(Base):
         with self.sets(), self.assertRaisesRegex(SystemExit, 'overlap'):
             mod.open_test_half(inputs, text_source=source, **self.kw())
         self.assertNotIn('read', [e[0] for e in source.events])
+        self.assertFalse((self.out / 'opened.json').exists())
+
+    def test_what_pinned_files_show_is_refused_before_the_marker(self):
+        def order(change):
+            def apply(inputs):
+                path = inputs.dirs['mv40'] / 'freeze.json'
+                held = json.loads(path.read_text())
+                change(held['test']['order'])
+                path.write_text(json.dumps(held))
+            return apply
+
+        def other_mv42(inputs):
+            (inputs.dirs['mv42'] / 'freeze.json').write_text(json.dumps({'inputs_sha256': {'mv40_freeze': '0' * 64}}))
+
+        def other_training(inputs):
+            (inputs.dirs['mv122'] / 'checkpoint/train_summary.json').write_text(
+                json.dumps({'reference_units_sha256': '0' * 64}))
+        for change, pattern in ((order(lambda its: its.__delitem__(slice(0, 2))), '28 documents'),
+                                (other_mv42, 'MV-42'), (other_training, 'training units')):
+            with self.subTest(pattern=pattern):
+                inputs = self.fixture()
+                change(inputs)
+                mod.freeze(inputs, **self.kw())
+                path = self.repo / 'docs/decisions.md'
+                path.write_text('')
+                self.authorize(inputs)
+                source = self.text()
+                with self.sets(), self.assertRaisesRegex(SystemExit, pattern):
+                    mod.open_test_half(inputs, text_source=source, **self.kw())
+                self.assertFalse((self.out / 'opened.json').exists())
+                for folder in ('in', 'out'):
+                    subprocess.run(['rm', '-r', str(self.root / folder)], check=True)
+
+    def test_a_section_equal_to_a_training_unit_is_left_out_before_the_plan(self):
+        source = self.text()
+        source.by_key[(test_doc(3), 's0')]['paragraphs'] = section('disc-0', 's0')['paragraphs']
+        inputs, got = self.open_as_it_is(source)
+        self.assertEqual(got['counts']['sections_left_out_for_training_text'], 1)
+        plan = json.loads((self.out / 'run/eval_plan.json').read_text())
+        self.assertNotIn((test_doc(3), 's0'), {(s['doc'], s['section']) for s in plan['stretches']})
+        with contextlib.redirect_stdout(io.StringIO()):
+            meta = mod.predict(inputs, engine_factory=FakeEngine, **self.kw())
+        self.assertEqual(meta['isolation']['unit_overlap'], 0)
+
+    def test_only_a_length_refusal_of_the_tokenizer_counts_as_too_long(self):
+        for message, left_out in (('refused: a paragraph exceeds max_tokens', 2 * N_DOCS - 1),
+                                  ('refused: a section cannot be cut within max_tokens', 2 * N_DOCS - 1),
+                                  ('refused: tokenizer does not provide distinct start and separator tokens', None)):
+            with self.subTest(message=message):
+                inputs = self.frozen()
+                self.authorize(inputs)
+                real = mts._tokenize_checked
+
+                def tokenize(sec, *rest):
+                    if sec['doc'].startswith('locked') and (sec['doc'], sec['section']) != (test_doc(0), 's0'):
+                        raise SystemExit(message)
+                    return real(sec, *rest)
+                with self.sets(), mock.patch.object(mts, '_tokenize_checked', tokenize):
+                    if left_out is None:
+                        with self.assertRaisesRegex(SystemExit, 'distinct'):
+                            mod.open_test_half(inputs, text_source=self.text(), **self.kw())
+                    else:
+                        got = mod.open_test_half(inputs, text_source=self.text(), **self.kw())
+                        self.assertEqual(got['counts']['sections_left_out_for_encoder'], left_out)
+                        self.assertIs(got['cautions']['over_10_percent_of_sections_left_out_for_length'], True)
+                        self.assertEqual(got['cautions']['documents_without_a_section'], N_DOCS - 1)
+                for folder in ('in', 'out'):
+                    subprocess.run(['rm', '-r', str(self.root / folder)], check=True)
+
+    def test_an_empty_plan_is_refused_by_name(self):
+        source = self.text()
+        for s in source.by_key.values():
+            s['paragraphs'][0]['text'] = 'x' * (mod.MAX_ROLE_PROMPT_BYTES + 1)
+        with self.assertRaisesRegex(SystemExit, 'no section'):
+            self.open_as_it_is(source)
 
     def test_short_and_overlong_text_is_planned_by_rule(self):
         inputs = self.frozen()
@@ -444,6 +659,9 @@ class OneShot(Base):
             per_doc[s['doc']] = per_doc.get(s['doc'], 0) + s['n_sentences']
         self.assertEqual((per_doc[test_doc(0)], per_doc[test_doc(1)], per_doc[test_doc(2)]), (11, 45, 84))
         self.assertEqual(got['counts']['documents_short_of_84'], 2)
+        self.assertEqual(got['cautions'], {'share_of_sections_left_out_for_length': 1 / (2 * N_DOCS),
+                                           'over_10_percent_of_sections_left_out_for_length': False,
+                                           'documents_without_a_section': 0})
 
     def test_a_section_the_encoder_cannot_take_is_left_out_before_the_plan(self):
         inputs = self.frozen()
@@ -488,7 +706,7 @@ class OneShot(Base):
                  2: dict(stretches=0, sentences=0, sections=0, documents=0)}
         with mock.patch.object(mz, 'load_record', return_value=record), mock.patch.object(ct, 'COUNTS', sizes), \
                 mock.patch.object(ct, 'TARGETS', (1160, 1160)), mock.patch.object(ct, 'SECTIONS_IN_BOTH', 0):
-            got = mod.open_test_half(inputs, text_source=mod.CorpusText(store), **self.kw())
+            got = mod.open_test_half(inputs, text_source=mod.CorpusText(store, self.out), **self.kw())
         self.assertEqual((got['counts']['documents'], got['counts']['planned_sentences']), (N_DOCS, 84 * N_DOCS))
         rows = [json.loads(x) for x in (self.out / 'run/sections.jsonl').read_text().splitlines()]
         one = next(r for r in rows if (r['doc'], r['section']) == (test_doc(4), 's1'))
@@ -506,8 +724,63 @@ class OneShot(Base):
         with mock.patch.object(mz, 'load_record', return_value=record), \
                 mock.patch.object(mod.CorpusText, 'NAMES', ('frame.jsonl',)), \
                 self.assertRaisesRegex(SystemExit, 'differs from the record'):
-            mod.open_test_half(inputs, text_source=mod.CorpusText(self.root), **self.kw())
+            mod.open_test_half(inputs, text_source=mod.CorpusText(self.root, self.out), **self.kw())
         self.assertFalse((self.out / 'opened.json').exists())
+
+
+class Preflight(Base):
+    def test_before_the_operators_word_it_checks_what_needs_none_and_says_what_waits(self):
+        inputs = self.frozen()
+        with mock.patch.object(mod, 'CorpusText', side_effect=AssertionError('text')), \
+                mock.patch.object(ct, 'sets_of', side_effect=AssertionError('the test order')):
+            for _ in range(3):
+                got = mod.preflight(inputs, **self.kw())
+        self.assertIs(got['ready'], False)
+        self.assertIn('operator', got['waits_for'])
+        self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
+
+    def test_with_it_everything_is_checked_and_no_text_read_any_number_of_times(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        source = self.text()
+        with self.sets():
+            for _ in range(2):
+                self.assertIs(mod.preflight(inputs, text_source=source, **self.kw())['ready'], True)
+        self.assertEqual({e[0] for e in source.events}, {'check'})
+        self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
+
+    def test_preflight_and_open_refuse_the_same_things_before_the_marker(self):
+        inputs = self.frozen()
+        self.authorize(inputs)
+        listed = lambda *ids: json.dumps({'data': [{'id': i} for i in ids]}).encode()
+        for name, patch, pattern in (
+                ('no key', mock.patch.object(FakeReader, 'key', None), 'key'),
+                ('one reader missing', mock.patch.object(FakeReader, 'listing', listed('c0.gemma-26b')), 'qwen'),
+                ('no list', mock.patch.object(FakeReader, 'listing', b'{"data": null}'), 'list of models'),
+                ('gateway down', mock.patch.object(FakeReader, 'listing', v3run._TransientError('x')), 'list of models'),
+                ('training venv', mock.patch.object(mod, '_ask_training_venv', side_effect=SystemExit('refused: venv')),
+                 'venv'),
+                ('other units there', mock.patch.object(mod, '_ask_training_venv', return_value={
+                    'reference_units_sha256': '0' * 64, 'scored_sentences': 1, 'finite': True}), 'training units')):
+            for stage in (mod.preflight, mod.open_test_half):
+                source = self.text()
+                with self.subTest(name=name, stage=stage.__name__), patch, self.sets(), \
+                        self.assertRaisesRegex(SystemExit, pattern):
+                    stage(inputs, text_source=source, **self.kw())
+                self.assertFalse((self.out / 'opened.json').exists())
+                self.assertNotIn('read', [e[0] for e in source.events])
+
+    def test_the_bundle_probe_scores_an_invented_sentence_and_the_training_digest(self):
+        inputs = self.frozen()
+        got = mod.probe_bundle(inputs, engine_factory=FakeEngine)
+        self.assertEqual(got['reference_units_sha256'], self.units_sha256)
+        self.assertGreater(got['scored_sentences'], 0)
+
+        class Broken(FakeEngine):
+            def probabilities(self, net, units):
+                return {h: [p * math.nan for p in its] for h, its in super().probabilities(net, units).items()}
+        with self.assertRaisesRegex(SystemExit, 'finite'):
+            mod.probe_bundle(inputs, engine_factory=Broken)
 
 
 class Order(Base):
@@ -537,19 +810,8 @@ class Order(Base):
         inputs, _, _ = self.predicted()
         with (self.out / 'run/predictions/predictions.npz').open('ab') as fh:
             fh.write(b'x')
-        with mock.patch.object(v3run, 'LocalClient', FakeReader), self.assertRaisesRegex(SystemExit, 'predictions'):
+        with self.assertRaisesRegex(SystemExit, 'predictions'):
             mod.label(inputs, reader='A', model='c0.gemma-26b', **self.kw())
-
-    def test_a_shared_training_unit_is_refused(self):
-        inputs, _, _ = self.opened()
-        path = self.out / 'run/sections.jsonl'
-        rows = [json.loads(x) for x in path.read_text().splitlines()]
-        rows[0]['paragraphs'] = section('disc-0', 's0')['paragraphs']
-        with mock.patch.object(mod, '_stored', return_value=(
-                rows, json.loads((self.out / 'run/eval_plan.json').read_text()),
-                json.loads((self.out / 'run/population.json').read_text()))), \
-                self.assertRaisesRegex(SystemExit, 'training unit'):
-            mod.predict(inputs, engine_factory=FakeEngine, **self.kw())
 
     def test_only_the_named_readers_are_asked(self):
         inputs, _, _ = self.predicted()
@@ -571,7 +833,7 @@ class Run(Base):
             self.assertTrue(any(rule in p for p in FakeReader.prompts))
         certainty = next(m for m in v4.build_hybrid_scheme()['marks'] if m['name'] == 'epistemic_certainty')
         self.assertTrue(any(certainty['test'] in p for p in FakeReader.prompts))
-        with mock.patch.object(v3run, 'LocalClient', FakeReader), self.assertRaisesRegex(SystemExit, 'complete'):
+        with self.assertRaisesRegex(SystemExit, 'complete'):
             mod.label(inputs, reader='A', model='c0.gemma-26b', **self.kw())
         with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 20):
             got = mod.evaluate(inputs, **self.kw())
@@ -599,33 +861,107 @@ class Run(Base):
         log = [json.loads(x) for x in (self.out / 'run/stages.jsonl').read_text().splitlines()]
         self.assertIn('some/served-file', json.dumps(log))
 
-    def test_partial_chunks_stay_out_and_get_one_retry(self):
-        inputs, _, _ = self.predicted()
-        FakeReader.break_at = 44
-        with mock.patch.object(v3run, 'LocalClient', FakeReader):
-            run = lambda: mod.label(inputs, reader='A', model='c0.gemma-26b', backoff_base=0, **self.kw())
-            first = run()
-            self.assertGreater(first['non_ok_chunks'], 0)
-            self.assertEqual(run()['non_ok_chunks'], first['non_ok_chunks'])
-            with self.assertRaisesRegex(SystemExit, 'passes'):
-                run()
+    def first_chunk(self):
+        st = json.loads((self.out / 'run/eval_plan.json').read_text())['stretches'][5]
+        return f"{st['doc']} {st['section']} kettle @{st['start']}@"
 
-    def test_a_gateway_outage_uses_no_pass(self):
+    def finish(self, inputs, limit=10):
+        """Passes until every stage has nothing left to ask; how many each stage took."""
+        took = {}
+        for stage in mod.LABEL_STAGES:
+            for n in range(1, limit + 1):
+                try:
+                    self.one_pass(inputs, *stage)
+                except SystemExit:
+                    break
+                took[stage] = n
+        return took
+
+    def test_one_chunk_that_always_fails_does_not_block_the_evaluation(self):
+        for how in ('http 400', 'timeout', 'malformed', 'digits'):
+            with self.subTest(how=how):
+                inputs, _, _ = self.predicted()
+                FakeReader.failing = {self.first_chunk(): how}
+                took = self.finish(inputs)
+                self.assertEqual((took['label', 'A'], took['certainty', 'B']), (mod.MAX_ATTEMPTS, mod.MAX_ATTEMPTS))
+                with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 5):
+                    got = mod.evaluate(inputs, **self.kw())
+                failed = got['failed_chunks']['label A']
+                self.assertEqual((failed['chunks'], failed['attempts_allowed']), (1, mod.MAX_ATTEMPTS))
+                self.assertEqual(len(failed['reasons']), 1)
+                self.assertGreaterEqual(got['verdict_metrics']['reader_coverage'], 0.95)
+                self.assertEqual(got['verdicts']['role_verdict'], 'strong_ood_generalization')
+                FakeReader.failing = {}
+                for folder in ('in', 'out'):
+                    subprocess.run(['rm', '-r', str(self.root / folder)], check=True)
+
+    def test_too_many_failed_chunks_read_reference_incomplete(self):
+        for how in ({'break_at': 44}, {'failing': {'locked-': 'http 400'}}):  # some chunks; every chunk
+            with self.subTest(how=how):
+                inputs, _, _ = self.predicted()
+                for name, value in how.items():
+                    setattr(FakeReader, name, value)
+                self.finish(inputs)
+                with mock.patch.object(mod, 'BOOTSTRAP_DRAWS', 5):
+                    got = mod.evaluate(inputs, **self.kw())
+                self.assertEqual(set(got['verdicts'].values()), {'reference_incomplete'})
+                FakeReader.break_at, FakeReader.failing = None, {}
+                for folder in ('in', 'out'):
+                    subprocess.run(['rm', '-r', str(self.root / folder)], check=True)
+
+    def test_a_gateway_outage_uses_no_attempt(self):
         inputs, _, _ = self.predicted()
-        calls = {'label': lambda: mod.label(inputs, reader='A', model='c0.gemma-26b', backoff_base=0, **self.kw()),
-                 'certainty': lambda: mod.label_certainty(inputs, reader='A', model='c0.gemma-26b', backoff_base=0,
-                                                          **self.kw())}
-        with mock.patch.object(v3run, 'LocalClient', FakeReader):
-            for name, call in calls.items():
-                with self.subTest(stage=name):
-                    FakeReader.down = True
-                    for _ in range(mod.MAX_PASSES + 1):
-                        self.assertGreater(call()['transport_failures'], 0)
-                    with self.assertRaisesRegex(SystemExit, 'not finished'):
-                        mod.evaluate(inputs, **self.kw())
-                    FakeReader.down = False
-                    got = call()
-                    self.assertEqual((got['non_ok_chunks'], got['transport_failures']), (0, 0))
+        for stage in (('label', 'A'), ('certainty', 'A')):
+            with self.subTest(stage=stage):
+                FakeReader.down = True
+                for _ in range(mod.MAX_ATTEMPTS + 1):
+                    self.assertGreater(self.one_pass(inputs, *stage)['open_chunks'], 0)
+                with self.assertRaisesRegex(SystemExit, 'not finished'):
+                    mod.evaluate(inputs, **self.kw())
+                FakeReader.down = False
+                got = self.one_pass(inputs, *stage)
+                self.assertEqual((got['failed_chunks'], got['open_chunks']), (0, 0))
+
+    def test_a_gateway_that_goes_away_in_the_middle_costs_the_rest_no_attempt(self):
+        inputs, _, _ = self.predicted()
+        for _ in range(mod.MAX_ATTEMPTS + 1):
+            FakeReader.down_after = len(FakeReader.prompts) + 50
+            got = self.one_pass(inputs, 'label', 'A')
+            self.assertGreater(got['answered_chunks'], 0)
+            self.assertEqual(got['failed_chunks'], 0)
+        FakeReader.down_after = None
+        self.assertEqual(self.one_pass(inputs, 'label', 'A')['open_chunks'], 0)
+
+    def test_a_killed_pass_and_a_torn_line_can_be_finished(self):
+        inputs, _, _ = self.predicted()
+        real = FakeReader.chat
+
+        def killed(reader, *a, **kw):
+            if len(FakeReader.prompts) > 40:
+                raise KeyboardInterrupt
+            return real(reader, *a, **kw)
+        for stage, name in ((('label', 'A'), 'labels_A'), (('certainty', 'A'), 'certainty_A')):
+            with self.subTest(stage=stage):
+                FakeReader.prompts = []
+                with mock.patch.object(FakeReader, 'chat', killed), self.assertRaises(KeyboardInterrupt):
+                    self.one_pass(inputs, *stage)
+                with (self.out / f'run/{name}.jsonl').open('a') as fh:
+                    fh.write('{"chunk_id": "torn')
+                self.assertEqual(self.one_pass(inputs, *stage)['open_chunks'], 0)
+
+    def test_what_the_gateway_says_of_the_model_never_stops_a_stage(self):
+        inputs, _, _ = self.predicted()
+        replies = (b'{"data": null}', b'null', b'[1]', b'\xff\xfe', b'{"data": [{"id": "c0.gemma-26b", "x": NaN}]}',
+                   b'{"data": [{"id": "c0.gemma-26b", "x": "\\ud800"}]}', RuntimeError('odd'), v3run._TransientError('x'))
+        for reply in replies:
+            with self.subTest(reply=reply), mock.patch.object(FakeReader, 'listing', reply):
+                json.dumps(mod._served(FakeReader(), 'c0.gemma-26b'), allow_nan=False)
+        with mock.patch.object(FakeReader, 'listing', replies[0]):
+            self.assertEqual(self.one_pass(inputs, 'label', 'A')['open_chunks'], 0)
+        with mock.patch.object(mod, '_served', side_effect=RuntimeError('killed here')), self.assertRaises(RuntimeError):
+            self.one_pass(inputs, 'relabel', 'A')
+        with self.assertRaisesRegex(SystemExit, 'complete'):  # the pass was logged before the gateway was asked
+            self.one_pass(inputs, 'relabel', 'A')
 
 
 class Verdicts(unittest.TestCase):
@@ -691,7 +1027,8 @@ class Runbook(unittest.TestCase):
 
     def test_commands(self):
         commands = mod.step2_commands()
-        self.assertEqual(list(commands), ['verify_freeze', 'open', 'predict', 'label_A', 'label_B', 'evaluate'])
+        self.assertEqual(list(commands), ['verify_freeze', 'preflight', 'open', 'predict', 'label_A', 'label_B',
+                                          'evaluate'])
         for name, line in commands.items():
             with self.subTest(name=name):
                 claims = re.findall(r' -c (\S+)(?= )', line.split(' -- ')[0])
