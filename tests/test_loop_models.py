@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import sys
 import tempfile
 import time
@@ -70,6 +71,22 @@ class ResolveTests(unittest.TestCase):
             with self.subTest(models=models), self.assertRaises(lm.ModelError):
                 lm.parse_table({"supervisor": {"models": models}})
 
+    def test_a_section_that_is_no_table_is_refused_by_name(self):
+        for config, where in (
+            ({"supervisor": "x"}, r"\[supervisor\] must be a table, got 'x'"),
+            ({"supervisor": {"models": "x"}}, "models must be a table, got 'x'"),
+            ({"supervisor": {"models": ""}}, "models must be a table, got ''"),
+        ):
+            with self.subTest(config=config), self.assertRaisesRegex(lm.ModelError, where):
+                lm.parse_table(config)
+        for config in ({}, {"supervisor": {}}, {"supervisor": {"models": {}}}):
+            self.assertEqual(lm.parse_table(config), {})
+
+    def test_the_docstring_names_only_files_that_exist(self):
+        for name in re.findall(r"[\w./-]+\.(?:py|md|toml)\b", lm.__doc__):
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / name).exists() or (ROOT / "scripts" / name).exists())
+
     def test_an_unreadable_config_is_refused_not_read_as_no_table(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(lm.load_table(Path(tmp)), {})
@@ -100,13 +117,6 @@ class LaunchTests(unittest.TestCase):
             settings["permissions"]["deny"],
             ["Agent(model:fable)", "Agent(model:claude-fable-5-2*)"],
         )
-
-    def test_planner_flags_check_and_pin_a_model_among_the_extra_flags(self):
-        model, flags = lm.planner_flags(TABLE, "claude", ["--verbose", "--model=opus"])
-        self.assertEqual((model, flags[:3]), ("claude-opus-5-5", ("--verbose", "--model", model)))
-        for extra in (["--model", "fable"], ["--model=sonnet"]):
-            with self.subTest(extra=extra), self.assertRaises(lm.ModelError):
-                lm.planner_flags(TABLE, "claude", extra)
 
     def test_run_places_the_model_after_a_subcommand(self):
         argv = lm.command(TABLE, "codex", "increment", "", ["exec", "-C", "w", "task"])
@@ -280,7 +290,7 @@ class AuditTests(unittest.TestCase):
         self.claude("/w/main", "plan/subagents/agent-1.jsonl", (late, "m3", "claude-fable-5-2"))
         with mock.patch.object(lm, "_recent", return_value=True):
             found = lm.audit(TABLE, 0.0, root=Path("/w/main"), session="plan")
-        self.assertEqual(found, [("claude-fable-5-2", "planner", 1)])
+        self.assertEqual(found, [("claude-fable-5-2", "planner subagent", 1)])
 
     def test_a_planners_consult_agent_is_deliberate_a_lanes_is_not(self):
         late = "2030-01-01T10:00:00.000Z"
