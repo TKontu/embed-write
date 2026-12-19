@@ -82,7 +82,7 @@ dry run.
 - **Diagnosing rounds** (below) and one **strategic round** every 24 h launch the planner on the strong model (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). If the strong-model start fails, the round restarts on the default model: a diagnosing round keeps its preamble, a strategic round runs as a normal one and the strategic slot stays open (R197, PR #494).
 - A strategic round starts with a preamble: re-read the architecture and decisions, check the priority still gives the earliest real feedback, and plan against the biggest reducible risk.
 - The last strategic round's time is kept in `.agent-runs/supervisor/strategic.json`.
-- Every other round uses the default model.
+- Every other round uses `[supervisor] default_model` (default `claude-opus-5-5`), passed as `--model` (D-127). The round prompt names it for Claude lanes too: a session started without a model inherits the user's own default.
 - Independent reviews of high-risk PRs (the supervisor, merge guard, lane cleanup, `.claude/`, gate code) also run on the strong model.
 
 **Diagnosing rounds (D-012).** No progress and failed rounds are solved by reconciliation, not by

@@ -112,6 +112,9 @@ BRANCH = project_section(CONFIG).get("default_branch", "main")
 
 RUNNERS = ("claude", "agy")
 DEFAULT_STRONG_MODEL = {"claude": "claude-fable-5-2", "agy": "gemini-4-neon-high"}
+# D-127: every round names its model; an unnamed one inherits the user's own default. Empty: the
+# runner's own default (agy).
+DEFAULT_MODEL = {"claude": "claude-opus-5-5", "agy": ""}
 AGY_BRAIN = Path.home() / ".gemini" / "antigravity-cli" / "brain"
 
 
@@ -279,22 +282,25 @@ decisions in HANDOFF.md.
   maps the label to the round ledger). A lane is a tab in this round's workspace, opened in its own
   worktree: herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <lane worktree> --label
   {lane_prefix}r<N>-a<M>. Never start a lane from the main checkout or with --add-dir. A Claude
-  lane passes its prompt after --: claude -p <flags> -- "<the lane's full task>";
+  lane names its model and passes its prompt after --:
+  claude -p --model {default_model} <flags> -- "<the lane's full task>";
   never create a Herdr workspace. Never block the session on a lane: carry it in HANDOFF.md and
   end the round. Probe before starting; never duplicate. Never halt, relaunch or take over a carried
   lane; each continues across rounds until it completes.
-- Executor lanes run on Codex (operator ruling D-001, docs/decisions.md): in the lane tab run
+- Name the model in every lane launch and every Agent call that does not use an agent type with
+  its own model: an unnamed one inherits the user's default (D-127).
+- Executor lanes run on Claude Code (operator ruling D-120, docs/decisions.md). Codex or OpenCode
+  where reasonable; a Codex lane runs, in the lane tab,
   codex exec --approve-for-me -C <lane worktree> "<the lane's full task>". This host cannot create
   user namespaces, so Codex's -s workspace-write sandbox (bwrap) fails every command; never use it,
-  and never --full-auto (removed). Planning, review and merge stay in Claude. Use a Claude lane only
-  when Codex cannot run, and record why in HANDOFF.md.
+  and never --full-auto (removed). Planning, review and merge stay in Claude.
 - Release finished lanes with python3 scripts/lane_cleanup.py --go --sweep after merge-round and
   again before handoff; it closes their idle tabs, removes their worktrees and prunes merged or
   closed branches by rule. List every held item it reports (with its round, lane and reason) in
   HANDOFF.md. Never close lane tabs, remove lane worktrees or delete branches by hand. round.py init
   refuses a new round while an earlier closed round has leftovers; --allow-leftovers is the
   operator's alone.
-- Independent reviews of high-risk PRs run on the strong model (D-014; Agent tool model "fable"):
+- Independent reviews of high-risk PRs run on the strong model (D-014; Agent tool model "{strong_alias}"):
   any PR touching scripts/round_supervisor.py, scripts/merge_guard.py, scripts/lane_cleanup.py,
   .claude/ or gate code (experiments/gates/, the G-01/G-02 harnesses). Other reviews: default model.
 - HANDOFF.md must name every carried lane: its tab, owner, what it is doing, how to check it, and
@@ -397,6 +403,7 @@ class Config:
     lane_wait_max_s: int = 3600  # a wait on running lanes; they also end it early by reporting
     strategic_every_s: int = 24 * 3600  # D-014: one strategic planning pass a day
     strong_model: str = "claude-fable-5-2"  # D-014: diagnosing and strategic rounds
+    default_model: str = ""  # D-127: every other round; empty passes no --model
     runner: str = "claude"  # claude or agy (D-108)
     gap_s: int = 60
 
@@ -601,8 +608,18 @@ def round_kind(t: Tracker, now: float, *, last_strategic: float, cfg: Config) ->
 
 
 def model_args(kind: str, cfg: Config) -> list[str]:
-    """The strong model only where judgment errors cost whole rounds (D-014)."""
-    return ["--model", cfg.strong_model] if kind in ("diagnose", "strategic") else []
+    """The strong model only where judgment errors cost whole rounds (D-014); else the default."""
+    model = cfg.strong_model if kind in ("diagnose", "strategic") else cfg.default_model
+    return ["--model", model] if model else []
+
+
+def round_prompt(prompt: str, round_no: int, cfg: Config) -> str:
+    """The round prompt with its names filled in; the Agent tool takes a model's family alias."""
+    alias = next((a for a in ("opus", "sonnet", "haiku", "fable") if a in cfg.strong_model), cfg.strong_model)
+    return prompt.format(
+        round=round_no, script=SELF, lane_prefix=LANE_PREFIX,
+        default_model=cfg.default_model or "<model>", strong_alias=alias,
+    )  # fmt: skip
 
 
 def between_rounds(
@@ -895,7 +912,7 @@ class Supervisor:
             if kind not in ("diagnose", "strategic"):
                 raise
             log(f"round {round_no}: strong-model launch failed, falling back to default: {exc}")
-            self.herdr.start(pane, self.session, round_no, list(self.extra))
+            self.herdr.start(pane, self.session, round_no, [*self.extra, *model_args("normal", self.cfg)])
             if kind == "strategic":  # no preamble, no strategic slot: the next round is normal
                 kind = "normal"
         if self.cfg.runner == "agy":
@@ -907,7 +924,7 @@ class Supervisor:
                 if cur is not None:
                     cur["session"] = conv
                     _dump(STATE / "current.json", cur)
-        text = self.prompt.format(round=round_no, script=SELF, lane_prefix=LANE_PREFIX)
+        text = round_prompt(self.prompt, round_no, self.cfg)
         if self.cfg.runner == "agy" and not self.trial:
             text = AGY_RUNNER_PROMPT.format(
                 lane_prefix=LANE_PREFIX, strong_model=self.cfg.strong_model
@@ -1534,7 +1551,7 @@ def dry_run(cfg: Config) -> int:
     print(f"name {AGENT} in use:", holder is not None, f"(cwd {holder.get('cwd')})" if holder else "")
     print("HALT present:", (STATE / "HALT").exists())
     print("fingerprint ok:", fingerprint() is not None)
-    first = ROUND_PROMPT.format(round=1, script=SELF, lane_prefix=LANE_PREFIX)
+    first = round_prompt(ROUND_PROMPT, 1, cfg)
     if cfg.runner == "agy":
         first = AGY_RUNNER_PROMPT.format(lane_prefix=LANE_PREFIX, strong_model=cfg.strong_model) + first
     print("first prompt:\n" + first)
@@ -1542,7 +1559,8 @@ def dry_run(cfg: Config) -> int:
 
 
 def config_from(project: dict[str, Any], *, runner_override: str | None = None) -> Config:
-    """Config defaults, with `[supervisor]` `runner` and `strong_model` from .agent/config.toml."""
+    """Config defaults, with `[supervisor]` `runner`, `strong_model` and `default_model` from
+    .agent/config.toml. A model named for one runner is not used under an override to another."""
     supervisor = supervisor_section(project)
     cfg_runner = supervisor.get("runner", "claude")
     raw_runner = runner_override if runner_override is not None else cfg_runner
@@ -1551,14 +1569,15 @@ def config_from(project: dict[str, Any], *, runner_override: str | None = None) 
     else:
         warn_once(f"[supervisor] runner must be one of {RUNNERS}, got {raw_runner!r}; using claude")
         runner = "claude"
-    strong = DEFAULT_STRONG_MODEL[runner]
-    if "strong_model" in supervisor and (runner_override is None or runner_override == cfg_runner):
-        val = supervisor["strong_model"]
-        if isinstance(val, str) and val:
-            strong = val
-        else:
-            warn_once(f"[supervisor] strong_model must be a non-empty string, got {val!r}; using default")
-    return Config(strong_model=strong, runner=runner)
+    models = {"strong_model": DEFAULT_STRONG_MODEL[runner], "default_model": DEFAULT_MODEL[runner]}
+    for key in models:
+        if key in supervisor and (runner_override is None or runner_override == cfg_runner):
+            val = supervisor[key]
+            if isinstance(val, str) and val:
+                models[key] = val
+            else:
+                warn_once(f"[supervisor] {key} must be a non-empty string, got {val!r}; using default")
+    return Config(runner=runner, **models)
 
 
 def with_overrides(cfg: Config, pairs: Sequence[str]) -> Config:

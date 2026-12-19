@@ -579,6 +579,49 @@ class StateTests(unittest.TestCase):
         self.assertEqual(cfg.strong_model, "claude-opus-5-5")
         self.assertEqual(rs.model_args("diagnose", cfg), ["--model", "claude-opus-5-5"])
 
+    def test_every_round_names_its_model(self):
+        # D-127: an unnamed model inherits the user's default, which was Fable on 2026-12-18
+        cfg = rs.config_from({})
+        self.assertEqual(rs.model_args("normal", cfg), ["--model", "claude-opus-5-5"])
+        cfg = rs.config_from({"supervisor": {"default_model": "claude-sonnet-5-5"}})
+        self.assertEqual(rs.model_args("normal", cfg), ["--model", "claude-sonnet-5-5"])
+        self.assertEqual(rs.model_args("strategic", cfg), ["--model", "claude-fable-5-2"])
+        self.assertEqual(rs.model_args("normal", rs.config_from({"supervisor": {"runner": "agy"}})), [])
+        over = rs.config_from({"supervisor": {"runner": "agy", "default_model": "x"}}, runner_override="claude")
+        self.assertEqual(over.default_model, "claude-opus-5-5")
+
+    def test_invalid_default_model_warns_and_uses_the_default(self):
+        for bad in (5, ["m"], ""):
+            rs._WARNED.clear()
+            with self.subTest(value=bad), mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+                cfg = rs.config_from({"supervisor": {"default_model": bad}})
+                self.assertEqual(cfg.default_model, "claude-opus-5-5")
+                self.assertIn("default_model", err.getvalue())
+
+    def test_a_failed_strong_start_falls_back_to_the_named_default_model(self):
+        sent, started, calls = [], [], []
+        herdr = self.launcher(sent, started)
+        real = herdr.start
+
+        def start(pane, session, round_no, extra):
+            calls.append(list(extra))
+            if len(calls) == 1:
+                raise RuntimeError("no strong model")
+            return real(pane, session, round_no, extra)
+
+        herdr.start = start
+        self.begin(rs.Supervisor(rs.config_from({}), (), herdr), 1)
+        self.assertEqual([c[-2:] for c in calls],
+                         [["--model", "claude-fable-5-2"], ["--model", "claude-opus-5-5"]])
+
+    def test_the_round_prompt_names_the_models_for_lanes_and_reviews(self):
+        cfg = rs.config_from({"supervisor": {"strong_model": "claude-opus-5-5"}})
+        text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
+        self.assertIn("claude -p --model claude-opus-5-5", text)
+        self.assertIn('Agent tool model "opus"', text)
+        self.assertNotIn("fable", text.lower())
+        self.assertIn('Agent tool model "fable"', rs.round_prompt(rs.ROUND_PROMPT, 3, rs.config_from({})))
+
     def test_invalid_strong_model_warns_once_and_uses_the_default(self):
         for bad in (5, ["m"], ""):
             with self.subTest(value=bad), mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
@@ -952,7 +995,7 @@ class QueueCheckTests(unittest.TestCase):
         self.assertEqual((self.asked, self.issues()), (0, []))
 
     def test_the_round_prompt_tells_of_the_check(self):
-        prompt = rs.ROUND_PROMPT.format(round=1, script="s", lane_prefix=rs.LANE_PREFIX)
+        prompt = rs.round_prompt(rs.ROUND_PROMPT, 1, CFG)
         self.assertIn("--queue-empty-reason", prompt)
 
 
@@ -1024,15 +1067,15 @@ class RepoNameTests(unittest.TestCase):
         self.assertEqual(view["lanes"], [(mine["name"], "working")])
 
     def test_round_prompt_names_lanes_with_the_repo_prefix(self):
-        prompt = rs.ROUND_PROMPT.format(round=1, script="s", lane_prefix=rs.LANE_PREFIX)
+        prompt = rs.round_prompt(rs.ROUND_PROMPT, 1, CFG)
         self.assertIn(rs.LANE_PREFIX + "r<N>-a<M>", prompt)
         self.assertIn('--cwd <lane worktree> --label', prompt)
-        self.assertIn('claude -p <flags> -- "', prompt)
+        self.assertIn('claude -p --model <model> <flags> -- "', prompt)
         self.assertIn("lane_cleanup.py --go --sweep", prompt)
 
     def test_round_prompt_says_to_wait_when_only_running_lanes_remain(self):
         # R265/D-012: three quick `continue` rounds with a healthy lane tripped the breaker
-        prompt = rs.ROUND_PROMPT.format(round=1, script="s", lane_prefix=rs.LANE_PREFIX)
+        prompt = rs.round_prompt(rs.ROUND_PROMPT, 1, CFG)
         self.assertIn("--outcome wait --cause lane-running", prompt)
         self.assertIn("complete --outcome continue", prompt)
 
@@ -1083,7 +1126,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(create[create.index("--workspace") + 1], "w1D")
 
     def test_round_prompt_forbids_lane_workspaces(self):
-        prompt = rs.ROUND_PROMPT.format(round=1, script="s", lane_prefix=rs.LANE_PREFIX)
+        prompt = rs.round_prompt(rs.ROUND_PROMPT, 1, CFG)
         self.assertIn("never create a Herdr workspace", prompt)
 
 

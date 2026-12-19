@@ -23,6 +23,10 @@ human_tasks = "[H] tasks and the [H] half of [A->H] belong to the expert; agents
 [supervisor]
 # Herdr names are global across repos; keeps the planner at round-planner-embed-write
 name = "embed-write"
-# D-120: back on Claude Code; D-108's agy period ended 2026-12-18. No strong_model line: the
-# supervisor's default for this runner applies (claude-fable-5-2, D-014).
+# D-120: back on Claude Code; D-108's agy period ended 2026-12-18.
 runner = "claude"
+# D-127: rounds and lanes name their model, so nothing inherits the user's own default.
+default_model = "claude-opus-5-5"
+# D-127: Opus stands in while the Fable limit is out (resets 2026-12-25 14:00 UTC). To return
+# D-014's rounds and reviews to Fable, set this to "claude-fable-5-2".
+strong_model = "claude-opus-5-5"
