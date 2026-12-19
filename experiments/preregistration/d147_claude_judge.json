@@ -277,6 +277,6 @@
     }
   ],
   "code_sha256": {
-    "experiments/d147_claude_judge.py": "85c94638ace130cbf179491a51eae37e453a742b760e762aac78dd76520a684d"
+    "experiments/d147_claude_judge.py": "3d4161139b5ca607ae017b36ff60e291b6e8214c2aa9822871de5c1bb9ad993c"
   }
 }

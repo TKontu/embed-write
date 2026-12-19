@@ -4,7 +4,7 @@
 - **What it is:** everything Step 2 needs so that Claude Sonnet 5.5 reads the same public sentences as MV-132's judges. Claude Haiku 5.5 goes through the admission only. LLM-built and provisional; no expert or operator judged a label.
 - **It decides nothing about the wording.** MV-127's rule stays the only one.
 - **Sonnet is not independent on which wording is better.** Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings. Every result says so.
-- **Row, rulings:** MV-133; D-147, D-149, D-138, D-139, D-145, D-146. **Code:** `experiments/d147_claude_judge.py` (caller: its own command line; not wired into the product, by design). **Tests:** `tests/test_d147_claude_judge.py`. **Record:** `experiments/preregistration/d147_claude_judge.json`, sha256 `973de2889588b736682c1566cd6e108dc60278f73ae2ee60b3d29a7949f16a5e`. **Private output:** `output/moves/mv133-r313/`, now only `plan.json`, the same bytes as MV-132's, sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
+- **Row, rulings:** MV-133; D-147, D-149, D-138, D-139, D-145, D-146. **Code:** `experiments/d147_claude_judge.py` (caller: its own command line; not wired into the product, by design). **Tests:** `tests/test_d147_claude_judge.py`. **Record:** `experiments/preregistration/d147_claude_judge.json`, sha256 `f5b40794918b8b79a3bfbc222aed54db600652b205e244414247869b0ce98769`. **Private output:** `output/moves/mv133-r313/`, now only `plan.json`, the same bytes as MV-132's, sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
 
 ## 1. What it costs
 
@@ -85,7 +85,7 @@ Samples, finished prompts, guard, votes, checks, bars and figures are MV-132's o
 ## 6. The figures
 
 - Use one: Sonnet with each judge of MV-132 and with each local reader, for each wording, and M and C against P. Each judge of MV-132 is compared with Sonnet alone, so one that read less cuts only its own pair.
-- **MV-132 has two modules (D-149).** DeepSeek and Kimi are read by the second one, in the folder `second/`. Its result is the row's; each judge's answers are taken from where they are. One function knows this. The packet's "MV-132's own end and files" was written before that. The dry run drove the second module itself, as lane A600 had it committed (not merged yet).
+- **MV-132 has two modules (D-149).** DeepSeek and Kimi are read by the second one, in the folder `second/`. Its result is the row's; each judge's answers are taken from where they are. One function knows this. The packet's "MV-132's own end and files" was written before that. The dry run drove the merged second module itself (PR #1676).
 - **Sonnet never enters a mean of MV-132's panel,** and MV-132's end and files are read, never changed.
 - Use two: the split for Sonnet, beside MV-132's own if the pairs are the same.
 - MV-132's floors hold: 95 % of the sentences with a role, 40 sentences, 10 pairs. Below them it is "not measured".

@@ -28,7 +28,7 @@ from tests import test_d138_outside_judges as base
 
 ROLES, right, target = d132.ROLES, base.right, base.target
 KEY = 'claude-test-key-0123456789'
-OTHER = 'sk-other-name-9876543210'
+OTHER = 'other-name-9876543210'
 SONNET, HAIKU = 'claude-sonnet-5-5', 'claude-haiku-5-5'
 ADMISSION = 16 + 84 * 3 + base.World.REPEAT * 6
 

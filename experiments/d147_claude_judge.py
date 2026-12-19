@@ -611,7 +611,8 @@ def joint_sha(prompts) -> str:
 
 def _budget(prompts: dict[str, list[str]]) -> dict:
     """What every phase costs each model, with no cache, and its stop; beside it the same with and without hits of the cache."""
-    out, cached, missed, held, largest, at_limit = {}, 0.0, 0.0, 0.0, 0.0, 0.0
+    out, cached = {}, 0.0
+    missed = held = largest = at_limit = cached
     for phase, its in prompts.items():
         sizes = [len(p.encode('utf-8')) for p in its]
         if max(sizes) > LONGEST_BYTES:
