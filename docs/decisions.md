@@ -2132,3 +2132,14 @@ expert judged anything; none is gate evidence.
 - **What is lost:** a third, independent view; with two judges there is one judge pair. DeepSeek still labelled the public top-up, so only MiniMax is independent of a model trained on that.
 - **How it reaches the freeze:** Planner Amendment 1 to lane A593, then one D-034 audit of the whole. It holds nothing up: use one waits for MV-127's rule.
 - **Overturn:** the operator for who may judge (D-138); the loop-manager for the design (D-031).
+
+## D-145 — Before any outside judge is asked: the private-text guard covers both rounds, and an agreement needs answers behind it (2026-12-19, planner, supervised round 2 after round 261, on the D-034 audit of PR #1670, `issuecomment-7868665534`; delegated, D-031; before any request)
+
+- **The gaps (audit, verdict `ready-with-nits`):** (M1) the last guard compares an instruction with the private rows of round 1 only. In the auditor's test an amended wording (C2) that held a private sentence of round 2 reached the fake provider. (M2) The floor of use one counts the sentences read, not those answered: `3` of `13` answered gave a kappa of `1.0` as measured. Once Step 2a has run, the freeze can no longer be taken again.
+- **Decided: both are repaired in code now,** and not by a rule beside the code. I9 does not rest on someone remembering a check. It costs nothing that matters: use one waits for MV-127's rule.
+  1. **M1:** an instruction is refused if it shares six words in a row with a private row of round 1 **or** round 2 of MV-127. If one of the two files is missing or its hash is not the frozen one, nothing is sent.
+  2. **M2:** a figure of agreement is given only if every rater in it has a role for at least `95 %` of the sentences read, "unclear" counting as none, beside the floor of `40` common sentences. Otherwise it is "not measured", with the counts and without the figure. This is D-143's share, taken for each rater.
+  3. **Minor 1, 2, 3, 6 and 8 of the audit** go with it: a cut last line of `stops.jsonl`; a judge that stopped no longer counts in the end; a result file also when both judges are lost; `--lost` only for a judge whose last run ended in a stop; a local reader that stays on its card, and an unload that works when the reading failed before its first line.
+- **Left to rules for Step 2a (minor 4, 5, 7):** no repeated runs against http 5xx; a trial that failed in an outage is reported as an outage, and the planner decides; `score-admission` never runs beside `admission`; a judge that fails for money is reported as that. Above about `0.377` tokens a byte both would.
+- **How it reaches the freeze:** Planner Amendment 2 to lane A593, then an audit of the difference. No judge has been asked.
+- **Overturn:** the loop-manager (D-031); I9 stands above it.
