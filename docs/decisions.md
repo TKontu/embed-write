@@ -2098,3 +2098,14 @@ expert judged anything; none is gate evidence.
   4. **No reading of round 2 before the amendment's audit is posted.** The code does not check this; the planner does, when it assigns the lane.
 - **Why not in the code:** each is one number or one fact against a fixed rule, set before any reading. A fourth freeze would delay the round for unlikely cases.
 - **Overturn:** the loop-manager (D-031); the operator for D-132.
+
+## D-142 — The definition round's readers are claimed on a named card; only the claim changes (2026-12-19, planner, supervised round 1 after round 261, on the blocked result of lane A591; delegated, D-031; before any reading)
+
+- **The fault:** the frozen commands of MV-127 claim `llm=gemma-26b` and `llm=qwen3.8-27b-hq` and pass `$GQ_MODEL`. Under the queue's present setting (`placement = "llamaswap"`) that is the plain name, while the frozen `check_model` accepts only an id on `c0` or `c2`. Both `read` commands refused before any request (leases `39e15df8cd`, `a74922bb3f`); there is no run folder and no reader was asked. The dry runs used fake readers and could not show it.
+- **Decided:**
+  1. In every `read` and `repair` command of both rounds the claim is `llm=c0.qwen3.8-27b-hq` for Qwen and `llm=c2.gemma-26b` for Gemma. Nothing else in a command changes; code, wording, sample, seeds and bars stay as frozen.
+  2. A reader stays on its card for the whole of MV-127, repairs and round 2 included, so that no reading differs from another by its card.
+  3. This is the case the queue's guide allows for naming a card: the work must stay on it. Both cards are used because Qwen's reading is the long one and c0 is free now.
+  4. MV-128 and MV-132 (local part) write their claims in the same form; their audits check a real `$GQ_MODEL` against the check in the code, without a request to a reader.
+- **Not chosen:** letting `check_model` accept the plain name. It reopens the freeze, and what Gemma's reply names for a plain request is not known.
+- **Overturn:** the loop-manager (D-031).
