@@ -1219,6 +1219,34 @@ def newest_shown(newest: list[dict[str, str]]) -> list[dict[str, str]]:
     return shown
 
 
+def _shared_label(items: list[str]) -> str:
+    """Label of the table row that older results share, in their order: `MV-117–119/121`.
+
+    The family of the first row is said once, and three or more rows in a row by number are a
+    range, as the typed rows of the table write them. The first column stays narrow that way
+    as results join the row: on a phone a longer label pushes every result further sideways.
+    """
+    family = items[0].split("-")[0] if items else ""
+
+    def name(index: int) -> str:
+        item = items[index]
+        return item if index == 0 or item.split("-")[0] != family else item.split("-")[-1]
+
+    parts: list[str] = []
+    start = 0
+    while start < len(items):
+        end = start
+        while end + 1 < len(items) and _row_key(items[end + 1]) == (_row_key(items[end])[0], _row_key(items[end])[1] + 1):
+            end += 1
+        if end - start >= 2:
+            parts.append(f"{name(start)}–{items[end].split('-')[-1]}")
+            start = end + 1
+        else:
+            parts.append(name(start))
+            start += 1
+    return "/".join(parts)
+
+
 def covers_through(readings: list[dict[str, str]]) -> str:
     """Row id of the newest audited result among the parsed readings (catalog order)."""
     rows = [r["item"] for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
@@ -5483,12 +5511,8 @@ def render_html(
     older = newest[: -len(shown)] if shown else []
     table_rows = [(r["item"], r["gate"], f'{r["verdict"]} {r["row"]}') for r in shown]
     if older:
-        ids = [older[0]["item"]] + [
-            r["item"].split("-")[-1] if r["item"].split("-")[0] == older[0]["item"].split("-")[0] else r["item"]
-            for r in older[1:]
-        ]
         cells = "; ".join(re.sub(r" \[[^\]]*\]", "", f'{r["verdict"]} {r["row"]}') for r in older)
-        table_rows.insert(0, ("/".join(ids), "/".join(r["gate"] for r in older), cells))
+        table_rows.insert(0, (_shared_label([r["item"] for r in older]), "/".join(r["gate"] for r in older), cells))
     newest_rows = "".join(
         f"<tr><td>{html.escape(item)}</td><td>{html.escape(gate)}</td><td colspan=3>{html.escape(cell)}</td></tr>"
         for item, gate, cell in table_rows
