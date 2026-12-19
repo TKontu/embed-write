@@ -51,5 +51,6 @@ runner = "claude"
 default_model = "claude-opus-5-5"
 # D-128: used only for one round after a default-model diagnosis failed, and for critical design
 # questions; never scheduled, never for reviews. Opus stands in while the Fable limit is out:
-# remove this line after the reset (2026-12-25 14:00 UTC) to use claude-fable-5-2 there.
+# remove this line after the reset (2026-12-25 14:00 UTC), once a stuck round no longer waits out
+# a usage limit (D-128), to use claude-fable-5-2 there.
 strong_model = "claude-opus-5-5"
