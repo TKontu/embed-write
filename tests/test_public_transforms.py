@@ -77,6 +77,7 @@ class World(bm07.World):
         return pt.evaluate(self.here, **MERGED)
 
     def once_more(self):
+        self.here.out.mkdir(exist_ok=True)
         return pt._evaluate(self.here, 'x', self.target)
 
     def plain(self, split='train'):
@@ -543,7 +544,7 @@ def reference(rows, one) -> dict:
 class WeakWorld(World):
     """BM-07's weak, unequal vectors, with abstracts repeated in ``train`` and abstracts of one sentence. The sentences
     of one train and one dev abstract differ by next to nothing: zero once centred, and not zero once whitened."""
-    name, kind, seed = 'weak', bm07.WeakEncoder, 1
+    name, kind, seed, noise = 'weak', bm07.WeakEncoder, 2, 0
     invent = bm07.ReferenceTests.invent
 
     def before_bm07(self):
@@ -560,13 +561,21 @@ class WeakWorld(World):
                     return v + u * (7e-6 if int(text.split(' ')[-1]) % 2 else -7e-6)
             # directions of unequal variance, as an encoder has them
             v = plain(encoder, arm, bare, context) + rng(text).normal(size=12) * 0.1
-            return v * np.linspace(1.6, 0.5, 12)
+            v = v * np.linspace(1.6, 0.5, 12)
+            v[10:] += rng(text, 'noise').normal(size=2) * self.noise
+            return v
         p = patch.object(self.kind, 'one', one)
         p.start()
         self.addCleanup(p.stop)
 
 
+class NoisyWorld(WeakWorld):
+    """The same, but the two directions of most variance hold noise alone, so that W and T help."""
+    name, seed, noise = 'noisy', 1, 4
+
+
 class ReferenceTests(WeakWorld):
+    read_as = {NO_BETTER, KEEPS, LOSES, UNDECIDED}
     agrees = bm07.ReferenceTests.agrees
 
     def test_every_figure_interval_and_reading(self):
@@ -601,7 +610,7 @@ class ReferenceTests(WeakWorld):
         for figure in (lambda a: a['task1']['macro_f1'], lambda a: a['task2']['p_at_5'],
                        lambda a: a['beside']['same_fifth']):
             self.assertGreaterEqual(len({figure(got['arms'][a]) for a in ARMS}), 5)
-        self.assertGreaterEqual(len({t['reading'] for t in tasks}), 3)
+        self.assertEqual({t['reading'] for t in tasks}, self.read_as)
         for a in ARMS:
             for side, some in (('pool', ('train',)), ('read', ('dev', 'test'))):
                 thin = {'pool': 12, 'read': 3}[side]
@@ -627,6 +636,11 @@ class ReferenceTests(WeakWorld):
             with patch.object(pt, 'LARGEST_LOSS', loss):
                 got = self.once_more()['readings']['D512 minus C']['task2']['reading']
                 self.assertEqual(got == KEEPS, want)
+
+
+class NoisyReferenceTests(ReferenceTests):
+    name, seed, noise = NoisyWorld.name, NoisyWorld.seed, NoisyWorld.noise
+    read_as = {BETTER, KEEPS, LOSES, UNDECIDED}
 
 
 class FitTests(WeakWorld):
@@ -722,7 +736,7 @@ class EvaluateTests(World):
                 path.write_bytes(whole)
                 if stopped == 'C':  # then BM-07's fit, the second of its run too, stopped in the same place
                     path.unlink()
-                    pc.evaluate(self.bm07, **MERGED)
+                    pc._evaluate(self.bm07, pr.sha256(self.bm07.out / 'freeze.json'), path)
                     self.assertFalse(json.loads(path.read_text())['arms']['S']['fit']['converged'])
                     calls.clear()
                 got = self.once_more()
