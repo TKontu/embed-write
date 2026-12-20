@@ -2390,6 +2390,11 @@ Scheme-Frozen: wording-M+states_own_conclusion
 - **Expected:** "nearly always given" on the section is likely, because an argued text usually gives its grounds somewhere near; that is why the paragraph is asked apart.
 - **Order on the cards:** after MV-134 and MV-136; MV-135's fits go first when both are ready.
 - **Overturn:** the loop-manager any item (D-031), before any answer exists.
+- **Amendment 1 (planner, supervised round 14, 2026-12-20, before any reader was asked; from the independent review of the freeze, PR #1710):** item 5 named no level, and the freeze tested it on the section alone. If nearly every claim is "given" there, as expected above, a reader that loses its named sentences finds others in the section, and a good paragraph level would end without a window; and a paragraph level could be opened without a test of its own. So:
+  1. **Item 5 is asked at each level,** from the reader's own answers at that level, with the bars unchanged. The control takes other sentences of the same level. A claim with too few of them is left out and counted; under `30` tested claims the item does not hold.
+  2. **A level goes to the window only if item 4 holds there and item 5 holds there for both readers.** If a level holds item 4 and none holds both, the end is "agreed, but not shown to rest on the named sentences". The other ends stay.
+  3. **Location (item 6):** where the share of common sentences other than the claim is under `0.60`, the following row reads the location as "here" and not "nearby".
+  4. The price is at most `674` requests more for each reader. Wording, claims, passages and every bar stay as they were.
 
 ## D-164 — The uncertain band of the repetition check gets one test on stored public pairs: does asking a local model near the cut-off beat the fast score alone (OOD-08) (2026-12-20, planner, supervised round 14; delegated, D-031; under D-034, D-118, D-155 and D-161)
 
