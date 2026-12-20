@@ -799,6 +799,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-160 late chunking for BGE-M3 on CSAbstruct with the place held equal, public abstracts with crowd labels",
     },
     {
+        "item": "OOD-07",
+        "path": "docs/discovery/ood07-new-paraphraser-results-r313.md",
+        "kind": "ood07_new_paraphraser",
+        "gate": "D-118",
+        "lead": "Spotting repeated sentences reworded by new models",
+        # The one reading the page has words for; another one stops the build.
+        "ended": "the cut-off holds",
+        # Said wherever the reading is shown: for whose paraphrases it speaks.
+        "limit": "for Gemma’s paraphrases only",
+        "scope": "D-161 the repetition cut-off of OOD-06, unchanged, on paraphrases by two model families it never saw",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1298,6 +1310,8 @@ _BOTH_STEPS_H1_RE = re.compile(
 _FREEZE_H1_RE = re.compile(
     r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b|\bfreeze\s+before\b.*\bresults\b", re.IGNORECASE
 )
+# "Step 1: the relabelling of roles, frozen before any reading": a freeze that does not use the noun.
+_FROZEN_H1_RE = re.compile(r"^(?:(?!\bstep 2\b).)*\bstep 1[a-z]?\b.*(?<!\bnot )\bfrozen before\b", re.IGNORECASE)
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:BM|MV|OOD)-\d+)\*\*", re.MULTILINE)
@@ -1312,13 +1326,13 @@ def _record_kind(file_name: str, heading: str) -> str:
 
     The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze,
     also when it names the results or the Step 2 results, and so is a "freeze before" the results
-    that names no step. The one exception is the record of both steps, whose heading ends on the
+    that names no step, and a Step 1 that was "frozen before" something. The one exception is the record of both steps, whose heading ends on the
     pair ("Step 1 Freeze & Step 2 ... Results") and does not deny it ("Step 2 protocol, no
     results"). Only then do the results patterns count.
     """
     if "-results-" in file_name or _BOTH_STEPS_H1_RE.search(heading):
         return "results"
-    if _FREEZE_H1_RE.search(heading):
+    if _FREEZE_H1_RE.search(heading) or _FROZEN_H1_RE.search(heading):
         return "freeze"
     if _STEP2_RESULTS_H1_RE.search(heading) or _RESULTS_H1_RE.search(heading):
         return "results"
@@ -1359,6 +1373,18 @@ def parse_row_states(repo_root: pathlib.Path) -> dict[str, bool]:
         for m in _ROW_RE.finditer(path.read_text(encoding="utf-8")):
             states[m.group(2)] = m.group(1) in "xX"
     return states
+
+
+def parse_row_text(repo_root: pathlib.Path, item: str) -> tuple[str, str]:
+    """The file and the text of one row of the tracked `docs/todo*.md`, from its checkbox to the next row or heading.
+
+    For a record that is closed before its audit: the audit then stands in the row alone.
+    """
+    for path in sorted((repo_root / "docs").glob("todo*.md")):
+        m = re.search(r"(?ms)^- \[[ xX~]\] \*\*%s\*\*.*?(?=^- \[|^#|\Z)" % re.escape(item), path.read_text(encoding="utf-8"))
+        if m:
+            return f"docs/{path.name}", sanitize_text(m.group(0))
+    raise SystemExit(f"dev-log: docs/todo*.md: wanted the row of {item} with its audit, found none. The build stops.")
 
 
 def _row_key(item: str) -> tuple[str, int]:
@@ -1655,11 +1681,12 @@ _SCHEME_FROZEN_HEADING = "The label scheme is frozen"
 _NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 # "Was not frozen" is left out: it tells what was so before the freeze.
 _SCHEME_OPEN_RE = (
-    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
-    r"|\b(?:label )?scheme (?:was|has been) (?:now )?(?:re-?opened|unfrozen)\b"
+    r"\b(?:label )?scheme (?:of %(id)s )?(?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
+    r"|\b(?:label )?scheme (?:of %(id)s )?(?:was|has been) (?:now )?(?:re-?opened|opened again|unfrozen)\b"
     r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\bopen(?:s|ed) the (?:label )?scheme again\b"
-    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme) is (?:lifted|overturned|withdrawn|revoked)\b"
-    r"|\boverturns %(id)s\b|\b%(id)s no longer holds\b"
+    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme)(?:['’]s freeze)? (?:is|was|has been) (?:now )?(?:lifted|overturned|withdrawn|revoked|rescinded|replaced|superseded)\b"
+    r"|\b(?:overturn(?:s|ed)|supersede[sd]|replace[sd]|rescind(?:s|ed)|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) (?:the freeze of )?%(id)s\b"
+    r"|\b(?:overturn(?:s|ed)|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) the freeze of the (?:label )?scheme\b|\b%(id)s (?:no longer (?:holds|applies)|is no longer in force)\b"
 )
 # Directly before such words these make the sentence a condition or a denial, not a statement.
 _NOT_STATED_RE = re.compile(r"\b(?:if|unless|until|when|once|whether|before|while|nobody|nothing|never|not)(?: the)?\s*$", re.IGNORECASE)
@@ -5069,6 +5096,78 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": "bars reached" if reached else _BAR_OUTCOME[False],
         }
 
+    if kind == "ood07_new_paraphraser":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        cut = rec.fig(r'\*\*Reading, in the row\'s words: "%s"\.\*\* At the unchanged cut-off `([0-9.]+)`' % ended)
+        share, span = r"`([0-9.]+)`(?:\*\*)? \(`(\d+)` of `(\d+)`\)", r"`(-?[0-9.]+)` to `(-?[0-9.]+)`"
+        accepted_re = r"\| Accepted by OOD-04's checks \| `(\d+)` of `(\d+)` \| none \| at least `(\d+)` \|"
+        recall_re = r"\| \*\*Recall at `%s`\*\* \| \*\*%s \| %s \| at least `([0-9.]+)` \|" % (re.escape(cut), share, span)
+        diff_re = r"\| \*\*Difference, Gemma minus Qwen\*\* \| \*\*`(-?[0-9.]+)`\*\* \| %s \| lower end above `(-[0-9.]+)` \|" % span
+        recall, hits, asked, _low, _high, bar = (rec.fig(recall_re, g) for g in range(1, 7))
+        qwen = rec.fig(r"\| Stored Qwen recall on the same sentences \| %s" % share)
+        diff, low, high, margin = (rec.fig(diff_re, g) for g in range(1, 5))
+        other_re = r"\| Granite, all `\d+` \| %s \| %s \| %s \| %s \| `(-?[0-9.]+)` \| %s \|" % (share, span, share, span, span)
+        other, other_hits, other_asked, *_mid, other_diff, other_low, other_high = (rec.fig(other_re, g) for g in range(1, 14))
+        other_qwen = rec.fig(other_re, 6)
+
+        def fits(value: str, hit: str, of: str, base: str, gap: str, lo: str, hi: str) -> bool:
+            # The record rounds each figure by itself, to four decimals or more.
+            near = Decimal("0.0002")
+            exact = abs(Decimal(hit) / Decimal(of) - Decimal(value)) < near and abs(Decimal(value) - Decimal(base) - Decimal(gap)) < near
+            return exact and Decimal(lo) <= Decimal(gap) <= Decimal(hi)
+
+        # The reading's own rule (row OOD-07), and that Granite's whole interval lies under zero.
+        holds = int(rec.fig(accepted_re)) >= int(rec.fig(accepted_re, 3)) and Decimal(recall) >= Decimal(bar) and Decimal(low) > Decimal(margin)
+        if not holds or not fits(recall, hits, asked, qwen, diff, low, high):
+            raise rec.misfit(f'of Gemma that fit "{ended}" (recall from {bar}, interval above {margin})', f"{recall}, {hits} of {asked}, {qwen}, {diff}, {low} to {high}")
+        if Decimal(other_high) >= 0 or not fits(other, other_hits, other_asked, other_qwen, other_diff, other_low, other_high):
+            raise rec.misfit("of Granite whose interval is under 0", f"{other}, {other_hits} of {other_asked}, {other_qwen}, {other_diff}, {other_low} to {other_high}")
+        # How its audit says the reading may be read, in the record's own words.
+        rec.fig(r"(beside and without a reading:\*\* Granite's recall is `%s`)" % re.escape(other))
+        rec.fig(r"(The reading speaks for Gemma only)")
+        rec.fig(r"(No expert or operator judgment\. Not a `G-04` pass\.)")
+        rec.fig(r"(No one checked that a paraphrase keeps the meaning)")
+        rec.fig(r"(Repetition that writers produce themselves stays open\.)")
+        rec.fig(r"(`%s` stays the candidate for the fast layer of G-04\. The row decides nothing else\.)" % re.escape(cut))
+        spend = rec.fig(r"Public text and local models only, `\$([0-9.]+)` USD")
+        # The record was closed before its audit, so the audit is read from the row: that it is there, that
+        # it passed, and that the row has the same reading and the same figure.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`)")
+        if (said := row.fig(r'\*\*"%s"\*\* for Gemma\'s paraphrases: recall `([0-9.]+)`' % ended)) != recall:
+            raise row.misfit(f"of {entry['item']} as its record has them ({recall})", said)
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended}, {entry['limit']} (at the cut-off {cut} recall {recall}, {hits} of {asked}, bar ≥ {bar}; {diff} "
+                f"[{low}, {high}] against the stored Qwen ones; beside it, without a reading, Granite {other}, {other_hits} of {other_asked}, "
+                f"{other_diff} [{other_low}, {other_high}], clearly lower) (D-023 audited; models wrote the paraphrases and no person judged "
+                "a pair; repetition by real writers is not measured; not a G-04 pass)."
+            ),
+            "population": f"{asked} Gemma and {other_asked} Granite paraphrases of the same sentences of public OOD-01 docs ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; LLM paraphrases as positives; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended}, {entry['limit']};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"recall {recall}, {diff} [{low}, {high}] vs Qwen; Granite clearly lower, no reading: {other}, {other_diff} [{other_low}, {other_high}]",
+            "tldr": (
+                f"the unchanged score cut-off holds, {entry['limit']}: it catches {hits} of {asked} (recall {_fmt_fig(recall, 3)}, bar ≥ {bar}; "
+                f"{_fmt_fig(diff, 3, True)} against Qwen’s for the same public sentences, interval {_fmt_fig(low, 3, True)} to "
+                f"{_fmt_fig(high, 3, True)}); Granite’s recall is clearly lower than Qwen’s, {_fmt_fig(other, 3)} ({_fmt_fig(other_diff, 3, True)}, interval "
+                f"{_fmt_fig(other_low, 3, True)} to {_fmt_fig(other_high, 3, True)}, wholly under zero), and gets no reading; "
+                "machine-made: models wrote the paraphrases, no person judged a pair; repetition by real writers is not measured"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            # That it is no gate pass stands in the head of the paragraph, for every result.
+            "outcome": "the cut-off stays a candidate",
+        }
+
     if kind == "mv126_topup_effect":
         rec = _Record(rel_path, text)
         v_role, _reached = rec.bar("topup_effect_verdict", entry)
@@ -5514,7 +5613,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 "tldr": (
                     f"on the same abstracts and labels, whitening and removing the top {n_top} directions are no better than the plain vector for roles (macro-F1 "
                     f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against {_fmt_fig(roles[0][1], 3)}) or "
-                    f"examples (P@5 {' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
+                    f"examples from anywhere (P@5 {' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
                     f"{', '.join(sizes[:-1])} and {sizes[-1]} principal components keep the role on both: a loss of {loss} or more is ruled out, "
                     f"not a smaller one; {sizes[-1]} is only a candidate for a smaller index; {entry['limit']}"
                 ),
@@ -5543,7 +5642,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 "tldr": (
                     "on public abstracts of papers, not reports, with roles labelled by crowd annotators, people outside this project, "
                     "reading the whole abstract is no better than the sentence alone at finding examples, taken only from the same "
-                    f"{part} of an abstract (P@5, the share of the five nearest with the same role, {_fmt_fig(late, 3)} against "
+                    f"{part} of their abstracts (P@5, the share of the five nearest with the same role, {_fmt_fig(late, 3)} against "
                     f"{_fmt_fig(alone, 3)}; {_fmt_fig(diff, 3, True)}, interval {_fmt_fig(low, 3, True)} to {_fmt_fig(high, 3, True)}; {n_sent} "
                     f"sentences; bar ≥ {bar}); the gain without this control (BM-07) is not seen here, so late chunking leaves "
                     "the list of candidates"
