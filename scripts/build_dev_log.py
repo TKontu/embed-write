@@ -5295,7 +5295,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "lead": entry["lead"],
             "row": (
                 f"private: agreed role changed {other}/{agreed}, role target {changed}/{asked}; weak point, mark’s width: "
-                f"yes {yes[0]} Gemma, {yes[1]} Qwen, {differ} differ"
+                f"yes {gemma}% Gemma, {qwen}% Qwen, {differ} differ"
             ),
             "tldr": (
                 f"two local models, Gemma and Qwen, read the roles and the mark for the author’s own conclusion; both labels are {ended} "
