@@ -763,9 +763,10 @@ def reference(at, repaired=()):
             left = [s for p in r['paragraphs'] for s in p]
             claim = r['claim']
             at0 = rows('section.jsonl')[claim]['at']
-            gone = {i + 1 for i, s in enumerate(texts[claim]) if s not in left}
             named = numbers(j[f'first:{claim}:grounds']) - {at0 + 1}
-            assert left[r['at']] == texts[claim][at0]
+            gone = named if r['condition'] == 'named' else set(r['removed'])  # by place: a section can hold one text twice
+            kept = [i for i in range(len(texts[claim])) if i + 1 not in gone]
+            assert left == [texts[claim][i] for i in kept] and kept[r['at']] == at0
             assert gone == named if r['condition'] == 'named' else (len(gone) == len(named) and not gone & (named | {at0 + 1}))
             a = answers[f'first:{k}:grounds']
             changed.setdefault(claim, {})[r['condition']] = None if a is None else not numbers(a)
