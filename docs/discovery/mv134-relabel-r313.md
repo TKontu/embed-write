@@ -8,6 +8,8 @@
 Scheme-Frozen: wording-M+states_own_conclusion
 ```
 
+Only the decision that freezes the scheme may show this line alone on a line, also not in a fenced block or a comment. Elsewhere quote it as inline code. A decision that overturns the freeze must remove the line.
+
 - **Row, rulings:** MV-134; D-159 (the plan), D-132, D-133, D-135, D-140, D-142, D-143, D-151, D-152, D-034. **Code:** `experiments/d159_relabel.py` (caller: its own command line; unwired by design, MV-135 reads the table). **Tests:** `tests/test_d159_relabel.py`. **Record:** `experiments/preregistration/d159_relabel.json`, sha256 `7eb5d402ecfe87c5762384932754fa9ca30c2d261e7016cb9d9675901b5a60b5`.
 - **Two marks are open with the operator,** `epistemic_certainty` and `scope_or_limitation`. Nothing here reads, asks about or assumes either. The new table leaves out both stored columns (`boosted`, which is the stored name of the first, and `scope_or_limitation`).
 - `test_half` was not opened. The guard compares document ids before any text is read: 29 locked documents checked, 0 among our 64.
@@ -27,7 +29,7 @@ What do the two local readers say about the eight roles in wording M and about `
 
 - **Every stored sentence can be read as MV-127 and MV-128 read theirs:** the role request shows the whole section, the mark request one sentence before and one after. None is left out.
 - **Stretches:** the 417 discovery stretches are exactly those of MV-64, MV-67, MV-73 and MV-78. So a request is cut where the stored reading cut it, and a changed role does not come from moved limits (moving them changes 8 to 13 % of the answers, D-152).
-- **Long sections:** MV-127 drew no section whose role prompt could exceed 48,000 bytes. Here 60 first-pass role requests with 573 discovery sentences exceed that; the longest has 58,735 bytes. They are read, not dropped: MV-73 read role prompts of up to 58,270 bytes (14,444 tokens) with both readers without a cut answer, and the smaller of the two contexts is 32,768 tokens. No public request is that long.
+- **Long sections:** MV-127 drew no section whose role prompt could exceed 48,000 bytes. Here 60 first-pass role requests with 573 discovery sentences exceed that; the longest has 58,735 bytes. They are read, not dropped: MV-73 read role prompts of up to 58,270 bytes (14,444 tokens) with both readers without a cut answer, and the smaller of the two contexts is 32,768 tokens. No public request is that long. They are 9.5 % of the part, more than the 5 % that may stay unanswered. So if a reader could not answer them, the role would end as not measured.
 - **Stored targets (MV-84's rule):** role 4,102 agreed, 1,838 split, 97 none. All stored targets, of the role and of all nine marks, follow the label rule below; `freeze` refuses otherwise. For OOD-01 the same rule gives 2,171, 1,151 and 38.
 
 ## 3. What is asked
@@ -96,7 +98,7 @@ Private, public, arXiv and Gutenberg apart, never pooled with each other:
 
 ## 7. Step 2
 
-Conditions: the D-034 review is passed (the planner checks that), this record is merged, and the scheme line is on `origin/main` (`ready` checks the last two and exits 1 otherwise). Run from the worktree root. The two `read` commands run **at the same time**, one lease each, Gemma on `c2` and Qwen on `c0` (D-142).
+Conditions: the D-034 review is passed (the planner checks that), this record is merged, and the scheme line is on `origin/main` (`ready` checks the last two and exits 1 otherwise). Run from the worktree root. The two `read` commands run **at the same time**, one lease each, Gemma on `c2` and Qwen on `c0` (D-142). Run `ready` directly before every `read` and `repair`; those two do not fetch.
 
 ```bash
 # ready
