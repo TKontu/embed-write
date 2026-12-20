@@ -2431,3 +2431,17 @@ Mark-Dropped: states_a_limitation
 
 - **What it opens:** MV-135's fits, with `9` heads. They go before MV-130's readings where the queue allows it (D-163); a lease that already waits is not moved.
 - **Overturn:** the operator only (D-162's conditions are the operator's).
+
+## D-166 — Two analysis questions are frozen while the cards are taken: do fewer dimensions suffice on our own roles (MV-137), and does the role cut-off keep its promise on text of another kind (MV-138) (2026-12-20, planner, supervised round 16; delegated, D-031; under D-034, D-050, D-102, D-158 and D-161)
+
+- **Found:** both RTX 3090s are taken until about 16:10Z, and behind that stand four readings and fits of ours. No job of this project is on the CPU. Two questions need no card, and both are open on the record:
+  1. **BM-08** names `128` of BGE-M3's `1,024` dimensions as a candidate for a smaller index, "to be measured on our own roles first". MV-92 has figures for shortened vectors on our sentences, but each fold had its own axes and the folds were then compared with each other, so they cannot answer it (its own caveat).
+  2. **The production checkpoint** will show a role when its confidence is above a cut-off, chosen so that at most `10 %` of the shown roles are wrong. That is fitted and checked on private reports only. MV-135's freeze says that no verdict tests it elsewhere, and no record has measured it on public text.
+- **Decided, before any figure of either exists:**
+  1. **MV-137** asks (1) on the stored vectors of MV-92 and the role labels of MV-134. Axes are fitted on the training documents of a fold, and a held-out sentence is compared only with sentences of that fold's training documents, in the same axes. Bars are BM-08's.
+  2. **MV-138** asks (2) of MV-135's `15` models on OOD-01's public sentences, which never train. Its freeze is written before those predictions exist; it runs after MV-135's result is audited and merged.
+  3. The readings, bars and what each leads to stand in the rows. No flag, gate or default changes on any of them, and neither is a pass of G-03 or G-04.
+- **What the planner had seen:** BM-08's readings; MV-92's figures for shortened vectors, on the labels before MV-134; MV-122's nested error of `10.14 %`; OOD-01's role agreement of the old model on public text (kappa `0.7337`, against `0.7257` in cross-validation). No figure of MV-135.
+- **Limits:** LLM-built; the reference is two local readers agreeing, and no person checked a label.
+- **Not taken:** whitening on our own roles (BM-08 found it no better on both tasks); a cut-off refitted on public text, which would answer another question.
+- **Overturn:** the loop-manager any item (D-031), before step 2 of the row has run.
