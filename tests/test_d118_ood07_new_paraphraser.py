@@ -18,6 +18,7 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+import urllib.request
 
 import numpy as np
 
@@ -35,6 +36,7 @@ OPEN, TOO_FEW = 'not decided', 'not decided: too few paraphrases'
 CUT = 5.5625
 DEAD = {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'dead', 'LOCAL_LLM_API_KEY': 'dead',
         'GQ_LEASE_ID': 'invented', 'GQ_MODEL': GEMMA}
+REAL_OPENER = urllib.request.build_opener
 REACHED = []  # every address a test tried to connect to
 
 
@@ -119,6 +121,8 @@ def make_stored(root):
             dids.append(it['doc'])
             hit = arm != 'natural' and (it['item_id'], arm) not in misses
             low = round(rng.uniform(6, 9), 6) if hit else round(rng.uniform(-8, 5), 6)
+            if hit and CUT not in fwd + bwd:
+                low = CUT  # one stored score stands on the cut-off and is a hit
             sides = [low, low + rng.choice((0, 0.5))]
             rng.shuffle(sides)
             fwd.append(sides[0])
@@ -150,6 +154,10 @@ def make_stored(root):
 
 # --- a fake gateway under OOD-04's own client, and a fake torch under its own scorer ------------------------------
 
+class Reply(io.BytesIO):
+    status = 200
+
+
 class Gateway:
     """Stands where urllib's opener stands. ``answer(sentence number, attempt)`` gives the content, or raises."""
 
@@ -168,9 +176,7 @@ class Gateway:
         self.asked.append(number)
         content = self.answer(number, self.asked.count(number))
         data = json.dumps({'choices': [{'message': {'content': content}, 'finish_reason': 'stop'}]}).encode()
-        reply = contextlib.closing(io.BytesIO(data))
-        reply.__class__ = type('Reply', (contextlib.closing,), {'status': 200, 'read': lambda s: data})
-        return reply
+        return Reply(data)
 
 
 def paraphrase(number):
@@ -439,6 +445,28 @@ class FreezeTests(World):
             with self.subTest(), self.assertRaises(SystemExit):
                 mod.freeze(self.at)
         jsonl(path, rows)
+        manifest = self.at.ood04 / 'pairs_manifest.json'
+        text = manifest.read_text()
+        changed = json.loads(text)
+        changed['query_order'].append(self.data['planted'][0]['item_id'])
+        manifest.write_text(json.dumps(changed))
+        self.pin()
+        self.refuses('240 planted', mod.freeze, self.at)
+        manifest.write_text(text)
+        table = self.at.ood04 / 'fast_scores.npz'
+        whole = table.read_bytes()
+        columns = dict(np.load(table))
+        missed = int(np.argmin(np.where(np.char.find(columns['pair_keys'], 'qwen') > 0,
+                                        columns['deberta_nli_bidir_min'], 99)))
+        for words, change in (('lower of its two', lambda c: c['deberta_nli_fwd'].__setitem__(missed, -9.0)),
+                              ('two scored', lambda c: c.update({k: np.delete(v, missed) for k, v in c.items()
+                                                                 if v.shape}))):
+            changed = copy.deepcopy(columns)
+            change(changed)
+            np.savez(table, **changed)
+            self.pin()
+            self.refuses(words, mod.freeze, self.at)
+        table.write_bytes(whole)
         results = self.at.ood06 / 'results.json'
         whole = json.loads(results.read_text())
         for change in (lambda r: r['cutoffs']['deberta_nli_bidir_min'].update(cutoff=5.5),
@@ -495,7 +523,9 @@ class GenerateTests(World):
     def test_a_usable_reply_at_the_second_attempt_counts(self):
         n = self.number[self.data['planted'][0]['item_id']]
         self.answers = {n: lambda n, k: plain(n) if k == 2 else '{}'}
-        self.assertEqual(self.generate()['accepted'], 240)
+        with mock.patch.object(mod.time, 'sleep') as slept:
+            self.assertEqual(self.generate()['accepted'], 240)
+        self.assertEqual(slept.mock_calls, [mock.call(1)])
         self.assertEqual([r['attempts'] for r in self.rows() if r['item_id'].endswith(f'{n:04d}')], [2])
 
     def test_a_gateway_that_does_not_answer_stops_the_run_and_the_same_command_goes_on(self):
@@ -504,7 +534,9 @@ class GenerateTests(World):
         def gone(n, k):
             raise OSError('no route')
         self.answers = {order[50]: gone}
-        self.refuses('no reply', self.generate)
+        with mock.patch.object(mod.time, 'sleep') as slept:
+            self.refuses('no reply', self.generate)
+        self.assertEqual(slept.mock_calls, [mock.call(1), mock.call(2)])
         self.assertEqual(len(self.rows()), 50)
         self.assertEqual(self.gateway.asked.count(order[50]), 3)
         before = self.journal().read_bytes()
@@ -570,6 +602,11 @@ class GenerateTests(World):
             with self.subTest():
                 self.refuses('paraphrases_gemma.jsonl', self.generate)
                 self.refuses('paraphrases_gemma.jsonl', self.score)
+        lines = self.journal().read_text().split('\n')
+        for line in ('{"item_id": ', '[]', '{}'):
+            self.journal().write_text('\n'.join([*lines[:5], line, *lines[6:]]))
+            with self.subTest(line=line):
+                self.refuses('paraphrases_gemma.jsonl', self.generate)
 
     def test_two_runs_at_once_refuse(self):
         inner = []
@@ -584,16 +621,10 @@ class GenerateTests(World):
 
     def test_a_broken_refusal_still_reaches_nobody(self):
         """The real client, the live gateway's address, every refusal switched off: each request dies at the socket."""
-        mock.patch.stopall()
-        setUpModule()
-        for target, name, value in ((mod, 'PINS', None), (mod, 'OOD04_FREEZE', self.data['freeze'])):
-            if value is None:
-                self.pin()
-            else:
-                self.patch(target, name, value)
         live = f'http://{slow.ALLOWED_REMOTE_HOST}:{slow.ALLOWED_GATEWAY_PORT}'
         REACHED.clear()
         with mock.patch.dict(os.environ, {'LLAMASWAP_URL': live}), \
+                mock.patch.object(slow.urllib.request, 'build_opener', REAL_OPENER), \
                 mock.patch.object(mod, 'start', lambda *a, **k: sha(self.at.out / 'freeze.json')), \
                 mock.patch.object(slow, 'check_url', lambda *a, **k: None):
             self.refuses('no reply', mod.generate, GEMMA, self.at)
@@ -645,6 +676,7 @@ class ScoreTests(World):
         self.scorer = Scorer({})
         with mock.patch.dict(os.environ):
             del os.environ['GQ_LEASE_ID']
+            os.environ.pop('GQ_LEASE', None)
             self.refuses('lease', self.score)
         self.refuses('origin/main', mod.score, self.at, merged=lambda record: False)
         self.score()
@@ -653,8 +685,12 @@ class ScoreTests(World):
     def test_an_unfinished_journal_of_the_deciding_family_refuses_and_of_the_other_does_not(self):
         self.generate()
         self.generate(GRANITE)
+        whole = self.journal().read_bytes()
+        self.journal().write_bytes(b''.join(whole.splitlines(keepends=True)[:239]))
+        self.refuses('239 of 240', self.score)
+        self.journal().write_bytes(whole)
         whole = self.journal('granite').read_bytes().splitlines(keepends=True)
-        self.journal('granite').write_bytes(b''.join(whole[:100]))
+        self.journal('granite').write_bytes(b''.join(whole[:100]) + whole[100][:30])
         self.score()
         result = self.evaluate()
         self.assertEqual(result['families']['granite'], {'decides': 'nothing', 'scored': False, 'asked': 100})
