@@ -2343,3 +2343,32 @@ The audit found the freeze ready, with two weak points that a rule closes and no
 - **D-102:** this stocks the CPU only. No frozen work of this project can use an RTX 3090 until the scheme is frozen (D-159: two answers are open).
 - **Not taken:** a correction by a fitted model of position, and the sentence alone with a bonus for place; each adds a choice that would have to be tuned.
 - **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
+
+## D-161 — The label scheme is frozen: eight roles in wording M, seven trained marks, `states_own_conclusion`, and `epistemic_certainty` as a word list; `scope_or_limitation` stays out; the holds of D-132 are lifted (2026-12-20, operator ruling "As recommended", via loop-manager; recorded by the planner, supervised round 12; D-132 item 3, completes D-159)
+
+- **The operator's last two answers:** `epistemic_certainty`: **Keep**, as the fixed word list, as it is. `scope_or_limitation`: **stays out**, as it was worded. With D-151 and D-159 all `16` questions of page `scheme-public-r313-g` and both weak roles are decided.
+- **In force from this decision:** the scheme is frozen: the eight roles in wording M; the seven trained marks in their present wording (`signposting_or_metadiscourse`, `quantified`, `comparative_or_contrastive`, `hedged`, `cites_source`, `causal_or_explanatory`, `evaluative`); `states_own_conclusion` in MV-128's wording; `epistemic_certainty` found by the fixed word list of D-152 and not trained; no `scope_or_limitation`. A later change of any wording needs the operator.
+- **The line the frozen code looks for** (MV-134, step 1):
+
+```text
+Scheme-Frozen: wording-M+states_own_conclusion
+```
+
+- **The one exception:** one test of one new candidate mark, D-162. Nothing else is worded, tested or added.
+- **Holds of D-132, lifted:** relabelling and retraining (MV-134 step 2 once its step 1 is reviewed and merged, then MV-135); product wiring of the role and mark models; rescues for G-05 to G-08; OOD-07; RD-02's uncertain band (D-155); pages that show the scheme in its frozen wording.
+- **Not lifted by this:** PR #1655 holds a freeze under the old wording and MV-122's bundle; it is rebuilt on MV-135's checkpoint before it is audited or merged (D-132 item 4). `test_half` (MV-123 Step 2) stays **unauthorized**, and the formal gate runs stay on hold; both are the operator's.
+- **What this is and is not:** one person accepted definitions with examples. No person has checked a label on a sentence. The agreement figures stay as reported, with "weak" beside the two roles of D-151.
+- **Overturn:** the operator.
+
+## D-162 — One test of one new candidate mark, `states_a_limitation`, on new public text; added only if two readers agree and it says more than the role does (MV-136) (2026-12-20, authorized by the operator via loop-manager; the bar for "enough" and the design by the planner, supervised round 12, D-031; the only exception to D-161)
+
+- **The operator's conditions:** new public text that was not used to write the wording; the two local readers; no cloud cost; wording, bars and reading rule frozen before any answer (D-034). It is added only if agreement reaches `0.60` **and** it finds enough limitations on sentences whose role is not `state_limitation_or_caveat`. How often each reader says yes is reported. It is finished before MV-135 retrains, so that we train once, and it does not delay MV-134. If it fails, the mark is dropped for good, with no second wording, and limits that span several sentences belong to MV-131.
+- **Wording:** `flags_limitation` of D-114 (`experiments/d114_atomic_scheme.py`; kappa `0.5756`, in MV-73 `0.5968`), with the three hard exclusions of `docs/discovery/d117-carbon-rubric-advisory-r313.md` (Track 1 mark prompt, field 2) added word for word: criticism of outside prior work, problems already solved, neutral error, loss or noise terms. Whether the exclusions work is not known: OOD-02, which used them, read `invalid_run`.
+- **The planner's choices, fixed before any answer exists:**
+  1. **Text:** documents of which no sentence has been read by a reader, a judge or a person in any row of this project; OOD-01's eight strata, `40` documents, `84` planned sentences each.
+  2. **Agreement:** Cohen's kappa over all sentences that both readers answered, at least `0.60`, unrounded. Its whole-document interval, arXiv and books apart, stands beside and decides nothing, as the operator's condition names the figure alone; a lower end under `0.50` is said in words.
+  3. **"Enough", both must hold:** (a) of the sentences on which both readers say yes, at least `0.35` have the role `state_limitation_or_caveat` from **neither** reader; (b) those sentences are at least `1 %` of all sentences and stand in at least `10` documents. `0.35` is the advisory's, kept: under it the role already says most of what the mark says. "From neither reader" is the stricter count, because MV-135 trains a split role where the readers differ. `1 %` would give a trained head about `60` such sentences in the `6,037`; with fewer it could learn little but the role.
+  4. **An invalid reading** (under `95 %` answered or answered twice, or under `90 %` repeated) has one repair as in D-140 and D-143; after that the mark is "not measured" and is **not added**. That is an end too: no second attempt.
+  5. **If it is added,** it is labelled on MV-84's `6,037` sentences and OOD-01's public ones by commands of the same freeze, by MV-84's label rule, before MV-135's fits.
+- **Order on the cards:** MV-134 first. MV-135's freeze may be written meanwhile; its fits wait for MV-136's end.
+- **Overturn:** the operator the conditions; the loop-manager the planner's choices (D-031), before any answer exists.

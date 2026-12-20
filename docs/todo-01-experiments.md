@@ -583,6 +583,8 @@ documentation row does not change `experiments/gates/` or unlock any product fla
   - **Step 2 (after the freeze is audited and merged):** generate under an `llm=` lease, score the zero-shot NLI on one GPU, evaluate, record, D-023 audit.
   - **What it decides:** whether `5.5625` stays the candidate for the G-04 fast layer. Unintentional repetition by real writers stays open; not a gate pass.
   - **held (D-132, 2026-12-19):** not started before the label definitions are closed (MV-127), as the operator named it. It reads no role label.
+  - **hold lifted (D-161, 2026-12-20). Reading rule, fixed by the planner (supervised round 12) before any paraphrase exists,** on the accepted paraphrases of `c2.gemma-26b`, unrounded: (1) "not decided: too few paraphrases" if fewer than `200` of the `240` pass OOD-04's checks; (2) "the cut-off holds" if recall at `5.5625` is at least `0.80` (OOD-06's bar) and the lower end of the interval of recall minus the stored Qwen recall on the same sentences is above `-0.10`; (3) "the cut-off does not hold" if recall is under `0.80` or the upper end of that interval is under `-0.10`; (4) otherwise "not decided". Known when this was written: the stored Qwen recall is `459` of `480`.
+  - partial (step 1 started: R313/A627, 2026-12-20, Claude Opus 5.5 lane on Claude Code).
 
 ---
 
