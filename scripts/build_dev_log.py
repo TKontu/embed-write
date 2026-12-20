@@ -734,6 +734,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-147 Claude Sonnet 5.5 on MV-132's public sentences, reported beside its panel",
     },
     {
+        "item": "BM-02",
+        "path": "docs/discovery/public-checkers-results-r313.md",
+        "kind": "bm02_public_checkers",
+        "gate": "D-155",
+        "lead": "Two support checkers against people’s labels",
+        # The two readings the page has words for; a record with another one stops the build.
+        "ended": "separates supported claims",
+        "ended_evidence": "no better than similarity",
+        "limit": "nothing is shown about our own pairs",
+        "scope": "D-155 the support checkers of MV-115 to MV-125 on SciFact, public biomedical abstracts",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -940,6 +952,43 @@ def _extract_section_lines(lines: list[str], heading: str) -> list[str]:
     return out
 
 
+# What the outside judges cost is counted apart from the cap of the DeepSeek line, in a sentence on that
+# line. The page calls each amount a judge's spend, so the sentence is read in this one form only:
+# whose money it is, then the amount with its currency, then (for a key) the limit it was taken from.
+_JUDGES_HEAD = "**Counted apart from this cap:**"
+_JUDGES_FORM = (
+    f"{_JUDGES_HEAD} the outside judges of <rows>, `<x.xx>` USD (<ruling>), and the <name> judge's key, "
+    "`<x.xx>` of `<limit>` USD (<ruling>)."
+)
+_JUDGE_ITEM = (
+    r"the (?:outside judges of [A-Z]+-\d+(?:(?:, | and )[A-Z]+-\d+)*|[A-Z]\w+ judge's key), "
+    r"`(\d+\.\d{2})`(?: of `\d+(?:\.\d+)?`)? USD(?: \([^()`]*\))?"
+)
+_JUDGES_RE = re.compile(rf" {_JUDGE_ITEM}(?:,? and {_JUDGE_ITEM})*\.(?P<after>.*)")
+# What may not follow that sentence on the line: an amount that nothing here has read.
+_AMOUNT_RE = re.compile(r"\d\.\d|`\d|[$€]|\b(?:USD|EUR)\b")
+
+
+def _parse_judges_usd(text: str) -> list[str]:
+    """The outside judges' spend, as the DeepSeek line of `docs/todo.md` counts it apart; empty when it names no judge.
+
+    A line that names a judge in any other form stops the build: an amount is neither dropped nor
+    shown as a spend when the line does not say that it is one.
+    """
+    line_m = re.search(r"^\*\*DeepSeek spend on this line .*$", text, flags=re.MULTILINE)
+    line = line_m.group(0) if line_m else ""
+    _before, head, apart = line.partition(_JUDGES_HEAD)
+    if not head and "judge" not in line.lower():
+        return []
+    m = _JUDGES_RE.fullmatch(apart)
+    if not m or _AMOUNT_RE.search(m.group("after")):
+        raise SystemExit(
+            f"dev-log: docs/todo.md: wanted the outside judges' spend on the DeepSeek line as {_JUDGES_FORM!r}, "
+            f"with no other amount after it; found {(apart or line).strip()!r}. The build stops."
+        )
+    return re.findall(_JUDGE_ITEM, apart)
+
+
 def parse_todo_md(todo_path: pathlib.Path, milestones_limit: int = DEFAULT_MILESTONES_LIMIT) -> dict[str, Any]:
     """Parse gate status, phase progress, task totals, spend, and recent R313 parts from docs/todo.md."""
     text = todo_path.read_text(encoding="utf-8")
@@ -1006,20 +1055,7 @@ def parse_todo_md(todo_path: pathlib.Path, milestones_limit: int = DEFAULT_MILES
         start_floor_usd = spend_match.group(2)
         spend_usd = spend_match.group(3)
 
-    # What the outside judges cost is counted apart from that cap, in a sentence on the same line. The
-    # page shows it only while the sentence is there; every amount in it must be a judge's, because
-    # the page calls them so. Otherwise the build stops.
-    judges_usd: list[str] = []
-    apart_match = re.search(
-        r"^\*\*DeepSeek spend on this line .*?\*\*Counted apart from this cap:\*\*(.*)$", text, flags=re.MULTILINE
-    )
-    if apart_match:
-        judges_usd = re.findall(r"\bjudge[^`]*`([0-9]+\.[0-9]+)`(?: of `[0-9.]+`)? USD", apart_match.group(1))
-        if not judges_usd or len(judges_usd) != apart_match.group(1).count("USD"):
-            raise SystemExit(
-                "dev-log: docs/todo.md: wanted only amounts of outside judges (judge ... `<x.xx>` USD) after "
-                f"'Counted apart from this cap:', found {apart_match.group(1).strip()!r}. The build stops."
-            )
+    judges_usd = _parse_judges_usd(text)
 
     # Recent R313 parts
     part_re = re.compile(r"^- \*\*R313, part (\d+) \(([^)]+)\):\*\*\s*(.*)$")
@@ -1162,7 +1198,8 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
 # yet recorded" only when its record is a Step 1 freeze; a record of another kind is named as that
 # kind. The builder reads no queue, so it never says that a Step 2 is running.
 # Two things stay typed, and nothing else: the first row of each family the line looks at, and
-# rows that are open but held by a ruling.
+# rows that are open but held by a ruling. The BM rows (component checks on public data) are not
+# looked at: one of them is on the page only as a result, once the catalog holds it.
 _WATCH_FROM: dict[str, int] = {"MV": 119, "OOD": 4}
 _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 
@@ -1196,7 +1233,7 @@ _PROGRESS_GROUPS: tuple[tuple[str, str], ...] = (
 )
 _MERGED_LABEL = "Merged, not yet on this page"
 
-_RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
+_RECORD_H1_RE = re.compile(r"#\s+((?:BM|MV|OOD)-\d+)\b(.*)")
 _RESULTS_H1_RE = re.compile(r"\bresults\b", re.IGNORECASE)
 _STEP2_RESULTS_H1_RE = re.compile(r"\bstep 2\b[^.;:(]*\bresults\b", re.IGNORECASE)
 _BOTH_STEPS_H1_RE = re.compile(
@@ -1208,7 +1245,7 @@ _FREEZE_H1_RE = re.compile(
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:MV|OOD)-\d+)\*\*", re.MULTILINE)
-_ROW_ID_RE = re.compile(r"(MV|OOD)-(\d+)")
+_ROW_ID_RE = re.compile(r"(BM|MV|OOD)-(\d+)")
 
 
 def _record_kind(file_name: str, heading: str) -> str:
@@ -1235,7 +1272,7 @@ def _record_kind(file_name: str, heading: str) -> str:
 
 
 def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
-    """Map each MV-/OOD- row to the kind of record `main` holds for it.
+    """Map each BM-/MV-/OOD- row to the kind of record `main` holds for it.
 
     Reads only the first line of every tracked `docs/discovery/*.md`. When a row has several
     records the furthest one counts: results, then a Step 1 freeze, then a page record.
@@ -4924,9 +4961,11 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         spend = rec.fig(r"`\$([0-9.]+)` USD")
         # The operator decides on this mark before the scheme is frozen, and no record read here holds
         # the answer. So once the row of MV-127 is ticked the page says only what the mark was when read.
-        said, verdict = entry["limit"], "candidate, not in the scheme;"
+        # The table value says what the mark is: in the shared row no sentence stands beside it.
+        own = "mark for the author’s own conclusion:"
+        said, verdict = entry["limit"], f"{own} candidate, not in the scheme;"
         if parse_row_states(repo_root).get("MV-127"):
-            said, verdict = "a candidate when it was read", "candidate when read;"
+            said, verdict = "a candidate when it was read", f"{own} candidate when read;"
         return {
             "item": entry["item"],
             "status_cls": "warn",
@@ -4982,9 +5021,9 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         rulings = _Record("docs/decisions.md", (repo_root / "docs" / "decisions.md").read_text(encoding="utf-8"))
         ruled = rulings.fig(r"\n## (D-\d+) — Background and compare-or-contrast are accepted into the scheme [^\n]*operator ruling")
         clashes = rulings.fig(r"\*\*Why M, said openly:\*\* it removes (two) contradictions[^\n]* and passes every bar\.")
-        # The row stays open until the scheme is frozen by decision after the operator's look.
-        states = parse_row_states(repo_root)
-        if entry["item"] not in states:
+        # The page says that the scheme is not frozen while this row is open (`render_html`), so the row
+        # must be there. It stays open until the scheme is frozen by decision after the operator's look.
+        if entry["item"] not in parse_row_states(repo_root):
             raise SystemExit(
                 f"dev-log: docs/todo*.md: wanted the row of {entry['item']} with its checkbox, found none. The build stops."
             )
@@ -5016,7 +5055,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": "",
             "docs_said": "public and private",
-            "outcome": "not a gate result" if states[entry["item"]] else "the scheme is not frozen yet",
+            "outcome": "not a gate result",
         }
 
     if kind == "mv132_outside_judges":
@@ -5073,6 +5112,11 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         steady_re = r"\*\*Sonnet is steady\.\*\* In the repeat check (\d+) of (\d+) votes were equal"
         equal, n_votes = rec.fig(steady_re), rec.fig(steady_re, 2)
         bar = admission.fig(r"\| Repeat check, voted: equal of %s \| (\d+) of %s \| passed \| \*\*failed\*\* \|" % (n_votes, n_votes))
+        if int(equal) < int(bar):
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted a repeat check that reached its bar of {bar}, found {equal} of {n_votes}. "
+                "The page says that it did, so the build stops."
+            )
         side_re = r"Sonnet sides with Qwen more often:\*\* (\d+) of (\d+) sentences, against (\d+) for Gemma"
         qwen, n_hard, gemma = (rec.fig(side_re, g) for g in range(1, 4))
         use_re = r"Use one: (\d+) public sentences in (\d+) documents"
@@ -5105,15 +5149,80 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "lead": entry["lead"],
             "row": f"repeat {equal}/{n_votes}; Qwen {qwen}, Gemma {gemma} of {n_hard}",
             "tldr": (
-                f"in a repeat check {equal} of {n_votes} votes were the same (bar ≥ {bar}), but {entry['limit']}; where the readers "
-                f"differ, it sides with Qwen on {qwen} of {n_hard} public sentences, with Gemma on {gemma}, which does not show that Qwen is "
-                "right; no difference between the wordings is shown, and it is not independent there, because Claude wrote the "
-                "candidate wordings; steadiness on windows of several sentences was not measured; Haiku was not admitted; no judge is "
+                f"in a repeat check {equal} of {n_votes} votes were the same (bar ≥ {bar}), but {entry['limit']}; where the two local "
+                f"reader models, Qwen and Gemma, differ, it sides with Qwen on {qwen} of {n_hard} public sentences, with Gemma on {gemma}, "
+                "which does not show that Qwen is right; no difference between the wordings is shown, and it is not independent there: Claude wrote the "
+                "candidates; windows of several sentences were not measured; Haiku, the other Claude model, was not admitted; no judge is "
                 "supported for a verdict on a single sentence"
             ),
             "docs": n_docs,
             "docs_said": "public",
             "outcome": f"the wording stays {kept}",
+        }
+
+    if kind == "bm02_public_checkers":
+        rec = _Record(rel_path, text)
+        names = ("FactCG-DeBERTa-v3-Large", "DeBERTa-v3-large NLI")
+        # Part A: supported claims against the rest. Part B: the evidence sentence, against the better rival.
+        part_a = r"\| %s \| `([0-9.]+)` \| `([0-9.]+)` to `([0-9.]+)` \| \*\*" + entry["ended"] + r"\*\* \|"
+        part_b = r"\| %s \| `(-?[0-9.]+)` \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \| \*\*" + entry["ended_evidence"] + r"\*\* \|"
+        auc = [[rec.fig(part_a % name, g) for g in range(1, 4)] for name in names]
+        gain = [[rec.fig(part_b % name, g) for g in range(1, 4)] for name in names]
+        bar_a_re = r'"%s" needs an AUC of at least `([0-9.]+)` and an interval that starts at `([0-9.]+)` or above' % entry["ended"]
+        bar_a, start_a = rec.fig(bar_a_re), rec.fig(bar_a_re, 2)
+        bar_b = rec.fig(r'"finds evidence better than similarity" needs a difference of at least `([0-9.]+)`')
+        under_b = rec.fig(r'"%s" is a difference under `([0-9.]+)`' % entry["ended_evidence"])
+        for name, (value, lo, _hi), (diff, _lo, _hi_b) in zip(names, auc, gain):
+            if Decimal(value) < Decimal(bar_a) or Decimal(lo) < Decimal(start_a) or Decimal(diff) >= Decimal(under_b):
+                raise SystemExit(
+                    f"dev-log: {rel_path}: wanted figures of {name} that fit its two readings (AUC at least {bar_a}, its interval "
+                    f"from {start_a}; a difference under {under_b}), found {value}, {lo} and {diff}. The build stops."
+                )
+        n_claims = rec.fig(r"SciFact train and dev together, `([0-9,]+)` claims")
+        n_pairs = rec.fig(r"ROC-AUC of SUPPORT against CONTRADICT and NO_EVIDENCE together, `([0-9,]+)` pairs")
+        n_support = rec.fig(r"mean average precision over the `([0-9,]+)` SUPPORT pairs")
+        # The audit's first finding (PR #1692): one model did not see the whole abstract in every pair.
+        n_cut = rec.fig(r"the NLI model did not see the end of `([0-9,]+)` abstracts in part A")
+        # Whose labels they are, and how the record says the result may be read, each in its own words.
+        rec.fig(r"(The reference is SciFact's annotators; no expert of this project judged anything)")
+        rec.fig(r"(Biomedical abstracts are not reports, and this is one dataset\. The figures say nothing about our own pairs)")
+        rec.fig(r"(neither is offered again as evidence about support without a new reason in a decision)")
+        rec.fig(r"(No flag, gate or threshold changes)")
+        (a_1, a_2), (b_1, b_2) = ([row[0] for row in part] for part in (auc, gain))
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: "
+                + "; ".join(
+                    f"{name} ROC-AUC {a[0]} [{a[1]}, {a[2]}], {entry['ended']}, and mean average precision {b[0]} [{b[1]}, {b[2]}] "
+                    f"against BGE-M3 cosine, {entry['ended_evidence']}"
+                    for name, a, b in zip(names, auc, gain)
+                )
+                + f" (D-023 audited; bars {bar_a} and {bar_b}; the NLI model did not see the end of {n_cut} abstracts; {entry['limit']}; "
+                "neither is offered again as evidence about support without a new reason; no flag, gate or threshold changed)."
+            ),
+            "population": f"{n_claims} claims, {n_pairs} pairs of a claim and a public abstract, {n_support} of them supported",
+            "basis": "Labels by SciFact's annotators, people outside this project (D-023 audited; no expert judgment)",
+            "source": rel_path,
+            "verdict": "outside annotators’ labels;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"supported claims told apart, AUC {a_1}/{a_2}; evidence sentence {entry['ended_evidence']}, "
+                f"{_fmt_fig(b_1, 4, True)}/{_fmt_fig(b_2, 4, True)}"
+            ),
+            "tldr": (
+                f"on public biomedical abstracts, not reports, labelled by SciFact’s annotators, people outside this project, FactCG and an "
+                f"NLI model, given the abstract, tell supported claims from the rest (ROC-AUC {_fmt_fig(a_1, 2)} and {_fmt_fig(a_2, 2)}, {n_pairs} "
+                f"pairs; bar ≥ {bar_a}; the NLI model did not see the end of {n_cut} abstracts), but neither finds the evidence sentence better "
+                f"than plain similarity (mean average precision {_fmt_fig(b_1, 3, True)} and {_fmt_fig(b_2, 3, True)} against it, {n_support} pairs; bar ≥ "
+                f"{bar_b}); neither is offered again as evidence about support without a new reason; {entry['limit']}"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "no flag, gate or threshold changed",
         }
 
     if kind == "mv112_g07_modernbert_xenc_rescue":
@@ -6005,7 +6114,7 @@ def render_html(
     # that names its own documents in its sentence is left out of that and makes it "unless said".
     docs_n = {r["docs"] for r in shown if "docs_said" not in r}
     docs_each = "each" if all("docs_said" not in r for r in shown) else "unless said"
-    same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 else ""
+    same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 and docs_n != {""} else ""
     newest_tldr = " ".join(html.escape(_tldr_sentence(r)) for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
     # Of those at most `_OLDER_NAMED`, the newest: the oldest leaves the page first.
@@ -6020,12 +6129,16 @@ def render_html(
     )
 
     covers = html.escape(covers_through(readings) or "none")
-    # The pointer to the records: the OOD rows by number, the MV rows as a range (`_audited_mv`).
+    # The pointer to the records: the BM and OOD rows by number, the MV rows as a range (`_audited_mv`).
     row_ids = [_row_key(r["item"]) for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
-    ood_rows = "/".join(f"{number:02d}" for family, number in row_ids if family == "OOD")
+    bm_rows, ood_rows = ("/".join(f"{number:02d}" for family, number in row_ids if family == wanted) for wanted in ("BM", "OOD"))
     mv_rows = [number for family, number in row_ids if family == "MV"]
     audited_rows = html.escape(
-        " & ".join(part for part in (f"OOD-{ood_rows}" if ood_rows else "", _audited_mv(mv_rows) if mv_rows else "") if part)
+        " & ".join(
+            part
+            for part in (f"BM-{bm_rows}" if bm_rows else "", f"OOD-{ood_rows}" if ood_rows else "", _audited_mv(mv_rows) if mv_rows else "")
+            if part
+        )
         or "none"
     )
     built = html.escape(built_at)
@@ -6035,6 +6148,8 @@ def render_html(
     last_decision = decisions[-1]["id"] if decisions else "D-111"
     progress = in_progress_rows(row_states, record_index, {r["item"] for r in readings})
     in_progress = html.escape(progress_line(progress, rows_named))
+    # Said here and not in a result's sentence, which leaves the page as newer results join it.
+    scheme = " The label scheme is not frozen yet." if (row_states or {}).get("MV-127") is False else ""
     n_in_progress = sum(len(progress[group]) for group, _label in _PROGRESS_GROUPS)
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
@@ -6060,13 +6175,13 @@ def render_html(
 <header class="titleblock">
 <p class="kicker">Dev log</p>
 <h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
-<p class="subtitle">LLM-built; 0 expert.</p>
+<p class="subtitle">LLM-built unless said; 0 expert.</p>
 <dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div>{built_meta}<div><dt>DeepSeek</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div>{judges_meta}</dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Newest results</strong> (LLM-built, provisional; no person has checked a label on a sentence{same_docs}; no gate pass). {newest_tldr}</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress}</p>
+<p><strong>Newest results</strong> (LLM-built unless said, provisional; no person of this project has checked a label on a sentence{same_docs}; no gate pass). {newest_tldr}</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{scheme}{in_progress}</p>
 </section>
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
@@ -6079,7 +6194,7 @@ def render_html(
 <p><a href="#fig-north-star">Fig. 1</a>, <a href="#tab-trajectory"></a>.</p>
 <figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM vs ModernBERT κ.</figcaption></figure>
 <div class="tw"><table id="tab-trajectory">
-<caption>Audited (LLM-built).</caption>
+<caption>Audited (LLM-built unless said).</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
 <tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr>{newest_rows}</tbody></table></div>
 </section>
