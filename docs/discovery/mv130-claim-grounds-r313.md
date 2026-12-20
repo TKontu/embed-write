@@ -189,9 +189,9 @@ With 48 passages the bar of 85 % allows 7 errors and fails at 8.
 - **The common sentence changes no end.** It says only what a level may report:
   - under 0.60: "present, not located"
   - at least 0.60, and also without the claim itself: "nearby, with the sentences named"
-  - at least 0.60, but less without the claim itself: "here", because the sentence both name is mostly the claim (Amendment 1)
+  - at least 0.60, but less without the claim itself: "here", because without the claim's own sentence the share is under the bar (Amendment 1)
 - **It fails closed.** A figure that is missing, undefined or impossible does not hold. If one bootstrap draw has no kappa, there is no lower end.
-- **An invalid reading** gets one repair: every request of that level once more, into new files, and only the new answers count. The first score then stores the answered and repeated shares and nothing about agreement. After the repair the level is "not measured". At temperature 0 a habit of form fails in all three attempts and in the repair, because the same prompt is sent each time.
+- **An invalid reading** gets one repair: every request of that level once more, into new files, and only the new answers count. The first score then stores the answered and repeated shares and nothing about agreement. After the repair the level is "not measured". The result file may then still hold the other reader's removal figures at that level; they are not reported. At temperature 0 a habit of form fails in all three attempts and in the repair, because the same prompt is sent each time.
 
 **The removal pass** runs at each level for each reader apart, from that reader's own answers at that level. One request leaves out the sentences it named, except the claim. The other leaves out as many sentences of the same level that it did not name, by a seed that takes in the claim, the reader and the level. What is left is numbered anew. A claim that names only itself, or has too few other sentences, is left out and counted. A level whose reading is invalid for a reader is skipped for that reader. Both levels are asked before any agreement figure is seen.
 
