@@ -54,7 +54,7 @@ Intervals come from `2,000` draws of whole documents, the same for every arm and
 | A role that a fold lacks | nothing changes: nine labels in every fit, figures over all folds together. A role never predicted, or absent from a draw, counts `0` in the plain mean of nine | BM-06 |
 | Ties | cosines equal after `12` decimals: the earlier sentence of the table. Equal scores: the first role in the stored order | BM-06 |
 | Seed and draws | `137001`; the documents in the order of the table | MV-134, MV-135 |
-| The same text in both parts | such a training sentence stays in the pool, because the row names all training documents; it is counted | the row |
+| The same text in both parts | such a training sentence stays in the pool, because the row names all training documents; it is counted. Only identical texts are counted, near copies are not | the row |
 | Length in task 1 | the arm's vectors as they are, every column standardised on the training sentences | BM-08 |
 | Vectors near zero | in task 2, shorter than `1e-5` counts as zero, and is counted | BM-06 |
 | Equal variances at a cut | the arm is not defined, `evaluate` refuses | BM-08 |
@@ -95,7 +95,7 @@ After the independent review and the merge, from a checkout that holds the merge
 /work/gpuqueue/bin/gq run -c cpu:4 -e 3m -n "embed-write MV-137 step 2 evaluate (thread cap 4)" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d166_short_vectors evaluate --out /work/embed-write/output/moves/mv137-r313 --record experiments/preregistration/d166_short_vectors.json --moves /work/embed-write/output/moves --mv92-record experiments/preregistration/d112_g03_embedding_discovery.json --labels-record docs/discovery/mv134-relabel-results-r313.md
 ```
 
-`evaluate` runs once and writes `results.json` beside the freeze. `verify-freeze --allow-step2` passes after it. No model is loaded.
+`evaluate` runs once and writes `results.json` beside the freeze. If a stopped run leaves `results.json.part`, delete that file unread and start again; no result was shown. `verify-freeze --allow-step2` passes after it. No model is loaded.
 
 ## Checks made in Step 1
 
@@ -104,7 +104,7 @@ After the independent review and the merge, from a checkout that holds the merge
 - **Against a reference written from the row:** on two invented worlds every figure, interval, neighbour and reading agrees. Only BM-05's fit is shared.
 - **The axes:** one test replaces a fold's vectors, roles and texts and finds its axes, its fits and its pool unchanged. Another turns each fold's axes differently and finds no prediction or neighbour changed.
 - **Deliberate faults:** `74` tried, `73` caught, among them every refusal of the module and the order of the readings. The one left changes no result: not removing the training mean, which is zero because each document's vectors add up to zero. An earlier run (lease `a70ad278a5`) left two more: one showed a needless step, now removed, the other a missing check, now added.
-- **Leases:** the `gq` broker answered too late for the last run of the faults and one run each of the tests and the freeze, so these three ran without waiting for a grant. It had recorded them all the same (`d332781b8f`, `be38ef91fe`, `ea231f61eb`); they were released by hand. Tests and freeze ran again under granted leases at the final head; those are in the PR.
+- **Leases:** the `gq` broker answered too late for the last run of the faults and one run each of the tests and the freeze, so these three ran without waiting for a grant. It had recorded them all the same (`d332781b8f`, `be38ef91fe`, `ea231f61eb`); two were released by hand, the third had expired. Tests and freeze ran again under granted leases at the final head; those are in the PR.
 
 ## Hashes (sha256)
 
