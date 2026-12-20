@@ -88,28 +88,31 @@ From MV-136's `3,360` public sentences and the first reading of the mark by each
 
 ## 5. What the rule gave
 
-Frozen once from the code of commit `a9335f8c`, then not changed. Sentences that qualify, and those drawn:
+Frozen once from the code of commit `22bcf429` (Amendment 1), then not changed. Sentences that qualify, and those drawn:
 
-| | Qualify | Drawn | of these criticism: qualify | drawn |
+| | Qualify | Drawn | found by the word rule for criticism: qualify | drawn |
 | --- | --- | --- | --- | --- |
-| Readers differ | 103 | 18 | 5 | 2 |
-| Both yes | 51 | 6 | 2 | 2 |
-| Both no | 1,716 | 6 | 18 | 2 |
-| **All** | **1,870** | **30** | **25** | **6** |
+| Readers differ | 62 | 18 | 3 | 2 |
+| Both yes | 27 | 6 | 2 | 2 |
+| Both no | 654 | 6 | 9 | 2 |
+| **All** | **743** | **30** | **14** | **6** |
 
-- The pool is all `3,360` sentences in `40` documents. The `30` come from `20` documents: `25` sentences from arXiv papers, `5` from
-  books. `6` of the `30` paragraphs are marked as rough.
-- **Criticism cases:** the `6` asked for are there. Only `25` sentences in the pool meet the rule; it was not changed.
+- The pool is all `3,360` sentences in `40` documents; those that qualify come from `35`. The `30` come from `20` documents: `22`
+  sentences from arXiv papers, `8` from books. `2` of the `30` are marked as rough. The executor had read the reviewer's counts of
+  this draw before the freeze; they are the same.
+- **Criticism cases:** the word rule finds the `6` asked for. It finds cases and proves none: in the first draw a reviewer (an LLM)
+  read 2 of the 6 as no criticism and 2 as doubtful, and at least 9 other sentences as criticism in other words. `14` sentences in
+  the pool meet the rule; it was not changed.
 - **The numbers of the packet hold:** the groups have more than `18`, `6` and `6` qualifying sentences.
-- **Time: 8.94 minutes** with `30` sentences, so `25` was not needed. `686` words of highlighted sentences, `190` of questions and
-  `85` of first and last lines at 200 a minute are `288.3` seconds; `31` answers at `8` seconds are `248`.
+- **Time: 9.42 minutes** with `30` sentences, so `25` was not needed. `778` words of highlighted sentences, `190` of questions and
+  `89` of first and last lines at 200 a minute are `317.1` seconds; `31` answers at `8` seconds are `248`.
 
-| File (private, `output/moves/mv139-r313/`) | sha256 |
+| File (private, `output/moves/mv139b-r313/`) | sha256 |
 | --- | --- |
-| `freeze.json` | `777c2a5e646d40b0176b27f1fa1abfd672e1c9fd2c82c1052bc55170ecca8f87` |
+| `freeze.json` | `09fcbb2e5cf6e2a21e832d27229a5ffe0744962740f99d3acf5687d144b3482a` |
 | `doc-review-template.html` (the copy) | `12e7cfe807387e91fe999e41ecd9fb817f9f59e0f6b3ffdfe7725035291fad8e` |
-| `preview-root/pages/limitation-public-r313.html` | `d28a6eac7585daffa3e19d14a1e143fd2dd2848ad29c1e620c3c4dd47a861bd5` |
-| the page's own number (`page_sha256`) | `b90b4d9ef62e877a5942c5d971154563fade9f8e880a2c98cc6b9e4eb0d6d57b` |
+| `preview-root/pages/limitation-public-r313-b.html` | `8cd35ee7fc846a5c00a1b7b854bd3075bbd93782fcc484ed4690e1727c05a480` |
+| the page's own number (`page_sha256`) | `e58c307aa3570b5b703815139f37cc6c361dcdd6092a054f555e230f5a7aa754` |
 
 Inputs, refused if changed (under `output/`):
 
@@ -120,48 +123,74 @@ Inputs, refused if changed (under `output/`):
 | `moves/mv136-r313/run/mark-qwen.jsonl` | `ab90bd1c086bbf9590a47bcf923c880fdbae07aba95a896c77082b76cf6475ad` |
 | `public-mv136/manifest.json` | `52706a8312df90e44a79f9c181f1f42730705fca82743df842a121ab58c47883` |
 
-Two freezes in two folders and two builds in two roots gave the same bytes, the keys too (leases `b0ba7f3b18`, `c23829e14d`;
-`5618f77ca4`, `b8eef9c608`); `verify-freeze` made the freeze again (`fe48247348`).
+Two freezes in two folders and two builds in two roots gave the same bytes, the keys too (leases `00e484dc95`, `054e31e217`;
+`b5e39bb752`, `33bfae3582`); `verify-freeze` made the freeze again (`c09cac65c8`).
+
+**The first draw, superseded.** Its page was never shown for answers. It was replaced because the conversion had damaged 5 of its 30
+highlighted sentences, so that "Not sure" could have meant "I cannot read it" (Amendment 1). Its private folder
+`output/moves/mv139-r313/` stays as it was.
+
+| | First draw | This draw |
+| --- | --- | --- |
+| Code | `a9335f8c` | `22bcf429` |
+| Qualify (differ / both yes / both no) | 1,870 (103 / 51 / 1,716) | 743 (62 / 27 / 654) |
+| Found by the word rule in the pool | 25 | 14 |
+| Drawn (differ / both yes / both no) | 30 (18 / 6 / 6) | 30 (18 / 6 / 6) |
+| arXiv / books | 25 / 5 | 22 / 8 |
+| Marked as rough | 6 | 2 |
+| Highlighted sentences that lost a formula, symbol or number (an LLM's reading) | 5 | 0 |
+| Minutes | 8.94 | 9.42 |
+| `freeze.json` | `777c2a5e…` | `09fcbb2e…` |
+| Page | `d28a6eac…` | `8cd35ee7…` |
+
+`4` sentences stand in both draws.
 
 ## 6. The look in a real browser
 
-Headless Chromium, offline, on loopback copies of the preview root, stopped at the end; real mouse, touch and key input; one
-lease for each width (`06552d4110`, `28b9bb6032`, `d3eabb9026`).
+Headless Chromium, offline, on loopback copies of the new preview root, stopped at the end; real mouse, touch and key input; one
+lease for each width (`c25274572f`, `9fd9d15dd8`, `300506eeba`).
 
 | Width | Input | Anchors exact | Overlaps | Sideways scroll | First press saved | Keys alone answer all | Holds after reload / from the server alone | Console errors |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1440 | mouse, keys | 59/59 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
-| 1000 | mouse, keys | 59/59 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
-| 390 | touch, keys | 59/59 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
+| 1440 | mouse, keys | 58/58 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
+| 1000 | mouse, keys | 58/58 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
+| 390 | touch, keys | 58/58 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
 
-- The `59` items are `31` questions and `28` sources. `93` presses are each of the three answers of each question, once; each was
+- The `58` items are `31` questions and `27` sources. `93` presses are each of the three answers of each question, once; each was
   saved at the first press and changed no other answer. Digits typed into a note change no answer.
 - **Traffic:** the page, its answers, the icon and one blocked host with the two font files. What is sent holds the page's number, the
   question, the answer, the note and times; no telling word.
-- **`report`** on invented answers (a seeded coin) gave the same counts as a count written apart from it, `0` differences, and
-  refused when the freeze was taken away.
+- **`report`** on invented answers (a seeded coin) gave the same counts as a count written apart from it, `0` differences
+  (`7a279b7eab`), and refused when the freeze was taken away.
 
 ## 7. Read once as the expert would: what still reads badly
 
-An LLM's reading after the freeze. Nothing was changed for it and no sentence was exchanged.
+An LLM's reading after the freeze, for damage and readability only. Nothing was changed for it and no sentence was exchanged.
 
-1. **Five highlighted sentences lost a formula or symbol** in the conversion (the first on the page is one). Two of them can hardly be
-   judged; "Not sure" is the honest answer there.
-2. **The mark for rough text misses some places:** one unmarked paragraph lost two numbers, and one heading of a book shows the
-   underscores of its italics.
-3. **Some paragraphs are very short or begin or end in the middle of a thought,** because a formula cut them in the source. Two
-   are a single sentence of a book with no text around it.
-4. **The title of a document stands again at each of its headings,** so some sources appear twice in a row.
-5. **On a phone** the arrows of the sheet also stop at the sources ("2 of 59"); tapping the sentences goes faster.
-6. **Papers about language models** name such models in their own text and titles. That is the papers' text and says nothing about
-   how a sentence came to the page; the search for telling words leaves the documents' own text out for that reason.
+1. **No highlighted sentence lost a symbol or number** that I could see. One (place 19, marked as rough) shows the underscores of
+   italics inside a word; it can be read and judged.
+2. **The other rough mark** (place 28) is for a phrase with such underscores before the highlighted sentence, which is whole.
+3. **Two paragraphs are a single sentence** of a book with no text around it (places 4 and 5). Several other highlights lean on the
+   sentence before them, for example place 15.
+4. **Some sentences are hard for a reader from another field** (places 3, 16, 25 and 27), and the books use old English. That is the
+   text, not damage; "Not sure" may stand for it there.
+5. **Headings of books** often say only a chapter or section number with "Part" and a number, which comes from how the text was cut.
+6. **The title of a document stands again at each of its headings,** so some sources appear twice in a row.
+7. **On a phone** the arrows of the sheet also stop at the sources ("2 of 58"); tapping the sentences goes faster.
+8. **Papers about language models** name such models in their own text and titles; the paragraph at place 25 names the families of both
+   readers among others. That is the papers' text and says nothing about how a sentence came to the page; the search for telling
+   words leaves the documents' own text out for that reason.
 
 ## 8. Limits
 
 - One person and a chosen sample: what comes back settles a wording (MV-140) and is no rate for any text and no figure for the
   scheme.
 - A third of the criticism cases comes from each group, by my turn, not by how often they occur.
-- The rule for criticism works on words. Some cases may be no criticism, and criticism in other words is not counted.
-- The estimate does not count the paragraphs. Somebody who reads them all needs longer.
-- The page is not live. The D-023 audit and the loop-manager's look come first. After answers exist, `report` needs this file's code
-  unchanged.
+- The rule for criticism works on words. Some cases may be no criticism, and criticism in other words is not counted. The general
+  answer should be set beside the sentences themselves, not beside this count alone.
+- The clean-section rule leaves out whole sections in which something was lost (`743` of `1,870` sentences stay), so the page says
+  nothing about such text. It sees only losses that leave a gap.
+- **The time holds for the highlighted sentences only.** If the one sentence before each is read too, it is `11.9` minutes; with all
+  paragraphs, `21.6` (lease `d0edce980a`; the same count gives `11.9` and `20` for the first draw).
+- The page is not live. The D-023 audit of this version and the loop-manager's look come first. After answers exist, `report` needs
+  this file's code unchanged.
