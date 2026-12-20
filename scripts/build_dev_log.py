@@ -1298,6 +1298,8 @@ _BOTH_STEPS_H1_RE = re.compile(
 _FREEZE_H1_RE = re.compile(
     r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b|\bfreeze\s+before\b.*\bresults\b", re.IGNORECASE
 )
+# "Step 1: the relabelling of roles, frozen before any reading": a freeze that does not use the noun.
+_FROZEN_H1_RE = re.compile(r"^(?:(?!\bstep 2\b).)*\bstep 1[a-z]?\b.*(?<!\bnot )\bfrozen before\b", re.IGNORECASE)
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:BM|MV|OOD)-\d+)\*\*", re.MULTILINE)
@@ -1312,13 +1314,13 @@ def _record_kind(file_name: str, heading: str) -> str:
 
     The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze,
     also when it names the results or the Step 2 results, and so is a "freeze before" the results
-    that names no step. The one exception is the record of both steps, whose heading ends on the
+    that names no step, and a Step 1 that was "frozen before" something. The one exception is the record of both steps, whose heading ends on the
     pair ("Step 1 Freeze & Step 2 ... Results") and does not deny it ("Step 2 protocol, no
     results"). Only then do the results patterns count.
     """
     if "-results-" in file_name or _BOTH_STEPS_H1_RE.search(heading):
         return "results"
-    if _FREEZE_H1_RE.search(heading):
+    if _FREEZE_H1_RE.search(heading) or _FROZEN_H1_RE.search(heading):
         return "freeze"
     if _STEP2_RESULTS_H1_RE.search(heading) or _RESULTS_H1_RE.search(heading):
         return "results"
@@ -1656,10 +1658,11 @@ _NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", 
 # "Was not frozen" is left out: it tells what was so before the freeze.
 _SCHEME_OPEN_RE = (
     r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
-    r"|\b(?:label )?scheme (?:was|has been) (?:now )?(?:re-?opened|unfrozen)\b"
+    r"|\b(?:label )?scheme (?:was|has been) (?:now )?(?:re-?opened|opened again|unfrozen)\b"
     r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\bopen(?:s|ed) the (?:label )?scheme again\b"
-    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme) is (?:lifted|overturned|withdrawn|revoked)\b"
-    r"|\boverturns %(id)s\b|\b%(id)s no longer holds\b"
+    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme) (?:is|was|has been) (?:now )?(?:lifted|overturned|withdrawn|revoked|superseded)\b"
+    r"|\b(?:overturn(?:s|ed)|supersede[sd]|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) (?:the freeze of )?%(id)s\b"
+    r"|\b(?:overturn(?:s|ed)|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) the freeze of the (?:label )?scheme\b|\b%(id)s no longer holds\b"
 )
 # Directly before such words these make the sentence a condition or a denial, not a statement.
 _NOT_STATED_RE = re.compile(r"\b(?:if|unless|until|when|once|whether|before|while|nobody|nothing|never|not)(?: the)?\s*$", re.IGNORECASE)
@@ -5514,7 +5517,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 "tldr": (
                     f"on the same abstracts and labels, whitening and removing the top {n_top} directions are no better than the plain vector for roles (macro-F1 "
                     f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against {_fmt_fig(roles[0][1], 3)}) or "
-                    f"examples (P@5 {' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
+                    f"examples from anywhere (P@5 {' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
                     f"{', '.join(sizes[:-1])} and {sizes[-1]} principal components keep the role on both: a loss of {loss} or more is ruled out, "
                     f"not a smaller one; {sizes[-1]} is only a candidate for a smaller index; {entry['limit']}"
                 ),
@@ -5543,7 +5546,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 "tldr": (
                     "on public abstracts of papers, not reports, with roles labelled by crowd annotators, people outside this project, "
                     "reading the whole abstract is no better than the sentence alone at finding examples, taken only from the same "
-                    f"{part} of an abstract (P@5, the share of the five nearest with the same role, {_fmt_fig(late, 3)} against "
+                    f"{part} of their abstracts (P@5, the share of the five nearest with the same role, {_fmt_fig(late, 3)} against "
                     f"{_fmt_fig(alone, 3)}; {_fmt_fig(diff, 3, True)}, interval {_fmt_fig(low, 3, True)} to {_fmt_fig(high, 3, True)}; {n_sent} "
                     f"sentences; bar ≥ {bar}); the gain without this control (BM-07) is not seen here, so late chunking leaves "
                     "the list of candidates"
