@@ -64,12 +64,12 @@ If that record has another form, a docs-only change there is enough. Two differe
 - **Not measured** is read from the tables: MV-134 writes no column for such a label. The role missing in either part: no fit. `states_own_conclusion` missing in the discovery table: its head is left out, and every record of the run says so under `not_measured`. Missing in the public table only: the head is trained and has no figure on (b).
 - **Each table is compared with the stored one:** the same sentences in the same order, MV-84's folds and fields, the seven kept marks cell by cell, and the label rule for every new cell.
 
-**How MV-136 ended.** `docs/decisions.md` must hold exactly one of `Mark-Added: states_a_limitation` and `Mark-Dropped: states_a_limitation`, once and alone on its line. Both, neither, twice, or a line with a space too many: refused. Quoting them inside a sentence does no harm.
+**How MV-136 ended.** `docs/decisions.md` must hold exactly one of `Mark-Added: states_a_limitation` and `Mark-Dropped: states_a_limitation`, once and alone on its line. Both, neither, twice, or a line with a space too many: refused. Quoting them inside a sentence does no harm. A line inside a fenced block counts as alone on its line. So a decision may carry it there, and an example in a fence would be read as the decision.
 
 - **Dropped:** no head, and no label file is looked for.
 - **Added:** `docs/discovery/mv136-limitation-mark-labels-r313.md` must hold the same form of line for `label-discovery.jsonl` and `label-public.jsonl`, in `output/moves/mv136-r313/`. Each row of them has `doc`, `section`, `sentence` and `marks` with the cell `states_a_limitation` (`A`, `B`, `soft`). The rows join by key, in any order, and must be exactly the sentences of the table.
 - `not-measured` in the place of the digest is taken for the public file only. If the mark is added but could not be labelled on the private text, `fit` refuses: there is nothing to train on, and the planner decides.
-- File names and row form are those of MV-136's draft (commit `2b693b40`, not merged). If its merged freeze names them otherwise, this is the first thing to compare.
+- File names and row form are those of MV-136's merged freeze (PR #1706, section 6 of its record). That freeze names no tracked record for the digests: the record named above is this row's choice, so the packet of MV-136's step 3 must ask for it.
 
 ## 4. The recipe
 
