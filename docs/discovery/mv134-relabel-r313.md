@@ -132,7 +132,7 @@ git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m e
 ```
 
 - **`repair` only if `score` says `"status": "repair"`** and names that reader; then the same `score` again. If both are named, both can run at once.
-- **Estimates:** 26 minutes of model time for Gemma and 105 for Qwen, from the longer of the measured rounds of MV-127 (`0.75` and `3.03` seconds a role request) and from MV-128 (`0.35` and `1.47` a mark request). The leases ask for 30 % more and ten minutes for loading. Role prompts here are about 11 % longer than in MV-127 (34,238 bytes in discovery and 31,654 in public against 30,789), which the margin covers. A repair of everything takes as long as the reading.
+- **Estimates:** 26 minutes of model time for Gemma and 105 for Qwen, from the longer of the measured rounds of MV-127 (`0.75` and `3.03` seconds a role request) and from MV-128 (`0.35` and `1.47` a mark request). The leases ask for 30 % more and ten minutes for loading. Role prompts here are longer than in MV-127, by about 11 % in discovery and 3 % in public (34,238 and 31,654 bytes against 30,789); the margin should cover that. A repair of everything takes as long as the reading.
 - **`score`** needs 177 MB at its peak and about 3 seconds at full size (dry run with invented answers).
 - **If a command stops,** run the same one again. Answered requests are kept, a line cut by a kill is asked again, and `score` refuses until every request has its record.
 - **No end by itself (limit):** if the gateway stays silent or names another model, `read` stops. If that happens twice, stop and report; do not edit the check. The planner then rules, and the label counts as not measured.
@@ -166,7 +166,7 @@ git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m e
 | Freeze, second freeze, `verify-freeze` | byte-identical; ok | `e78a116821` |
 | At the final head: tests, gates, privacy scan, full gate | in the pull request | there |
 
-**The deliberate faults:** the first pass let ten through; nine were gaps in the tests and are now caught by new tests. The tenth takes MV-127's request list from arm P instead of arm M. It is harmless: MV-127 gives all its arms the same requests and repeats, and the task name is set here, so the list is the same.
+**The deliberate faults:** the first tests let eleven through; ten were gaps in the tests and are now caught by new tests. The eleventh takes MV-127's request list from arm P instead of arm M. It is harmless: MV-127 gives all its arms the same requests and repeats, and the task name is set here, so the list is the same.
 
 ## 10. A fault of this lane: tests reached the live readers
 
