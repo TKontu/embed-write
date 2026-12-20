@@ -1,0 +1,160 @@
+{
+  "cloud_spend_usd": 0.0,
+  "code_sha256": {
+    "experiments/d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
+    "experiments/d112_rd02_redundancy_vs_recap_discovery.py": "edb0127c5428b4d1aa280e482828b1d971e80fbd2fe918dd319fab91e68cf814",
+    "experiments/d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/d118_ood04_redundancy_generalization.py": "1b63f693475084cb24984a03f3b8c8a34d257f02942117b573f3288c8e91c293",
+    "experiments/d118_ood06_cutoff_transfer.py": "b752b87b6ae7e9aacca96c6709d0ad454536a4c8701b1fb7c593b50a4eccc199",
+    "experiments/d118_ood07_new_paraphraser.py": "21b929163b46553f4ca3584abdcda1d524eee8cc7c7b0a2d2c293cc6ad8fedd2",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
+  },
+  "decisions": [
+    "D-118",
+    "D-161"
+  ],
+  "freeze_sha256": "bd086ddaa13c3f0a213e7ae22c8d7ae509a3e5139edafc095a9ce7ce5e0ba785",
+  "gate": "d118_ood07_new_paraphraser",
+  "gpu_runs": 0,
+  "llm_built": true,
+  "not_a_gate_pass": true,
+  "pairs_scored": 0,
+  "provisional": true,
+  "requests_sent": 0,
+  "row": "OOD-07",
+  "rule": {
+    "attempts": "a second and third attempt only after no reply or a reply without a usable JSON object, as in OOD-04; a paraphrase that fails a check is final",
+    "bars": {
+      "margin": 0.1,
+      "min_accepted": 200,
+      "of": 240,
+      "recall": 0.8
+    },
+    "bootstrap": {
+      "draws": 2000,
+      "interval": "2.5th to 97.5th percentile (linear), over the draws that hold a sentence",
+      "seed": 606100,
+      "shared": "one set of draws for recall, stored recall and difference, the same for both families; arXiv and books are each drawn among their own documents",
+      "unit": "whole documents, with replacement"
+    },
+    "checks": [
+      "empty_paraphrase",
+      "identical_to_source",
+      "too_few_words",
+      "length_ratio_out_of_bounds"
+    ],
+    "control": {
+      "pairs": "all 828 stored pairs in their stored order, so in the batches of OOD-04; the refusal reads both directions of the 480 Qwen pairs",
+      "tolerance": 0.25
+    },
+    "cutoff": 5.5625,
+    "decides": "gemma",
+    "difference": "that recall minus the stored Qwen recall on the same sentences; each sentence has two stored Qwen paraphrases and counts with the mean of their two hits",
+    "hit": "the lower of the two directions of (entailment logit - contradiction logit) is at or above the cut-off",
+    "interrupted_run": "one line for each sentence, written when it is settled and never asked again; a half-written last line is dropped and its sentence asked; a sentence whose three attempts all got no reply writes nothing and stops the run; the same command goes on from there",
+    "numbers": "JSON, shortest form that gives back the same 64-bit number; nothing is rounded",
+    "paraphrasers": {
+      "gemma": "c2.gemma-26b",
+      "granite": "c2.granite-4.1-30b"
+    },
+    "prompt": {
+      "schema": {
+        "name": "mv117_paraphrase_generation",
+        "schema": {
+          "additionalProperties": false,
+          "properties": {
+            "paraphrase": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "paraphrase"
+          ],
+          "type": "object"
+        },
+        "strict": true
+      },
+      "smoke": [
+        {
+          "first_heading": "2. Methods",
+          "first_text": "The benchmark evaluates thermal stability across twenty laboratory specimens under uniform load.",
+          "item_id": "smoke_gen_1",
+          "second_heading": "4. Discussion"
+        },
+        {
+          "first_heading": "3. Results",
+          "first_text": "Observed variance declined by fifteen percent after applying the calibrated baseline filter.",
+          "item_id": "smoke_gen_2",
+          "second_heading": "4. Discussion"
+        }
+      ],
+      "system": "You are an academic writing assistant generating a semantic-preserving paraphrase of a single sentence so that it restates the exact same claim or point in different wording. Keep all facts, numbers, entities, and polarity intact. Do not add new claims and do not omit the core claim. Respond with ONLY a valid JSON object matching this exact schema:\n{\"paraphrase\": \"<single paraphrased sentence>\"}",
+      "user": "Source section heading: {source_heading}\nTarget section heading (where the restated sentence would appear): {target_heading}\n\nOriginal sentence:\n{source_text}\n\nReturn ONLY the JSON object with key \"paraphrase\"."
+    },
+    "readings_in_order": [
+      "\"not decided: too few paraphrases\": fewer than 200 of the 240 pass OOD-04's checks",
+      "\"the cut-off holds\": recall >= 0.8 and the lower end of the interval of the difference > -0.1",
+      "\"the cut-off does not hold\": recall < 0.8 or the upper end of that interval < -0.1",
+      "\"not decided\": otherwise"
+    ],
+    "recall": "hits among the accepted paraphrases of the family, unrounded",
+    "request": {
+      "attempts": 3,
+      "max_tokens": 2048,
+      "order": "OOD-04's query order",
+      "seed": "none is sent, as in OOD-04",
+      "temperature": 0.0,
+      "timeout_s": 600.0
+    },
+    "scorer": {
+      "batch": 32,
+      "card": "NVIDIA GeForce RTX 3090",
+      "contradiction": 2,
+      "entailment": 0,
+      "max_length": 512,
+      "model": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+      "polarity_pairs": [
+        [
+          "The bridge is 42 meters long.",
+          "The bridge is 42 meters long."
+        ],
+        [
+          "The bridge is 42 meters long.",
+          "The bridge is 100 meters long."
+        ]
+      ],
+      "precision": "bfloat16_autocast"
+    },
+    "word_overlap": "shared words over all words of the two sentences, as sets, in lower case"
+  },
+  "status": "frozen",
+  "step2_run": false,
+  "stored": {
+    "documents": 40,
+    "qwen_hits": 459,
+    "qwen_pairs": 480,
+    "sentences": 240,
+    "sentences_sha256": "7a583affe9195b95aef7ac3f2ade08d5f06fd68383a73407ecd50fa049a53988"
+  },
+  "upstream_sha256": {
+    "nli": {
+      "config.json": "7f9d420b616691c5b575bab8839719aefbddc656d8e1316519414b097ce43e3d",
+      "model.safetensors": "c03cd208bf920b4fbbb182a0535859a566e8acc3477d2b536bf87b769978524b",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "tokenizer.json": "7aa118770f066a74530d161c7d0b994d0629cc0ff3a0df213f184192773f960a",
+      "tokenizer_config.json": "556a192d83e3edb45a09a6207095dd9295c3b2279062e5cc430feac4cb7a0817"
+    },
+    "ood04": {
+      "fast_scores.npz": "bea4585fcd40e1a0f7d4147f03992aa445b4e8a0e1a04bb6e04e9a123158a8ef",
+      "generated_qwen38_27b.jsonl": "0bb9750ffb9c6ec9d591f72abb0615f92ae2ad48f2a7845fe8cafe86aa78c1fa",
+      "generated_qwen4_35b.jsonl": "aa1e5461fe02be01fe58b65c0f4b8745bce0852472bbe090240a62c9d7274796",
+      "pairs_manifest.json": "4bb081cee2dc739a74bc507229ea9b0bd4971f6b04e25f6dd3923a8142f5ed51",
+      "score_fast_summary.json": "6de5bd43199dbcf48362d96a09831679becf870aca19c437aa80e22c6e9a2f1c"
+    },
+    "ood06": {
+      "results.json": "8044bebce0e3795b3cb85e6708c376f57a93729fda562c7f59629feef533d40d"
+    }
+  }
+}
