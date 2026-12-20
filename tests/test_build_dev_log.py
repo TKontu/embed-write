@@ -49,7 +49,7 @@ FIXTURE_POINTER = (
     f"OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/133 audited; {FIXTURE_IN_PROGRESS} rows in progress, no figures; OOD-03 deferred"
 )
 FIXTURE_NEXT = (
-    " 0/12 gates read passed."
+    " 0/12 gates read passed. The label scheme is not frozen yet."
     " Frozen, Step 2 not yet recorded: OOD-07."
     " No record yet: MV-124, MV-129, OOD-08."
 )
@@ -4964,10 +4964,10 @@ class TestBuildDevLog(unittest.TestCase):
             head_wide = " (LLM-built, provisional; no person has checked a label on a sentence, 24 documents unless said; no gate pass)."
             mv133 = (
                 " Claude Sonnet as outside judge (MV-133): in a repeat check 57 of 60 votes were the same (bar ≥ 53), but"
-                " steady is not the same as right; where the readers differ, it sides with Qwen on 24 of 40 public sentences,"
-                " with Gemma on 10, which does not show that Qwen is right; no difference between the wordings is shown, and"
+                " steady is not the same as right; where the two local reader models, Qwen and Gemma, differ, it sides with Qwen"
+                " on 24 of 40 public sentences, with Gemma on 10, which does not show that Qwen is right; no difference between the wordings is shown, and"
                 " it is not independent there, because Claude wrote the candidate wordings; steadiness on windows of several"
-                " sentences was not measured; Haiku was not admitted; no judge is supported for a verdict on a single"
+                " sentences was not measured; the other Claude model, Haiku, was not admitted; no judge is supported for a verdict on a single"
                 " sentence; the wording stays M."
             )
             mv132 = (
@@ -4980,7 +4980,7 @@ class TestBuildDevLog(unittest.TestCase):
                 " Wording of the eight roles, two rounds (MV-127): wording M is kept because it removes two"
                 " contradictions and passes every bar, not shown to agree better than the present one (kappa 0.628"
                 " against 0.627, 2,612 sentences); background and comparison are weak (0.56, 0.59; bar 0.60), accepted by the"
-                " operator’s ruling, not a measurement; the scheme is not frozen yet."
+                " operator’s ruling, not a measurement; not a gate result."
             )
             mv128 = (
                 " A candidate mark for the author’s own conclusion (MV-128): the two local readers agree, kappa 0.64"
@@ -5104,7 +5104,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 rows["MV-126/128"],
                 "D-119/D-135 | topup_helps_public_without_private_harm, clean public sections only, fragile (audit);"
-                " +0.0357; marks_harmed -0.1220; candidate, not in the scheme; 0.6419, papers 0.552",
+                " +0.0357; marks_harmed -0.1220; mark for the author’s own conclusion: candidate, not in the scheme; 0.6419, papers 0.552",
             )
             self.assertEqual(
                 rows["MV-127"], "D-132 | wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002 [-0.016, +0.021]"
@@ -5174,7 +5174,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "D-119 | topup_helps_public_without_private_harm, clean public sections only, fragile (audit);"
                 " +0.0357 [+0.0049, +0.0720]; marks_harmed -0.1220",
             )
-            self.assertEqual(wide_rows["MV-128"], "D-135 | candidate, not in the scheme; 0.6419 [0.5931, 0.6851], papers 0.552")
+            self.assertEqual(wide_rows["MV-128"], "D-135 | mark for the author’s own conclusion: candidate, not in the scheme; 0.6419 [0.5931, 0.6851], papers 0.552")
             for item in ("MV-127", "MV-132", "MV-133"):
                 self.assertEqual(wide_rows[item], rows[item])
             self.assertNotIn("n/a", html_text)
@@ -5524,7 +5524,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(list(two_rows)[-3:], ["MV-128/127", "MV-132", "MV-133"])
             self.assertEqual(
                 two_rows["MV-128/127"],
-                "D-135/D-132 | candidate, not in the scheme; 0.6419, papers 0.552;"
+                "D-135/D-132 | mark for the author’s own conclusion: candidate, not in the scheme; 0.6419, papers 0.552;"
                 " wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002",
             )
             self.assertEqual(two_rows["MV-132"], rows["MV-132"])
@@ -5644,20 +5644,23 @@ class TestBuildDevLog(unittest.TestCase):
                     message = failing_build(label, lambda repo, rel=rel, pair=pair: self._mutate(repo, rel, (pair,)))
                     self.assertIn(wanted, message)
                     self.assertIn(rel.replace("-09-corpus", "*"), message)
-            # The page says "not frozen yet" only while that row is open. The candidate mark of MV-128
-            # follows the same row (finding 1 of the review of PR #1686): the operator decides on it
-            # before the scheme is frozen, so after that the page says only what it was when it was read.
-            still_open = ("the scheme is not frozen yet", "a candidate for the operator, not in the scheme", "candidate, not in the scheme;")
-            closed = ("not a gate result", "a candidate when it was read", "candidate when read;")
-            for mark, (outcome, candidate, verdict) in ((" ", still_open), ("~", still_open), ("x", closed)):
+            # The page says "not frozen yet" only while that row is open, in the line on what comes next
+            # and not in MV-127's sentence, which leaves the paragraph as results join it. The candidate
+            # mark of MV-128 follows the same row (finding 1 of the review of PR #1686): the operator
+            # decides on it before the scheme is frozen, so after that the page says only what it was when
+            # it was read. Its table value says what the mark is (finding 3 of the review of PR #1687).
+            own = "mark for the author’s own conclusion:"
+            still_open = ("a candidate for the operator, not in the scheme", f"{own} candidate, not in the scheme;")
+            closed = ("a candidate when it was read", f"{own} candidate when read;")
+            for mark, (candidate, verdict) in ((" ", still_open), ("~", still_open), ("x", closed)):
                 with self.subTest(scheme_row=mark):
                     repo = _copy_fixture(tmp_path / f"scheme-{ord(mark)}")
                     self._mutate(repo, "docs/todo-09-corpus.md", (("- [ ] **MV-127**", f"- [{mark}] **MV-127**"),))
                     with self._wide(13):  # MV-128 has a sentence and a row of its own there
                         _res, page = self._build(repo, tmp_path / f"scheme-out-{ord(mark)}")
                     newest = self._paragraph(page, "Newest results")
-                    self.assertIn(f"not a measurement; {outcome}.", newest)
-                    self.assertEqual("not frozen yet" in page, mark != "x")
+                    self.assertEqual(page.count("not frozen yet"), int(mark != "x"))
+                    self.assertEqual(" The label scheme is not frozen yet." in self._paragraph(page, "Next"), mark != "x")
                     self.assertIn(f"; {candidate}.", newest)
                     self.assertTrue(self._table_rows(page)["MV-128"].startswith(f"D-135 | {verdict} "))
                     self.assertEqual("not in the scheme" in page, mark != "x")
@@ -5885,6 +5888,22 @@ class TestBuildDevLog(unittest.TestCase):
                     self.assertIn("wanted a line matching", message)
                     self.assertIn(wanted, message)
 
+            # 4b) A record that contradicts itself (finding 2 of the review of PR #1687): the words of the
+            #     sentence hold for a repeat check that reached its bar, so one under it stops the build.
+            def repeats(equal: int):
+                return lambda repo: self._mutate(
+                    repo, self._MV133_REL, (("In the repeat check 57 of 60 votes were equal", f"In the repeat check {equal} of 60 votes were equal"),)
+                )
+
+            message = failing_build("repeat-under-bar", repeats(52))
+            self.assertIn(self._MV133_REL, message)
+            self.assertIn("wanted a repeat check that reached its bar of 53", message)
+            self.assertIn("52 of 60", message)
+            repo = _copy_fixture(tmp_path / "repo-repeat-at-bar")
+            repeats(53)(repo)
+            _res, page = self._build(repo, tmp_path / "out-repeat-at-bar")
+            self.assertIn("53 of 60 votes were the same (bar ≥ 53)", page)
+
             # 5) A record that lost every table line: the build stops; it never shows a placeholder.
             for rel in (
                 self._MV117_REL,
@@ -6076,7 +6095,7 @@ class TestBuildDevLog(unittest.TestCase):
         def next_line(row_states: dict[str, bool] | None, record_index: dict[str, str] | None) -> str:
             return self._paragraph(render(row_states, record_index), "Next")
 
-        gates = " 0/12 gates read passed."
+        gates = " 0/12 gates read passed. The label scheme is not frozen yet."
 
         # 2) The line of the pinned state. MV-37 (old open row with a freeze) and MV-123 (held) are not named.
         page = render(states, index)
@@ -6117,7 +6136,7 @@ class TestBuildDevLog(unittest.TestCase):
         # Everything landed and is covered, or nothing is known: the line names no row at all.
         for row_states, record_index in (({}, {}), (None, None), ({k: True for k in states}, index)):
             done_page = render(row_states, record_index)
-            self.assertEqual(self._paragraph(done_page, "Next"), gates)
+            self.assertEqual(self._paragraph(done_page, "Next"), " 0/12 gates read passed.")
             self.assertIn("; 0 rows in progress</h1>", done_page)
 
         # 4) Finding 1 of the review of PR #1647. An open row reads "Frozen, Step 2 not yet recorded" only
@@ -6483,7 +6502,7 @@ class TestBuildDevLog(unittest.TestCase):
         moved_page = page_of(todo_data, history(25, 300), states, moved_index)
         self.assertEqual(
             self._paragraph(moved_page, "Next"),
-            " 0/12 gates read passed. Page record, no Step 2 run: MV-124. No record yet: MV-129, OOD-08."
+            " 0/12 gates read passed. The label scheme is not frozen yet. Page record, no Step 2 run: MV-124. No record yet: MV-129, OOD-08."
             " Merged, not yet on this page: OOD-07.",
         )
         moved = _page_counts(moved_page)
@@ -6514,7 +6533,7 @@ class TestBuildDevLog(unittest.TestCase):
         for label in (*(label for _g, label in build_dev_log._PROGRESS_GROUPS), build_dev_log._MERGED_LABEL):
             self.assertIn(f" {label}: ", lines[wordiest])
         self.assertGreaterEqual(lines[wordiest].count(" more."), 2)
-        fixture_line = FIXTURE_NEXT.removeprefix(" 0/12 gates read passed.")
+        fixture_line = FIXTURE_NEXT.removeprefix(" 0/12 gates read passed. The label scheme is not frozen yet.")
         self.assertGreater(most, 2 * words(fixture_line))
 
         def state_of(mix: tuple[int, ...]) -> tuple[dict[str, bool], dict[str, str]]:
@@ -6522,7 +6541,7 @@ class TestBuildDevLog(unittest.TestCase):
             row_states = dict(states)
             record_index = {k: v for k, v in index.items() if not build_dev_log._watched(k) or v == "results"}
             for item in list(row_states):
-                if build_dev_log._watched(item) and not row_states[item]:
+                if build_dev_log._watched(item) and not row_states[item] and index.get(item) != "results":
                     row_states[item] = True  # the pinned state's own open rows are closed: the mix is the whole line
             for (group, kind), n in zip(kinds.items(), mix):
                 for item in ids[group][:n]:
@@ -6649,7 +6668,7 @@ class TestBuildDevLog(unittest.TestCase):
             line, in_order = check(named, "before-named")
             self.assertIn(" Record of another kind: MV-129.", line)
             self.assertEqual(in_order, rows)
-            self.assertEqual(check(shortest, "before-shortest"), (" 0/12 gates read passed. Not named here: 4 rows in progress.", rows))
+            self.assertEqual(check(shortest, "before-shortest"), (" 0/12 gates read passed. The label scheme is not frozen yet. Not named here: 4 rows in progress.", rows))
 
             (discovery / "fixture-mv129-results-r313.md").write_text("# MV-129 · Fixture run: Step 2 Results\n", encoding="utf-8")
             rows.remove("MV-129")
@@ -6658,7 +6677,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(in_order, rows)
             self.assertEqual(
                 check(shortest, "after-shortest"),
-                (" 0/12 gates read passed. Not named here: 3 rows in progress, 1 merged result.", rows),
+                (" 0/12 gates read passed. The label scheme is not frozen yet. Not named here: 3 rows in progress, 1 merged result.", rows),
             )
 
             # A builder that loses a row is caught in both forms: a line that leaves one out (each
@@ -6741,6 +6760,7 @@ class TestBuildDevLog(unittest.TestCase):
         # row, and it stands under the label of the kind of record the checkout holds for it.
         states = build_dev_log.parse_row_states(REPO_ROOT)
         in_order = self._check_progress_line(page, states, index, set(catalog))
+        self.assertEqual(" The label scheme is not frozen yet." in self._paragraph(page, "Next"), states["MV-127"] is False)
         self.assertIn(f"; {len(in_order)} rows in progress</h1>", page)
         # Each newest result on the page comes from a record in the checkout (shape only, no figure).
         for item in re.findall(r"\(((?:MV|OOD)-\d+)\):", self._paragraph(page, "Newest results")):
@@ -7076,12 +7096,37 @@ class TestBuildDevLog(unittest.TestCase):
             page = build_dev_log.render_html(build_dev_log.parse_todo_md(todo_path), [], [])
             self.assertNotIn("Outside judges", page)
             self.assertIn("<dt>DeepSeek</dt><dd>$1.54 / $20.00 USD</dd></div></dl>", page)
-            # An amount that is not a judge's, or none that can be read, stops the build.
-            for rest in (apart + ", and a rented card, `7.00` USD.", " **Counted apart from this cap:** the outside judges, little."):
-                with self.subTest(rest=rest), self.assertRaises(SystemExit) as ctx:
+            # More than one row may stand behind the panel's amount, and a remark without an amount may follow.
+            self.assertEqual(judges(apart.replace("of MV-1,", "of MV-1 and MV-2,") + ". Both are closed."), ["2.50"])
+            # Anything else stops the build and names the file and the wanted form.
+            key = ", and the Claude judge's key, `3.75` of `100` USD (D-2)."
+            head = " **Counted apart from this cap:**"
+            for label, rest in (
+                # Finding 1 of the review of PR #1687: an amount without "USD" dropped off the page unseen.
+                ("no-usd-first", apart.replace("` USD", "`") + key),
+                ("no-usd-last", apart + key.replace("` USD", "`")),
+                ("no-usd-at-all", apart.replace("` USD", "`") + "."),
+                ("other-currency", apart.replace("USD", "EUR") + key),
+                ("no-backticks", apart.replace("`2.50`", "2.50") + key),
+                # An amount that is not a spend was shown as one.
+                ("a-cap", apart + ", and the Claude judge's cap, `100.00` USD (D-2)."),
+                ("a-rest", apart + ", and what is left on the Claude judge's key, `77.06` USD (D-2)."),
+                ("an-estimate", head + " the estimate for the outside judges of MV-1, `2.50` USD (D-1)."),
+                ("a-later-amount", apart + ". The judge's next run may cost `9.00` USD."),
+                ("a-later-amount-without-usd", apart + ". The judge's next run may cost `9.00`."),
+                # An amount that is not a judge's, and none that can be read.
+                ("not-a-judge", apart + ", and a rented card, `7.00` USD."),
+                ("no-amount", head + " the outside judges, little."),
+                # A heading in other words removed the field without a word.
+                ("other-heading", apart.replace("Counted apart from this cap:", "Not under this cap:")),
+                ("colon-outside", apart.replace("cap:**", "cap**:")),
+            ):
+                with self.subTest(label=label), self.assertRaises(SystemExit) as ctx:
                     judges(rest)
-                self.assertIn("docs/todo.md: wanted only amounts of outside judges", str(ctx.exception))
-                self.assertIn("build stops", str(ctx.exception))
+                message = str(ctx.exception)
+                self.assertTrue(message.startswith("dev-log: docs/todo.md: wanted "), message)
+                self.assertIn("the outside judges of <rows>, `<x.xx>` USD", message)
+                self.assertIn("build stops", message)
 
     def test_md_inline_to_html_renders_nested_code_in_bold_and_italic(self) -> None:
         from scripts import build_dev_log
