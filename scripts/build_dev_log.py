@@ -5366,7 +5366,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     f"to be worse; both leave the list of candidates unless a decision gives a new reason; {entry['limit']}; no default, "
                     "flag or gate changed)."
                 ),
-                "row": f"{no_better}: roles {'/'.join(role_diffs)}, examples {'/'.join(example_diffs)}",
+                "row": f"two newer embedding models {no_better}: roles {'/'.join(role_diffs)}, examples {'/'.join(example_diffs)}",
                 "tldr": (
                     # The paragraph drops its oldest result first, so BM-08's sentence, which names the
                     # abstracts and the labels, always stands before this one and before BM-07's.
