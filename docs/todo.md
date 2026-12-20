@@ -39,9 +39,9 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-05-visualization.md` | Overlays, legend, inspector | 35 | 30 | 5 | 0 | 2 |
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
-| `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
+| `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 2 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 133 | 117 | 11 | 5 | 95 |
-| **Total** | | **512** | **449** | **39** | **24** | **221** |
+| **Total** | | **512** | **449** | **39** | **24** | **222** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 

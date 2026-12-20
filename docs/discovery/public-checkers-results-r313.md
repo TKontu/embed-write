@@ -1,6 +1,6 @@
 # BM-02 · The two support checkers against human labels on public data: Step 2 results (D-155)
 
-> **Status:** scored and evaluated once, with the frozen commands; the independent D-023 audit comes next. A component check: no gate, no flag, no threshold, nothing about our own reports. The reference is SciFact's annotators; no expert of this project judged anything.
+> **Status:** scored and evaluated once, with the frozen commands; the independent D-023 audit confirms all four readings (PR #1692, `issuecomment-7878950846`: `151` values recomputed, `0` differ). A component check: no gate, no flag, no threshold, nothing about our own reports. The reference is SciFact's annotators; no expert of this project judged anything.
 
 **Result.** Both checkers separate supported claims from the others when they read the whole abstract. Neither finds the evidence sentence better than plain similarity does. By the row, neither is offered again as evidence about support without a new reason in a decision.
 
@@ -20,6 +20,8 @@ The premise is the whole abstract. Figure: ROC-AUC of SUPPORT against CONTRADICT
 Bars: "separates supported claims" needs an AUC of at least `0.80` and an interval that starts at `0.75` or above; "does not separate them" is an AUC under `0.70`; otherwise "not decided".
 
 **Long premises, to be read with FactCG's figure:** `10` premises have over `550` words. The authors' code would cut them into chunks; here they were scored whole, as the row says.
+
+**Cut premises, to be read with the NLI model's figure:** in `166` of the `1,259` pairs it did not see the end of the abstract (cut at `512` tokens, as frozen). The reading does not depend on it: the auditor finds an AUC of `0.8805` on the uncut pairs and `0.8940` on the cut ones. *(Added by the planner after the audit, its first minor finding.)*
 
 ## Part B: the evidence sentence
 
