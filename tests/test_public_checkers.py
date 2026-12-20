@@ -10,6 +10,7 @@ import importlib
 import io
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -27,6 +28,18 @@ REPO = Path(__file__).resolve().parent.parent
 CARD = 'NVIDIA GeForce RTX 3090'
 NAN, INF = float('nan'), float('inf')
 pc = None
+
+
+def repository_files(names, repo=REPO) -> set:
+    """The files of the checkout among ``names``, without those under an environment folder (it has a pyvenv.cfg)."""
+    got = set()
+    for name in names:
+        path = Path(name)
+        if path.is_relative_to(repo):
+            inside = [p for p in path.parents if p != repo and p.is_relative_to(repo)]
+            if not any((p / 'pyvenv.cfg').exists() for p in inside):
+                got.add(str(path.relative_to(repo)))
+    return got
 
 
 def sha(data: bytes) -> str:
@@ -131,6 +144,88 @@ class FakeRuntime:
 def fake_encode(texts):
     vocab = sorted({w for t in texts for w in t.split()})
     return np.array([[float(w in t.split()) for w in vocab] for t in texts], np.float32)
+
+
+def many(seed=5):
+    """90 invented claims over 25 abstracts; some claims have several SUPPORT pairs, and some sentences tie."""
+    rng = np.random.default_rng(seed)
+    vocab = [f'w{i}' for i in range(30)]
+    corpus = [{'doc_id': 500 + d, 'title': 'Invented title', 'structured': False,
+               'abstract': [' '.join(['Lantern', *rng.choice(vocab, 5, replace=False)]) + '.'
+                            for _ in range(3 + d % 3)]} for d in range(25)]
+    claims = []
+    for i in range(90):
+        docs, evidence, shared = [int(d) for d in rng.choice(25, 1 + i % 3, replace=False)], {}, []
+        for d in docs:
+            label = ('SUPPORT', 'SUPPORT', 'CONTRADICT', None)[rng.integers(4)]
+            if label:
+                sents = sorted(int(s) for s in rng.choice(3, 1 + rng.integers(2), replace=False))
+                evidence[str(500 + d)] = [{'sentences': sents, 'label': label}]
+                shared += corpus[d]['abstract'][sents[0]].strip('.').split()[1:4]
+        claims.append({'id': i, 'claim': ' '.join(['Claim', str(i), *shared, *rng.choice(vocab, 2)]),
+                       'evidence': evidence, 'cited_doc_ids': [500 + d for d in docs]})
+    return claims[:60], claims[60:], corpus
+
+
+def direct_logits(name, premise, claim) -> list:
+    """Three logits of one invented input: noise fixed by the text, and a pull by shared words."""
+    noise = np.random.default_rng([ord(ch) for ch in name + premise + claim]).normal(size=3)
+    shared = len(set(premise.strip('.').split()) & set(claim.split()))
+    z = noise * 2 + [.5 * shared, 0, 0]
+    if premise.count('.') > 1:
+        z = np.round(z)  # ties among whole abstracts
+    return [z[1], z[0]] if name == 'factcg' else [z[0], z[2], z[1]]
+
+
+def direct_vector(text) -> np.ndarray:
+    rng = np.random.default_rng([ord(ch) for ch in text])
+    return rng.normal(size=6) * rng.uniform(.1, 9)  # not of length one
+
+
+def direct_tokens(premise, claim) -> int:
+    return 20 * len(premise.split()) + len(claim.split())
+
+
+class ManyChecker(FakeChecker):
+    def lengths(self, premises, claims):
+        return [direct_tokens(p, c) for p, c in zip(premises, claims)]
+
+    def logits(self, premises, claims):
+        if 'Lantern' not in premises[0]:
+            return super().logits(premises, claims)
+        return np.array([direct_logits(self.name, p, c) for p, c in zip(premises, claims)])
+
+
+class ManyRuntime(FakeRuntime):
+    def __init__(self):
+        super().__init__()
+        self.checkers = {n: ManyChecker(n, self.log) for n in ('factcg', 'nli')}
+
+
+def direct_auc(scores, positive) -> float:
+    s, y = np.array(scores), np.array(positive)
+    a, b = s[y][:, None], s[~y][None, :]
+    return float(((a > b) + .5 * (a == b)).mean()) if y.any() and (~y).any() else NAN
+
+
+def direct_precision(scores, marked) -> float:
+    """The mean over every order of the sentences that keeps higher scores first."""
+    each = []
+    for order in itertools.permutations(range(len(scores))):
+        if all(scores[a] >= scores[b] for a, b in zip(order, order[1:])):
+            places = [rank for rank, i in enumerate(order, 1) if i in marked]
+            each.append(np.mean([(k + 1) / rank for k, rank in enumerate(places)]))
+    return float(np.mean(each))
+
+
+def direct_interval(figure, pairs, n_claims) -> dict:
+    """``figure`` of the list positions of the pairs of every drawn claim, over the frozen draws of claims."""
+    of_claim = [[i for i, p in enumerate(pairs) if p['claim_index'] == c] for c in range(n_claims)]
+    draws = np.random.default_rng(155002).integers(0, n_claims, (2000, n_claims))
+    got = np.array([figure([i for c in row for i in of_claim[c]]) for row in draws], float)
+    kept = got[~np.isnan(got)]
+    return {'low': float(np.quantile(kept, .025)), 'high': float(np.quantile(kept, .975)),
+            'left_out': int(np.isnan(got).sum())}
 
 
 class Base(unittest.TestCase):
@@ -685,6 +780,128 @@ class Evaluate(Base):
                 at += n
         self.assertAlmostEqual(got['checkers']['factcg']['part_b']['map'], float(np.mean(aps)), places=14)
 
+    def assertSame(self, got, want, at='results'):
+        if isinstance(want, dict):
+            self.assertEqual(set(got), set(want), at)
+            for k in want:
+                self.assertSame(got[k], want[k], f'{at}.{k}')
+        elif isinstance(want, float):
+            self.assertAlmostEqual(got, want, places=10, msg=at)
+        else:
+            self.assertEqual(got, want, at)
+
+    def test_the_whole_results_file_equals_a_direct_computation(self):
+        train, dev, corpus = many()
+        counts = {'abstracts': len(corpus)}
+        for split, claims in (('train', train), ('dev', dev)):
+            labels = [c['evidence'].get(str(d), [{'label': 'NO_EVIDENCE'}])[0]['label']
+                      for c in claims for d in c['cited_doc_ids']]
+            counts[split] = {'claims': len(claims), 'pairs': len(labels),
+                             **{x: labels.count(x) for x in ('SUPPORT', 'CONTRADICT', 'NO_EVIDENCE')}}
+        self.use(train, dev, corpus, counts)
+        words = mock.patch.object(pc.mv125, 'AUTHORS_CHUNK_WORD_TOKENS', 25)
+        words.start()
+        self.addCleanup(words.stop)
+        self.frozen()
+        pc.score_checkers(self.out, self.record, load=ManyRuntime)
+        pc.score_similarity(self.out, self.record, encode=lambda texts: np.stack([direct_vector(t) for t in texts]))
+        pc.evaluate(self.out, self.record)
+        got = json.loads((self.out / 'results.json').read_text())
+
+        text = {a['doc_id']: a['abstract'] for a in corpus}
+        pairs = []
+        for index, c in enumerate([*train, *dev]):
+            for d in c['cited_doc_ids']:
+                ev = c['evidence'].get(str(d))
+                pairs.append({'claim_index': index, 'split': 'train' if index < len(train) else 'dev',
+                              'claim': c['claim'], 'sentences': text[d], 'marked': ev[0]['sentences'] if ev else [],
+                              'label': ev[0]['label'] if ev else 'NO_EVIDENCE'})
+        n, support = len(train) + len(dev), [p for p in pairs if p['label'] == 'SUPPORT']
+        self.assertLess(len({p['claim_index'] for p in support}), len(support))  # draws by pair are another figure
+
+        def score(name, premise, claim):
+            z = direct_logits(name, premise, claim)
+            return float(z[1] - z[0]) if name == 'factcg' else float(z[0] - z[2])
+
+        def cosine(s, c):
+            a, b = direct_vector(s), direct_vector(c)
+            return float(a @ b / math.sqrt((a @ a) * (b @ b)))
+
+        def overlap(s, c):
+            a, b = set(s.lower().strip('.').split()), set(c.lower().split())
+            return len(a & b) / len(b)
+        rank = {'factcg': lambda s, c: score('factcg', s, c), 'nli': lambda s, c: score('nli', s, c),
+                'bge_m3': cosine, 'word_overlap': overlap, 'random': lambda s, c: 0.0}
+        ap = {k: [direct_precision([f(s, p['claim']) for s in p['sentences']], p['marked']) for p in support]
+              for k, f in rank.items()}
+
+        def mean(values, keep=lambda p: True):
+            return float(np.mean([v for v, p in zip(values, support) if keep(p)]))
+
+        def spread(values):
+            return direct_interval(lambda at: np.mean([values[i] for i in at]) if at else NAN, support, n)
+
+        def by_split(k):
+            return {s: mean(ap[k], lambda p: p['split'] == s) for s in ('train', 'dev')}
+        rival = 'word_overlap' if mean(ap['word_overlap']) > mean(ap['bge_m3']) else 'bge_m3'
+
+        def minus(k, other):
+            return {'difference': mean(ap[k]) - mean(ap[other]),
+                    'interval': spread([a - b for a, b in zip(ap[k], ap[other])])}
+
+        def balanced(scores, y, cut):
+            hit = [s >= cut for s, t in zip(scores, y) if t]
+            miss = [s < cut for s, t in zip(scores, y) if not t]
+            return (sum(hit) / len(hit) + sum(miss) / len(miss)) / 2
+
+        inputs = {'A': [(' '.join(p['sentences']), p['claim']) for p in pairs],
+                  'B': [(s, p['claim']) for p in support for s in p['sentences']]}
+        tokens = {k: [direct_tokens(*x) for x in v] for k, v in inputs.items()}
+        self.assertTrue(0 < sum(x > 512 for x in tokens['A']) < len(pairs))
+        want = {'row': 'BM-02', 'freeze_sha256': sha((self.out / 'freeze.json').read_bytes()), 'run_id': got['run_id'],
+                'basis': got['basis'], 'claims': n, 'draws': 2000, 'boot_seed': 155002, 'better_rival': rival,
+                'rivals': {k: {'map': mean(ap[k]), 'interval': spread(ap[k]), 'by_split': by_split(k)}
+                           for k in ('bge_m3', 'word_overlap', 'random')},
+                'lengths': {k: {part: {'inputs': len(v), 'max_tokens': max(v), 'over_512': sum(x > 512 for x in v),
+                                       'truncated': sum(x > (2048 if k == 'factcg' else 512) for x in v)}
+                                for part, v in tokens.items()} for k in ('factcg', 'nli')},
+                'premises_over_550_words': sum(len(p.split()) > 25 for p, _ in inputs['A']), 'checkers': {}}
+        told_apart = {'cut-off': False, 'reading': False}
+        for k in ('factcg', 'nli'):
+            s, y = [score(k, *x) for x in inputs['A']], [p['label'] == 'SUPPORT' for p in pairs]
+
+            def auc(keep, s=s, y=y):
+                at = [i for i, p in enumerate(pairs) if keep(p)]
+                kept = [pairs[i] for i in at]
+                return {'auc': direct_auc([s[i] for i in at], [y[i] for i in at]), 'pairs': len(at),
+                        'interval': direct_interval(lambda d: direct_auc([s[at[i]] for i in d], [y[at[i]] for i in d])
+                                                    if d else NAN, kept, n)}
+            by = {x: [(a, b) for a, b, p in zip(s, y, pairs) if p['split'] == x] for x in ('train', 'dev')}
+
+            def cut_of(x):
+                return max(sorted({a for a, _ in by[x]}), key=lambda c: balanced(*zip(*by[x]), c))
+            cut = cut_of('train')
+            main, best, chance = auc(lambda p: True), minus(k, rival), minus(k, 'random')
+            low, high = chance['interval']['low'], chance['interval']['high']
+            told_apart['cut-off'] |= cut != cut_of('dev')
+            told_apart['reading'] |= (pc.reading_b(best['difference'], best['interval']['low'])
+                                      != pc.reading_b(chance['difference'], low))
+            a = {**main, 'reading': pc.reading_a(main['auc'], main['interval']['low']), 'beside': {
+                'support_against_contradict': auc(lambda p: p['label'] != 'NO_EVIDENCE'),
+                'support_against_no_evidence': auc(lambda p: p['label'] != 'CONTRADICT'),
+                'train': auc(lambda p: p['split'] == 'train'), 'dev': auc(lambda p: p['split'] == 'dev'),
+                'cutoff': {'from_train': cut, 'balanced_accuracy_train': balanced(*zip(*by['train']), cut),
+                           'balanced_accuracy_dev': balanced(*zip(*by['dev']), cut)}}}
+            b = {'map': mean(ap[k]), 'interval': spread(ap[k]), 'pairs': len(support),
+                 'against_better_rival': {'rival': rival, **best},
+                 'reading': pc.reading_b(best['difference'], best['interval']['low']),
+                 'against_random': {**chance, 'interval_includes_0': low <= 0 <= high},
+                 'beside': {'against_each_rival': {r: minus(k, r) for r in ('bge_m3', 'word_overlap')},
+                            'by_split': by_split(k)}}
+            want['checkers'][k] = {'part_a': a, 'part_b': b, 'consequence': pc.consequence(a['reading'], b['reading'])}
+        self.assertEqual(told_apart, {'cut-off': True, 'reading': True})  # else a wrong source would go unseen
+        self.assertSame(got, want)
+
     def test_needs_both_parts_and_whole_finite_scores(self):
         self.frozen()
         pc.score_checkers(self.out, self.record, load=FakeRuntime)
@@ -705,9 +922,8 @@ class Evaluate(Base):
         seen = set()
 
         def trace(frame, event, arg):
-            name = frame.f_code.co_filename
-            if event == 'call' and frame.f_code.co_name != '<module>' and name.startswith(str(REPO)):
-                seen.add(os.path.relpath(name, REPO))
+            if event == 'call' and frame.f_code.co_name != '<module>':
+                seen.add(frame.f_code.co_filename)
         sys.setprofile(trace)
         try:
             pc.score_checkers(self.out, self.record, load=FakeRuntime)
@@ -715,7 +931,20 @@ class Evaluate(Base):
             pc.evaluate(self.out, self.record)
         finally:
             sys.setprofile(None)
-        self.assertEqual({f for f in seen if not f.startswith('tests/')} - set(pc.code_hashes()), set())
+        ran = {f for f in repository_files(seen) if not f.startswith('tests/')}
+        self.assertIn('experiments/public_checkers.py', ran)
+        self.assertEqual(ran - set(pc.code_hashes()), set())
+
+    def test_files_of_an_environment_inside_the_checkout_are_not_the_repositorys(self):
+        repo = self.d / 'checkout'
+        for folder in ('.venv', 'tools/env'):
+            (repo / folder).mkdir(parents=True)
+            (repo / folder / 'pyvenv.cfg').write_text('')
+        names = ['service/vectors.py', '.venv/lib/python3/site-packages/numpy/core.py', 'tools/env/lib/x.py',
+                 'tools/own.py', 'venv_like/own.py']
+        others = [str(self.d / 'checkout-2' / 'x.py'), '<string>']
+        self.assertEqual(repository_files([*(str(repo / n) for n in names), *others], repo),
+                         {'service/vectors.py', 'tools/own.py', 'venv_like/own.py'})
 
 
 class Import(Base):
