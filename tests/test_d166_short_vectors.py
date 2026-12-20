@@ -39,6 +39,7 @@ MERGED = dict(merged=lambda record: True)
 DIMS, KEPT, ARMS = 12, {'D256': 7, 'D128': 2}, ('C', 'D256', 'D128')  # the invented vectors have 12 dimensions
 ENVIRONMENT = {'numpy': '2.5.5', 'threads': ['4', '4', '4']}
 SEED = 137001
+KEPT_SEED = 3
 WORD = 'zebrafinch'  # stands in every invented sentence
 
 
@@ -60,11 +61,14 @@ def cell(a, b):
     return {'A': a, 'B': b, 'soft': None if a is None or b is None else {a: 1.0} if a == b else {a: 0.5, b: 0.5}}
 
 
-def invent(docs=10, seed=3):
-    """Ten documents in five folds, in an order that mixes the folds. A section holds sentences that are in no table."""
+def invent(docs=10, seed=3, turned=True):
+    """Ten documents in five folds, in an order that mixes the folds. A section holds sentences that are in no table. Where
+    the vectors are ``turned``, every column of C holds some of the role, so the penalty of the fit alone favours C."""
     r = np.random.default_rng(seed)
     basis, place = np.linalg.qr(r.normal(size=(DIMS, DIMS)))[0], r.normal(size=(len(NAMES), DIMS))
+    place[:, 7:] = 0  # the last five directions hold little and nothing about the role
     width = np.r_[np.full(7, 1.5), np.full(5, 0.15)] * np.linspace(1.3, 0.8, DIMS)
+    basis = basis if turned else np.eye(DIMS)
     table, sections, vectors = [], [], []
     for d in range(docs):
         doc, own = f'invented-{d}', r.normal(size=DIMS)
@@ -101,7 +105,7 @@ class World(unittest.TestCase):
         self.build()
         agreed = sum(r['role']['A'] == r['role']['B'] is not None for r in self.table)
         for where, name, value in ((sv, 'DIMS', DIMS), (sv, 'KEPT', KEPT), (sv, 'SENTENCES', len(self.table)),
-                                   (sv, 'AGREED', agreed), (pt, 'environment', lambda: ENVIRONMENT),
+                                   (sv, 'DOCUMENTS', 10), (sv, 'AGREED', agreed), (pt, 'environment', lambda: ENVIRONMENT),
                                    (rl, '_main_bytes', lambda p: Path(p).read_bytes() if Path(p).is_file() else None)):
             self.use(patch.object(where, name, value))
 
@@ -338,6 +342,10 @@ class InputTests(World):
     def test_the_keys_alone_leave_the_table(self):
         self.assertEqual([tuple(r) for r in sv.keys(self.path('mv134-r313/table-discovery.jsonl'))],
                          [(r['doc'], r['section'], r['sentence'], r['fold']) for r in self.table])
+        parsed, real = [], json.loads
+        with patch.object(json, 'loads', lambda *a, **kw: parsed.append(real(*a, **kw)) or parsed[-1]):
+            sv.keys(self.path('mv134-r313/table-discovery.jsonl'))
+        self.assertEqual({tuple(r) for r in parsed}, {('doc', 'section', 'sentence', 'fold')})  # no label is kept even there
 
     def test_the_rows_hold_place_length_and_the_agreed_role(self):
         texts = {(s['doc'], s['section']): [x for p in s['paragraphs'] for x in p['frame']] for s in self.sections}
@@ -585,6 +593,8 @@ def reference(table, sections, vectors) -> dict:
 
 
 class ReferenceTests(World):
+    read_as, smallest = [UNDECIDED, KEEPS, LOSES, LOSES], None
+
     def agrees(self, got, want, where=''):
         if isinstance(want, dict):
             for k in want:
@@ -610,10 +620,11 @@ class ReferenceTests(World):
         self.assertNotIn('predictions', got)
         self.assertEqual(sorted(shapes), sorted((n + d, 9, 0.01, 20_000) for d in (12, 7, 2) for n in (0, 45) for _ in range(5)))
         self.assertTrue(all(got['arms'][a]['converged'] and len(got['arms'][a]['fits']) == 5 for a in ARMS))
-        # the example is worth something: one arm keeps the role, the other loses it
+        # the two invented worlds are worth something: every reading of converged fits occurs, and both ends
         readings = [got['readings'][f'{a} minus C'][t]['reading'] for a in ARMS[1:] for t in ('task1', 'task2')]
-        self.assertEqual(readings, [KEEPS, KEEPS, LOSES, LOSES])
-        self.assertEqual((got['smallest_that_keeps_the_role'], got['leads_to']), ('D256', sv.CONSEQUENCES[0]))
+        self.assertEqual(readings, self.read_as)
+        self.assertEqual((got['smallest_that_keeps_the_role'], got['leads_to']),
+                         (self.smallest, sv.CONSEQUENCES[self.smallest is None]))
         self.assertEqual(got['index_bytes'], sv.index_bytes(len(self.table)))
 
     def test_the_readings_use_unrounded_values(self):
@@ -657,6 +668,14 @@ class ReferenceTests(World):
             got = self.evaluated()
         for a in ARMS:
             self.assertEqual(got['arms'][a]['zero_vectors'], {'pool': 4, 'read': 1})
+
+
+class KeptReferenceTests(ReferenceTests):
+    """The same where the largest directions are the columns themselves, so that D256 keeps the role on both tasks."""
+    read_as, smallest = [KEEPS, KEEPS, LOSES, LOSES], 'D256'
+
+    def invent(self):
+        return invent(seed=KEPT_SEED, turned=False)
 
 
 class FoldTests(World):
