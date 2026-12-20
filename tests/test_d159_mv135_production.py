@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import inspect
 import io
 import json
 import math
@@ -80,6 +81,7 @@ class Base(fx.Base):
                     mv135.fit(k, w.at, engine_factory=lambda plan, device=None: fx.Engine(plan))
                 mv135.score(w.at, engine_factory=lambda plan, device=None: fx.Engine(plan))
                 mv135.evaluate(w.at)
+            self.restate(w, good)
             FINISHED[key] = w
         held = FINISHED[key]
         root = self.tmp / f'p{next(self.n)}'
@@ -149,6 +151,18 @@ class Base(fx.Base):
         self.assertEqual([p.name for p in at.out.iterdir()], ['freeze.json'])
 
 
+def good(results):
+    """A reading that leads to a checkpoint; that of the invented run hangs on its noise."""
+    results['role']['private']['difference_interval'], results['role']['public']['difference_interval'] = [.01, .03], [-.01, .02]
+    for its in results['marks'].values():
+        for x in its.values():
+            x['difference_interval'] = [-.01, .01]
+    for x in results['new_heads'].values():
+        x['private'].update(new=.8, new_interval=[.7, .9])
+    results['readings'] = {'role': 'better', 'marks': 'safe', 'new_heads': dict.fromkeys(results['new_heads'], 'usable'),
+                           'leads_to': 'production_checkpoint'}
+
+
 def weak(results):
     results['new_heads'][OWN]['private'].update(new=.55, new_interval=[.45, .65])
     results['readings']['new_heads'][OWN] = 'weak'
@@ -183,6 +197,13 @@ class MayRun(Base):
         got = exp.ready(at)
         self.assertIn(RECORD, got.pop('mv135_result'))
         self.assertTrue(all(x is True for x in got.values()), got)
+        w, at = self.stand(own=False)
+        self.assertIn('own record', exp.ready(at)['own_record'])
+        for folder, name in ((at.out, 'freeze'), (w.at.out, 'mv135_freeze')):
+            (folder / 'stray').write_text('x')
+            self.assertIn('stray', exp.ready(at)[name])
+            (folder / 'stray').unlink()
+        self.assertEqual([p.name for p in at.out.iterdir()], ['freeze.json'])
 
     def test_no_record_of_the_results_on_main(self):
         _, at = self.stand(record='')
@@ -323,6 +344,7 @@ class Train(Base):
                     self.assertEqual(target[marks[-1]][k].tolist(), [0.0, 0.0] if yes is None else [1 - yes, yes])
                 self.assertEqual((got['row'], got['seed'], got['topup']), ('MV-135', SEEDS[0], None))
                 self.assertEqual(list(got['train_agreement']), heads)
+                self.assertEqual(got['class_share_loss'], {h: mtm.class_share_loss_of(units, h) for h in heads})  # no mark weighs more
                 self.assertNotIn('epistemic_certainty', heads)
 
     def test_replacement_seeds(self):
@@ -385,7 +407,7 @@ def plain_cutoff(conf, wrong):
     return next((c for c in sorted(set(conf)) if np.mean(wrong[conf >= c]) <= .10), None)
 
 
-class Calibrate(Base):
+class Noisy(Base):
     def noisy(self, w, *, wrong=False, seed=4):
         """Overconfident predictions around the agreed labels, in the order of the plan; ``wrong``: around other labels."""
         rng, rows = np.random.default_rng(seed), sorted(w.tables['discovery'], key=lambda r: (r['doc'], r['sentence']))
@@ -417,6 +439,8 @@ class Calibrate(Base):
         y = np.tile([names.index(cells[i]['A']) for i in at], 3)
         return p, y, np.tile([rows[i]['fold'] for i in at], 3)
 
+
+class Calibrate(Noisy):
     def test_against_a_small_reference(self):
         for reverse in (False, True):  # True: the label table stands in another order than the predictions
             w, at = self.stand_noisy(**({'reverse': True} if reverse else {}))
@@ -455,7 +479,7 @@ class Calibrate(Base):
         self.assertFalse((at.out / 'calibration.json').exists())
 
 
-class Bundle(Calibrate):
+class Bundle(Noisy):
     """From the fit to the checked bundle. ``small``: the invented run has 10 documents and not 24."""
 
     def small(self):
@@ -474,7 +498,6 @@ class Bundle(Calibrate):
         return w, at, exp.export_bundle(at)
 
     def test_the_whole_way(self):
-        before = {}
         for decision in (DROPPED, ADDED):
             w, at = self.stand(decision)
             before = fx126.tree(w.at.out)
@@ -721,8 +744,12 @@ class Step1(Base):
 
     def test_the_command_line(self):
         def main(*argv):
-            with contextlib.redirect_stdout(io.StringIO()):
-                return exp.main(list(argv))
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(exp.own, 'check_modules') as check:
+                code = exp.main(list(argv))
+            self.assertEqual(check.call_count, 2)  # before the command and after it
+            return code
+        for run in (exp.freeze, exp.verify_freeze, exp.ready, exp.train, exp.calibrate, exp.export_bundle, exp.verify_bundle):
+            self.assertIs(inspect.signature(run).parameters['at'].default, exp.PRODUCTION)
         for name in ('freeze', 'verify-freeze', 'train', 'calibrate', 'export-bundle', 'verify-bundle'):
             with mock.patch.object(exp, name.replace('-', '_'), return_value={'ok': True}) as run:
                 self.assertEqual(main(name), 0)
