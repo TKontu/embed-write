@@ -4,13 +4,13 @@ from __future__ import annotations
 from collections import Counter
 import contextlib
 from fractions import Fraction
+import functools
 import io
 import itertools
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -33,6 +33,7 @@ from tests.test_d132_definition_round import VIEW, _asked, _grams
 from tests.test_public_checkers import repository_files
 
 REPO = Path(__file__).resolve().parents[1]
+ood_segment = ood.segment_sentences
 MARK, LIMIT = 'states_a_limitation', 'state_limitation_or_caveat'
 SCHEME = 'Scheme-Frozen: wording-M+states_own_conclusion'
 ADDED = 'Mark-Added: ' + MARK
@@ -218,10 +219,11 @@ class Outcome(Offline):
         readings = {r: counts(sentences=n, answered=n) for r in READINGS}
         got = exp.decide(readings, (), dict(table, beside=2 * big, documents=40, sentences=n))
         self.assertEqual(got['failed'], ['kappa'])
-        got = exp.decide(readings, (), dict(both_yes=4 * big, only_gemma=0, only_qwen=0, both_no=4 * big,
-                                            beside=14 * big // 10 * 10 - 1, documents=40, sentences=n))
-        self.assertEqual(got['outcome'], 'not_added')
-        self.assertIn('share' if 14 * big - 1 < 0.35 * 4 * big else 'sentences', got['failed'])
+        near = 14 * 10 ** 6 - 1  # 0.34999997 of the agreed yes, 0.0099999993 of all sentences
+        got = exp.decide(readings, (), dict(both_yes=4 * big, only_gemma=0, only_qwen=0, both_no=4 * big, beside=near, documents=40,
+                                            sentences=n))
+        self.assertEqual(got['failed'], ['share', 'sentences'])
+        self.assertEqual(round(near / (4 * big), 6), 0.35)
 
     def test_each_reading_below_each_bar_asks_for_one_repair_then_ends(self):
         for r in READINGS:
@@ -365,10 +367,16 @@ def small(test):
         test.addCleanup(patch.stop)
 
 
+_split = functools.lru_cache(maxsize=None)(lambda text: tuple(ood_segment(text)))
+
+
 class Choice(Offline):
     def setUp(self):
         super().setUp()
         small(self)
+        patch = mock.patch.object(ood, 'segment_sentences', lambda text: list(_split(text)))  # the same pages again and again
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def choose(self, ids=(), hashes=(), **kw):
         self.web = FakeWeb(**kw)
@@ -446,7 +454,7 @@ class Choice(Offline):
         self.choose()
         asked = [urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)['search_query'][0] for u in self.web.asked if 'api/query' in u]
         self.assertEqual(asked[0], 'cat:cs.CL AND submittedDate:[202610010000 TO 202610312359]')
-        self.assertEqual(len(asked), 19)
+        self.assertEqual(len(asked), len({c for m in ood.DOMAIN_STRATA.values() for c in m.get('categories', ())}))
 
 
 class Reply(io.BytesIO):
@@ -478,7 +486,8 @@ class TheWeb(Offline):
         for r in self.sent:
             self.assertEqual(dict(r.header_items()), {'User-agent': 'Mozilla/5.0 (compatible; text-fetch/1.0)'})
         for url in ('https://example.org/a', 'https://arxiv.org.example.org/a', 'http://127.0.0.1:9292/v1/models',
-                    'https://huggingface.co/x', 'ftp://arxiv.org/x', 'https://sub.arxiv.org/a'):
+                    'https://localhost/x', 'http://arxiv.org/a',
+                    'https://huggingface.co/x', 'ftp://arxiv.org/x', 'https://sub.arxiv.org/a', 'https://arxiv.org:9292/a'):
             self.refuses('host', web.get, url)
         self.assertEqual(len(self.sent), 4)
         self.assertNotEqual(exp.USER_AGENT, ood.USER_AGENT)
@@ -507,12 +516,14 @@ class TheWeb(Offline):
             self.refuses('arxiv.org', self.web(lambda u: error).get, 'https://arxiv.org/error')
 
     def test_a_redirect_stays_on_the_hosts_and_waits_too(self):
-        handler = exp.Follow(exp.policy(), self.slept.append)
+        handler = exp.Follow(self.slept.append)
         request = urllib.request.Request('https://gutenberg.org/a')
         self.assertIsNotNone(handler.redirect_request(request, None, 302, 'x', {}, 'https://www.gutenberg.org/a'))
         self.assertEqual(self.slept, [exp.PAUSE])
-        with self.assertRaises(urllib.error.URLError):
-            handler.redirect_request(request, None, 302, 'x', {}, 'https://example.org/a')
+        for url in ('https://example.org/a', 'http://127.0.0.1:9292/v1/models', 'http://www.gutenberg.org/a',
+                    'https://www.gutenberg.org:9292/a'):
+            with self.assertRaises(urllib.error.URLError):
+                handler.redirect_request(request, None, 302, 'x', {}, url)
 
 
 # --- the files in small -------------------------------------------------------------------------------------------
@@ -880,13 +891,13 @@ class Reading(Base):
         self.refuses('fit', exp.score, w.at)
 
 
-def wobble(who, label='mark', part=1.0, forever=True, seen=None):
-    """This reader changes ``part`` of its answers when it is asked again."""
+def wobble(who, label='mark'):
+    """This reader changes every answer of one label when it is asked again."""
     steady_ = steady(who)
 
     def say(la, s, nth):
         x = steady_(la, s, nth)
-        if la == label and nth > 1 and (forever or nth < 3) and draw(s, 'wobble') < part:
+        if la == label and nth > 1:
             return {'yes': 'no', 'no': 'yes'}.get(x, 'other' if x != 'other' else LIMIT)
         return x
     return say
@@ -1055,8 +1066,16 @@ class Labels(Base):
     def test_the_label_files_by_mv84s_rule_and_keys(self):
         w = self.ready()
 
+        odd = {}  # in each part one unsure and one unreadable answer of Gemma's and one unsure of Qwen's, none read twice
+        for part in exp.PARTS:
+            rows = d132.load_rows(w.at.out / f'{part}.jsonl')
+            jobs = exp.build_jobs(part, rows)
+            twice = {j['unit'] for j in jobs if j['stage'] == 'again'}
+            once = [d132._frames(rows[j['row']])[i] for j in jobs if j['unit'] not in twice for i in range(*j['chunk'])]
+            odd |= {('gemma', once[0]): 'unsure', ('gemma', once[5]): 'no such', ('qwen', once[9]): 'unsure'}
+
         def say(who):
-            return lambda la, s, nth: {0: 'unsure', 1: 'no such'}.get(int(draw(s, who) * 60), steady(who, agree=.8)(la, s, nth))
+            return lambda la, s, nth: odd.get((who, s)) or steady(who, agree=.8)(la, s, nth)
         self.label(w, say)
         got = exp.label_table(w.at)
         self.assertEqual({p: x['status'] for p, x in got['parts'].items()}, dict(discovery='measured', public='measured'))
