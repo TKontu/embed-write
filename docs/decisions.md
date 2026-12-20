@@ -2372,3 +2372,21 @@ Scheme-Frozen: wording-M+states_own_conclusion
   5. **If it is added,** it is labelled on MV-84's `6,037` sentences and OOD-01's public ones by commands of the same freeze, by MV-84's label rule, before MV-135's fits.
 - **Order on the cards:** MV-134 first. MV-135's freeze may be written meanwhile; its fits wait for MV-136's end.
 - **Overturn:** the operator the conditions; the loop-manager the planner's choices (D-031), before any answer exists.
+
+## D-163 — MV-130 starts with its definition: can two local readers agree whether a claim's grounds are stated, when the question is asked by kind of ground (2026-12-20, planner, supervised round 13; delegated, D-031; under D-135, D-136, D-137 and D-161)
+
+- **Why now:** the scheme is frozen, so MV-130 is the next analysis row (D-136), and its first step needs no label of MV-134: MV-128's audited reading already names claims, the public sentences on which both local readers said yes to `states_own_conclusion`. Step 1 is blind and uses no card.
+- **Why a third wording is allowed after EP-43's "second and last attempt":** that limit was for two cloud critics on any unit with three neighbours to each side. Here the unit is a claim two readers already agree on, the text is the section, the readers are local, and the one broad question, on which the critics differed (`57` against `3`), is replaced by three narrow ones. **One attempt, one wording;** if it fails, MV-130 ends and says so.
+- **This adds no label to the scheme (D-161).** It is a relation between sentences; no role or mark is worded, added or trained.
+- **Decided, before any answer exists:**
+  1. **Claims:** the public sentences of MV-128 with yes from both readers, at most `15` a document, drawn by seed. Public text only; MV-128's private part is `3` documents and is not read.
+  2. **Question, by kind:** which numbered sentences state, for this claim, (a) an observation, a measured or counted value or a result it rests on; (b) a source it rests on (a citation, a named work or person, a pointer to a table or figure); (c) a reason the author gives for it. The claim's own sentence may be named. Background, a parallel claim and a repetition of the claim are not grounds. "Given" is derived by code: at least one sentence under any kind.
+  3. **Two levels (D-137):** asked on the section, and apart from that on the claim's paragraph alone.
+  4. **A level goes on if all hold:** both readers answered `95 %` of the claims and repeat `90 %` of a second reading of a tenth; kappa on given or not given at least `0.60` with its whole-document lower end at least `0.50`; each reader says "given" on `10 %` to `90 %` of the claims, because a question that is nearly always yes tells nothing (D-137); each reader is at least `85 %` right on invented passages.
+  5. **Do the named sentences carry the answer (EP-43's rule B, its bars kept):** for each reader, the named sentences other than the claim are removed, and in a control as many others: at least `30` claims tested, at least `0.60` change to "not given", at least `0.30` more than in the control.
+  6. **Location:** of the claims both call given, the share in which they name at least one common sentence; at least `0.60` allows "nearby, with the sentences named", otherwise only "present, not located".
+  7. **An invalid reading** has one repair as in D-140 and D-143, then "not measured", which is an end.
+- **What it leads to:** item 4 at one level or both, and item 5 for both readers: a following row builds the widening window on MV-134's claims, at the levels that passed. Item 4 without item 5: the answer is agreed but not shown to rest on the named sentences, so no window is built on it. Neither level under item 4: no shared definition; MV-130 ends and MV-131 does not use grounds.
+- **Expected:** "nearly always given" on the section is likely, because an argued text usually gives its grounds somewhere near; that is why the paragraph is asked apart.
+- **Order on the cards:** after MV-134 and MV-136; MV-135's fits go first when both are ready.
+- **Overturn:** the loop-manager any item (D-031), before any answer exists.
