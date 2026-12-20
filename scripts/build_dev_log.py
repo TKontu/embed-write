@@ -823,6 +823,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-159 the roles and the mark states_own_conclusion, read again by two local models in the frozen wording",
     },
     {
+        "item": "MV-136",
+        "path": "docs/discovery/mv136-limitation-mark-results-r313.md",
+        "kind": "mv136_tested_mark",
+        "gate": "D-162",
+        "lead": "A candidate mark for stated limitations",
+        # Said wherever the result is shown: who judged the sentences.
+        "limit": "no person judged a sentence",
+        "scope": "D-162 one more mark, for a limitation that a sentence states, read by two local models in one wording",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1297,9 +1307,9 @@ _TLDR_CHARS = 1300
 # The results that are no longer in the paragraph share one table row. It names at most this many,
 # the newest of them: when a result joins, the oldest leaves the page. Its record stays where the
 # provenance pointer says, whose range covers every audited row. So the row does not grow with
-# each refresh. One since MV-134 joined: its limits need the words, and the words beside an added
-# mark (`scheme_sentence`) need their room kept free.
-_OLDER_NAMED = 1
+# each refresh. None since MV-136 joined: its bars and limits need the words, and without its sentence
+# a row like OOD-07's does not tell a first-time reader what was measured.
+_OLDER_NAMED = 0
 # How many rows the in-progress line names over all its groups before it counts the rest
 # ("+2 more"), and how many merged results it names that the page does not show yet.
 _MAX_ROWS_NAMED = 6
@@ -5301,7 +5311,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"two local models, Gemma and Qwen, read the roles and the mark for the author’s own conclusion; both labels are {ended} "
                 "on private and public text (enough answered, stable when repeated). On private text a role agreed before and now "
                 f"hardly changes ({other} of {agreed} sentences), but the role’s training target changed for {changed} of {asked}, mostly in "
-                f"which sentences have one agreed role. The weak point is the mark’s width: Gemma says yes to {gemma}% of these sentences, Qwen to {qwen}%; the "
+                f"which sentences have one agreed role. The weak point is the mark’s width: Gemma says yes to {gemma}% of private sentences, Qwen to {qwen}%; the "
                 f"{differ} where they differ train as half yes, half no and count in no evaluation. "
                 f"{entry['limit'].capitalize()}; agreement is not correctness"
             ),
@@ -5309,6 +5319,92 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs_said": "private and public",
             # That it is no gate pass stands in the head of the paragraph, for every result.
             "outcome": "nothing was trained",
+        }
+
+    if kind == "mv136_tested_mark":
+        rec = _Record(rel_path, text)
+        rec.fig(r"(\*\*Not added, and by D-162 dropped for good: no second wording, no second attempt\.\*\*)")
+        # The rule of D-162, fixed before the readings: all four conditions had to hold, and these three failed.
+        rec.fig(r"(By the rule of D-162 all four conditions must hold\. One holds and three fail:)")
+        rec.fig(r"(No code, wording, bar or data was changed\.)")
+        kappa, kappa_bar, answered = (
+            rec.fig(r"\| Kappa of the two readers \| ([0-9.]+) \| ([0-9.]+) \| (\d+) sentences both answered \| no \|", g) for g in (1, 2, 3)
+        )
+        beyond_re = r"\| Agreed yes with the limitation role from neither reader \| ([0-9.]+) \((\d+) of (\d+)\) \| ([0-9.]+) \| (\d+) sentences both readers mark \| no \|"
+        beyond, only, both, beyond_bar, both_again = (rec.fig(beyond_re, g) for g in range(1, 6))
+        share_re = r"\| The same sentences, of all \| ([0-9.]+) \((\d+) of (\d+)\) \| ([0-9.]+) \| (\d+) sentences of the sample \| no \|"
+        share, only_again, sentences, share_bar, sample = (rec.fig(share_re, g) for g in range(1, 6))
+        docs_re = r"\| Documents they stand in \| (\d+) \| (\d+) \| (\d+) documents \| yes \|"
+        stand_in, stand_bar, docs = (rec.fig(docs_re, g) for g in (1, 2, 3))
+        for figure, bar in ((kappa, kappa_bar), (beyond, beyond_bar), (share, share_bar)):
+            if Decimal(figure) >= Decimal(bar):
+                raise rec.misfit("of a condition that failed, under its bar", f"{figure} at the bar {bar}")
+        if int(stand_in) < int(stand_bar):
+            raise rec.misfit("of a condition that holds, at its bar or above", f"{stand_in} documents at the bar {stand_bar}")
+        docs_again = rec.fig(r"\*\*The text is public:\*\* [^.\n]*, (\d+) documents\.")
+        if docs != docs_again:
+            raise rec.misfit("of one count of documents", f"{docs} and {docs_again}")
+        # The same figures from the tables that show how the readers differ.
+        four = lambda part, whole: _fmt_fig(str(Decimal(part) / Decimal(whole)), 4)
+        table = tuple(rec.fig(r"\| all \| (\d+) \| (\d+) \| \d+ \| \d+ \| \d+ \| ([0-9.]+) \| [0-9.]+ to [0-9.]+ \|", g) for g in (1, 2, 3))
+        roles = tuple(rec.fig(r"\| all \| (\d+) \| (\d+) \| (\d+) \| ([0-9.]+) \| ([0-9.]+) \| (\d+) \| \d+ \|", g) for g in range(1, 7))
+        said = (answered, both, kappa, sentences, both, only, beyond, share, stand_in)
+        if (*table, *roles) != said or (both_again, only_again, sample) != (both, only, sentences) or (four(only, both), four(only, sentences)) != (beyond, share):
+            raise rec.misfit(f"of the three conditions that fit the record's tables ({', '.join(said)})", ", ".join((*table, *roles)))
+        yes = []
+        for reader in ("gemma", "qwen"):
+            rec.fig(r"(\| mark, %s \| [^\n]* \| yes \|)\n" % reader)  # the reading is valid by its own bars
+            asked, marked, rate = (rec.fig(r"\| all \| %s \| (\d+) \| (\d+) \| ([0-9.]+) \|" % reader, g) for g in (1, 2, 3))
+            if four(marked, asked) != rate:
+                raise rec.misfit(f"of {reader}'s yes that fit its share", f"{marked} of {asked}, {rate}")
+            yes.append(_fmt_fig(str(100 * Decimal(rate)), 1))
+        spend = rec.fig(r"Two local readers, public text only, `\$([0-9.]+)`\. No person judged a sentence, and two models can agree and both be wrong\.")
+        # The decision follows the audit: the row has the audit, the same end, the same figures and the decision.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`)")
+        row.fig(r"(\*\*done: the mark is not added\*\*)")
+        row.fig(r"(three of D-162's four conditions fail\.)")
+        ended_by = row.fig(r"\*\*(D-\d+)\*\* drops the mark for good")
+        for wanted, figures_re in (
+            ((kappa, kappa_bar), r"Kappa `([0-9.]+)` \(bar `([0-9.]+)`\)"),
+            ((only, both, _fmt_fig(beyond, 2), beyond_bar), r"`(\d+)` of `(\d+)` agreed yes without the limitation role, `([0-9.]+)` \(bar `([0-9.]+)`\)"),
+            ((share, share_bar), r"`([0-9.]+)` of all sentences \(bar `([0-9.]+)`\)"),
+            (tuple(yes), r"Gemma says yes on `([0-9.]+) %`, Qwen on `([0-9.]+) %`"),
+        ):
+            found = tuple(row.fig(figures_re, g) for g in range(1, len(wanted) + 1))
+            if found != wanted:
+                raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(found))
+        of_all, of_all_bar = _fmt_fig(str(100 * Decimal(share)), 2), _fmt_fig(str(100 * Decimal(share_bar)), 0)
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: not added, dropped for good ({ended_by}) by the rule fixed before the readings; kappa {kappa} (bar {kappa_bar}); "
+                f"{only} of {both} agreed yes with the limitation role from neither reader, {beyond} (bar {beyond_bar}); {share} of all sentences "
+                f"(bar {share_bar}); in {stand_in} documents (bar {stand_bar}, holds); yes from Gemma {yes[0]}%, from Qwen {yes[1]}% "
+                f"(D-023 audited; {entry['limit']}; not proof that writers do not state limitations; the scheme is unchanged)."
+            ),
+            "population": f"{int(sentences):,} sentences of {docs} public documents ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two local models; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"dropped for good by rule, {entry['limit']};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"kappa {kappa}, bar ≥ {kappa_bar}; {only}/{both} beyond the role, {_fmt_fig(beyond, 2)}, bar ≥ {beyond_bar}; {of_all}% of all, bar ≥ {of_all_bar}%"
+            ),
+            "tldr": (
+                f"dropped for good by the rule fixed before the readings; three of four conditions failed. On {int(sentences):,} sentences of "
+                f"{docs} public documents two local models agree too little (kappa {_fmt_fig(kappa, 3)}, bar ≥ {kappa_bar}); of the {both} sentences "
+                f"both mark, only {only} say more than the role for limitations already does ({_fmt_fig(beyond, 2)}, bar ≥ {beyond_bar}; {of_all}% of all "
+                f"sentences, bar ≥ {of_all_bar}%). Gemma says yes to {yes[0]}%, Qwen to {yes[1]}%. "
+                f"{entry['limit'].capitalize()}; an end by rule, not proof that writers state no limitations"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "the scheme is unchanged",
         }
 
     if kind == "mv126_topup_effect":
@@ -5780,7 +5876,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     f"(D-023 audited; {bars_said}; late chunking leaves the list of candidates unless a decision gives a new reason; "
                     f"{entry['limit']}; no default, flag or gate changed)."
                 ),
-                "row": f"late chunking, examples in the same {part}: no better, {late} vs {alone}, {diff} [{low}, {high}]",
+                "row": f"late chunking, P@5, same {part} of the abstract: no better, {late} vs {alone}, {diff} [{low}, {high}]",
                 # The record does not prove why the gain is gone, so the page only says that it is.
                 "tldr": (
                     "on public abstracts of papers, not reports, with roles labelled by crowd annotators, people outside this project, "
@@ -6683,7 +6779,8 @@ def render_html(
     newest_tldr = "".join(f"<p>{html.escape(_tldr_sentence(r, said_once))}</p>" for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
     # Of those at most `_OLDER_NAMED`, the newest: the oldest leaves the page first.
-    older = newest[: -len(shown)][-_OLDER_NAMED:] if shown else []
+    older = newest[: -len(shown)] if shown else []
+    older = older[max(0, len(older) - _OLDER_NAMED) :]
     table_rows = [(r["item"], r["gate"], f'{r["verdict"]} {r["row"]}') for r in shown]
     if older:
         # Whose labels or votes a result rests on is said once while the results of the row share it.
