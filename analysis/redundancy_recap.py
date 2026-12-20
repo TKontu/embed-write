@@ -40,6 +40,8 @@ VERDICT_INTENTIONAL_RECAP = "intentional_recap"
 VERDICTS = frozenset({VERDICT_REPETITION, VERDICT_INTENTIONAL_RECAP})
 SOURCES = frozenset({"section_rule", "fast_scorer", "llm"})
 LEVELS = frozenset({"sentence", "block", "section"})
+# Both thresholds of the two-layer path by default: the fast score decides alone (D-164).
+DEFAULT_FAST_CUTOFF = 0.5
 DEFAULT_RECAP_SECTION_TYPES = frozenset({
     "summary",
     "executive_summary",
@@ -273,10 +275,16 @@ def classify_pair_two_layer(
     sampling: SamplingParams | None = None,
     recap_section_types: Collection[str] = DEFAULT_RECAP_SECTION_TYPES,
     consult_llm_on_recap_section: bool = False,
-    low_threshold: float = 0.25,
-    high_threshold: float = 0.75,
+    low_threshold: float = DEFAULT_FAST_CUTOFF,
+    high_threshold: float = DEFAULT_FAST_CUTOFF,
 ) -> RecapVerdict:
-    """Fast-first two-layer classifier: section rule -> fast model -> optional LLM."""
+    """Fast-first two-layer classifier: section rule -> fast model -> LLM only in a band the caller names.
+
+    By default the fast score decides alone: a probability of ``0.5`` or more is a repetition, and no
+    client is called. With ``low_threshold < high_threshold`` a given client is asked strictly between
+    them. The band was measured on public pairs and showed no gain (OOD-08, LLM-built labels). Whoever
+    wires a fast scorer maps the audited raw cut-off ``5.5625`` to ``0.5`` (D-164).
+    """
     _validate_pair_and_contexts(pair, first, second)
     if not callable(fast_scorer):
         raise TypeError("fast_scorer must be callable")
@@ -379,10 +387,15 @@ def classify_redundant_pairs_two_layer(
     suppressed: frozenset = frozenset(),
     recap_section_types: Collection[str] = DEFAULT_RECAP_SECTION_TYPES,
     consult_llm_on_recap_section: bool = False,
-    low_threshold: float = 0.25,
-    high_threshold: float = 0.75,
+    low_threshold: float = DEFAULT_FAST_CUTOFF,
+    high_threshold: float = DEFAULT_FAST_CUTOFF,
 ) -> tuple[RecapVerdict, ...]:
-    """Filter RD-03 suppressed pairs, then classify remaining pairs via two-layer path."""
+    """Filter RD-03 suppressed pairs, then classify remaining pairs via two-layer path.
+
+    By default the fast score decides alone and no client is called, as in ``classify_pair_two_layer``.
+    The band was measured on public pairs and showed no gain (OOD-08, LLM-built labels). Whoever wires
+    a fast scorer maps the audited raw cut-off ``5.5625`` to ``0.5`` (D-164).
+    """
     if not callable(fast_scorer):
         raise TypeError("fast_scorer must be callable")
     lo, hi = _validate_two_layer_thresholds(low_threshold, high_threshold)

@@ -110,6 +110,23 @@ class PoolTest(unittest.TestCase):
         for i in rl.pool(rows, said, manifest)[0]:
             self.assertEqual(tuple(i['answers'].values()), want[i['place'][0], i['place'][2]])
 
+    def test_a_section_left_out_shifts_no_answer_and_a_gap_anywhere_in_it_counts(self):
+        rows, said, manifest = invented()
+        want = {(n, j): (said['gemma'][n * 12 + j], said['qwen'][n * 12 + j]) for n in range(len(rows)) for j in range(12)}
+        last = rows[0]['paragraphs'][-1]
+        last['frame'][-1] = 'The value of , is low in the valley.'
+        last['text'], rows[0]['stretch'] = ' '.join(last['frame']), [0, 8]
+        for answers in said.values():
+            del answers[8:12]
+        got = rl.pool(rows, said, manifest)[0]
+        self.assertNotIn(0, {i['place'][0] for i in got})
+        for i in got:
+            self.assertEqual(tuple(i['answers'].values()), want[i['place'][0], i['place'][2]])
+
+    def test_a_garbled_paragraph_is_marked_as_rough(self):
+        self.assertTrue(self.one('The _old_ gate by the river stood open.')[0]['rough'])
+        self.assertFalse(self.one('The old gate by the river stood open.')[0]['rough'])
+
     def test_the_group_is_read_from_both_first_answers_and_the_stretch(self):
         s = ['The old gate by the river stood open.', 'The new gate by the river stood open.',
              'The red gate by the river stood open.', 'The big gate by the river stood open.',
