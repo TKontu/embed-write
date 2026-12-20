@@ -731,7 +731,7 @@ SPEC = {
     'beside_deciding_nothing': ['each role against the rest', 'the role by change of the agreed role', 'arXiv and books apart',
                                 'each seed and each single model alone', 'what the design can detect'],
 }
-BLIND = {'step2_run': False, 'labels_read': False, 'upstream_files_parsed': False, 'model_weights_loaded': False,
+BLIND = {'step2_run': False, 'labels_read': False, 'upstream_files_parsed_by_freeze': False, 'model_weights_loaded': False,
          'gpu_fits_run': 0, 'requests_sent': 0, 'cloud_spend_usd': 0.0}
 STEP2_NAMES = {'freeze.json', 'score', 'results.json', *(f'fold-{k}' for k in FOLDS)}
 
@@ -795,7 +795,7 @@ def step2_commands() -> dict:
     return {'ready': 'git fetch -q origin main && ' + command('ready', 1, '3m'),
             'verify_freeze': command('verify-freeze', 1, '3m'),
             **{f'fit_fold_{k}': command(f'fit --fold {k}', 2, '85m', gpu=True) for k in FOLDS},
-            'score': command('score', 2, '20m', gpu=True), 'evaluate': command('evaluate', 1, '20m')}
+            'score': command('score', 2, '20m', gpu=True), 'evaluate': command('evaluate', 1, '5m')}
 
 
 def upstream(at: At) -> dict:
