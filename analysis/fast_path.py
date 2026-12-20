@@ -19,6 +19,14 @@ It holds no lock while it calls the hooks, the store or ``slow_path``. A section
 review is known by its section: pass each section whose text changed in
 ``edited_sections``, as a dirty node alone reports only itself. ``triage`` must
 submit to the same ``slow_path``.
+
+LY-11 (D-154): both layers store a sentence under the sentence's own hash, so an
+unchanged sentence that is offered again keeps the confirmed result of a section
+review. The dirty nodes are named to the review here; name the other sentences of
+the section in ``EditedSection.sentence_hashes``, else their results are stored
+under the hash of the section and lost at the next offer. A host that submits
+section reviews itself passes the same hashes to ``SlowPath.submit``. This adds
+O(sentences named for the edited sections) time and memory per call.
 """
 
 from __future__ import annotations
@@ -31,7 +39,7 @@ from typing import Any, Callable, Iterable, Mapping
 from analysis.reconcile_layers import LayerReconciler
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import Signal
-from analysis.slow_path import SlowPath
+from analysis.slow_path import SlowPath, copy_node_hashes
 from analysis.triage import Sentence, TriageSession
 from analysis.visibility import VisibilityPolicy, filter_visible, load_visibility_policy
 
@@ -72,18 +80,25 @@ class DirtyNode:
 
 @dataclass(frozen=True)
 class EditedSection:
-    """Section context forwarded to TriageSession when a section is edited."""
+    """Section context forwarded to TriageSession when a section is edited.
+
+    ``sentence_hashes`` maps the id of every sentence of the section, changed or
+    not, to the content hash it is offered under (``DirtyNode.resolved_hash``);
+    it is checked and copied here. The hash of a dirty node outranks it.
+    """
 
     section_id: str
     text: str
     context: dict[str, Any] = field(default_factory=dict)
     edited: bool = True
+    sentence_hashes: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.section_id, str) or not self.section_id:
             raise ValueError("section_id must be a nonempty string")
         if not isinstance(self.text, str):
             raise TypeError("text must be a string")
+        object.__setattr__(self, "sentence_hashes", copy_node_hashes(self.sentence_hashes))
 
 
 @dataclass(frozen=True)
@@ -183,6 +198,15 @@ class FastPath:
         """Forget deleted sections, report the edit, then reconcile, filter and triage.
 
         The edit stays reported if a hook raises: the text has changed all the same.
+
+        A section given as a plain id stands for the text of its dirty nodes only,
+        with an empty context. Without ``triage`` that is what ``slow_path`` is told,
+        so a running review of the full text ends stale: a caller that submits
+        section reviews itself passes an ``EditedSection`` with the text and context
+        it submits.
+
+        With a ``slow_path``, the context of an edited section must be JSON data;
+        else this raises before any hook runs, with or without ``triage``.
         """
         t0 = time.perf_counter()
 
@@ -222,13 +246,22 @@ class FastPath:
                 normalized_edited.append(sec)
                 edited_by_id[sec.section_id] = sec
 
+        #    One hash per node for both layers (LY-11): step 6 offers under it and
+        #    step 8 names it to the reviews. A dirty node's own hash comes first.
+        node_hashes: dict[str, str] = {}
+        for sec in normalized_edited:
+            node_hashes.update(sec.sentence_hashes)
+        node_hashes.update((node.node_id, node.resolved_hash()) for node in nodes)
+
         # 3. Tell SlowPath about the edit before anything is offered (LY-05, LY-10):
         #    a review of the older text must not be accepted after step 6 stored a
         #    newer result. Sections get the text and context that step 8 submits, so
         #    a review of that very text stays good; they go last, as in step 8.
+        #    A sentence of a deleted section is offered, so it is reported too; a
+        #    node that is itself a deleted section stays forgotten.
         if self._slow_path is not None:
             for node in nodes:
-                if node.section_id in deleted_set:
+                if node.node_id in deleted_set:
                     continue
                 sec = edited_by_id.get(node.section_id) if node.section_id is not None else None
                 self._slow_path.note_edit(
@@ -263,7 +296,6 @@ class FastPath:
         emitted = tuple(sig for sig in raw_signals if self._is_enabled(sig.kind))
 
         # 6. Offer enabled provisional signals to LayerReconciler (LY-04).
-        node_hashes = {node.node_id: node.resolved_hash() for node in nodes}
         reconciled: dict[tuple[str, str, str], str] = {}
         for sig in emitted:
             content_hash = node_hashes.get(sig.node_id)
@@ -320,6 +352,15 @@ class FastPath:
                         Sentence(node.node_id, node.text, min_conf[node.node_id])
                     )
 
+            dirty_by_section: dict[str, list[str]] = {}
+            for node in nodes:
+                if node.section_id is not None:
+                    dirty_by_section.setdefault(node.section_id, []).append(node.node_id)
+
+            def hashes_in(section_id: str, named: Iterable[str] = ()) -> dict[str, str]:
+                ids = (section_id, *named, *dirty_by_section.get(section_id, ()))
+                return {i: node_hashes[i] for i in ids if i in node_hashes}
+
             submitted_sections: set[str] = set()
             for sec in normalized_edited:
                 submitted_sections.add(sec.section_id)
@@ -329,6 +370,7 @@ class FastPath:
                     sentences_by_section.get(sec.section_id, ()),
                     edited_section_id=sec.section_id if sec.edited else None,
                     context=sec.context,
+                    node_hashes=hashes_in(sec.section_id, sec.sentence_hashes),
                 )
                 triaged_count += len(futures)
 
@@ -342,6 +384,7 @@ class FastPath:
                     sentences,
                     edited_section_id=None,
                     context={},
+                    node_hashes=hashes_in(sec_id),
                 )
                 triaged_count += len(futures)
 

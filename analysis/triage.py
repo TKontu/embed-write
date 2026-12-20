@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import logging
 from threading import Lock
 
-from analysis.slow_path import SlowPath
+from analysis.slow_path import SlowPath, copy_node_hashes
 
 
 _LOG = logging.getLogger(__name__)
@@ -62,10 +62,11 @@ class TriageSession:
         with self._lock:
             return self._busy
 
-    def _submit(self, node_id, text, context):
+    def _submit(self, node_id, text, context, node_hashes):
         busy = False
         try:
-            future = self._slow_path.submit(node_id, text, context)
+            future = self._slow_path.submit(node_id, text, context,
+                                            node_hashes=node_hashes)
             # SlowPath returns busy as an already-completed Future. Never wait
             # for a review; errors remain available on the returned Future.
             if future.done() and future.exception() is None:
@@ -80,7 +81,7 @@ class TriageSession:
                       self._session_id, calls, rejected)
 
     def submit_section(self, section_id, text, sentences, *, edited_section_id,
-                       context):
+                       context, node_hashes=None):
         """Return node-ID -> Future for selected work, without awaiting reviews.
 
         Supply each section once per fast-layer update. The section matching
@@ -90,7 +91,12 @@ class TriageSession:
         Busy work is returned to the caller for its retry policy, never queued
         here. Input validation precedes submission; SlowPath input/lifecycle
         errors propagate and may leave earlier selected work already submitted.
+
+        node_hashes (node ID -> content hash, for the nodes of this section) goes
+        with the section review; a sentence review gets its own entry only. See
+        SlowPath.submit (LY-11). It costs O(sentences of the section) per call.
         """
+        node_hashes = copy_node_hashes(node_hashes)
         selected = []
         ids = {section_id}
         for sentence in sentences:
@@ -107,7 +113,8 @@ class TriageSession:
                 selected.append((sentence.node_id, sentence.text))
         results = {}
         if section_id == edited_section_id:
-            results[section_id] = self._submit(section_id, text, context)
+            results[section_id] = self._submit(section_id, text, context, node_hashes)
         for node_id, sentence_text in selected:
-            results[node_id] = self._submit(node_id, sentence_text, context)
+            own = {node_id: node_hashes[node_id]} if node_id in node_hashes else {}
+            results[node_id] = self._submit(node_id, sentence_text, context, own)
         return results
