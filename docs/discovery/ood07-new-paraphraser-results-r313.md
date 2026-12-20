@@ -16,9 +16,11 @@
 | Gemma, `240` paraphrases | `0.0526` | `0.2141` | `0.3333` | `0.4500` | `0.5435` | `0.6957` | `0.8214` |
 | Qwen, `480` on the same sentences | `0.0833` | `0.2105` | `0.3191` | `0.4348` | `0.5390` | `0.6809` | `0.9091` |
 
-- Gemma stays a little closer to the words of its source than Qwen: at each percentile from the 5th to the 95th in the table its overlap is higher, by at most `0.0152`. No bar for "clearly above" was set beforehand. I read this as not clearly above, so the caution does not take the reading back.
+- Gemma stays a little closer to the words of its source than Qwen: at each percentile from the 5th to the 95th in the table its overlap is higher, by at most `0.0152`. No bar for "clearly above" was set beforehand. Having seen the figures, I read this as not clearly above, so the caution does not take the reading back.
 - No accepted Gemma paraphrase has exactly the words of its source; the highest overlap is `0.8214`.
 - Overlap counts words only. It does not show whether the meaning was kept.
+
+**The second new family, beside and without a reading:** Granite's recall is `0.9079` (`217` of `239`), `0.0481` lower than Qwen's on the same sentences, and the whole interval of that difference (`-0.0816` to `-0.0126`) lies under zero. The reading speaks for Gemma only (section 3).
 
 > **Standing (D-023, D-034, D-069, D-118, D-161):** LLM-built and provisional. Public text and local models only, `$0.00` USD. No expert or operator judgment. Not a `G-04` pass. Unwired in product code. `test_half` is untouched. This record holds no sentence, no paraphrase and no document id.
 
@@ -61,7 +63,7 @@ Each row compares one family's recall with the stored Qwen recall on the same se
 
 - **Gemma's misses are nearly all in arXiv:** `14` of `15`.
 - **Granite (`c2.granite-4.1-30b`) gets no reading.** Its recall is lower than Qwen's, and the whole interval of the difference lies under zero, over all documents and in arXiv.
-- **Granite rewords more than Qwen,** by the table below. That this lowers its score is a guess; nothing here tests it.
+- **Granite rewords more than Qwen,** by the table below. Whether that lowers its score was not tested.
 
 | Granite's word overlap with the source | Lowest | 5th percentile | 25th | Median | 75th | 95th | Highest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -118,7 +120,7 @@ From this run: one new family decides, on `40` documents and `240` sentences. Gr
 | 7 `evaluate` | `a359fafe96` | `cpu:2` | 09:24:04 to 09:24:08 | `0` |
 
 - **Each command ran once, as the record has it.** In command 6 the claim names GPU 0, as the added paragraph says: it was the only 3090 with room, with 24 GB free.
-- **Order on the card:** `gq` lets two leases on the same model run side by side. So that MV-134 went first, command 2 was submitted only after that row's Gemma lease had ended.
+- **Order on the card:** `gq` lets two leases on the same model run side by side. So that MV-134 went first, command 2 was submitted only after that row's reading lease on Gemma had ended.
 - **Unload:** commands 3 and 5 each printed `OK`, and `gq status` listed neither model afterwards. No other lease named them.
 - **Cards:** GPU 0 (c2, RTX 3090) for both models and the scorer, at `bfloat16_autocast`. GPU 3 was not used.
 - **Reply time, median:** `0.33` s for Gemma and `1.33` s for Granite. The scorer used at most `2.3` GB of the card.
