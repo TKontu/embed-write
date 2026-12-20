@@ -5265,8 +5265,8 @@ class TestBuildDevLog(unittest.TestCase):
             head = " (provisional; no gate pass)."
             head_wide = " (provisional, 24 documents unless said; no gate pass)."
             ood08 = (
-                " Spotting repeated sentences (OOD-08): asking a local model near the fast score’s cut-off shows no gain: balanced accuracy 0.962, against"
-                " 0.964 for the fast score alone (-0.002, interval -0.015 to +0.012; 720 public pairs, machine-made labels). Only 11 of that"
+                " Spotting repeated sentences (OOD-08): asking a local model near the fast score’s cut-off shows no gain: balanced accuracy 0.9615, against"
+                " 0.9635 for the fast score alone (-0.0021, interval -0.0146 to +0.0115; 720 public pairs, machine-made labels). Only 11 of that"
                 " score’s 28 errors lay where the model was asked, so this is not proof of no gain; the fast score alone is the candidate."
             )
             mv137 = (
@@ -5473,7 +5473,7 @@ class TestBuildDevLog(unittest.TestCase):
             # OOD-08 (its audit, PR #1722): "no gain shown" is not "no gain", and whose labels they are.
             for where in (readings["OOD-08"]["tldr"], f'{readings["OOD-08"]["verdict"]} {readings["OOD-08"]["row"]}', readings["OOD-08"]["reading"]):
                 self.assertRegex(where, r"\bno gain shown\b|\bshows no gain\b")
-                self.assertRegex(where, r"-0\.002(?:, interval -0\.015 to \+0\.012|1 \[-0\.0146, 0\.0115\])")
+                self.assertRegex(where, r"-0\.0021(?:, interval -0\.0146 to \+0\.0115| \[-0\.0146, 0\.0115\])")
             for where in (readings["OOD-08"]["tldr"], readings["OOD-08"]["reading"]):
                 self.assertRegex(where, r"\b11 of (?:the fast|that) score[’']s 28 errors lay where the model was asked\b")
                 self.assertIn("not proof of no gain", where)
@@ -6108,7 +6108,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 self._paragraph(mutated_html, "Newest results"),
                 head_wide
-                + ood08.replace("0.962", "0.960").replace("-0.002", "-0.003").replace("Only 11", "Only 10")
+                + ood08.replace("0.9615", "0.9604").replace("-0.0021", "-0.0031").replace("Only 11", "Only 10")
                 + mv137.replace("+0.010, interval -0.016 to +0.038", "+0.014, interval -0.012 to +0.042").replace("+0.002, -0.003 to +0.008", "+0.005, +0.000 to +0.011").replace("4,165", "4,201")
                 + mv130.replace("0.23", "0.25").replace("0.38", "0.38")
                 + mv136.replace("0.418", "0.431")

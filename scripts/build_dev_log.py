@@ -5673,8 +5673,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "lead": entry["lead"],
             "row": f"{asked} vs {fast}, {diff} [{low}, {high}]",
             "tldr": (
-                f"asking a local model near the fast score’s cut-off shows no gain: balanced accuracy {_fmt_fig(asked, 3)}, against {_fmt_fig(fast, 3)} for the fast score alone ({_fmt_fig(diff, 3, True)}, "
-                f"interval {_fmt_fig(low, 3, True)} to {_fmt_fig(high, 3, True)}; {pairs} public pairs, {entry['limit']}). Only {reach} of that score’s "
+                f"asking a local model near the fast score’s cut-off shows no gain: balanced accuracy {_fmt_fig(asked, 4)}, against {_fmt_fig(fast, 4)} for the fast score alone ({_fmt_fig(diff, 4, True)}, "
+                f"interval {_fmt_fig(low, 4, True)} to {_fmt_fig(high, 4, True)}; {pairs} public pairs, {entry['limit']}). Only {reach} of that score’s "
                 f"{errors} errors lay where the model was asked, so this is not proof of no gain"
             ),
             "docs": "",
