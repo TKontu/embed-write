@@ -1198,9 +1198,9 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
 # yet recorded" only when its record is a Step 1 freeze; a record of another kind is named as that
 # kind. The builder reads no queue, so it never says that a Step 2 is running.
 # Two things stay typed, and nothing else: the first row of each family the line looks at, and
-# rows that are open but held by a ruling. The BM rows (component checks on public data) are not
-# looked at: one of them is on the page only as a result, once the catalog holds it.
-_WATCH_FROM: dict[str, int] = {"MV": 119, "OOD": 4}
+# rows that are open but held by a ruling. The BM rows (component checks on public data) are looked
+# at from BM-06 on; the older ones stand open from before the log named rows.
+_WATCH_FROM: dict[str, int] = {"BM": 6, "MV": 119, "OOD": 4}
 _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 
 # The TL;DR says in plain words what the newest strictly parsed results show; older ones keep
@@ -1244,7 +1244,7 @@ _FREEZE_H1_RE = re.compile(
 )
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
-_ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:MV|OOD)-\d+)\*\*", re.MULTILINE)
+_ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:BM|MV|OOD)-\d+)\*\*", re.MULTILINE)
 _ROW_ID_RE = re.compile(r"(BM|MV|OOD)-(\d+)")
 
 
@@ -1293,7 +1293,7 @@ def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
 
 
 def parse_row_states(repo_root: pathlib.Path) -> dict[str, bool]:
-    """Checkbox of every MV-/OOD- row in the tracked `docs/todo*.md`: True when it is ticked.
+    """Checkbox of every BM-/MV-/OOD- row in the tracked `docs/todo*.md`: True when it is ticked.
 
     A row marked `[~]` (partly done) is not ticked. Only the checkbox and the row id are read;
     no text of a row reaches the page.
@@ -5084,7 +5084,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "population": f"{n_sent} public sentences of {n_docs} public documents ({rec.fig(r'Total: ([0-9.]+) USD')} USD cloud spend)",
             "basis": "LLM-built (D-023 audited; two cloud models beside two local ones on public text; no expert judgment)",
             "source": rel_path,
-            "verdict": "decides nothing;",
+            # Says whose votes they are: in the shared row this part follows another result.
+            "verdict": "outside judges: decides nothing;",
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": f"rewrite C−P {diff} [{lo}, {hi}]; Qwen {qwen}, Gemma {gemma} of {n_hard}",
