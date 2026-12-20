@@ -13,12 +13,13 @@ Does BGE-M3 carry a sentence's role better when it also sees the sentence's cont
 
 ## Why MV-92 leaves it open
 
-MV-92 measured late chunking on our own sentences, with roles that models labelled. Macro-F1 fell by `0.2694`. That arm differed from its baseline in two things at once:
+MV-92 measured late chunking on our own sentences, with roles that models labelled. Macro-F1 fell by `0.2694`. That arm differed from its baseline in two things that this row separates, and in number format:
 
 | | MV-92's late arm | MV-92's baseline |
 | --- | --- | --- |
 | What the model read | the section, up to 2,048 tokens | the sentence alone |
 | Pooling | mean over the sentence's tokens (`pool_late_chunked_spans`) | first token (`epistemic_corpus.bge_m3`; the stored vectors name that ONNX copy) |
+| Number format | PyTorch, `bfloat16` autocast | the ONNX copy |
 
 So the fall can come from the context or from the pooling. Arm M below separates the two. The prefix was never measured.
 
