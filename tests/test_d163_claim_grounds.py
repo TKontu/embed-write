@@ -314,16 +314,17 @@ class Removal(Offline):
         self.assertEqual(set(got[1]['removed']), {6, 7, 8, 9})  # exactly as many others as named ones
 
     def test_the_control_is_drawn_by_seed_claim_and_reader(self):
-        rows = [dict(self.ROW, claim=k) for k in range(40)]
-        answers = [self.said(1)] * 40
+        rows = [dict(self.ROW, claim=k) for k in range(300)]  # 40 draws of 7 can miss one by chance
+        answers = [self.said(1)] * 300
 
         def drawn(who):
             return [tuple(r['removed']) for r in exp.removal_rows(rows, answers, who)[0] if r['condition'] == 'control']
         self.assertEqual(drawn('gemma'), drawn('gemma'))
         self.assertNotEqual(drawn('gemma'), drawn('qwen'))
         self.assertEqual({x for (x,) in drawn('gemma')}, {2, 3, 5, 6, 7, 8, 9})
+        held = drawn('gemma')
         with mock.patch.dict(exp.SEED, control=1):
-            self.assertNotEqual(drawn('gemma'), [tuple(r['removed']) for r in exp.removal_rows(rows[:1], answers[:1], 'gemma')[0]])
+            self.assertNotEqual(drawn('gemma'), held)
 
 
 # --- the rules ----------------------------------------------------------------------------------------------------
