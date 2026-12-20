@@ -46,7 +46,7 @@ from experiments import epistemic_corpus as ec
 from experiments import moves_inventory as mi
 from experiments import public_roles as pr
 from experiments import public_roles_fit as fit
-from service import candidates, embedder, network_guard, vectors
+from service import candidates, embedder, network_guard, normalize, vectors
 
 ROW, GATE, DECISION = 'BM-06', 'public_encoders', 'D-156'
 VERSION = 'public-encoders-v1'
@@ -398,10 +398,19 @@ def consequence(task1, task2) -> str:
 
 # --- freeze -------------------------------------------------------------------------------------------------------
 
+REPLACED = {
+    'file': 'freeze-replaced-before-any-use.json',
+    'sha256': 'de37ea9c045d15c4258aa423f6d9ee467b3328c07533eaad7b769ee95b81b3d1',
+    'why': 'The first freeze was replaced after its independent review, before any text of the dataset went through a '
+           'candidate: it did not pin service/normalize.py, which runs when BGE-M3 encodes. No rule, model or command '
+           'changed.'}
+
+
 def code_hashes() -> dict:
-    """Every file of this repository whose functions run in ``encode`` or ``evaluate`` (tested by tracing)."""
+    """Every file of this repository whose functions run in ``encode`` or ``evaluate``. A test traces both, with the two
+    real encoder classes over invented libraries. Files that are only imported are not in the list."""
     files = [Path(__file__), *(Path(m.__file__) for m in (ec, mi, pr, fit, candidates, embedder, network_guard,
-                                                           vectors))]
+                                                           normalize, vectors))]
     return {str(f.resolve().relative_to(REPO)): pr.sha256(f) for f in sorted(files)}
 
 
@@ -431,7 +440,7 @@ def _pinned(at) -> dict:
     return json.loads(json.dumps({
         'row': ROW, 'gate': GATE, 'decision': DECISION, 'version': VERSION,
         'component_check': 'no gate, no flag, no default, nothing about our own reports',
-        'dataset_texts_encoded': 0, 'gpu_runs': 0,
+        'dataset_texts_encoded': 0, 'gpu_runs': 0, 'replaces': REPLACED,
         'data': {'licence': 'Apache-2.0 (repository licence)', 'sha256': counted['sha256'],
                  'counts': counted['counts'], 'inputs': counted['inputs']},
         'baseline': BASELINE, 'candidates': CANDIDATES, 'hosts': list(HOSTS),
@@ -500,8 +509,11 @@ def verify_freeze(at=PRODUCTION, allow_step2=False) -> dict:
     present = {p.name for p in out.iterdir()}
     if present & _step2_names() and not allow_step2:
         raise _refuse('a step 2 output exists')
-    if present - _step2_names() - {'freeze.json'}:
-        raise _refuse(f"unknown files {sorted(present - _step2_names() - {'freeze.json'})}")
+    unknown = sorted(present - _step2_names() - {'freeze.json', REPLACED['file']})
+    if unknown:
+        raise _refuse(f'unknown files {unknown}')
+    if REPLACED['file'] in present and pr.sha256(out / REPLACED['file']) != REPLACED['sha256']:
+        raise _refuse('the replaced freeze has changed')
     now = _pinned(at)
     if now != frozen:
         raise _refuse(f'{sorted(k for k in {*now, *frozen} if now.get(k) != frozen.get(k))} differ from the freeze')
@@ -802,7 +814,7 @@ def _evaluate(at, digest, target) -> dict:
 
     def against(name, part, key, have, base) -> dict:
         d = draws[name][part][key] - draws[BASELINE][part][key]
-        kept = d[np.isfinite(d)]  # a draw without any abstract of the part has no figure; it is left out and counted
+        kept = d[np.isfinite(d)]  # a draw without any abstract of the part has no P@5; it is left out and counted
         return {'difference': have[key] - base[key], 'interval': pr._q(kept.tolist()), 'left_out': len(d) - len(kept)}
     candidates_read = {}
     for name in CANDIDATES:
