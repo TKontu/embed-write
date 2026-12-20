@@ -92,6 +92,24 @@ class PoolTest(unittest.TestCase):
             with self.subTest(lack):
                 self.assertEqual(self.one(s, **lack), [])
 
+    def test_a_section_that_lost_something_in_the_conversion_gives_no_sentence(self):
+        good, bad = 'The old gate by the river stood open.', 'The value of , is low in the valley.'
+        self.assertEqual(len(self.one(good, 'The new gate by the river stood open.')), 2)
+        self.assertEqual(self.one(good, bad), [])
+
+    def test_a_garbled_heading_marks_its_sentences_as_rough(self):
+        rows, said, manifest = invented()
+        rows[0]['heading'] = 'The _odd_ part'
+        got = rl.pool(rows, said, manifest)[0]
+        self.assertEqual({i['place'][0] for i in got if i['rough']}, {0})
+        self.assertTrue(all(i['rough'] for i in got if i['place'][0] == 0))
+
+    def test_each_answer_belongs_to_its_own_sentence(self):
+        rows, said, manifest = invented()
+        want = {(n, j): (said['gemma'][n * 12 + j], said['qwen'][n * 12 + j]) for n in range(len(rows)) for j in range(12)}
+        for i in rl.pool(rows, said, manifest)[0]:
+            self.assertEqual(tuple(i['answers'].values()), want[i['place'][0], i['place'][2]])
+
     def test_the_group_is_read_from_both_first_answers_and_the_stretch(self):
         s = ['The old gate by the river stood open.', 'The new gate by the river stood open.',
              'The red gate by the river stood open.', 'The big gate by the river stood open.',
@@ -217,6 +235,15 @@ class PageTest(unittest.TestCase):
         one = rl.shown(dict(self.chosen[0], rough=True))
         self.assertIn('rough', rl.page_view([one])['annotations'][-1]['body'].lower())
 
+    def test_each_source_is_the_one_of_its_sentence(self):
+        left = {a['block']: a for a in self.view['annotations'] if a['side'] == 'left'}
+        heads = [b['id'] for b in self.view['blocks'] if b['type'] == 'h2']
+        order, at = [b['id'] for b in self.view['blocks']], {f'p{n:02d}': i for n, i in enumerate(self.chosen, 1)}
+        for block, i in at.items():
+            head = [h for h in heads if order.index(h) < order.index(block)][-1]
+            self.assertEqual((left[head]['title'], left[head]['fields']),
+                             (i['title'], {'Address': i['url'], 'Licence': i['licence']}))
+
     def test_the_first_lines_say_what_to_read_the_time_and_that_no_definition_is_given(self):
         text = ' '.join([self.view['subtitle'], *self.view['meta'].values()])
         for needed in ('Only the highlighted sentences need reading', 'No definition', 'minutes', 'rough'):
@@ -229,7 +256,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(took['words']['questions'], 30 * 6 + 10)
         self.assertEqual(took['questions'], 31)
         self.assertEqual(took['seconds'], round(sum(took['words'].values()) * 60 / 200 + 31 * 8, 1))
-        self.assertIn(f'about {-(-took["seconds"] // 60):.0f} minutes', self.view['meta']['Time'])
+        self.assertIn(f'about {-(-took["seconds"] // 60):.0f} minutes for the highlighted sentences;', self.view['meta']['Time'])
 
 
 class NothingGivenAwayTest(unittest.TestCase):
@@ -378,6 +405,16 @@ class CommandTest(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, 'not the pinned'):
             rl.freeze(self.base / 'out-3')
 
+    def test_the_key_keeps_the_order_of_the_page_and_a_page_that_tells_is_refused(self):
+        rl.freeze(self.out)
+        with mock.patch.object(rl, 'give_aways', lambda html: ['a word']), self.assertRaisesRegex(Refusal, 'gives the choice'):
+            rl.build(self.out, self.root)
+        self.assertFalse(self.root.exists() or list(self.out.glob('key-*')))
+        rl.build(self.out, self.root)
+        key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
+        frozen = json.loads((self.out / 'freeze.json').read_text(encoding='utf-8'))
+        self.assertEqual([x['place'] for x in key['items'].values()], [x['place'] for x in frozen['chosen']])
+
     def test_the_build_uses_the_copy_and_not_the_shared_template(self):
         rl.freeze(self.out)
         self.template.unlink()
@@ -450,7 +487,9 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(sum(g['not_sure'] for g in got['groups'].values()), 1)
         self.assertEqual(sum(g['unanswered'] for g in got['groups'].values()), 1)
         self.assertEqual(got['general_question'], 'no')
-        self.assertEqual(sum(got['criticism_cases'].values()), sum(x['criticism'] for x in key['items'].values()))
+        self.assertNotIn('criticism_cases', got)
+        self.assertEqual(sum(got['found_by_the_word_rule_for_criticism'].values()),
+                         sum(x['criticism'] for x in key['items'].values()))
         text = json.dumps(got).casefold()
         for word in ('kappa', 'percent', '%', 'rate', 'share', 'private words'):
             self.assertNotIn(word, text)
