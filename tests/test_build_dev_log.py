@@ -52,7 +52,7 @@ FIXTURE_POINTER = (
 FIXTURE_SCHEME = (
     " frozen by the operator (D-161): eight roles, eight marks to train and one, certainty, found by a word list; scope or"
     " limitation is left out. That fixes the wording, not its quality: one person accepted definitions with examples, no person"
-    " has checked its labels on a sentence, and agreement on two roles is weak."
+    " has checked its labels on a sentence, and two LLMs agree weakly on two roles."
 )
 NOT_FROZEN = " The label scheme is not frozen yet."
 FIXTURE_NEXT = (
@@ -2126,8 +2126,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "0.7257",
                 "0.9328",
-                "+0.0225",
-                "+0.0195",
+                # Finding 3 of the review of PR #1703: what each figure is compared with, and whose it is.
+                "<td>+0.0225/+0.0195 vs 3×</td>",
+                "5× · MV-76: 0.7191 ext (0.7037)</div>",
                 str(fx_todo["done_tasks"]),
                 str(fx_todo["total_tasks"]),
                 FIXTURE_POINTER,
@@ -6858,6 +6859,14 @@ class TestBuildDevLog(unittest.TestCase):
                 ruling(170, "A new mark", "The scheme is no longer frozen."),
                 ruling(170, "A new mark", "Nothing stays as it was, the scheme is not frozen."),
                 ruling(170, "The freeze of D-161 is lifted"),
+                # Finding 1 of the review of PR #1703: the plain ways it found that left a false line.
+                ruling(170, "The freeze of the label scheme is lifted"),
+                ruling(170, "The label scheme is open"),
+                ruling(170, "A new mark", "The scheme has been reopened."),
+                ruling(170, "A new mark", "The scheme was reopened by the operator."),
+                ruling(170, "A new mark", "The operator opens the scheme again."),
+                ruling(170, "A new mark", "This overturns D-161."),
+                ruling(170, "A new mark", "D-161 no longer holds."),
             ):
                 with self.subTest(open_again=later):
                     page = page_with(later=later)
@@ -6872,6 +6881,10 @@ class TestBuildDevLog(unittest.TestCase):
                 ruling(170, "A condition", "If the scheme is open again, the labels are read again."),
                 ruling(170, "A denial", "This does not reopen the scheme. Holds of D-132 stay until the scheme is not frozen."),
                 ruling(160, "Two marks are open, so the scheme is not frozen"),
+                # What was so before the freeze, and what the scheme is open to, do not open it.
+                ruling(170, "A look back", "Before that ruling the scheme was not frozen, and the freeze of D-132 is lifted."),
+                ruling(170, "A question", "The scheme is open to criticism. This does not overturn D-161, and D-160 no longer holds."),
+                ruling(170, "A condition", "Until the scheme has been reopened, or once D-161 is lifted, nothing is trained."),
             ):
                 with self.subTest(still_frozen=later):
                     self.assertTrue(is_frozen(page_with(later=later)))
