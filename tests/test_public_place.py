@@ -241,6 +241,27 @@ class FreezeTests(World):
         with patch.object(pt, 'DIMS', 13):
             self.refuses('dimensions', pp.count, self.here)
 
+    def test_another_number_of_dimensions_in_any_one_arm_refuses(self):
+        real = pc.load_vectors
+        for arm in 'SLM':
+            def narrow(at, digest, rows):
+                V, done = real(at, digest, rows)
+                V[arm]['test'] = V[arm]['test'][:, :-1]
+                return V, done
+            with self.subTest(arm=arm), patch.object(pc, 'load_vectors', narrow):
+                self.refuses('dimensions', pp.count, self.here)
+
+    def test_the_fifths_of_the_pool_itself_need_five(self):
+        counted = pp.count(self.here)
+        for least in (4, 5):
+            held = json.loads(json.dumps(counted))
+            held['parts']['fifth'].update(train=[99] * 5, read=[0] * 5, pool=[99, 99, least, 99, 99])
+            with self.subTest(least=least), patch.object(pp, 'count', lambda at: held):
+                if least < 5:
+                    self.refuses('fewer than 5', pp.freeze, self.here)
+                else:
+                    pp.freeze(self.here)
+
     def test_verify_gives_ok_and_the_record_carries_the_freeze(self):
         pp.freeze(self.here)
         self.assertTrue(pp.verify_freeze(self.here)['ok'])
@@ -571,7 +592,7 @@ class RoleReferenceTests(ReferenceTests):
 
 
 class MiddleReferenceTests(ReferenceTests):
-    name, place, role, read_as = 'middle', 0.5, 1.0, UNDECIDED
+    name, place, role, read_as = 'middle', 1.0, 0.2, UNDECIDED
 
 
 # --- evaluate, the rest -------------------------------------------------------------------------------------------
