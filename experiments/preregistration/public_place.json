@@ -1,0 +1,351 @@
+{
+ "status": "frozen",
+ "freeze_sha256": "60762b39ce7fe4e309e87b6f6a48f23c0566732facfe53525ec105fc91dafced",
+ "row": "BM-09",
+ "gate": "public_place",
+ "decision": "D-160",
+ "version": "public-place-v1",
+ "component_check": "no gate, no flag, no default, nothing about our own reports",
+ "neighbours_computed_on_the_dataset": 0,
+ "gpu_runs": 0,
+ "data": {
+  "licence": "Apache-2.0 (repository licence)",
+  "sha256": {
+   "train": "0d184597fc87640e0a51d439ed3e3ccff68a28125da6151a3e86005b202829b1",
+   "dev": "37d8fc9a932516b290afacd4d294111141ce31c503260de8be145bd4b28d62f5",
+   "test": "de6dfac6e8efed842b45764b1b1c551d72d14da849022544bba95a8a1dcc09cc"
+  },
+  "counts": {
+   "train": {
+    "abstracts": 1668,
+    "sentences": 11333,
+    "labels": {
+     "background": 3615,
+     "objective": 1325,
+     "method": 3621,
+     "result": 2422,
+     "other": 350
+    }
+   },
+   "dev": {
+    "abstracts": 295,
+    "sentences": 2026,
+    "labels": {
+     "background": 681,
+     "objective": 244,
+     "method": 624,
+     "result": 410,
+     "other": 67
+    }
+   },
+   "test": {
+    "abstracts": 226,
+    "sentences": 1349,
+    "labels": {
+     "background": 493,
+     "objective": 155,
+     "method": 421,
+     "result": 219,
+     "other": 61
+    }
+   }
+  },
+  "inputs": {
+   "sentences": 14708,
+   "words": 321316,
+   "read_sentences": 3375,
+   "read_abstracts": 521,
+   "left_out_of_the_pool": 234,
+   "pool": 11099,
+   "read_abstracts_also_in_train": 26,
+   "longest_sentence_bytes": 1785
+  },
+  "parts": {
+   "fifth": {
+    "train": [
+     2853,
+     2286,
+     2252,
+     2286,
+     1656
+    ],
+    "pool": [
+     2804,
+     2249,
+     2221,
+     2244,
+     1581
+    ],
+    "read": [
+     858,
+     679,
+     672,
+     679,
+     487
+    ]
+   },
+   "tenth": {
+    "train": [
+     1668,
+     1185,
+     1306,
+     980,
+     911,
+     1341,
+     1239,
+     1047,
+     1444,
+     212
+    ],
+    "pool": [
+     1640,
+     1164,
+     1287,
+     962,
+     903,
+     1318,
+     1216,
+     1028,
+     1386,
+     195
+    ],
+    "read": [
+     521,
+     337,
+     396,
+     283,
+     282,
+     390,
+     379,
+     300,
+     433,
+     54
+    ]
+   }
+  }
+ },
+ "vectors": {
+  "row": "BM-07",
+  "arms": {
+   "S": "the sentence alone, first token",
+   "L": "the abstract's sentences joined by one space and encoded once; the mean over the tokens that overlap the sentence",
+   "M": "the sentence alone; the mean over its tokens without the special ones"
+  },
+  "shape": {
+   "S": {
+    "train": [
+     11333,
+     1024
+    ],
+    "dev": [
+     2026,
+     1024
+    ],
+    "test": [
+     1349,
+     1024
+    ]
+   },
+   "L": {
+    "train": [
+     11333,
+     1024
+    ],
+    "dev": [
+     2026,
+     1024
+    ],
+    "test": [
+     1349,
+     1024
+    ]
+   },
+   "M": {
+    "train": [
+     11333,
+     1024
+    ],
+    "dev": [
+     2026,
+     1024
+    ],
+    "test": [
+     1349,
+     1024
+    ]
+   }
+  },
+  "sha256": {
+   "freeze.json": "f4378ca23f5d79bf3dd170dfcaddd2bec72bfde76b4929632add0ae67fbf6af4",
+   "results.json": "7dd22c02bf886ab93c342e077c6d07eda4b2fd4cab0c2308e8217875aae685bc",
+   "encode/done.json": "932d1363aff588a260a571ac65822ac04fb69668900146f2abe8aa636c01f41a",
+   "encode/L-dev-000.npz": "ed8e867ec538227a5877bdbcb9a6d167d3d126adc4ac82637781c17a867ad3cd",
+   "encode/L-test-000.npz": "e831ad4e2edc20ed6f28e612c543bf8e22d4d69a709920135fd8b8b18320d8f0",
+   "encode/L-train-000.npz": "0c07a09b59431bb9dc134776b060509f82c7a0933b9531b6725077b19cbedd61",
+   "encode/L-train-001.npz": "086ebfd327400ec88427cd9860dd1f002af0ba6ce84dbf69bc713050c28f39f9",
+   "encode/M-dev-000.npz": "ab3366e270d78cb8c0792f683868222f7437bd4f95c4e285a0124e13860e269d",
+   "encode/M-dev-001.npz": "d15c9d4963c1504c0be93d56c85d56fb467fcf48feb88f9a967d06b489e0d1d1",
+   "encode/M-test-000.npz": "88a11de12e5b2ee818745724be5b6d120acfbe08157489fb79c42c92c376b4d0",
+   "encode/M-test-001.npz": "0bc0418385ff60453313b1d8a80641c402d64872a0c6241b48f96d7db1c9eda5",
+   "encode/M-train-000.npz": "a7187933f4c7094659a1fc336c456406dd37a51a1600ae7e35452c7e3e7bdc0c",
+   "encode/M-train-001.npz": "931cedf2bb6c711cae130fe7bb7f83891745fd755b223ce42ff7e7e0131dbf5d",
+   "encode/M-train-002.npz": "a3c531c40c2f9a1ff594ee88ab4f18ddf21b79d5dafc3b6dd4c7a396850c4a3d",
+   "encode/M-train-003.npz": "41b0524f56a40a2dac57e35202e7aaf54f661d32c5eff290d40714a9ad14d535",
+   "encode/M-train-004.npz": "28201b4fa6bb587b9a8f9681c62e360832849b6795f04a1a280bc06b90f9364b",
+   "encode/M-train-005.npz": "4dce8f6f60faf9bb5add8824b4351ee146192e9ba31cc4586aeea03131f674ac",
+   "encode/M-train-006.npz": "5df0f61f2d5368a7a647c08772f855ef1a7f3e40c2221dc74773e8a4ecc0540f",
+   "encode/M-train-007.npz": "19428af79359c3380d8d26efdfda9e5e61bca4509656b7521c3d2c9429f86a04",
+   "encode/M-train-008.npz": "07092f2daeea7499df00b31b191c693c1d5edc73e95620b113c5a58af1c5c0a1",
+   "encode/M-train-009.npz": "40d3de403605cf35e6200706b1206eb77122ec4a83a45e8cf067f6b710e0e63a",
+   "encode/M-train-010.npz": "386dfb5ce02e9c2380d55f5552766d698d68d962889696cec5ffa4bfae00e9aa",
+   "encode/M-train-011.npz": "40cd5a0c283d3d0b8b60718e72ea1315ef5243764e128ac96e5b5451c9bc658d",
+   "encode/S-dev-000.npz": "fa3e367b4fa0424f00fba7a4f0cbe1f6df30cd9a937f154843a457a1bef9ef3c",
+   "encode/S-dev-001.npz": "9497740fb6258311489bae52be7ecca385cbc65085e3ee60174167b086352902",
+   "encode/S-test-000.npz": "e5448702bea9ea69556b1071940d448467539e9be4b69ece6e8148cbd28d8cf6",
+   "encode/S-test-001.npz": "448afa6c55349ecafc476c40cf62181430bb294afb3368e3f8289a38fda8d55c",
+   "encode/S-train-000.npz": "613673f981a13886e3ac34a388a0fcf9be9693d2d97805a278ca46a00713f2af",
+   "encode/S-train-001.npz": "778d6e6776f457560ecead9dd88cb99142a5661876b52055e31cf8e21f8f74e9",
+   "encode/S-train-002.npz": "b4773b0016d5332743bd0c5072406df28ae36efc61a45c512f6e802876549ce8",
+   "encode/S-train-003.npz": "e3e7cf6a72361d0b04c118cccf6d199b66e00b68647b191df227f355b72842c7",
+   "encode/S-train-004.npz": "c2cfe6f223e98f4db2e7f7b8cab14f37092c5441b86945aef56c5a81df9575cb",
+   "encode/S-train-005.npz": "42c4a768785b4e9f3559943bd37c2ed77ae977405cf009846cf47dc3240fe0b1",
+   "encode/S-train-006.npz": "71072f544324a453ef38692a30b3a2e96b7c49f5325a8054d79db496977bf38d",
+   "encode/S-train-007.npz": "1c9db43934d4efb542eb9a9f60125812cfc66ccd95301f36869b22be501651a0",
+   "encode/S-train-008.npz": "6e84a5113f52e2f5077ef1d399f3244be04568d0efb04c39f4cdff6a065aa412",
+   "encode/S-train-009.npz": "5065d43afe0e4dceaa1805808c8d60d20e7c5f87af472bf3425df8d128315d65",
+   "encode/S-train-010.npz": "3128b34fa297cb259cfc0159c2945c47f24b28dfdd4abe20a8bc26464189204d",
+   "encode/S-train-011.npz": "620d5db2de55eaf7a45b73119bed652798d7abffef877c6b3c1291abbab1f1c6"
+  }
+ },
+ "pools": {
+  "whole": 1,
+  "fifth": 5,
+  "tenth": 10
+ },
+ "arms": {
+  "S": [
+   "S",
+   "whole"
+  ],
+  "L": [
+   "L",
+   "whole"
+  ],
+  "M": [
+   "M",
+   "whole"
+  ],
+  "S'": [
+   "S",
+   "fifth"
+  ],
+  "L'": [
+   "L",
+   "fifth"
+  ],
+  "M'": [
+   "M",
+   "fifth"
+  ],
+  "S tenth": [
+   "S",
+   "tenth"
+  ],
+  "L tenth": [
+   "L",
+   "tenth"
+  ]
+ },
+ "contrasts": {
+  "read": [
+   "L'",
+   "S'"
+  ],
+  "beside": [
+   [
+    "S'",
+    "S"
+   ],
+   [
+    "L'",
+    "L"
+   ],
+   [
+    "S'",
+    "L"
+   ],
+   [
+    "L'",
+    "M'"
+   ],
+   [
+    "M'",
+    "S'"
+   ],
+   [
+    "L tenth",
+    "S tenth"
+   ]
+  ]
+ },
+ "bars": {
+  "better": 0.03,
+  "no_better": 0.01
+ },
+ "rules": {
+  "better also at the same place": "difference >= 0.03 and the lower end of its interval > 0",
+  "no better at the same place": "difference < 0.01",
+  "not decided": "otherwise",
+  "difference": "P@5 of L' minus P@5 of S', unrounded; a difference or interval end that is no finite number refuses",
+  "control": "the neighbours of a read sentence come only from the pool sentences in the same fifth of their abstract; the same pool for S', L' and M'",
+  "consequence": {
+   "better also at the same place": "late chunking is measured first, for examples only, on our own roles once the scheme is frozen, and is named to the operator with G-03",
+   "no better at the same place": "late chunking leaves the list of G-03.2 for BGE-M3 unless a decision gives a new reason",
+   "not decided": "it stays undecided; no other control, length or pooling without a new row"
+  }
+ },
+ "choices": {
+  "seed": "default_rng(91000108).integers(0, n, (2000, n)) over the n read abstracts, dev then test in file order; one set of draws for every arm and contrast; quantiles 0.025 and 0.975",
+  "fifth": "sentence i of n, counted from 0: min(4, floor(5 i / n)), as BM-07",
+  "tenth": "the same rule with ten parts: min(9, floor(10 i / n)); S and L only",
+  "relative_place": "i / n, the number that the fifth cuts, so 0 for the first sentence and under 1 for the last; the distance is the mean of its absolute difference over all five neighbours of all read sentences",
+  "one_sentence": "an abstract of one sentence stands in the first fifth and the first tenth, at relative place 0, and its centred vector is zero",
+  "zero_vectors": "a centred vector shorter than 1e-05 is zero, as BM-07: its cosines are 0, so its neighbours are the first five sentences of its part of the pool in file order; counted for each arm",
+  "short_part": "a part of the pool with fewer than 5 sentences: for the fifths freeze refuses; for the tenths no figure with that pool is given (null), and nothing else changes",
+  "random_draw": "the exact expectation for five sentences drawn without return from the same part of the pool: the share of that part that has the read sentence's role, averaged over the read sentences; no simulation, no interval; given for each of the three pools",
+  "same_as_bm07": "P@5 of S, L and M with the whole pool, also for each role and for dev and test apart, their share in the same fifth and their zero vectors differ from BM-07's by at most 1e-09; otherwise evaluate refuses before any neighbour under the control is computed",
+  "p_stays_out": "BM-07's arm P is read by its loader, which checks all four arms, and is then left aside",
+  "number_format": "vectors stored in float32, all arithmetic in float64",
+  "threads": "4, as BM-07's evaluate; evaluate refuses another number or another numpy",
+  "as_bm06": {
+   "same_text": "exact equality of the sentence as the file gives it; such a train sentence leaves the pool for every read sentence and every arm; the fit of task 1 keeps all train sentences, as the row says",
+   "ties": "cosines equal after rounding to 12 decimals are a tie, so that the last bit of a sum decides nothing; ties go to the earlier train sentence in file order",
+   "share": "P@5 is the mean over all read sentences, so every sentence counts once"
+  }
+ },
+ "seed": 91000108,
+ "draws": 2000,
+ "k": 5,
+ "tolerance": 1e-09,
+ "environment": {
+  "numpy": "2.5.5",
+  "threads": [
+   "4",
+   "4",
+   "4"
+  ]
+ },
+ "step2_commands": {
+  "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write BM-09 step 2 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.public_place verify-freeze --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm09 --vectors /work/embed-write/output/public/csabstruct/bm07 --record experiments/preregistration/public_place.json",
+  "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 3m -n \"embed-write BM-09 step 2 evaluate (thread cap 4)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.public_place evaluate --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm09 --vectors /work/embed-write/output/public/csabstruct/bm07 --record experiments/preregistration/public_place.json"
+ },
+ "code_sha256": {
+  "experiments/arms/contextual_prefix.py": "8b23492a8ddd076f41465f204353c4032a45c7723d9d474fe62975f38dc0bb56",
+  "experiments/public_context.py": "2e654943e32fdb1cdff52f2e9ecd2112dd5a8390b7845ad440f35e5f5431fdac",
+  "experiments/public_encoders.py": "b4c0159bc95ccb28c8b6b3c220faeb0bf7b2a34a8193fb2d14aaffa99d8e59a9",
+  "experiments/public_place.py": "4ee0818209ef03b91a3a9566ac5943d3fc6c40b309b793102c621bd8996abbc7",
+  "experiments/public_roles.py": "f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a",
+  "experiments/public_transforms.py": "c705f9d737a6c6961cad4480a6f8db464e1d85e5531a841e3f762a062d43ea4c",
+  "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
+ }
+}
