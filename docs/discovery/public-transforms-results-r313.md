@@ -1,6 +1,6 @@
 # BM-08 · Whitening and fewer dimensions on sentence roles that people labelled: Step 2 results (D-158)
 
-> **Status:** evaluated once, with the frozen commands. The independent D-023 audit comes next. A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
+> **Status:** evaluated once, with the frozen commands. The independent D-023 audit confirms all ten readings (PR #1699). A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
 
 **Result.** Whitening (W) and removing the top two directions (T) are no better than the plain vector on either task; both lower both figures. All three shortened vectors keep the role on both tasks. By the row, W and T leave the list of G-03.2 for BGE-M3 unless a decision gives a new reason, and D128, the smallest, is named with G-03.5 as a candidate for a smaller index.
 
@@ -165,6 +165,7 @@ P@5:
 | test | D128 minus C | `0.0085` | `-0.0111` to `0.0300` | `-0.0006` | `-0.0099` to `0.0093` |
 
 - D256's gain in macro-F1 is mostly in `dev`. On `test` alone it is `0.0059`, and its interval includes `0`.
+- W's fall in macro-F1 is mostly in `dev` too: on `test` alone it is `-0.0057`, and its interval includes `0`. T's interval includes `0` in each split alone. In P@5 the whole intervals of W and T are under `0` in both splits.
 - Every interval of a D lies above `-0.03` in each split too. The readings are taken on both splits together.
 - A gain in P@5 may be position. The same fifth was measured on both splits together only.
 
