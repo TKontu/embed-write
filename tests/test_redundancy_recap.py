@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
+import math
 import os
 import tempfile
 import unittest
 
+from analysis import redundancy_recap as recap
 from analysis.redundancy import RedundantPair, Unit, redundant_pairs
 from analysis.redundancy_recap import (
     DEFAULT_RECAP_SECTION_TYPES,
@@ -613,6 +616,8 @@ class TwoLayerFastFirstTests(unittest.TestCase):
             second,
             fast_scorer=lambda p, a, b: FastRecapScore(0.60, "Leans toward repetition."),
             client=None,
+            low_threshold=0.25,
+            high_threshold=0.75,
         )
         self.assertEqual(v_rep.verdict, VERDICT_REPETITION)
         self.assertAlmostEqual(v_rep.confidence, 0.60)
@@ -624,6 +629,8 @@ class TwoLayerFastFirstTests(unittest.TestCase):
             second,
             fast_scorer=lambda p, a, b: FastRecapScore(0.50, "Exact midpoint."),
             client=None,
+            low_threshold=0.25,
+            high_threshold=0.75,
         )
         self.assertEqual(v_tie.verdict, VERDICT_REPETITION)
         self.assertAlmostEqual(v_tie.confidence, 0.50)
@@ -635,6 +642,8 @@ class TwoLayerFastFirstTests(unittest.TestCase):
             second,
             fast_scorer=lambda p, a, b: FastRecapScore(0.40, "Leans toward recap."),
             client=None,
+            low_threshold=0.25,
+            high_threshold=0.75,
         )
         self.assertEqual(v_recap.verdict, VERDICT_INTENTIONAL_RECAP)
         self.assertAlmostEqual(v_recap.confidence, 0.60)
@@ -709,6 +718,8 @@ class TwoLayerFastFirstTests(unittest.TestCase):
             fast_scorer=fast_scorer,
             client=client,
             suppressed=suppressed,
+            low_threshold=0.25,
+            high_threshold=0.75,
         )
         self.assertEqual([v.pair for v in verdicts], [p2, p3, p4])
         self.assertEqual(fast_seen, [("n2", "n4"), ("n1", "n4")])
@@ -756,6 +767,89 @@ class TwoLayerFastFirstTests(unittest.TestCase):
             for key in sig.value:
                 for word in BANNED_WORDS:
                     self.assertNotIn(word, key.lower())
+
+
+class FastScoreAloneByDefaultTests(unittest.TestCase):
+    """OOD-09 (D-164): with default arguments the fast score decides alone; a caller that names a band gets the old path."""
+
+    BAND = {"low_threshold": 0.25, "high_threshold": 0.75}
+    REPLY = {"verdict": "intentional_recap", "confidence": 0.83, "rationale": "Says so on purpose."}
+
+    def setUp(self):
+        self.pair = _pair()
+        self.first = _ctx("n1", "s1", "methods", "Costs fell by 10%.")
+        self.second = _ctx("n2", "s2", "discussion", "Costs dropped by ten percent.")
+        self.asked: list[dict] = []
+
+    def client(self, replies=0):
+        transport = _make_transport([json.dumps(self.REPLY)] * replies, self.asked)
+        return LLMClient("http://127.0.0.1:9/v1", "test-model", transport=transport)
+
+    def both(self, prob, **kw):
+        """The answer of each function, by name, as (verdict, confidence, rationale, source)."""
+        kw["fast_scorer"] = lambda p, a, b: FastRecapScore(prob, "Fast estimate.")
+        contexts = {"n1": self.first, "n2": self.second}
+        (batch,) = classify_redundant_pairs_two_layer([self.pair], contexts, **kw)
+        one = classify_pair_two_layer(self.pair, self.first, self.second, **kw)
+        return {name: (v.verdict, v.confidence, v.rationale, v.source) for name, v in (("pair", one), ("batch", batch))}
+
+    @staticmethod
+    def grid():
+        marks = (0.0, 0.25, 0.5, 0.75, 1.0)
+        near = {math.nextafter(m, to) for m in marks for to in (0.0, 1.0)}
+        return sorted({k / 1000 for k in range(1001)} | set(marks) | near)
+
+    def test_both_functions_take_both_defaults_from_one_constant(self):
+        self.assertEqual(getattr(recap, "DEFAULT_FAST_CUTOFF", None), 0.5)
+        for function in (classify_pair_two_layer, classify_redundant_pairs_two_layer):
+            for name in ("low_threshold", "high_threshold"):
+                with self.subTest(function=function.__name__, name=name):
+                    self.assertIs(inspect.signature(function).parameters[name].default, recap.DEFAULT_FAST_CUTOFF)
+
+    def test_by_default_the_fast_score_decides_every_probability_and_no_client_is_asked(self):
+        for prob in self.grid():
+            want = (VERDICT_REPETITION, prob) if prob >= 0.5 else (VERDICT_INTENTIONAL_RECAP, 1.0 - prob)
+            for client in (None, self.client(replies=2)):
+                with self.subTest(prob=prob, client=client is not None):
+                    got = self.both(prob, client=client)
+                    self.assertEqual(got, dict.fromkeys(("pair", "batch"), (*want, "Fast estimate.", "fast_scorer")))
+        self.assertEqual(self.asked, [])
+
+    def test_the_default_gives_the_answer_the_old_band_gave_without_a_client(self):
+        for prob in self.grid():
+            with self.subTest(prob=prob):
+                self.assertEqual(self.both(prob), self.both(prob, client=None, **self.BAND))
+
+    def test_a_named_wider_band_asks_the_client_strictly_inside_it(self):
+        inside = (math.nextafter(0.25, 1), 0.4, math.nextafter(0.5, 0), 0.5, 0.6, math.nextafter(0.75, 0))
+        outside = (0.0, math.nextafter(0.25, 0), 0.25, 0.75, math.nextafter(0.75, 1), 1.0)
+        said = (*(self.REPLY[k] for k in ("verdict", "confidence", "rationale")), "llm")
+        for prob in (*inside, *outside):
+            with self.subTest(prob=prob):
+                self.asked.clear()
+                got = self.both(prob, client=self.client(replies=2), **self.BAND)
+                self.assertEqual(len(self.asked), 2 if prob in inside else 0)
+                want = said if prob in inside else self.both(prob)["pair"]
+                self.assertEqual(got, {"pair": want, "batch": want})
+
+    def test_a_named_wider_band_without_a_client_falls_back_to_the_fast_score(self):
+        for prob, verdict, confidence in (
+            (0.3, VERDICT_INTENTIONAL_RECAP, 0.7),
+            (math.nextafter(0.5, 0), VERDICT_INTENTIONAL_RECAP, 0.5),
+            (0.5, VERDICT_REPETITION, 0.5),
+            (0.7, VERDICT_REPETITION, 0.7),
+        ):
+            for got in self.both(prob, **self.BAND).values():
+                with self.subTest(prob=prob):
+                    self.assertEqual((got[0], got[3]), (verdict, "fast_scorer"))
+                    self.assertAlmostEqual(got[1], confidence)
+
+    def test_the_docstrings_say_what_was_measured_and_how_to_map_the_cut_off(self):
+        for function in (classify_pair_two_layer, classify_redundant_pairs_two_layer):
+            text = " ".join(function.__doc__.split())
+            for part in ("public pairs", "no gain", "OOD-08", "LLM-built labels", "5.5625", "0.5", "D-164"):
+                with self.subTest(function=function.__name__, part=part):
+                    self.assertIn(part, text)
 
 
 if __name__ == "__main__":
