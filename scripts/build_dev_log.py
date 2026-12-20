@@ -1639,9 +1639,13 @@ class _Record:
 _SCHEME_ROW = "MV-127"
 _SCHEME_FROZEN_HEADING = "The label scheme is frozen"
 _NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+# "Was not frozen" is left out: it tells what was so before the freeze.
 _SCHEME_OPEN_RE = (
-    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|re-?opened|unfrozen|not frozen|no longer frozen)\b"
-    r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\b(?:the freeze of )?%s is (?:lifted|overturned|withdrawn|revoked)\b"
+    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
+    r"|\b(?:label )?scheme (?:was|has been) (?:now )?(?:re-?opened|unfrozen)\b"
+    r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\bopen(?:s|ed) the (?:label )?scheme again\b"
+    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme) is (?:lifted|overturned|withdrawn|revoked)\b"
+    r"|\boverturns %(id)s\b|\b%(id)s no longer holds\b"
 )
 # Directly before such words these make the sentence a condition or a denial, not a statement.
 _NOT_STATED_RE = re.compile(r"\b(?:if|unless|until|when|once|whether|before|while|nobody|nothing|never|not)(?: the)?\s*$", re.IGNORECASE)
@@ -1655,7 +1659,7 @@ def frozen_scheme(decisions: list[dict[str, str]]) -> dict[str, str] | None:
 
 def scheme_reopened(decisions: list[dict[str, str]], frozen: dict[str, str]) -> bool:
     """Whether a decision after `frozen` states that the scheme is open again."""
-    said = re.compile(_SCHEME_OPEN_RE % re.escape(frozen["id"]), re.IGNORECASE)
+    said = re.compile(_SCHEME_OPEN_RE % {"id": re.escape(frozen["id"])}, re.IGNORECASE)
     for decision in decisions:
         if int(decision["id"][2:]) <= int(frozen["id"][2:]):
             continue
@@ -1670,7 +1674,8 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     """What is in the frozen scheme and what that does not mean, read strictly from its decision.
 
     The page says it in plain words: the author's own conclusion is the eighth mark to train
-    (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`).
+    (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`). The weak
+    agreement is that of the two local LLM readers (D-152 item 3), not of people.
     """
     rec = _Record("docs/decisions.md", f"## {frozen['id']} — {frozen['heading']}\n{frozen['body']}")
     rec.fig(r"(?m)^(## D-\d+ — %s[^\n]*\boperator ruling\b)" % _SCHEME_FROZEN_HEADING)
@@ -1691,7 +1696,7 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     return (
         f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list; "
         "scope or limitation is left out. That fixes the wording, not its quality: one person accepted definitions with examples, no "
-        f"person has checked its labels on a sentence, and agreement on {weak} roles is weak."
+        f"person has checked its labels on a sentence, and two LLMs agree weakly on {weak} roles."
     )
 
 
@@ -6471,7 +6476,7 @@ def render_html(
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
 <div class="kpi pass"><span class="l">LLM (MV-78)</span><span class="v">{html.escape(mv78_kappa)}</span>{html.escape(mv78_outside)}% out · $0</div>
-<div class="kpi pass"><span class="l">Best student (MV-84)</span><span class="v">{html.escape(mv84_role)}</span>5× · {html.escape(mv82_76_role)} ext ({html.escape(mv76_only)})</div>
+<div class="kpi pass"><span class="l">Best student (MV-84)</span><span class="v">{html.escape(mv84_role)}</span>5× · MV-76: {html.escape(mv82_76_role)} ext ({html.escape(mv76_only)})</div>
 <div class="kpi pass"><span class="l">Backlog</span><span class="v">{done_tasks} / {total_tasks}</span>{pct_done:.1f}% · {open_tasks} open</div>
 </div>
 <section id="sec-progress">
@@ -6481,7 +6486,7 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited.</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)}</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}</td></tr>{newest_rows}</tbody></table></div>
+<tbody><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} vs 3×</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}</td></tr>{newest_rows}</tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
