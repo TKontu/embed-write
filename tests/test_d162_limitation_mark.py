@@ -1111,6 +1111,18 @@ class FullScore(Base):
             self.assertEqual(got['figures']['all']['ci95'][0] < .5, low)
             self.assertEqual('under 0.50' in got['said'], low)
 
+    def test_the_words_change_at_exactly_a_half(self):
+        for low, under in ((.4999, True), (.5, False), (.55, False)):
+            self.assertEqual('under 0.50' in exp._in_words({'ci95': [low, .9]}), under, low)
+        self.assertIn('cannot be computed', exp._in_words({'ci95': None}))
+
+    def test_no_answer_to_the_rule_check_is_wrong_also_where_no_is_right(self):
+        checked = {x['text'] for x in exp.CHECK}
+        w = self.world()
+        self.read(w, lambda who: lambda la, s, nth: 'unsure' if s in checked else steady(who)(la, s, nth))
+        got = exp.score(w.at, draws=20)
+        self.assertEqual([x['right'] for x in got['rule_check'].values()], [0, 0])
+
     def test_the_result_holds_no_text_and_no_document(self):
         w = self.world()
         self.read(w)
