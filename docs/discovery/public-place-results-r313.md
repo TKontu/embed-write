@@ -1,6 +1,6 @@
 # BM-09 · Late chunking with the place in the abstract held equal: Step 2 results (D-160)
 
-> **Status:** evaluated once, with the frozen commands. The independent D-023 audit is still to come. A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
+> **Status:** evaluated once, with the frozen commands. The independent D-023 audit confirms the reading (PR #1704). A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
 
 **Result.** With every example taken from the same fifth of its abstract, late chunking (L') is **no better at the same place** than the sentence alone (S'): P@5 `0.5397` against `0.5621`. The whole interval of the difference is under `0`, so here late chunking is worse. By the row, it leaves the list of G-03.2 for BGE-M3 unless a decision gives a new reason.
 

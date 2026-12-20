@@ -5,6 +5,7 @@
 **Result.** The sentence before it as a prefix (P) does not help on either task, and on roles it lowers the figure. Late chunking (L) is better for finding examples and no better for roles. By the row, P leaves the list of G-03.2 for BGE-M3 unless a decision gives a new reason, and L stays on it undecided.
 
 - **Row and lane:** BM-07 of `docs/todo-08-evaluation.md`, lane `R313/A618` (2026-12-20), run from the merged freeze `74a1dea0`.
+- **Later result (2026-12-20):** BM-09 held the place in the abstract equal, which this run did not, and late chunking is then no better for finding examples; it has left the list of G-03.2 (`docs/discovery/public-place-results-r313.md`).
 - **Frozen before any figure:** `docs/discovery/public-context-r313.md`, with the data, arms, rules and choices. No figure was looked at before `evaluate` had run, and nothing was run again after it.
 - **Population:** CSAbstruct `dev` and `test` together, `3,375` sentences in `521` abstracts. Fits and examples come from `train`. Intervals are 95 %, from `2,000` draws of whole read abstracts. Readings are taken from unrounded values; the tables show four decimals.
 
