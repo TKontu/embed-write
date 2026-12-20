@@ -1574,16 +1574,16 @@ class _Record:
         `arms` pairs the name of a row with the reading the page has words for. Read from the table
         under `heading` alone, because the tables of a record's tasks have the same form. A row whose
         figures do not fit its reading ("better than": the difference reaches `bar` and its interval
-        is above 0; "no better than": the difference is under `under`), or that has another baseline
-        than the row before it, stops the build.
+        is above 0; "no better than": the difference is under `under`), whose interval does not hold
+        its difference, or that has another baseline than the row before it, stops the build.
         """
         section = self.fig(r"(?ms)^## %s\n(.*?)(?=^## |\Z)" % heading)
         rows: list[tuple[str, ...]] = []
         for name, reading in arms:
             row = r"\| %s \| `([0-9.]+)` \| `([0-9.]+)` \| `(-?[0-9.]+)` \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \| \*\*%s\*\* \|" % (name, reading)
             figures = tuple(self.fig(row, group, within=section) for group in range(1, 6))
-            value, base, diff, low, _high = (Decimal(figure) for figure in figures)
-            fits = diff < Decimal(under) if reading.startswith("no better") else diff >= Decimal(bar) and low > 0
+            value, base, diff, low, high = (Decimal(figure) for figure in figures)
+            fits = low <= diff <= high and (diff < Decimal(under) if reading.startswith("no better") else diff >= Decimal(bar) and low > 0)
             # The record rounds each figure to four decimals by itself.
             if not fits or abs(value - base - diff) > Decimal("0.0002") or (rows and figures[1] != rows[0][1]):
                 raise self.misfit(
@@ -5201,7 +5201,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "verdict": "Claude judge: decides nothing;",
             "gate": entry["gate"],
             "lead": entry["lead"],
-            "row": f"repeat {equal}/{n_votes}; Qwen {qwen}, Gemma {gemma} of {n_hard}",
+            "row": f"repeat {equal}/{n_votes}; sides with Qwen {qwen}, Gemma {gemma} of {n_hard}",
             "tldr": (
                 f"in a repeat check {equal} of {n_votes} votes were the same (bar ≥ {bar}), but {entry['limit']}; where the two local "
                 f"reader models, Qwen and Gemma, differ, it sides with Qwen on {qwen} of {n_hard} public sentences, with Gemma on {gemma}, "
@@ -5264,7 +5264,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": (
-                f"supported claims told apart, AUC {a_1}/{a_2}; evidence sentence {entry['ended_evidence']}, "
+                f"two checkers tell supported claims apart, AUC {a_1}/{a_2}; evidence sentence {entry['ended_evidence']}, "
                 f"{_fmt_fig(b_1, 4, True)}/{_fmt_fig(b_2, 4, True)}"
             ),
             "tldr": (
@@ -5292,6 +5292,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         # Whose labels they are, and that the result says nothing about this project's own text.
         rec.fig(r"(The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything)")
         rec.fig(r"(nothing about our own reports)")
+        rec.fig(r"([Tt]he independent D-023 audit confirms all four readings)")
         on_what = (
             "on public abstracts of papers, not reports, with sentence roles labelled by crowd annotators, people outside this project"
         )
