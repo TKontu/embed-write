@@ -167,7 +167,7 @@ def make_world(root):
     keys, low = [], []
     for k in range(523):
         planted = k < 318
-        low.append(rng.gauss(7 if planted else 1.5, 2.2))
+        low.append(rng.gauss(7 if planted else 1.5, 2.6))
         keys.append(f"mv117_{'A' if planted else rng.choice('BC')}_{k:04d}::{'qwen4_35b' if planted else 'natural'}")
     np.savez(mv117 / 'fast_scores.npz', pair_keys=np.asarray(keys), deberta_nli_bidir_min=np.asarray(low))
     return {'docs': docs, 'stratum': stratum, 'rows': rows, 'items': {it['item_id']: it for it in items},
@@ -420,7 +420,7 @@ class FreezeTests(World):
         for name, value in (('SEED', 1), ('MAX_ATTEMPTS', 9), ('TIMEOUT', 5.0), ('DECIDES', 'qwen')):
             with self.subTest(name=name), mock.patch.object(mod, name, value):
                 self.refuses('rule', mod.verify_freeze, self.at)
-        with mock.patch.object(recap, 'DEFAULT_SAMPLING', mod.SamplingParams(1, 0.0, 1.0, 256)):
+        with mock.patch.object(recap, 'DEFAULT_SAMPLING', recap.SamplingParams(1, 0.0, 1.0, 256)):
             self.refuses('rule', mod.verify_freeze, self.at)
 
     def test_a_step_2_output_or_an_unknown_file_refuses(self):
