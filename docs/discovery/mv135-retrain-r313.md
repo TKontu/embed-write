@@ -176,7 +176,7 @@ Then the results record and the D-023 audit.
 
 **Survivor.** The fault swaps two refusals at the start of a run: the run's own freeze record, and the list of locked documents. Both come before any label or text is read, and both still refuse, so only the order of two messages changes.
 
-**First pass:** 17 of the 125 faults survived. Sixteen showed gaps in the tests, for example held-out models that answered alike for every fold, or a table in another order than the plan. Tests were added and all 16 are now caught. The 108 faults caught at first were not run again. Since the first pass the tests changed, and in the module only the time claimed for `evaluate`.
+**First pass:** 17 of the 125 faults survived. Sixteen showed gaps in the tests, for example held-out models that answered alike for every fold, or a table in another order than the plan. Tests were added and all 16 are now caught. The 108 faults caught at first were not run again. Since the first pass the tests changed, and in the module only the time claimed for `evaluate` and the name of one field of the freeze record.
 
 **What was opened:** the dry run and the premise checks read MV-84's and OOD-01's stored tables and predictions, whose figures are published. `freeze` itself only hashes bytes. Of MV-134's folder only the files of its freeze were read, by its own `verify-freeze`.
 
