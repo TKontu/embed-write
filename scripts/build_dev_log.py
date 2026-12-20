@@ -811,6 +811,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-161 the repetition cut-off of OOD-06, unchanged, on paraphrases by two model families it never saw",
     },
     {
+        "item": "MV-134",
+        "path": "docs/discovery/mv134-relabel-results-r313.md",
+        "kind": "mv134_relabel",
+        "gate": "D-159",
+        "lead": "Relabelling in the frozen wording",
+        # The one end the page has words for; another one stops the build.
+        "ended": "measured",
+        # Said wherever the result is shown: who judged the labels.
+        "limit": "no person judged a label",
+        "scope": "D-159 the roles and the mark states_own_conclusion, read again by two local models in the frozen wording",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1285,8 +1297,9 @@ _TLDR_CHARS = 1300
 # The results that are no longer in the paragraph share one table row. It names at most this many,
 # the newest of them: when a result joins, the oldest leaves the page. Its record stays where the
 # provenance pointer says, whose range covers every audited row. So the row does not grow with
-# each refresh.
-_OLDER_NAMED = 2
+# each refresh. One since MV-134 joined: its limits need the words, and the words beside an added
+# mark (`scheme_sentence`) need their room kept free.
+_OLDER_NAMED = 1
 # How many rows the in-progress line names over all its groups before it counts the rest
 # ("+2 more"), and how many merged results it names that the page does not show yet.
 _MAX_ROWS_NAMED = 6
@@ -1711,8 +1724,32 @@ def scheme_reopened(decisions: list[dict[str, str]], frozen: dict[str, str]) -> 
     return False
 
 
-def scheme_sentence(frozen: dict[str, str]) -> str:
+# How MV-136's test of one more mark ended (D-162): one whole line of a later decision, under any heading.
+_TESTED_MARK = "states_a_limitation"
+_MARK_ENDS = {f"Mark-Added: {_TESTED_MARK}": True, f"Mark-Dropped: {_TESTED_MARK}": False}
+
+
+def tested_mark_end(decisions: list[dict[str, str]]) -> tuple[bool | None, str]:
+    """Whether a decision added the tested mark (None: no decision yet), and the id of that decision.
+
+    Both lines, one twice, or one with a space around it stops the build, as it stops MV-135's fit.
+    """
+    found = [(line, d["id"]) for d in decisions for line in d["body"].split("\n") if line.strip() in _MARK_ENDS]
+    if not found:
+        return None, ""
+    if len(found) > 1 or found[0][0] not in _MARK_ENDS:
+        raise SystemExit(
+            f"dev-log: docs/decisions.md: wanted at most one of the lines {' and '.join(map(repr, _MARK_ENDS))}, once and alone on "
+            f"its line, found {', '.join(f'{line!r} in {dec_id}' for line, dec_id in found)}. The build stops."
+        )
+    return _MARK_ENDS[found[0][0]], found[0][1]
+
+
+def scheme_sentence(frozen: dict[str, str], decisions: list[dict[str, str]]) -> str:
     """What is in the frozen scheme and what that does not mean, read strictly from its decision.
+
+    A mark that a decision added beside the freeze (`tested_mark_end`) is one more to train, unless the
+    freeze names it among the trained marks and so has counted it.
 
     The page says it in plain words: the author's own conclusion is the eighth mark to train
     (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`). The weak
@@ -1724,7 +1761,7 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     roles = rec.fig(r"the ([a-z]+) roles in wording M;", within=in_force)
     listed = r"the ([a-z]+) trained marks in their present wording \(([^)]*)\);"
     marks, names = rec.fig(listed, within=in_force), re.findall(r"`[a-z_]+`", rec.fig(listed, 2, within=in_force))
-    if marks not in _NUMBER_WORDS[:-1] or _NUMBER_WORDS.index(marks) != len(set(names)):
+    if marks not in _NUMBER_WORDS[:-2] or _NUMBER_WORDS.index(marks) != len(set(names)):
         raise rec.misfit(f"of one count of trained marks ({marks})", f"{len(set(names))} names")
     rec.fig(r"(`states_own_conclusion` in MV-128's wording;)", within=in_force)
     rec.fig(r"(`epistemic_certainty` found by the fixed word list of D-\d+ and not trained;)", within=in_force)
@@ -1733,10 +1770,16 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     rec.fig(r"(one person accepted definitions with examples\.)")
     rec.fig(r"(No person has checked a label on a sentence\.)")
     weak = rec.fig(r"The agreement figures stay as reported, with \"weak\" beside the ([a-z]+) roles")
-    to_train = _NUMBER_WORDS[_NUMBER_WORDS.index(marks) + 1]
+    added, added_by = tested_mark_end(decisions)
+    counted = f"`{_TESTED_MARK}`" in names
+    if counted and added is False:
+        raise rec.misfit(f"of trained marks without `{_TESTED_MARK}`, which {added_by} dropped", "it among them")
+    to_train = _NUMBER_WORDS[_NUMBER_WORDS.index(marks) + 1 + int(bool(added) and not counted)]
+    # The mark that is left out was wider; without a word about it the two would read as a contradiction.
+    narrower = f"; a narrower mark, for stated limitations, was added ({added_by or frozen['id']})" if added or counted else ""
     return (
         f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list; "
-        "scope or limitation is left out. That fixes the wording, not its quality: one person accepted definitions with examples, no "
+        f"scope or limitation is left out{narrower}. That fixes the wording, not its quality: one person accepted definitions with examples, no "
         f"person has checked its labels on a sentence, and two LLMs agree weakly on {weak} roles."
     )
 
@@ -5168,6 +5211,106 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": "the cut-off stays a candidate",
         }
 
+    if kind == "mv134_relabel":
+        rec = _Record(rel_path, text)
+        ended, num = entry["ended"], lambda figure: int(figure.replace(",", ""))
+        rec.fig(r"\*\*Outcome, from the stored result:\*\* (`status: done`)\. Both labels are \*\*%s\*\* in both parts\." % ended)
+        bars_re = r"Bars for each reader, part and label: answered at least ([0-9.]+), answered twice at least ([0-9.]+), same answer at least ([0-9.]+)\."
+        bars = [Decimal(rec.fig(bars_re, g)) for g in (1, 2, 3)]
+        # Each reader reached every bar, for both labels in both parts.
+        for part in ("discovery", "public"):
+            for label in ("role", "`states_own_conclusion`"):
+                for reader in ("gemma", "qwen"):
+                    read_re = r"\| %s \| %s \| %s \| \d+ \| \d+ \| ([0-9.]+) \| \d+ \| \d+ \| ([0-9.]+) \| \d+ \| ([0-9.]+) \| %s \|" % (part, label, reader, ended)
+                    shares = [rec.fig(read_re, g) for g in (1, 2, 3)]
+                    if any(Decimal(share) < bar for share, bar in zip(shares, bars)):
+                        raise rec.misfit(f"of {reader}, {part}, {label} that fit \"{ended}\" (from {', '.join(map(str, bars))})", ", ".join(shares))
+        # Private and public stand apart in the record and are never added up here.
+        rec.fig(r"(Private and public are never pooled\.)")
+        kept_re = r"of the ([0-9,]+) private sentences with an agreed role before and after, (\d+) have another role now"
+        target_re = r"the role target of ([0-9,]+) of the ([0-9,]+) private sentences changed \([0-9.]+ %\), and of ([0-9,]+) of the ([0-9,]+) public ones"
+        agreed, other = (rec.fig(kept_re, g) for g in (1, 2))
+        changed, asked, public_changed, public_asked = (rec.fig(target_re, g) for g in range(1, 5))
+        rec.fig(r"(\*\*What moves is which sentences have one label:\*\*)")
+        # The same figures from the tables: the changed targets are those that gained or lost one role, those
+        # with another one, those now split between another pair, and those between split and none.
+        roles_re = r"\| %s \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| [0-9.]+ \| (\d+) \| (\d+) \|"
+        t_asked, t_agreed, t_same, t_other, gained, lost = (int(rec.fig(roles_re % "private", g)) for g in range(1, 7))
+        public_agreed, public_other = (rec.fig(roles_re % "public", g) for g in (2, 4))
+        moved_re = r"\| private \| %s \| (\d+) \| (\d+) \| (\d+) \|"
+        (_one, one_split, one_none), (split_one, _split, split_none), (none_one, none_split, _none) = (
+            [int(rec.fig(moved_re % before, g)) for g in (1, 2, 3)] for before in ("one label", "split", "none")
+        )
+        pairs = int(rec.fig(r"that are split before and after, (\d+) are now split between another pair of roles"))
+        fits = (t_asked, t_agreed, t_other) == (num(asked), num(agreed), num(other)) and t_same + t_other == t_agreed
+        fits = fits and (gained, lost) == (split_one + none_one, one_split + one_none)
+        fits = fits and gained + lost + t_other + pairs + split_none + none_split == num(changed) and 2 * (gained + lost) > num(changed)
+        if not fits:
+            raise rec.misfit(
+                "of the private role targets that add up, most of them between one role and none agreed",
+                f"{changed} of {asked} changed, {other} of {agreed}; in the tables {t_other} of {t_agreed}, gained {gained}, lost {lost}, another pair {pairs}",
+            )
+        # The weak point: how far the two models differ on the mark.
+        width_re = r"On private text Gemma says yes on (\d+) % of the sentences, Qwen on (\d+) %\. Of the (\d+) private sentences where they differ"
+        gemma, qwen, differ = (rec.fig(width_re, g) for g in (1, 2, 3))
+        yes = [rec.fig(r"\| private \| %s \| \d+ \| \d+ \| ([0-9.]+) \|" % reader) for reader in ("gemma", "qwen")]
+        only = [int(rec.fig(r"\| private \| \d+ \| (\d+) \| (\d+) \| \d+ \|\n\| public", g)) for g in (1, 2)]
+        split = rec.fig(r"\| private \| `states_own_conclusion` \| \d+ \| \d+ \| [0-9.]+ \| (\d+) \|")
+        if [_fmt_fig(str(100 * Decimal(y)), 0) for y in yes] != [gemma, qwen] or sum(only) != int(differ) or split != differ:
+            raise rec.misfit("of the mark's width that fit its tables", f"{gemma} % and {qwen} %, {differ}; in the tables {', '.join(yes)}, {only[0]} and {only[1]}, {split} split")
+        rec.fig(r"(All %s enter training as half yes, half no, and count in no evaluation\.)" % differ)
+        rec.fig(r"(LLM-built and provisional, two local readers\. No person judged a label\. Agreement is not correctness\. Not a gate pass\.)")
+        rec.fig(r"(nothing was trained here\.)")
+        docs, public_docs = (rec.fig(r"`private` is the discovery part \((\d+) documents\)\. `public` is OOD-01's part \((\d+) documents\)", g) for g in (1, 2))
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        # The record was closed before its audit: the row has the audit, the same end and the same figures.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`)")
+        row.fig(r"(\*\*both labels are %s in both parts)" % ended)
+        for wanted, figures_re in (
+            ((other, agreed), r"`([0-9,]+)` of `([0-9,]+)` private sentences"),
+            ((changed, asked), r"`([0-9,]+)` of `([0-9,]+)` private role targets changed"),
+            ((gemma, qwen), r"Gemma says yes on `(\d+) %` of the private sentences, Qwen on `(\d+) %`"),
+            ((differ,), r"the `([0-9,]+)` where they differ train as half yes, half no"),
+        ):
+            said = tuple(row.fig(figures_re, g) for g in range(1, len(wanted) + 1))
+            if said != wanted:
+                raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(said))
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: both labels {ended} in both parts; private: another agreed role on {other} of {agreed}, role target changed on "
+                f"{changed} of {asked}; the mark's width: yes from Gemma {yes[0]}, from Qwen {yes[1]}, {differ} differ, half yes and half no in "
+                f"training, in no evaluation; public, apart: {public_other} of {int(public_agreed):,}, {public_changed} of {public_asked} "
+                f"(D-023 audited; {entry['limit']}; agreement is not correctness; not a gate pass)."
+            ),
+            "population": f"{asked} private sentences of {docs} documents and, apart, {public_asked} public ones of {public_docs} ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two local models; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"both labels {ended}, {entry['limit']};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"private: agreed role changed {other}/{agreed}, role target {changed}/{asked}; weak point, mark’s width: "
+                f"yes {gemma}% Gemma, {qwen}% Qwen, {differ} differ"
+            ),
+            "tldr": (
+                f"two local models, Gemma and Qwen, read the roles and the mark for the author’s own conclusion; both labels are {ended} "
+                "on private and public text (enough answered, stable when repeated). On private text a role agreed before and now "
+                f"hardly changes ({other} of {agreed} sentences), but the role’s training target changed for {changed} of {asked}, mostly in "
+                f"which sentences have one agreed role. The weak point is the mark’s width: Gemma says yes to {gemma}% of these sentences, Qwen to {qwen}%; the "
+                f"{differ} where they differ train as half yes, half no and count in no evaluation. "
+                f"{entry['limit'].capitalize()}; agreement is not correctness"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
+            # That it is no gate pass stands in the head of the paragraph, for every result.
+            "outcome": "nothing was trained",
+        }
+
     if kind == "mv126_topup_effect":
         rec = _Record(rel_path, text)
         v_role, _reached = rec.bar("topup_effect_verdict", entry)
@@ -6581,7 +6724,7 @@ def render_html(
             f"dev-log: docs/decisions.md: wanted a decision headed '{_SCHEME_FROZEN_HEADING}', because the row of {_SCHEME_ROW} is "
             "ticked, found none. The build stops."
         )
-    scheme_said = f"<p><strong>Label scheme:</strong> {html.escape(scheme_sentence(frozen))}</p>\n" if frozen and not reopened else ""
+    scheme_said = f"<p><strong>Label scheme:</strong> {html.escape(scheme_sentence(frozen, decisions))}</p>\n" if frozen and not reopened else ""
     # What no person has done is said once: beside the frozen scheme, or else in the head of the results.
     unchecked = "" if scheme_said else "; no person of this project has checked a label on a sentence"
     scheme = " The label scheme is not frozen yet." if not scheme_said and scheme_row is False else ""
