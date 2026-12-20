@@ -767,8 +767,10 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "ended": "no better than the sentence alone",
         "ended_late_examples": "better than the sentence alone",
         "confirmed": "all four readings",
-        # Said wherever the gain of late chunking is shown (its audit, PR #1696).
-        "limit": "a gain that may be position in the abstract",
+        # Said wherever the gain of late chunking is shown: what the row in `since` found of it. The
+        # reader of that row stops the build when its record no longer says so.
+        "limit": "but not at an equal place in the abstract",
+        "since": "BM-09",
         "scope": "D-157 two forms of context for BGE-M3 on CSAbstruct, public abstracts with crowd labels",
     },
     {
@@ -776,13 +778,25 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "path": "docs/discovery/public-transforms-results-r313.md",
         "kind": "bm08_public_transforms",
         "gate": "D-158",
-        "lead": "Whitening and fewer dimensions for the embedding model BGE-M3",
+        "lead": "Whitening and fewer dimensions for BGE-M3",
         # The reading of both transforms and that of the three shorter vectors, in both tasks.
         "ended": "no better than the plain vector",
         "ended_fewer": "keeps the role",
         "confirmed": "all ten readings",
         "limit": "nothing is shown about our own roles",
         "scope": "D-158 two transforms and three shorter forms of BGE-M3's vector on CSAbstruct, public abstracts with crowd labels",
+    },
+    {
+        "item": "BM-09",
+        "path": "docs/discovery/public-place-results-r313.md",
+        "kind": "bm09_public_place",
+        "gate": "D-160",
+        "lead": "Late chunking for the embedding model BGE-M3",
+        # The one reading the page has words for; another one stops the build.
+        "ended": "no better at the same place",
+        "confirmed": "the reading",
+        "limit": "nothing is shown about our own roles",
+        "scope": "D-160 late chunking for BGE-M3 on CSAbstruct with the place held equal, public abstracts with crowd labels",
     },
     {
         "item": "IR-03",
@@ -1601,7 +1615,7 @@ class _Record:
     ) -> list[tuple[str, ...]]:
         """The arms of one task against its baseline: `(figure, baseline, difference, low, high)` each.
 
-        `arms` pairs the name of a row with the reading the page has words for. Read from the table
+        `arms` pairs the name of a row ("" in a table without names) with the reading the page has words for. Read from the table
         under `heading` alone, because the tables of a record's tasks have the same form. A row whose
         figures do not fit its reading ("better than": the difference reaches `bar` and its interval
         is above 0; "no better than": the difference is under `under`; "keeps the role": the
@@ -1611,7 +1625,7 @@ class _Record:
         section = self.fig(r"(?ms)^## %s\n(.*?)(?=^## |\Z)" % heading)
         rows: list[tuple[str, ...]] = []
         for name, reading in arms:
-            row = r"\| %s \| `([0-9.]+)` \| `([0-9.]+)` \| `(-?[0-9.]+)` \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \| \*\*%s\*\* \|" % (name, reading)
+            row = (r"\| %s " % name if name else "") + r"\| `([0-9.]+)` \| `([0-9.]+)` \| `(-?[0-9.]+)` \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \| \*\*%s\*\* \|" % reading
             figures = tuple(self.fig(row, group, within=section) for group in range(1, 6))
             value, base, diff, low, high = (Decimal(figure) for figure in figures)
             if reading.startswith("no better"):
@@ -1639,9 +1653,13 @@ class _Record:
 _SCHEME_ROW = "MV-127"
 _SCHEME_FROZEN_HEADING = "The label scheme is frozen"
 _NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+# "Was not frozen" is left out: it tells what was so before the freeze.
 _SCHEME_OPEN_RE = (
-    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|re-?opened|unfrozen|not frozen|no longer frozen)\b"
-    r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\b(?:the freeze of )?%s is (?:lifted|overturned|withdrawn|revoked)\b"
+    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
+    r"|\b(?:label )?scheme (?:was|has been) (?:now )?(?:re-?opened|unfrozen)\b"
+    r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\bopen(?:s|ed) the (?:label )?scheme again\b"
+    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme) is (?:lifted|overturned|withdrawn|revoked)\b"
+    r"|\boverturns %(id)s\b|\b%(id)s no longer holds\b"
 )
 # Directly before such words these make the sentence a condition or a denial, not a statement.
 _NOT_STATED_RE = re.compile(r"\b(?:if|unless|until|when|once|whether|before|while|nobody|nothing|never|not)(?: the)?\s*$", re.IGNORECASE)
@@ -1655,7 +1673,7 @@ def frozen_scheme(decisions: list[dict[str, str]]) -> dict[str, str] | None:
 
 def scheme_reopened(decisions: list[dict[str, str]], frozen: dict[str, str]) -> bool:
     """Whether a decision after `frozen` states that the scheme is open again."""
-    said = re.compile(_SCHEME_OPEN_RE % re.escape(frozen["id"]), re.IGNORECASE)
+    said = re.compile(_SCHEME_OPEN_RE % {"id": re.escape(frozen["id"])}, re.IGNORECASE)
     for decision in decisions:
         if int(decision["id"][2:]) <= int(frozen["id"][2:]):
             continue
@@ -1670,7 +1688,8 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     """What is in the frozen scheme and what that does not mean, read strictly from its decision.
 
     The page says it in plain words: the author's own conclusion is the eighth mark to train
-    (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`).
+    (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`). The weak
+    agreement is that of the two local LLM readers (D-152 item 3), not of people.
     """
     rec = _Record("docs/decisions.md", f"## {frozen['id']} — {frozen['heading']}\n{frozen['body']}")
     rec.fig(r"(?m)^(## D-\d+ — %s[^\n]*\boperator ruling\b)" % _SCHEME_FROZEN_HEADING)
@@ -1691,7 +1710,7 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     return (
         f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list; "
         "scope or limitation is left out. That fixes the wording, not its quality: one person accepted definitions with examples, no "
-        f"person has checked its labels on a sentence, and agreement on {weak} roles is weak."
+        f"person has checked its labels on a sentence, and two LLMs agree weakly on {weak} roles."
     )
 
 
@@ -5379,13 +5398,16 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": "no flag, gate or threshold changed",
         }
 
-    if kind in ("bm06_public_encoders", "bm07_public_context", "bm08_public_transforms"):
+    if kind in ("bm06_public_encoders", "bm07_public_context", "bm08_public_transforms", "bm09_public_place"):
         rec = _Record(rel_path, text)
         no_better = entry["ended"]
         better = no_better.removeprefix("no ")
         if kind == "bm08_public_transforms":  # its bars stand in a table, one reading to a row
             bar = rec.fig(r"\| W, T \| %s \| a difference of at least `([0-9.]+)` and an interval above `0` \|" % better)
             under = rec.fig(r"\| W, T \| %s \| a difference under `([0-9.]+)` \|" % no_better)
+        elif kind == "bm09_public_place":  # so do these
+            bar = rec.fig(r"\| better also at the same place \| a difference of at least `([0-9.]+)` and an interval above `0` \|")
+            under = rec.fig(r"\| %s \| a difference under `([0-9.]+)` \|" % no_better)
         else:
             bars_re = (
                 r'"%s" needs (?:a difference of )?at least `([0-9.]+)` and an interval above `0`; "%s" is (?:a difference )?under `([0-9.]+)`'
@@ -5442,8 +5464,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 ),
                 "row": f"two newer embedding models {no_better}: roles {'/'.join(role_diffs)}, examples {'/'.join(example_diffs)}",
                 "tldr": (
-                    # The paragraph drops its oldest result first, so BM-08's sentence, which names the
-                    # abstracts and the labels, always stands before this one and before BM-07's.
+                    # The paragraph drops its oldest result first, so BM-09's sentence, which names the
+                    # abstracts, the labels and P@5, always stands before this one, BM-07's and BM-08's.
                     f"on the same abstracts and labels, neither {names[0]} nor {names[1]} is better than BGE-M3, for roles (macro-F1 "
                     f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against its {_fmt_fig(roles[0][1], 3)}, {n_sent} sentences; "
                     "neither is shown to be worse) or for examples with the same role (P@5 "
@@ -5490,17 +5512,45 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     f"first {'/'.join(sizes)} components keep the role (loss under {loss} possible)"
                 ),
                 "tldr": (
-                    "on public abstracts of papers, not reports, with roles labelled by crowd annotators, people outside this project, "
-                    f"whitening and removing the top {n_top} directions are no better than the plain vector for roles (macro-F1 "
-                    f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against {_fmt_fig(roles[0][1], 3)}, {n_sent} sentences) or "
-                    "examples (P@5, the share of the five nearest with the same role, "
-                    f"{' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
+                    f"on the same abstracts and labels, whitening and removing the top {n_top} directions are no better than the plain vector for roles (macro-F1 "
+                    f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against {_fmt_fig(roles[0][1], 3)}) or "
+                    f"examples (P@5 {' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
                     f"{', '.join(sizes[:-1])} and {sizes[-1]} principal components keep the role on both: a loss of {loss} or more is ruled out, "
                     f"not a smaller one; {sizes[-1]} is only a candidate for a smaller index; {entry['limit']}"
                 ),
             }
 
-        late_better = entry["ended_late_examples"]
+        if kind == "bm09_public_place":
+            # L' against S', in this order; the table has no column for a name.
+            rec.fig(r"(?m)^(\| L' \| S' \| L' minus S' \| Interval \| Reading \|)$")
+            rec.fig(r"(\| S \| the sentence alone,)")
+            rec.fig(r"(\| L \| late chunking: the whole abstract encoded once)")
+            part = rec.fig(r"\*\*S', L' and M'\*\* take them only from the same (fifth) of their abstract")
+            ((late, alone, diff, low, high),) = rec.task("The reading", (("", no_better),), bar, under)
+            gain = rec.fig(r"With the whole pool L is above S by `(0\.[0-9]+)` \(BM-07\)")
+            rec.fig(r"(it leaves the list of G-03\.2 for BGE-M3 unless a decision gives a new reason)")
+            rec.fig(r"(No flag, gate or default changes)")
+            return {
+                **common,
+                "reading": (
+                    f"{entry['scope']}: with every example from the same {part} of its abstract, late chunking P@5 {late} against {alone} for "
+                    f"the sentence alone, {diff} [{low}, {high}], {no_better}; with examples from the whole pool it was above by {gain} (BM-07) "
+                    f"(D-023 audited; {bars_said}; late chunking leaves the list of candidates unless a decision gives a new reason; "
+                    f"{entry['limit']}; no default, flag or gate changed)."
+                ),
+                "row": f"late chunking, examples in the same {part}: no better, {late} vs {alone}, {diff} [{low}, {high}]",
+                # The record does not prove why the gain is gone, so the page only says that it is.
+                "tldr": (
+                    "on public abstracts of papers, not reports, with roles labelled by crowd annotators, people outside this project, "
+                    "reading the whole abstract is no better than the sentence alone at finding examples, taken only from the same "
+                    f"{part} of an abstract (P@5, the share of the five nearest with the same role, {_fmt_fig(late, 3)} against "
+                    f"{_fmt_fig(alone, 3)}; {_fmt_fig(diff, 3, True)}, interval {_fmt_fig(low, 3, True)} to {_fmt_fig(high, 3, True)}; {n_sent} "
+                    f"sentences; bar ≥ {bar}); the gain without this control (BM-07) is not seen here, so late chunking leaves "
+                    "the list of candidates"
+                ),
+            }
+
+        late_better, limit = entry["ended_late_examples"], f"{entry['limit']} ({entry['since']})"
         prefix, late = rec.task("Task 1: the role of a sentence", (("P", no_better), ("L", no_better)), bar, under)
         prefix_ex, late_ex = rec.task("Task 2: examples with the same role", (("P", no_better), ("L", late_better)), bar, under)
         rec.fig(r"(P's whole interval is under `0`: with this prefix the figure falls)")
@@ -5518,21 +5568,20 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             **common,
             "reading": (
                 f"{entry['scope']}: the sentence before as a prefix macro-F1 {said(prefix)}, {no_better}, and P@5 {said(prefix_ex)}, "
-                f"{no_better}; late chunking macro-F1 {said(late)}, {no_better}, and P@5 {said(late_ex)}, {late_better}, {entry['limit']} "
+                f"{no_better}; late chunking macro-F1 {said(late)}, {no_better}, and P@5 {said(late_ex)}, {late_better}, {limit} "
                 f"(the sentence alone {prefix[1]} and {prefix_ex[1]}; D-023 audited; {bars_said}; the prefix leaves the list of candidates "
-                f"unless a decision gives a new reason; late chunking stays on it undecided; nothing is shown about our own roles; "
+                f"unless a decision gives a new reason; late chunking stayed on it undecided until {entry['since']}; nothing is shown about our own roles; "
                 "no default, flag or gate changed)."
             ),
             "row": (
                 f"prefix no better: roles {prefix[2]}, examples {prefix_ex[2]}; late chunking: roles {_fmt_fig(late[2], 4, True)}, no "
-                f"better; examples {_fmt_fig(late_ex[2], 4, True)}, better, may be position"
+                f"better; examples {_fmt_fig(late_ex[2], 4, True)}, better, {limit}"
             ),
             "tldr": (
                 "on the same abstracts and labels, the sentence before as a prefix helps neither roles nor examples and lowers the role figure (macro-F1 "
                 f"{_fmt_fig(prefix[2], 3, True)} against {_fmt_fig(prefix[1], 3)} for the sentence alone); late chunking, "
-                f"which reads the whole abstract, is no better for roles ({_fmt_fig(late[2], 3, True)}) but finds better examples (P@5 "
-                f"{_fmt_fig(late_ex[2], 3, True)} against {_fmt_fig(late_ex[1], 3)}), "
-                f"{entry['limit']}, and stays undecided"
+                f"which reads the whole abstract, is no better for roles ({_fmt_fig(late[2], 3, True)}) and finds better examples (P@5 "
+                f"{_fmt_fig(late_ex[2], 3, True)} against {_fmt_fig(late_ex[1], 3)}), {limit}"
             ),
         }
 
@@ -6395,7 +6444,9 @@ def render_html(
     older = newest[: -len(shown)][-_OLDER_NAMED:] if shown else []
     table_rows = [(r["item"], r["gate"], f'{r["verdict"]} {r["row"]}') for r in shown]
     if older:
-        cells = "; ".join(re.sub(r" \[[^\]]*\]", "", f'{r["verdict"]} {r["row"]}') for r in older)
+        # Whose labels or votes a result rests on is said once while the results of the row share it.
+        said = ["" if i and r["verdict"] == older[i - 1]["verdict"] else f'{r["verdict"]} ' for i, r in enumerate(older)]
+        cells = "; ".join(re.sub(r" \[[^\]]*\]", "", f'{verdict}{r["row"]}') for verdict, r in zip(said, older))
         table_rows.insert(0, (_shared_label([r["item"] for r in older]), "/".join(r["gate"] for r in older), cells))
     newest_rows = "".join(
         f"<tr><td>{html.escape(item)}</td><td>{html.escape(gate)}</td><td colspan=3>{html.escape(cell)}</td></tr>"
@@ -6471,7 +6522,7 @@ def render_html(
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
 <div class="kpi pass"><span class="l">LLM (MV-78)</span><span class="v">{html.escape(mv78_kappa)}</span>{html.escape(mv78_outside)}% out · $0</div>
-<div class="kpi pass"><span class="l">Best student (MV-84)</span><span class="v">{html.escape(mv84_role)}</span>5× · {html.escape(mv82_76_role)} ext ({html.escape(mv76_only)})</div>
+<div class="kpi pass"><span class="l">Best student (MV-84)</span><span class="v">{html.escape(mv84_role)}</span>5× · MV-76: {html.escape(mv82_76_role)} ext ({html.escape(mv76_only)})</div>
 <div class="kpi pass"><span class="l">Backlog</span><span class="v">{done_tasks} / {total_tasks}</span>{pct_done:.1f}% · {open_tasks} open</div>
 </div>
 <section id="sec-progress">
@@ -6481,7 +6532,7 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited.</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)}</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}</td></tr>{newest_rows}</tbody></table></div>
+<tbody><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} vs 3×</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}</td></tr>{newest_rows}</tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
