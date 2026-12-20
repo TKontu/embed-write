@@ -4,7 +4,7 @@
 - **The condition that gave it:** both levels were measured, and at both the agreement on given or not given is far under its bar. Kappa is 0.2261 on the section and 0.3763 on the paragraph (bar 0.60); the lower ends are 0.0839 and 0.2464 (bar 0.50). On the section both readers also say "given" too often: 0.9078 and 0.9063, and 0.90 is the most allowed.
 - **No level goes to the window.** Item 5 would have stopped both levels too: it holds for neither reader at either level.
 - **A missed bar is not "grounds are not stated".** Both readers say "given" for most claims. They do not agree on which claims lack grounds: on the paragraph at least one reader says "not given" for 92 claims, and both say it for 29 of them.
-- **The design was strong enough to see a shared definition.** With 80 % of the claims given, a true kappa of 0.70 reaches both bars in 94 % of simulated runs; with 90 % given, in 76 %. Here even the upper ends of the intervals, 0.3818 and 0.5053, are under 0.60. See section 5.
+- **The design was strong enough to see a shared definition.** With 80 % of the claims given, a true kappa of 0.70 reaches both bars in 94 % of simulated runs; with 90 % given, in 76 % (both figures leave out the bar on the share "given"). Here even the upper ends of the intervals, 0.3818 and 0.5053, are under 0.60. See section 5.
 - **How it may be read:** two local models agreeing is not correctness, and their not agreeing does not say which one is wrong. No person judged a claim or its grounds. All of it is LLM-built and provisional. It adds no label to the frozen scheme, changes no flag or default and is no gate pass.
 - **Run:** lane R313/A639, 2026-12-20, base `d919825c30b74e8617eb61c5242db0f6d52b4266`, `$0.00`, public text only, `test_half` not opened. One attempt, one wording, no repair.
 - **Frozen by:** `docs/discovery/mv130-claim-grounds-r313.md` and `experiments/preregistration/d163_claim_grounds.json`, sha256 `6476ea2211787a23d562e59654deb5af38d5cbeec33be89d536ecf24ff20f0c8`. No pinned file, command, wording or bar was changed. Two sentences of the freeze document were corrected before the first request, as its second review asked.
@@ -53,7 +53,7 @@
 | paragraph | gemma | 363 | 362 | 0.9972 | 37 | 37 | 1.0000 | 37 | 1.0000 | 36 |
 | paragraph | qwen | 363 | 363 | 1.0000 | 37 | 37 | 1.0000 | 37 | 1.0000 | 37 |
 
-- **No answer:** Gemma left 5 claims open on the section and 1 on the paragraph, each after three replies that broke the form. Qwen answered all.
+- **No answer:** Gemma left 5 claims open on the section and 1 on the paragraph, each after three replies that broke the form. Qwen answered all. The replies themselves are not stored, so how they broke the form cannot be checked. Qwen called all six given; had Gemma done so too, kappa would be 0.2272 on the section and 0.3766 on the paragraph.
 
 ## 3. Agreement
 
@@ -93,7 +93,7 @@ Kappa compares the two readers on given or not given, over the claims both answe
 | paragraph | claim_not_alone | 355 | 40 | 354 | 265 | 38 | 25 | 26 | 0.3476 | 0.2149 to 0.4780 |
 
 - **The plain share of equal answers looks better than it is.** It is 0.8687 on the section and 0.8260 on the paragraph. Two readers who say "given" this often, and at random, would already reach 0.8304 and 0.7210.
-- **Where a reader misses grounds, the other mostly does not.** On the section at least one reader says "not given" for 57 claims, both for 10.
+- **Where one reader says "not given", the other mostly says "given".** On the section at least one reader says "not given" for 57 claims, both for 10.
 - **No scope reaches the bar.** The highest kappa is 0.4399, papers on the paragraph. Without the claims that stand alone the paragraph has 0.3476.
 
 Of the claims both readers call given, how many have at least one sentence named by both:
@@ -172,7 +172,7 @@ How far the sentences that were left out stood from the claim, in sentences:
 
 ## 5. What the design could detect
 
-| What is true | Share of simulated runs that reach the bars | Here |
+| What is true | Share of simulated runs that reach the two kappa bars, or the two removal bars | Here |
 | --- | --- | --- |
 | Kappa 0.60, with 80 % given | 40 % | paragraph: 85 % and 82 % given |
 | Kappa 0.70, with 80 % given | 94 % | the same |
@@ -182,6 +182,7 @@ How far the sentences that were left out stood from the claim, in sentences:
 | Changed 0.60 against 0.10 in the control, 120 tested | 54 %, one reader | the same |
 
 - **The weak spot of the design was a true kappa near the bar.** Such a definition would often have been missed. The data do not point there: both upper ends are under 0.60.
+- **What the simulation leaves out:** the bar on the share "given". With 90 % truly given, a reader often goes over 90 % by chance, so the section could have failed item 4 even with a shared definition. The spread of agreement between documents (standard deviation 0.10) is a guess of the freeze.
 - **The same holds for the removal:** the highest upper end of a share changed is 0.4030, against a bar of 0.60.
 - **What the miss says:** these two readers, asked in this wording, do not share the answer. It does not say that the claims lack grounds, nor that no wording could work.
 
@@ -319,7 +320,7 @@ D-163: MV-130 ends, and MV-131 does not use grounds. No widening window is built
 | `section-gemma` | 400 | 410 | 5 | 5 | 2.3 | 1 |
 | `section-qwen` | 400 | 400 | 0 | 0 | 11.8 | 1 |
 
-- **Order:** `ready` (exit code 0), `verify` (ok), both `read` commands submitted together, `score`, the unloads (below). Both `read` commands and `score` ended with exit code 0. No command was stopped or run again; each journal has one start, one model id and one lease id.
+- **Order:** `ready` (exit code 0), `verify` (ok), both `read` commands submitted together, `score`, Qwen's unload; Gemma's did not run (below). Both `read` commands and `score` ended with exit code 0. No command was stopped or run again; each journal has one start, one model id and one lease id.
 - **Before the readings:** the three minor findings of the second review, in a commit of their own (`b66727e6`). The new test fails on a copy with the fault the review describes, and the old test passes there.
 - **Requests:** Gemma sent 1,571 for a list of 1,558, Qwen 1,740 for as many. Gemma's extra ones: one timeout on the first check passage, asked again and answered, and the second and third attempts at the 6 requests without an answer.
 
@@ -331,7 +332,7 @@ D-163: MV-130 ends, and MV-131 does not use grounds. No widening window is built
 | `score` | `267647a705` | CPU | 16:46 to 16:46 |
 
 - **The queue:** both readings were queued at 13:09 UTC and waited behind another project's job on both cards. Lane R313/A638's Qwen reading, which the packet puts first, got the same model at the same minute as this one, so the two shared card and model.
-- **Unload (D-089):** Qwen's command (`0e91be557b`) ended with exit code 0 and printed "left loaded: 2 leases", because lane R313/A638 was still reading. Gemma's frozen command (`6d1a3ab3dc`) waited in the queue behind other projects, with a start predicted for the late evening. The model was by then no longer on any card, so the command was withdrawn: nothing was left to unload.
+- **Unload (D-089):** Qwen's command (`0e91be557b`) ended with exit code 0 and printed "left loaded: 2 leases", because lane R313/A638 was still reading. Gemma's frozen command (`6d1a3ab3dc`) waited in the queue behind other projects, with a start predicted for the late evening. The model was by then no longer on any card, so the command was withdrawn and did not run. This changes no figure.
 
 All private files of the run (sha256), in `output/moves/mv130-r313/`; the first four are the frozen ones:
 
