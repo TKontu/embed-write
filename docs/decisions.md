@@ -2278,3 +2278,14 @@ The audit found the freeze ready, with two weak points that a rule closes and no
   3. Network and I9 as in D-067 item 2: one GET for a public file, nothing is sent; all scoring is local.
 - **Not taken:** RD-02's uncertain band. D-132 holds its neighbour OOD-07 by name although that row reads no role label, so the band waits for the scheme or for the loop-manager's word.
 - **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
+
+## D-156 — The next analysis lane measures the open embedding candidates of G-03 on sentence roles that people labelled (BM-06) (2026-12-20, planner, supervised round 7; delegated, D-031; on the precedent of D-067 and D-155; under D-050, D-056, D-102, D-110 and D-132)
+
+- **Found:** G-03 stands first in phase 1, and the gate brief lists its candidates Jina v3, Nomic Embed and a Qwen3-Embedding size as not measured. MV-92 compared only models that were already on this machine, on roles that models labelled. The scheme still waits for the operator's 16 answers, and BM-02 step 2 is a run of minutes, so without a new row no analysis lane would follow it.
+- **Why D-132 does not hold it (the planner's reading):** BM-06 reads no role or mark of our scheme and no text of ours; the labels are crowd annotators' on public abstracts. It changes no default, flag or gate, and it is not a formal run of G-03, which waits for the operator's word in the gate brief.
+- **Decided:**
+  1. BM-06 runs on CSAbstruct with Qwen3-Embedding-0.6B and modernbert-embed-base against BGE-M3. The second is both the Nomic and the ModernBERT candidate. Jina v3 is left out: its licence forbids commercial use and it needs remote code.
+  2. Data, tasks, bars and consequences are frozen in the row before any candidate is downloaded (D-034). Step 1 is blind; step 2 needs its independent review and merge first.
+  3. Network and I9 as in D-067 item 2: plain downloads of public model files at a pinned revision, nothing of ours is sent; all encoding is local.
+- **Not taken:** BM-03 (style embeddings). Register belongs to the later category layer (G-12, G-06), so it would help nothing now.
+- **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
