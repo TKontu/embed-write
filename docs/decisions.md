@@ -2312,3 +2312,21 @@ The audit found the freeze ready, with two weak points that a rule closes and no
 - **D-102:** after BM-07 no frozen work of this project can use an RTX 3090 until the scheme is frozen. BM-08 stocks the CPU only.
 - **Not taken:** the late-chunked vectors of BM-07 as a second input, and MV-92's `eps` as a second whitening; each would be a further question in one row.
 - **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
+
+## D-159 — The operator keeps the scheme's labels as worded and adds `states_own_conclusion`; two marks are still open, so the scheme is not frozen (2026-12-20, operator ruling on page `scheme-public-r313-g`, via loop-manager; the plan by the planner, supervised round 11, D-031; under D-132, D-151 and D-152)
+
+- **The operator's answers** (page file sha256 `fe2f2a23…676768911`, saved 2026-12-20T05:48:25Z, no notes written):
+  1. **Keep**, as wording M has them, six roles: `report_finding_or_observation`, `state_limitation_or_caveat`, `explain_mechanism_or_cause`, `propose_or_recommend`, `describe_method_or_procedure`, `define_or_classify`. With the two accepted by D-151 all eight roles are decided.
+  2. **Keep**, in their present wording, the seven trained marks: `signposting_or_metadiscourse`, `quantified`, `comparative_or_contrastive`, `hedged`, `cites_source`, `causal_or_explanatory`, `evaluative`.
+  3. **Add** `states_own_conclusion`, in the wording of MV-128 (D-135 item 2).
+- **Not answered:** `epistemic_certainty` (found by the fixed word list, D-152) and `scope_or_limitation` (dropped so far). The loop-manager is asking the operator. Nobody fills them in. **The scheme is frozen by a later decision, when both answers are passed on; until then every hold of D-132 stands.**
+- **What this is:** one person's look at definitions with examples. No person has checked a label on a sentence. The agreement figures stay as reported, with "weak" beside the two roles of D-151. `test_half` (MV-123 Step 2) stays unauthorized and the formal gate runs stay on hold.
+- **The freeze text, ready but not in force:** "The scheme is frozen: the eight roles in wording M; the seven trained marks in their present wording; `states_own_conclusion` in MV-128's wording; `epistemic_certainty`: [the operator's answer]; `scope_or_limitation`: [the operator's answer]. A later change of any wording needs the operator."
+- **Planned (planner), none of it run before the freeze:**
+  1. **Relabel (new row MV-134):** both local readers read the eight roles in wording M and `states_own_conclusion` on the `6,037` discovery sentences and on OOD-01's public evaluation sentences. The seven kept marks are not read again, because their wording did not change. Neither open mark is part of it; if `scope_or_limitation` comes back, it gets its own small reading.
+  2. **Whose yes counts:** the rule for the other marks. A sentence on which the two readers differ gives no training label. MV-128 found that Gemma says yes far more often than Qwen (`35 %` against `22 %`), so the share left out is reported.
+  3. **No agreement bar can reopen a wording** (D-132: the round has ended). The bars are on the reading itself: answered and repeated.
+  4. **Retrain (new row MV-135):** MV-84's recipe on the new labels, compared on the same folds, then a production checkpoint in place of MV-122's. OOD-05's top-up stays out: its gain was fragile and it harmed a mark (MV-126).
+  5. **Then MV-130** (grounds of a claim; its unit is now `states_own_conclusion`), **then MV-131** (hard cases).
+- **Allowed now:** the blind Step 1 of MV-134, which asks no reader and makes no label.
+- **Overturn:** the operator items 1 to 3 of the answers; the loop-manager the plan.
