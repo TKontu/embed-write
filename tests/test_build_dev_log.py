@@ -55,6 +55,10 @@ FIXTURE_SCHEME = (
     " has checked its labels on a sentence, and two LLMs agree weakly on two roles."
 )
 NOT_FROZEN = " The label scheme is not frozen yet."
+# The same line once a later decision has added MV-136's mark.
+FIXTURE_SCHEME_ADDED = FIXTURE_SCHEME.replace("eight marks to train", "nine marks to train").replace(
+    "limitation is left out.", "limitation is left out; a narrower mark, only for stated limitations, was added (D-170)."
+)
 FIXTURE_NEXT = (
     " 0/12 gates read passed."
     " Frozen, Step 2 not yet recorded: OOD-08."
@@ -7130,6 +7134,85 @@ class TestBuildDevLog(unittest.TestCase):
             again = page_with(later=reopened + _FIXTURE_FREEZE.replace("## D-161", "## D-172"))
             self.assertTrue(is_frozen(again))
             self.assertEqual(self._paragraph(again, "Label scheme"), FIXTURE_SCHEME.replace("D-161", "D-172"))
+
+    def test_the_marks_to_train_follow_the_decision_that_ends_mv136(self) -> None:
+        # D-162: a later decision holds exactly one whole line, "Mark-Added: ..." or "Mark-Dropped: ...",
+        # under a heading of its own. Every ruling here is invented.
+        from scripts import build_dev_log
+
+        rel = "docs/decisions.md"
+        added, dropped = (f"Mark-{end}: states_a_limitation" for end in ("Added", "Dropped"))
+
+        def ruling(line: str, number: int = 170, heading: str = "MV-136 has ended") -> str:
+            return f"\n## D-{number} — {heading} (2026-12-28, planner)\n\n- **Decided:** Fixture.\n\n```text\n{line}\n```\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            made = itertools.count()
+
+            def page_with(later: str, pairs: tuple[tuple[str, str], ...] = ()) -> str:
+                n = next(made)
+                repo = _copy_fixture(tmp_path / f"repo-{n}")
+                self._mutate(repo, rel, pairs)
+                with (repo / rel).open("a", encoding="utf-8") as handle:
+                    handle.write(later)
+                page = self._build(repo, tmp_path / f"out-{n}")[1]
+                build_dev_log.check_privacy(page)
+                return page
+
+            def scheme(later: str, pairs: tuple[tuple[str, str], ...] = ()) -> str:
+                return self._paragraph(page_with(later, pairs), "Label scheme")
+
+            # 1) The three states. Nothing else on the page moves but the newest decision in the pointer,
+            #    and the page says nothing of MV-136's result.
+            now = page_with("")
+            self.assertEqual(self._paragraph(now, "Label scheme"), FIXTURE_SCHEME)
+            for line, said in ((added, FIXTURE_SCHEME_ADDED), (dropped, FIXTURE_SCHEME)):
+                with self.subTest(end=line):
+                    page = page_with(ruling(line))
+                    self.assertEqual(self._paragraph(page, "Label scheme"), said)
+                    self.assertEqual(page, now.replace(FIXTURE_SCHEME, said).replace("(D-111–D-123;", "(D-111–D-170;"))
+                    self.assertNotIn("MV-136", page)
+                    self.assertIsNone(re.search(r"states_a_limitation|Mark-(?:Added|Dropped)", page))
+
+            # 2) Only a whole line of a decision counts: a sentence that names the line decides nothing.
+            for text in (f"The planner will write `{added}` or `{dropped}`.", f"`{added}`", added + "s", "Mark-Added: another_mark"):
+                with self.subTest(no_line=text):
+                    self.assertEqual(scheme(ruling(text)), FIXTURE_SCHEME)
+
+            # 3) Two such lines, both ends, or a line with a space too many: the build stops, as MV-135's fit does.
+            for label, later in (
+                ("both", ruling(added + "\n" + dropped)),
+                ("twice", ruling(added) + ruling(added, 171)),
+                ("changed", ruling(added) + ruling(dropped, 171)),
+                ("space", ruling(" " + added)),
+                ("space-after", ruling(dropped + " ")),
+            ):
+                with self.subTest(unclear=label):
+                    with self.assertRaises(SystemExit) as ctx:
+                        page_with(later)
+                    message = str(ctx.exception)
+                    self.assertTrue(message.startswith(f"dev-log: {rel}: wanted "), message)
+                    for wanted in (added, dropped, "build stops"):
+                        self.assertIn(wanted, message)
+
+            # 4) The same line under the heading that freezes the scheme. A freeze that names the mark among
+            #    the trained ones has counted it already; one that does not, has not.
+            freeze = _FIXTURE_FREEZE.replace("## D-161", "## D-170")
+            self.assertEqual(scheme(freeze + f"\n{added}\n"), FIXTURE_SCHEME_ADDED.replace("(D-161)", "(D-170)"))
+            listed = freeze.replace("the seven trained marks in", "the eight trained marks in").replace("`hedged`, ", "`hedged`, `states_a_limitation`, ")
+            self.assertEqual(listed.count("`states_a_limitation`"), 1)
+            for later in (listed, listed + f"\n{added}\n"):
+                self.assertEqual(scheme(later), FIXTURE_SCHEME_ADDED.replace("(D-161)", "(D-170)"))
+            self.assertEqual(scheme(ruling(added) + listed.replace("## D-170", "## D-171")), FIXTURE_SCHEME_ADDED.replace("(D-161)", "(D-171)"))
+            with self.assertRaises(SystemExit) as ctx:  # named as trained and dropped at once
+                page_with(listed + f"\n{dropped}\n")
+            self.assertIn("states_a_limitation", str(ctx.exception))
+
+            # 5) A scheme that is open again has no line, so it has no count either.
+            page = page_with(ruling(added) + "\n## D-171 — The label scheme is open again (2026-12-29, operator ruling)\n\n- **Decided:** Fixture.\n")
+            self.assertNotIn("<strong>Label scheme:</strong>", page)
+            self.assertNotIn("marks to train", page)
 
     def test_no_course_line_and_the_newest_ruling_stays_in_the_pointer(self) -> None:
         # Finding 5 of the review of PR #1650: the Course line named the three newest rulings by id
