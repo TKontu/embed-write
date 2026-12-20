@@ -1047,6 +1047,57 @@ class FullPass(Offline):
         self.assertEqual(got['levels']['paragraph']['figures']['claim_not_alone']['claims'], len(rows['paragraph']) - alone)
 
 
+class Found(Offline):
+    """Gaps that deliberate faults in the module showed."""
+
+    def test_the_same_is_counted_of_those_answered_twice(self):
+        base = dict(claims=400, answered=400, given=200, repeated=40, twice=38)  # 35 of 38 is above 0.90, 35 of 40 is not
+        self.assertEqual(exp.causes(dict(base, same=35)), [])
+        self.assertEqual(exp.causes(dict(base, same=34)), ['same'])
+
+    def test_the_common_share_is_counted_of_the_claims_both_call_given(self):
+        t = dict(both=100, only_gemma=10, only_qwen=10, neither=280)
+        for common, want in ((60, NEARBY), (59, NOT_LOCATED)):
+            d = exp.decide(facts(levels__section__table=t, levels__section__common=common))
+            self.assertEqual(d['levels']['section']['location'], want)
+
+    def test_common_sentences_are_those_both_readers_name(self):
+        def said(*its):
+            return [None if x is None else {'observation': x, 'source': [], 'reason': []} for x in its]
+        rows = [view([['a', 'b', 'c', 'd']], 1, 'arxiv', doc=f'd{k}') for k in range(6)]
+        g = said([1, 3], [2], [2, 3], [1], [1], None)  # one shared; the claim alone; the claim beside others; none; one says no; no answer
+        q = said([3], [2], [2, 4], [4], [], [1])
+        f = exp.figures(rows, dict(gemma=g, qwen=q), [True] * 6, 20)
+        self.assertEqual((f['table'], f['answered_by_both']), (dict(both=4, only_gemma=1, only_qwen=0, neither=0), 5))
+        self.assertEqual((f['common'], f['common_share'], f['common_besides_the_claim_share']), (3, 0.75, 0.25))
+        self.assertEqual(f['place']['gemma'], dict(here=2, here_only=1, nearby_only=3))
+        self.assertEqual({k: f['here_where_both_say_given'][k] for k in ('both', 'only_gemma', 'only_qwen', 'neither')},
+                         dict(both=2, only_gemma=0, only_qwen=0, neither=2))
+
+    def test_no_request_after_a_frozen_file_has_changed(self):
+        at = World(self, self.tmp).at
+        exp.freeze(at)
+        path, client = at.out / 'paragraph.jsonl', Fake('gemma', steady())
+        path.write_bytes(path.read_bytes() + b'\n')
+        for f in (exp.read, exp.remove, exp.repair):
+            self.refuses('paragraph.jsonl', f, at, 'gemma', MODEL['gemma'], client=client)
+        self.assertEqual(client.calls, [])
+
+    def test_a_stored_answer_that_no_reply_can_give_is_refused_in_every_journal(self):
+        at = World(self, self.tmp).at
+        exp.freeze(at)
+        exp.read(at, 'gemma', MODEL['gemma'], client=Fake('gemma', steady()), pause=0)
+        for stage in ('check', *LEVELS):
+            path, rows = at.out / f'run/{stage}-gemma.jsonl', d132.load_rows(at.out / f'{stage}.jsonl')
+            held = path.read_text()
+            exp.load_answers(at, stage, 'gemma', rows)
+            for bad in ('{"observation": [999], "source": [], "reason": []}', '{"observation": [1, 1], "source": [], "reason": []}',
+                        '{"observation": [], "source": []}', '{"source": [], "observation": [], "reason": []}'):
+                path.write_text(re.sub(r'"labels": \[\{.*?\}\]', f'"labels": [{bad}]', held, count=1))
+                self.refuses('job list', exp.load_answers, at, stage, 'gemma', rows)
+            path.write_text(held)
+
+
 # --- the freeze ---------------------------------------------------------------------------------------------------
 
 class Freeze(Offline):
