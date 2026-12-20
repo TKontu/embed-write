@@ -1,0 +1,203 @@
+{
+ "status": "frozen",
+ "freeze_sha256": "ecb345243ebd4fa9eb5352e3a763b6d14fbfc3ac4649813b6923f20bb996d08e",
+ "row": "BM-08",
+ "gate": "public_transforms",
+ "decision": "D-158",
+ "version": "public-transforms-v1",
+ "component_check": "no gate, no flag, no default, nothing about our own reports",
+ "transforms_fitted_on_the_dataset": 0,
+ "gpu_runs": 0,
+ "data": {
+  "licence": "Apache-2.0 (repository licence)",
+  "sha256": {
+   "train": "0d184597fc87640e0a51d439ed3e3ccff68a28125da6151a3e86005b202829b1",
+   "dev": "37d8fc9a932516b290afacd4d294111141ce31c503260de8be145bd4b28d62f5",
+   "test": "de6dfac6e8efed842b45764b1b1c551d72d14da849022544bba95a8a1dcc09cc"
+  },
+  "counts": {
+   "train": {
+    "abstracts": 1668,
+    "sentences": 11333,
+    "labels": {
+     "background": 3615,
+     "objective": 1325,
+     "method": 3621,
+     "result": 2422,
+     "other": 350
+    }
+   },
+   "dev": {
+    "abstracts": 295,
+    "sentences": 2026,
+    "labels": {
+     "background": 681,
+     "objective": 244,
+     "method": 624,
+     "result": 410,
+     "other": 67
+    }
+   },
+   "test": {
+    "abstracts": 226,
+    "sentences": 1349,
+    "labels": {
+     "background": 493,
+     "objective": 155,
+     "method": 421,
+     "result": 219,
+     "other": 61
+    }
+   }
+  },
+  "inputs": {
+   "sentences": 14708,
+   "words": 321316,
+   "read_sentences": 3375,
+   "read_abstracts": 521,
+   "left_out_of_the_pool": 234,
+   "pool": 11099,
+   "read_abstracts_also_in_train": 26,
+   "longest_sentence_bytes": 1785
+  }
+ },
+ "vectors": {
+  "row": "BM-07",
+  "arm": "S",
+  "shape": {
+   "train": [
+    11333,
+    1024
+   ],
+   "dev": [
+    2026,
+    1024
+   ],
+   "test": [
+    1349,
+    1024
+   ]
+  },
+  "sha256": {
+   "freeze.json": "f4378ca23f5d79bf3dd170dfcaddd2bec72bfde76b4929632add0ae67fbf6af4",
+   "results.json": "7dd22c02bf886ab93c342e077c6d07eda4b2fd4cab0c2308e8217875aae685bc",
+   "encode/done.json": "932d1363aff588a260a571ac65822ac04fb69668900146f2abe8aa636c01f41a",
+   "encode/S-dev-000.npz": "fa3e367b4fa0424f00fba7a4f0cbe1f6df30cd9a937f154843a457a1bef9ef3c",
+   "encode/S-dev-001.npz": "9497740fb6258311489bae52be7ecca385cbc65085e3ee60174167b086352902",
+   "encode/S-test-000.npz": "e5448702bea9ea69556b1071940d448467539e9be4b69ece6e8148cbd28d8cf6",
+   "encode/S-test-001.npz": "448afa6c55349ecafc476c40cf62181430bb294afb3368e3f8289a38fda8d55c",
+   "encode/S-train-000.npz": "613673f981a13886e3ac34a388a0fcf9be9693d2d97805a278ca46a00713f2af",
+   "encode/S-train-001.npz": "778d6e6776f457560ecead9dd88cb99142a5661876b52055e31cf8e21f8f74e9",
+   "encode/S-train-002.npz": "b4773b0016d5332743bd0c5072406df28ae36efc61a45c512f6e802876549ce8",
+   "encode/S-train-003.npz": "e3e7cf6a72361d0b04c118cccf6d199b66e00b68647b191df227f355b72842c7",
+   "encode/S-train-004.npz": "c2cfe6f223e98f4db2e7f7b8cab14f37092c5441b86945aef56c5a81df9575cb",
+   "encode/S-train-005.npz": "42c4a768785b4e9f3559943bd37c2ed77ae977405cf009846cf47dc3240fe0b1",
+   "encode/S-train-006.npz": "71072f544324a453ef38692a30b3a2e96b7c49f5325a8054d79db496977bf38d",
+   "encode/S-train-007.npz": "1c9db43934d4efb542eb9a9f60125812cfc66ccd95301f36869b22be501651a0",
+   "encode/S-train-008.npz": "6e84a5113f52e2f5077ef1d399f3244be04568d0efb04c39f4cdff6a065aa412",
+   "encode/S-train-009.npz": "5065d43afe0e4dceaa1805808c8d60d20e7c5f87af472bf3425df8d128315d65",
+   "encode/S-train-010.npz": "3128b34fa297cb259cfc0159c2945c47f24b28dfdd4abe20a8bc26464189204d",
+   "encode/S-train-011.npz": "620d5db2de55eaf7a45b73119bed652798d7abffef877c6b3c1291abbab1f1c6"
+  }
+ },
+ "arms": {
+  "C": "BM-07's arm S as it stands: scaled to length 1, the mean of its own abstract removed",
+  "W": "ZCA whitening: (x - m) E diag(1 / sqrt(max(v, 0) + 1e-6)) E^T, with m the mean, v the variances and E the principal directions of the centred train vectors, covariance with n - 1",
+  "T": "all-but-the-top: (x - m) without its parts along the first 2 principal directions",
+  "D512": "the first 512 principal components of x - m",
+  "D256": "the first 256",
+  "D128": "the first 128"
+ },
+ "base": "C",
+ "eps": 1e-06,
+ "directions": 2,
+ "kept": {
+  "D512": 512,
+  "D256": 256,
+  "D128": 128
+ },
+ "tied": 1e-12,
+ "bars": {
+  "better": 0.03,
+  "no_better": 0.01,
+  "largest_loss": 0.03
+ },
+ "rules": {
+  "W and T": {
+   "better than the plain vector": "difference >= 0.03 and the lower end of its interval > 0",
+   "no better than the plain vector": "difference < 0.01",
+   "not decided": "otherwise"
+  },
+  "D512, D256 and D128": {
+   "keeps the role": "the lower end of the interval > -0.03",
+   "loses the role": "difference <= -0.03 and the upper end of its interval < 0",
+   "not decided": "otherwise"
+  },
+  "not decided: the fit did not converge": "task 1 only, read first: the fit of the arm or of C",
+  "difference": "arm minus C, unrounded; a difference or interval end that is no finite number refuses",
+  "consequence": [
+   "better on both tasks: the transform is measured first on our own roles once the scheme is frozen, and is named to the operator with G-03",
+   "no better on both: it leaves the list of G-03.2 for BGE-M3 unless a decision gives a new reason",
+   "it stays undecided; no other eps or number of directions without a new row"
+  ],
+  "smallest": "the smallest D that keeps the role on both tasks is named with G-03.5 as a candidate for a smaller index; anything else stays undecided, and there are no other dimensions without a new row"
+ },
+ "choices": {
+  "seed": "default_rng(91000107).integers(0, n, (2000, n)) over the n read abstracts, dev then test in file order; one set of draws for every arm, both tasks and the figures beside; quantiles 0.025 and 0.975",
+  "fit_of_the_transforms": "one mean and one covariance of all 11,333 centred train vectors, also those that are zero and the 234 that leave the pool; the same for every arm",
+  "order_of_directions": "variance, largest first; a variance under 0 by rounding counts as 0",
+  "sign_of_a_direction": "its entry of largest size is positive, the first such entry on a tie; no figure depends on it",
+  "equal_variances": "if the variances on both sides of a cut (2, 128, 256, 512) differ by no more than 1e-12 times the largest, the arm is not defined and evaluate refuses; equal variances elsewhere change no figure",
+  "task1": "the transformed vectors as they are, not scaled to length 1, as BM-07 takes its centred vectors; after BM-04's 45 columns, each column standardised on the train rows, then BM-05's minimise",
+  "task2": "the transformed vectors scaled to length 1",
+  "zero_vectors": "a centred vector shorter than 1e-05 is rounding noise (an abstract of one sentence gives 0): it counts as zero in every arm, so that no transform can enlarge the noise, and so does a vector shorter than that after the transform; its cosines are 0, and it is counted. Task 1 takes it as the transform gives it",
+  "order_of_the_readings": "tried in the order of the row; for a D, should the difference lie outside its own interval so that both hold, 'keeps the role' comes first",
+  "smallest": "the smallest D that reads keeps the role on both tasks, whatever the larger ones read",
+  "share_of_the_variance": "sum of the first variances over the sum of all, of the centred train vectors",
+  "same_as_bm07": "every figure of C differs from BM-07's S by at most 1e-09, and the same fits converged; otherwise evaluate refuses before a transform is fitted. How a fit ended (iterations, objective, gradient) is noted, not compared",
+  "number_format": "vectors stored in float32, all arithmetic in float64, numpy.linalg.eigh of the covariance",
+  "threads": "4, as BM-07's evaluate: another number of threads changes the last digits of sums, variances and directions; evaluate refuses another number or another numpy",
+  "as_bm07": {
+   "same_fifth": "fifth of sentence i of n, counted from 0: min(4, floor(5 i / n)), as in the position columns; the share over all five neighbours of all read sentences",
+   "as_bm06": {
+    "same_text": "exact equality of the sentence as the file gives it; such a train sentence leaves the pool for every read sentence and every arm; the fit of task 1 keeps all train sentences, as the row says",
+    "macro_f1": "the plain mean over the five labels of 2TP / (2TP + FP + FN); a role never predicted counts as 0, also in a draw where the role does not occur",
+    "zero_vectors": "a centred vector shorter than 1e-05 is rounding noise: it stays zero, its cosines are 0, and it is counted",
+    "ties": "cosines equal after rounding to 12 decimals are a tie, so that the last bit of a sum decides nothing; ties go to the earlier train sentence in file order",
+    "share": "P@5 is the mean over all read sentences, so every sentence counts once"
+   }
+  }
+ },
+ "seed": 91000107,
+ "draws": 2000,
+ "k": 5,
+ "tolerance": 1e-09,
+ "fit": {
+  "l2": 0.01,
+  "gradient": 1e-05,
+  "max_iterations": 20000
+ },
+ "environment": {
+  "numpy": "2.5.5",
+  "threads": [
+   "4",
+   "4",
+   "4"
+  ]
+ },
+ "step2_commands": {
+  "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write BM-08 step 2 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.public_transforms verify-freeze --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm08 --vectors /work/embed-write/output/public/csabstruct/bm07 --record experiments/preregistration/public_transforms.json",
+  "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write BM-08 step 2 evaluate (thread cap 4)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.public_transforms evaluate --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm08 --vectors /work/embed-write/output/public/csabstruct/bm07 --record experiments/preregistration/public_transforms.json"
+ },
+ "code_sha256": {
+  "experiments/arms/contextual_prefix.py": "8b23492a8ddd076f41465f204353c4032a45c7723d9d474fe62975f38dc0bb56",
+  "experiments/arms/whitening.py": "acd5219d774ecc3f572c36763c26cb2cd49c6d56be2765b6f3fdd404daab04ea",
+  "experiments/moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+  "experiments/public_context.py": "2e654943e32fdb1cdff52f2e9ecd2112dd5a8390b7845ad440f35e5f5431fdac",
+  "experiments/public_encoders.py": "b4c0159bc95ccb28c8b6b3c220faeb0bf7b2a34a8193fb2d14aaffa99d8e59a9",
+  "experiments/public_roles.py": "f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a",
+  "experiments/public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307",
+  "experiments/public_transforms.py": "c705f9d737a6c6961cad4480a6f8db464e1d85e5531a841e3f762a062d43ea4c",
+  "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
+ }
+}
