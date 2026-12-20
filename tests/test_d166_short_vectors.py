@@ -318,6 +318,10 @@ class InputTests(World):
         np.savez(self.path('mv92-r313/vectors.npz'), other=self.vectors)
         self.tie()
         self.everywhere('bge_m3_indep')
+        np.savez(self.path('mv92-r313/vectors.npz'), bge_m3_indep=self.vectors[:-1])
+        self.tie()
+        with patch.object(sv, 'SENTENCES', len(self.table) - 1):
+            self.everywhere('bge_m3_indep')
 
     def test_test_half_and_mv33_are_refused_before_a_text_or_a_label_is_read(self):
         def touched(*args, **kw):
