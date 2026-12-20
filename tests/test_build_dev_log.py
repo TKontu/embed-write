@@ -43,10 +43,10 @@ BUILDER_SRC = REPO_ROOT / "scripts" / "build_dev_log.py"
 DOCS = pathlib.Path("/nonexistent/dev-log-fixture-not-built")
 _FIXTURE_TMP: tempfile.TemporaryDirectory[str] | None = None
 
-FIXTURE_COVERS = "MV-132"
+FIXTURE_COVERS = "MV-133"
 FIXTURE_IN_PROGRESS = 4
 FIXTURE_POINTER = (
-    f"OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132 audited; {FIXTURE_IN_PROGRESS} rows in progress, no figures; OOD-03 deferred"
+    f"OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/133 audited; {FIXTURE_IN_PROGRESS} rows in progress, no figures; OOD-03 deferred"
 )
 FIXTURE_NEXT = (
     " 0/12 gates read passed."
@@ -117,7 +117,7 @@ _FIXTURE_TODO = """# TODO (fixture)
 
 ## Critical path
 
-**DeepSeek spend on this line (D-094, amended by D-117: total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 3.41 USD after the fixture runs**
+**DeepSeek spend on this line (D-094, amended by D-117: total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 3.41 USD after the fixture runs** (fixture). **Counted apart from this cap:** the outside judges of MV-132, `1.25` USD (D-146), and the Claude judge's key, `4.50` of `100` USD (D-147, MV-133).
 
 **Standing since 2026-12-15 (D-110, D-111):** Fixture standing line.
 
@@ -182,6 +182,7 @@ _FIXTURE_ROWS = {
         "- [x] **MV-128** `[A]` Row.\n"
         "- [ ] **MV-129** `[A]` Row.\n"
         "- [x] **MV-132** `[A]` Row.\n"
+        "- [x] **MV-133** `[A]` Row.\n"
     ),
     "docs/todo-01-experiments.md": (
         "# Experiment rows (fixture)\n\n"
@@ -4187,7 +4188,6 @@ class TestBuildDevLog(unittest.TestCase):
             )
 
             for tok in (
-                "MV-115",
                 "OOD-03",
                 "$3.41 / $50.00 USD",
                 str(fx_todo["done_tasks"]),
@@ -4387,7 +4387,6 @@ class TestBuildDevLog(unittest.TestCase):
             )
 
             for tok in (
-                "MV-115",
                 "OOD-03",
                 "$3.41 / $50.00 USD",
                 str(fx_todo["done_tasks"]),
@@ -4533,6 +4532,8 @@ class TestBuildDevLog(unittest.TestCase):
     _MV127_REL = "docs/discovery/mv127-definition-round-2-results-r313.md"
     _MV127_FIRST_REL = "docs/discovery/mv127-definition-round-results-r313.md"
     _MV132_REL = "docs/discovery/mv132-judges-score-results-r313.md"
+    _MV133_REL = "docs/discovery/mv133-claude-score-results-r313.md"
+    _MV133_ADMISSION_REL = "docs/discovery/mv133-claude-judge-results-r313.md"
     _STAMP = "2026-12-18T23:00:00Z"
 
     @staticmethod
@@ -4805,6 +4806,20 @@ class TestBuildDevLog(unittest.TestCase):
                 ),
                 ("200 public sentences of 40 public documents", "6.810776 USD"),
             ),
+            "MV-133": (
+                self._MV133_REL,
+                (
+                    "decides nothing about the wording, M stays",
+                    "repeat check 57 of 60 votes equal, bar 53; steady is not the same as right",
+                    "M minus P +0.017 [-0.034, +0.068] on 199 sentences, not independent on the wording",
+                    "on 40 disputed sentences with Qwen 24, with Gemma 10",
+                    "Haiku not admitted",
+                    "windows of two to four sentences not measured",
+                    "no judge supported for a verdict on a single sentence",
+                    "not a gate pass",
+                ),
+                ("200 public sentences of 40 public documents", "22.939747 USD"),
+            ),
         }
         for item, (rel, reading_toks, pop_toks) in expected_readings.items():
             with self.subTest(reading=item):
@@ -4886,6 +4901,8 @@ class TestBuildDevLog(unittest.TestCase):
             "2,612",
             "2612",
             "+0.045",
+            "+0.017",
+            "22.94",
         ):
             self.assertNotIn(literal, builder_src, f"Value {literal!r} of a newest record is typed into the builder")
         vocabulary = [
@@ -4912,7 +4929,7 @@ class TestBuildDevLog(unittest.TestCase):
         # typed from an audit is its limit in plain words, without a digit, in the catalog.
         self.assertEqual([e["item"] for e in build_dev_log._READING_CATALOG if any(k.startswith("audit_") for k in e)], [])
         limits = {e["item"]: e["limit"] for e in build_dev_log._READING_CATALOG if "limit" in e}
-        self.assertEqual(sorted(limits), ["MV-120", "MV-122", "MV-125", "MV-126", "MV-127", "MV-128", "MV-132", "OOD-04", "OOD-05", "OOD-06"])
+        self.assertEqual(sorted(limits), ["MV-120", "MV-122", "MV-125", "MV-126", "MV-127", "MV-128", "MV-132", "MV-133", "OOD-04", "OOD-05", "OOD-06"])
         for item, limit in limits.items():
             self.assertIsNone(re.search(r"\d", limit), f"{item}: a figure is typed into the limit {limit!r}")
         for verdict in vocabulary:
@@ -4945,6 +4962,14 @@ class TestBuildDevLog(unittest.TestCase):
             #    documents, so the count the others share is said "unless said".
             head = " (LLM-built, provisional; no person has checked a label on a sentence; no gate pass)."
             head_wide = " (LLM-built, provisional; no person has checked a label on a sentence, 24 documents unless said; no gate pass)."
+            mv133 = (
+                " Claude Sonnet as outside judge (MV-133): in a repeat check 57 of 60 votes were the same (bar ≥ 53), but"
+                " steady is not the same as right; where the readers differ, it sides with Qwen on 24 of 40 public sentences,"
+                " with Gemma on 10, which does not show that Qwen is right; no difference between the wordings is shown, and"
+                " it is not independent there, because Claude wrote the candidate wordings; steadiness on windows of several"
+                " sentences was not measured; Haiku was not admitted; no judge is supported for a verdict on a single"
+                " sentence; the wording stays M."
+            )
             mv132 = (
                 " Two outside AI judges beside the two local readers (MV-132): on 200 public sentences no"
                 " difference between the wordings is shown; where the readers differ, both side with Qwen on 20 of 40, with Gemma"
@@ -4967,7 +4992,7 @@ class TestBuildDevLog(unittest.TestCase):
                 " sentences in clean public sections, +0.001 on all 2,171; without one failed model the interval includes"
                 " 0 (audit); the comparison mark got worse (-0.12); a fragile gain on clean public sections only."
             )
-            four = mv132 + mv127 + mv128 + mv126
+            three, older_two = mv133 + mv132 + mv127, mv128 + mv126
             ood06 = (
                 " Private repetition cut-off on public text, not refit (OOD-06): on 40 public documents it catches 459/480"
                 " paraphrases and spares 100/108 recap and 233/240 same-topic pairs (each bar ≥ 0.80); only paraphrases by"
@@ -5007,14 +5032,14 @@ class TestBuildDevLog(unittest.TestCase):
                 " 250 paragraphs; negative, bar missed."
             )
             newest = self._paragraph(html_text, "Newest results")
-            # The page of the pinned state: the four newest fit the paragraph; the older ones are in
+            # The page of the pinned state: the three newest fit the paragraph; the older ones are in
             # the table only (step 7 shows the rule).
-            self.assertEqual(newest, head + four)
-            # The same page with room for twelve: nothing but the paragraph and the table changes.
-            with self._wide(12):
+            self.assertEqual(newest, head + three)
+            # The same page with room for thirteen: nothing but the paragraph and the table changes.
+            with self._wide(13):
                 _res_wide, wide_html = self._build(DOCS, tmp_path / "wide-out")
             wide_newest = self._paragraph(wide_html, "Newest results")
-            self.assertEqual(wide_newest, head_wide + four + ood06 + mv125 + ood05 + ood04 + mv122 + mv120 + mv121 + mv119)
+            self.assertEqual(wide_newest, head_wide + three + older_two + ood06 + mv125 + ood05 + ood04 + mv122 + mv120 + mv121 + mv119)
             # OOD-04 with its basis and with the reading its D-023 audit fixed (PR #1649, M1, M2):
             # the ranking transfers; the cut-off was refit on public labels, so the transfer-only
             # reading is partial; recap in prose is unmeasured. No bar is typed for it.
@@ -5050,7 +5075,7 @@ class TestBuildDevLog(unittest.TestCase):
             ):
                 for where in (html_text, wide_html, readings[item]["reading"], readings[item]["verdict"]):
                     tails = re.findall(r"%s(.{0,%d})" % (name, len(beside)), where)
-                    gone = where is html_text and item in ("OOD-04", "OOD-05")  # no longer named on that page
+                    gone = where is html_text and item in ("OOD-04", "OOD-05", "MV-125", "OOD-06")  # no longer named on that page
                     self.assertEqual(tails, [] if gone else [beside], f"the frozen verdict name {name} once, with its reading")
             # Identifiers stay in the table: no verdict or arm identifier in any TL;DR paragraph.
             abstract_m = re.search(r'<section class="abstract" data-nonum>(.*?)</section>', html_text, flags=re.DOTALL)
@@ -5065,34 +5090,33 @@ class TestBuildDevLog(unittest.TestCase):
             # in the title block.
             self.assertNotIn("<dt>Gates</dt>", html_text)
             # The spend is the DeepSeek line of docs/todo.md, not all cloud spend (MV-132 has its own).
-            self.assertIn("<dt>DeepSeek</dt><dd>$3.41 / $50.00 USD</dd>", html_text)
+            # What the outside judges cost is counted apart and is said beside it, as that line has it.
+            self.assertIn(
+                "<dt>DeepSeek</dt><dd>$3.41 / $50.00 USD</dd></div>"
+                "<div><dt>Outside judges, counted apart</dt><dd>$1.25 + $4.50 USD</dd></div></dl>",
+                html_text,
+            )
 
             # 2) Table 1 keeps one row for each result of the paragraph, with its verdict
             #    identifier and exact figures; the older ones share one row, without intervals.
             #    It names the two newest of them (step 8 shows the rule).
             rows = self._table_rows(html_text)
             self.assertEqual(
-                rows["MV-125/OOD-06"],
-                "G-07.2/G-05/D-118 | factcg_negatives_hold_in_published_format, not FactCG in general (audit);"
-                " MV-115 Recall@5 0.1210 vs chance 0.1133 (auditor, post hoc);"
-                " cutoff_transfers, same paraphrasers, prose recap unmeasured; 0.9563/0.9259/0.9708",
+                rows["MV-126/128"],
+                "D-119/D-135 | topup_helps_public_without_private_harm, clean public sections only, fragile (audit);"
+                " +0.0357; marks_harmed -0.1220; candidate, not in the scheme; 0.6419, papers 0.552",
             )
-            self.assertEqual(
-                rows["MV-126"],
-                "D-119 | topup_helps_public_without_private_harm, clean public sections only, fragile (audit);"
-                " +0.0357 [+0.0049, +0.0720]; marks_harmed -0.1220",
-            )
-            self.assertEqual(rows["MV-128"], "D-135 | candidate, not in the scheme; 0.6419 [0.5931, 0.6851], papers 0.552")
             self.assertEqual(
                 rows["MV-127"], "D-132 | wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002 [-0.016, +0.021]"
             )
             self.assertEqual(rows["MV-132"], "D-138 | decides nothing; rewrite C−P +0.045 [-0.023, +0.112]; Qwen 20, Gemma 8 of 40")
+            self.assertEqual(rows["MV-133"], "D-147 | decides nothing; repeat 57/60; Qwen 24, Gemma 10 of 40")
             # Room for the newest: the typed rows of overtaken base-size runs and of the rescue runs
             # left the table. What stays are the runs the trajectory needs, then the parsed rows.
             self.assertEqual(
                 list(rows),
                 ["MV-67/71/73", "MV-78", "MV-76/80/81", "MV-79", "MV-82", "MV-84", "OOD-01"]
-                + ["MV-125/OOD-06", "MV-126", "MV-128", "MV-127", "MV-132"],
+                + ["MV-126/128", "MV-127", "MV-132", "MV-133"],
             )
             # The label of the shared row stays narrow as results join it (a phone shows the table
             # in a box that scrolls sideways; a longer first column pushes every result further
@@ -5132,12 +5156,26 @@ class TestBuildDevLog(unittest.TestCase):
                 " 0.9889 [0.9832, 0.9941]",
             )
             self.assertEqual(
-                list(wide_rows)[-13:],
+                list(wide_rows)[-14:],
                 ["MV-117/118", "MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06"]
-                + ["MV-126", "MV-128", "MV-127", "MV-132"],
+                + ["MV-126", "MV-128", "MV-127", "MV-132", "MV-133"],
             )
             self.assertEqual(wide_rows["OOD-05"], "D-119 | topup_gate_passed, no project gate; 639/837 roles, no marks")
-            for item in ("MV-126", "MV-128", "MV-127", "MV-132"):
+            self.assertEqual(
+                wide_rows["MV-125"],
+                "G-07.2/G-05 | factcg_negatives_hold_in_published_format, not FactCG in general (audit);"
+                " MV-115 Recall@5 0.1210 vs chance 0.1133 (auditor, post hoc)",
+            )
+            self.assertEqual(
+                wide_rows["OOD-06"], "D-118 | cutoff_transfers, same paraphrasers, prose recap unmeasured; 0.9563/0.9259/0.9708"
+            )
+            self.assertEqual(
+                wide_rows["MV-126"],
+                "D-119 | topup_helps_public_without_private_harm, clean public sections only, fragile (audit);"
+                " +0.0357 [+0.0049, +0.0720]; marks_harmed -0.1220",
+            )
+            self.assertEqual(wide_rows["MV-128"], "D-135 | candidate, not in the scheme; 0.6419 [0.5931, 0.6851], papers 0.552")
+            for item in ("MV-127", "MV-132", "MV-133"):
                 self.assertEqual(wide_rows[item], rows[item])
             self.assertNotIn("n/a", html_text)
             self.assertNotIn("Step 1 blind freezes in progress", html_text)
@@ -5147,7 +5185,7 @@ class TestBuildDevLog(unittest.TestCase):
             #    and a missed bar is said as missed, never as "below" or "above".
             self.assertEqual(re.findall(r"\((?:each )?bar (?![≥≤] [0-9.]+\))", html_text + wide_html), [])
             self.assertEqual(len(re.findall(r"\((?:each )?bar [≥≤] [0-9.]+\)", newest)), 1)
-            self.assertEqual(len(re.findall(r"\((?:each )?bar [≥≤] [0-9.]+\)", wide_newest)), 6)
+            self.assertEqual(len(re.findall(r"\((?:each )?bar [≥≤] [0-9.]+\)", wide_newest)), 7)
             for outcome in (*build_dev_log._BAR_OUTCOME.values(), *build_dev_log._TWO_BAR_OUTCOME.values()):
                 self.assertIsNone(re.search(r"\b(below|above|under|over)\b", outcome), outcome)
             self.assertNotIn("below its bar", html_text + wide_html)
@@ -5168,12 +5206,12 @@ class TestBuildDevLog(unittest.TestCase):
                 self._MV121_REL,
                 (("`unperturbed_ff_per_doc_at_r50 <= 1.0`", "`unperturbed_ff_per_doc_at_r50 >= 1.0`"),),
             )
-            with self._wide(12):
+            with self._wide(13):
                 _res_turned, turned_html = self._build(turned_repo, tmp_path / "turned-out")
             self.assertIn("1.42 false flags per document (bar ≥ 1.0)", self._paragraph(turned_html, "Newest results"))
 
             # 4) Mutated copies of the newest records: every shown value and every outcome follows
-            #    the record, rounded half-up in exact decimal arithmetic. Shown with room for twelve.
+            #    the record, rounded half-up in exact decimal arithmetic. Shown with room for thirteen.
             mutated_repo = _copy_fixture(tmp_path / "mutated")
             self._mutate(
                 mutated_repo,
@@ -5331,11 +5369,25 @@ class TestBuildDevLog(unittest.TestCase):
                     ("Use one: 200 public sentences", "Use one: 210 public sentences"),
                 ),
             )
-            with self._wide(12):
+            self._mutate(
+                mutated_repo,
+                self._MV133_REL,
+                (
+                    ("In the repeat check 57 of 60 votes were equal", "In the repeat check 58 of 61 votes were equal"),
+                    ("sides with Qwen more often:** 24 of 40 sentences, against 10 for Gemma", "sides with Qwen more often:** 25 of 44 sentences, against 12 for Gemma"),
+                ),
+            )
+            self._mutate(
+                mutated_repo,
+                self._MV133_ADMISSION_REL,
+                (("| Repeat check, voted: equal of 60 | 53 of 60 |", "| Repeat check, voted: equal of 61 | 54 of 61 |"),),
+            )
+            with self._wide(13):
                 _res_mut, mutated_html = self._build(mutated_repo, tmp_path / "mutated-out")
             self.assertEqual(
                 self._paragraph(mutated_html, "Newest results"),
                 head_wide
+                + mv133.replace("57 of 60", "58 of 61").replace("≥ 53", "≥ 54").replace("24 of 40", "25 of 44").replace("Gemma on 10", "Gemma on 12")
                 + mv132.replace("200 public", "210 public").replace("20 of 40", "21 of 44").replace("on 8 (12 and 5", "on 9 (13 and 6")
                 + mv127.replace("0.628 against 0.627, 2,612", "0.613 against 0.611, 2,599").replace("(0.56,", "(0.53,").replace("bar 0.60)", "bar 0.62)")
                 + mv128.replace("kappa 0.64", "kappa 0.62").replace("2,614", "2,601").replace("0.55 on", "0.53 on").replace("909", "911")
@@ -5413,10 +5465,10 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9563",
             ):
                 self.assertNotIn(stale, mutated_html, f"Figure {stale!r} of the unmutated record survived the mutation")
-            # Everything outside the twelve sentences and the thirteen rows is untouched by the mutation.
+            # Everything outside the thirteen sentences and the fourteen rows is untouched by the mutation.
             def rest(page: str) -> str:
                 return re.sub(
-                    r"<p><strong>Newest results</strong>.*?</p>|<tr><td>(?:MV-1(?:17/118|19|21|20|22|25|26|27|28|32)|OOD-0[456])</td>.*?</tr>",
+                    r"<p><strong>Newest results</strong>.*?</p>|<tr><td>(?:MV-1(?:17/118|19|21|20|22|25|26|27|28|32|33)|OOD-0[456])</td>.*?</tr>",
                     "",
                     page,
                     flags=re.DOTALL,
@@ -5436,11 +5488,11 @@ class TestBuildDevLog(unittest.TestCase):
 
             # 5) The shared basis is said once only while it is shared.
             self._mutate(mutated_repo, self._MV121_REL, (("`24` non-MV-33 discovery documents, `5` verbatim", "`22` non-MV-33 discovery documents, `5` verbatim"),))
-            with self._wide(12):
+            with self._wide(13):
                 _res_docs, docs_html = self._build(mutated_repo, tmp_path / "docs-out")
             self.assertTrue(
                 self._paragraph(docs_html, "Newest results").startswith(
-                    head + " Two"
+                    head + " Claude Sonnet"
                 )
             )
             # It is "each" while no shown result names documents of its own, and "unless said"
@@ -5457,7 +5509,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 [(r["item"], r["docs"]) for r in readings.values() if "docs_said" in r],
                 [("OOD-04", "40"), ("OOD-05", "39"), ("OOD-06", "40")]
-                + [("MV-126", "37"), ("MV-128", "43"), ("MV-127", ""), ("MV-132", "40")],
+                + [("MV-126", "37"), ("MV-128", "43"), ("MV-127", ""), ("MV-132", "40"), ("MV-133", "40")],
             )
 
             # 6) Only the newest results get a sentence and a row of their own; an older one
@@ -5465,18 +5517,18 @@ class TestBuildDevLog(unittest.TestCase):
             with mock.patch.object(build_dev_log, "_TLDR_NEWEST", 2):
                 _res_two, two_html = self._build(DOCS, tmp_path / "two-out")
             two_newest = self._paragraph(two_html, "Newest results")
-            self.assertEqual(two_newest, head + mv132 + mv127)
-            for older in ("MV-128", "MV-126", "OOD-06", "MV-125", "MV-117"):
+            self.assertEqual(two_newest, head + mv133 + mv132)
+            for older in ("MV-127", "MV-128", "MV-126", "OOD-06", "MV-125", "MV-117"):
                 self.assertNotIn(older, two_newest)
             two_rows = self._table_rows(two_html)
-            self.assertEqual(list(two_rows)[-3:], ["MV-126/128", "MV-127", "MV-132"])
+            self.assertEqual(list(two_rows)[-3:], ["MV-128/127", "MV-132", "MV-133"])
             self.assertEqual(
-                two_rows["MV-126/128"],
-                "D-119/D-135 | topup_helps_public_without_private_harm, clean public sections only, fragile (audit);"
-                " +0.0357; marks_harmed -0.1220; candidate, not in the scheme; 0.6419, papers 0.552",
+                two_rows["MV-128/127"],
+                "D-135/D-132 | candidate, not in the scheme; 0.6419, papers 0.552;"
+                " wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002",
             )
-            self.assertEqual(two_rows["MV-127"], rows["MV-127"])
             self.assertEqual(two_rows["MV-132"], rows["MV-132"])
+            self.assertEqual(two_rows["MV-133"], rows["MV-133"])
 
             # 7) The headroom rule (row LP-18, round 258): the paragraph holds a budget of
             #    characters. When the newest results do not fit, the oldest of them moves to the
@@ -5484,10 +5536,10 @@ class TestBuildDevLog(unittest.TestCase):
             #    is cut out of a sentence, and the caps are not raised.
             newest_all = [r for r in readings.values() if "tldr" in r]
             order = ["MV-117", "MV-118", "MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06"]
-            order += ["MV-126", "MV-128", "MV-127", "MV-132"]  # in the order their last records merged
+            order += ["MV-126", "MV-128", "MV-127", "MV-132", "MV-133"]  # in the order their last records merged
             self.assertEqual([r["item"] for r in newest_all], order)
             sentences = [build_dev_log._tldr_sentence(r) for r in newest_all]
-            self.assertEqual([" " + sentence for sentence in sentences[-4:]], [mv126, mv128, mv127, mv132])
+            self.assertEqual([" " + sentence for sentence in sentences[-5:]], [mv126, mv128, mv127, mv132, mv133])
 
             def shown_with(budget: int) -> list[str]:
                 with mock.patch.object(build_dev_log, "_TLDR_CHARS", budget):
@@ -5496,8 +5548,9 @@ class TestBuildDevLog(unittest.TestCase):
             def chars(n: int) -> int:
                 return sum(len(sentence) + 1 for sentence in sentences[-n:]) - 1
 
-            self.assertEqual([r["item"] for r in build_dev_log.newest_shown(newest_all)], order[-4:])
-            self.assertLessEqual(chars(4), build_dev_log._TLDR_CHARS)
+            self.assertEqual([r["item"] for r in build_dev_log.newest_shown(newest_all)], order[-3:])
+            self.assertLessEqual(chars(3), build_dev_log._TLDR_CHARS)
+            self.assertGreater(chars(4), build_dev_log._TLDR_CHARS)
             self.assertEqual(shown_with(chars(4)), order[-4:])
             self.assertEqual(shown_with(chars(4) - 1), order[-3:])
             self.assertEqual(shown_with(chars(3) - 1), order[-2:])
@@ -5511,17 +5564,17 @@ class TestBuildDevLog(unittest.TestCase):
             #    259): it names at most `_OLDER_NAMED`, the newest of them. The oldest leaves the
             #    page first, and the pointer to the records still covers it.
             self.assertEqual(build_dev_log._OLDER_NAMED, 2)
-            for limit, label in ((1, "OOD-06"), (2, "MV-125/OOD-06"), (3, "OOD-05/MV-125/OOD-06"), (10, "MV-117–119/121/120/122/OOD-04/05/MV-125/OOD-06")):
+            for limit, label in ((1, "MV-128"), (2, "MV-126/128"), (3, "OOD-06/MV-126/128"), (12, "MV-117–119/121/120/122/OOD-04/05/MV-125/OOD-06/MV-126/128")):
                 with mock.patch.object(build_dev_log, "_OLDER_NAMED", limit):
                     page = build_dev_log.render_html(todo_data, decisions, list(readings.values()))
-                self.assertEqual(list(self._table_rows(page))[-5:], [label, *order[-4:]])
-                self.assertIn("(OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132 audited;", page)
+                self.assertEqual(list(self._table_rows(page))[-4:], [label, *order[-3:]])
+                self.assertIn("(OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/133 audited;", page)
             # One more result: the row names as many as before, one result further on.
-            later = {**readings["MV-132"], "item": "MV-134"}
+            later = {**readings["MV-132"], "item": "MV-134"}  # its sentence is short enough for three to fit
             page = build_dev_log.render_html(todo_data, decisions, [*readings.values(), later])
-            self.assertEqual(list(self._table_rows(page))[-5:], ["OOD-06/MV-126", "MV-128", "MV-127", "MV-132", "MV-134"])
-            self.assertNotIn("MV-125", page)
-            self.assertIn("(OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/134 audited;", page)
+            self.assertEqual(list(self._table_rows(page))[-4:], ["MV-128/127", "MV-132", "MV-133", "MV-134"])
+            self.assertNotIn("MV-126", page)
+            self.assertIn("(OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/133/134 audited;", page)
 
             # 9) The pointer's range of MV rows stops at the first watched row without an audited
             #    result (MV-123 is held, MV-124 in progress): it never claims such a row.
@@ -5566,7 +5619,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(catalog["MV-125"], self._MV125_REL)
             self.assertEqual(catalog["OOD-06"], self._OOD06_REL)
             # Newest rows and older ones alike: every row of the catalog is claimed by the page.
-            for item in ("MV-132", "MV-127", "MV-128", "MV-126", "OOD-06", "MV-125", "OOD-05", "OOD-04", "MV-120", "MV-122", "MV-119", "MV-121", "MV-117", "MV-84", "OOD-01", "G-01"):
+            for item in ("MV-133", "MV-132", "MV-127", "MV-128", "MV-126", "OOD-06", "MV-125", "OOD-05", "OOD-04", "MV-120", "MV-122", "MV-119", "MV-121", "MV-117", "MV-84", "OOD-01", "G-01"):
                 rel = catalog[item]
                 with self.subTest(missing_record=item):
                     message = failing_build(f"no-{item.lower()}", lambda repo, rel=rel: (repo / rel).unlink())
@@ -5578,6 +5631,10 @@ class TestBuildDevLog(unittest.TestCase):
             message = failing_build("no-round-1", lambda repo: (repo / self._MV127_FIRST_REL).unlink())
             self.assertIn(self._MV127_FIRST_REL, message)
             self.assertIn("the results record of MV-127, round 1", message)
+            # So is the record of MV-133's admission: which Claude model was admitted stands there.
+            message = failing_build("no-admission", lambda repo: (repo / self._MV133_ADMISSION_REL).unlink())
+            self.assertIn(self._MV133_ADMISSION_REL, message)
+            self.assertIn("the admission record of MV-133", message)
             for label, rel, pair, wanted in (
                 ("no-ruling", "docs/decisions.md", ("are accepted into the scheme", "are discussed"), "accepted into the scheme"),
                 ("no-reason", "docs/decisions.md", ("it removes two contradictions", "it is shorter"), "contradictions"),
@@ -5596,7 +5653,8 @@ class TestBuildDevLog(unittest.TestCase):
                 with self.subTest(scheme_row=mark):
                     repo = _copy_fixture(tmp_path / f"scheme-{ord(mark)}")
                     self._mutate(repo, "docs/todo-09-corpus.md", (("- [ ] **MV-127**", f"- [{mark}] **MV-127**"),))
-                    _res, page = self._build(repo, tmp_path / f"scheme-out-{ord(mark)}")
+                    with self._wide(13):  # MV-128 has a sentence and a row of its own there
+                        _res, page = self._build(repo, tmp_path / f"scheme-out-{ord(mark)}")
                     newest = self._paragraph(page, "Newest results")
                     self.assertIn(f"not a measurement; {outcome}.", newest)
                     self.assertEqual("not frozen yet" in page, mark != "x")
@@ -5805,6 +5863,20 @@ class TestBuildDevLog(unittest.TestCase):
                 ("no-sides", self._MV132_REL, ("20 of 40 sentences, against 8 for Gemma", "most sentences"), "side with Qwen"),
                 ("no-other-question", self._MV132_REL, ("it was 12 and 5 of the same 40", "it was fewer"), "two sentences of the question"),
                 ("judges-differ", self._MV132_REL, ("**No difference between the wordings is shown.**", "**C is better.**"), "No difference between the wordings"),
+                # MV-133: every sentence of the record that says how Sonnet's answers may be read.
+                ("other-claude-end", self._MV133_REL, ('**Result: "Sonnet is reported beside the others".**', '**Result: "Sonnet joins the panel".**'), "Sonnet is reported beside the others"),
+                ("not-steady", self._MV133_REL, ("In the repeat check 57 of 60 votes were equal", "The repeat check was good"), "In the repeat check"),
+                ("steady-is-right", self._MV133_REL, ("**Steadiness is not correctness.**", "**Steadiness shows correctness.**"), "Steadiness is not correctness"),
+                ("claude-no-sides", self._MV133_REL, ("24 of 40 sentences, against 10 for Gemma", "most sentences"), "sides with Qwen"),
+                ("claude-right", self._MV133_REL, ("This does not show that Qwen is right", "So Qwen is right"), "Qwen is right"),
+                ("claude-differs", self._MV133_REL, ("**No difference between the wordings is shown.**", "**C is better.**"), "No difference between the wordings"),
+                ("claude-gap", self._MV133_REL, ("+0.017 (-0.034 to +0.068)", "+0.047 (+0.014 to +0.068)"), "Mean of these two"),
+                ("claude-independent", self._MV133_REL, ("Sonnet is not independent on this question", "Sonnet is independent on this question"), "not independent on this question"),
+                ("claude-decides", self._MV133_REL, ("It decides nothing about the wording: M stays", "It decides the wording"), "decides nothing"),
+                ("claude-windows", self._MV133_REL, ("has not been measured: every read here", "is good: every read here"), "window of two to four sentences"),
+                ("claude-one-sentence", self._MV133_REL, ("No judge is supported for a verdict on a single sentence", "Sonnet may judge a single sentence"), "single sentence"),
+                ("haiku-admitted", self._MV133_ADMISSION_REL, ("| End | all three | **admitted** | **not admitted** |", "| End | all three | **admitted** | **admitted** |"), "not admitted"),
+                ("no-repeat-bar", self._MV133_ADMISSION_REL, ("| Repeat check, voted: equal of 60 | 53 of 60 |", "| Repeat check, voted | high |"), "Repeat check, voted"),
                 ("no-cutoff-people", self._OOD06_REL, ("anything about repetitions a writer makes unintentionally", "little else"), "repetitions a writer makes"),
             ):
                 with self.subTest(missing_figure=label):
@@ -5828,6 +5900,7 @@ class TestBuildDevLog(unittest.TestCase):
                 self._MV128_REL,
                 self._MV127_REL,
                 self._MV132_REL,
+                self._MV133_REL,
             ):
                 with self.subTest(gutted=rel):
 
@@ -5852,7 +5925,7 @@ class TestBuildDevLog(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 build_dev_log.parse_audited_readings(empty, strict=True)
             readings = build_dev_log.parse_audited_readings(DOCS, strict=True)
-            newest_items = ("MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06", "MV-126", "MV-128", "MV-127", "MV-132")
+            newest_items = ("MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06", "MV-126", "MV-128", "MV-127", "MV-132", "MV-133")
             without_newest = [r for r in readings if r["item"] not in newest_items]
             page = build_dev_log.render_html(
                 build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md"),
@@ -5868,7 +5941,7 @@ class TestBuildDevLog(unittest.TestCase):
             # MV rows as a range to the newest one that was given.
             self.assertIn("(OOD-01/02 &amp; MV-42–MV-118 audited; 0 rows in progress,", page)
             self.assertIn(
-                "(OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132 audited; 0 rows in progress,",
+                "(OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/133 audited; 0 rows in progress,",
                 build_dev_log.render_html(
                     build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md"),
                     build_dev_log.parse_decisions_md(DOCS / "docs" / "decisions.md", min_id=100),
@@ -5965,6 +6038,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-128": True,
                 "MV-129": False,
                 "MV-132": True,
+                "MV-133": True,
                 "OOD-02": True,
                 "OOD-04": True,
                 "OOD-05": True,
@@ -6038,7 +6112,7 @@ class TestBuildDevLog(unittest.TestCase):
         )
         # The newest results, which the page now shows, are in no group: not in progress, not
         # "merged, not yet on this page".
-        for item in ("MV-126", "MV-127", "MV-128", "MV-132"):
+        for item in ("MV-126", "MV-127", "MV-128", "MV-132", "MV-133"):
             self.assertNotIn(item, self._paragraph(page, "Next"))
         # Everything landed and is covered, or nothing is known: the line names no row at all.
         for row_states, record_index in (({}, {}), (None, None), ({k: True for k in states}, index)):
@@ -6793,7 +6867,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("list docs/discovery", reads)
             self.assertTrue([r for r in reads if r.startswith("open docs/discovery/")], reads)
             reads = seen(lambda: build_dev_log._parse_single_reading(linked, catalog[-2]))
-            self.assertEqual(reads, [f"open {catalog[-2]['path']}"])
+            self.assertEqual(reads, [f"open {rel}" for rel in _records_of(catalog[-2])])
             self.assertTrue(catalog[-2]["path"].startswith("docs/discovery/"))
 
             # (c) A child process is outside both recorders, so its command line is read.
@@ -6978,6 +7052,37 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(parsed["critical_path_standing"], expected_standing)
             self.assertEqual(parsed["latest_part"], 999)
 
+    def test_judges_spend_is_counted_apart_and_never_called_what_it_is_not(self) -> None:
+        from scripts import build_dev_log
+
+        line = (
+            "**DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD**"
+            " (`1.54` USD; nothing else)."
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            todo_path = pathlib.Path(tmp) / "todo.md"
+
+            def judges(rest: str) -> list[str]:
+                todo_path.write_text(f"# Todo\n\n{line}{rest}\n\nA later line: the judge cost `9.99` USD.\n", encoding="utf-8")
+                parsed = build_dev_log.parse_todo_md(todo_path)
+                self.assertEqual(parsed["spend_usd"], "1.54")
+                return parsed["judges_usd"]
+
+            apart = " **Counted apart from this cap:** the outside judges of MV-1, `2.50` USD (D-1)"
+            self.assertEqual(judges(apart + "."), ["2.50"])
+            self.assertEqual(judges(apart + ", and the Claude judge's key, `3.75` of `100` USD (D-2)."), ["2.50", "3.75"])
+            # No such sentence: nothing is claimed, and the title block has no field for it.
+            self.assertEqual(judges(""), [])
+            page = build_dev_log.render_html(build_dev_log.parse_todo_md(todo_path), [], [])
+            self.assertNotIn("Outside judges", page)
+            self.assertIn("<dt>DeepSeek</dt><dd>$1.54 / $20.00 USD</dd></div></dl>", page)
+            # An amount that is not a judge's, or none that can be read, stops the build.
+            for rest in (apart + ", and a rented card, `7.00` USD.", " **Counted apart from this cap:** the outside judges, little."):
+                with self.subTest(rest=rest), self.assertRaises(SystemExit) as ctx:
+                    judges(rest)
+                self.assertIn("docs/todo.md: wanted only amounts of outside judges", str(ctx.exception))
+                self.assertIn("build stops", str(ctx.exception))
+
     def test_md_inline_to_html_renders_nested_code_in_bold_and_italic(self) -> None:
         from scripts import build_dev_log
 
@@ -7060,7 +7165,7 @@ class TestBuildDevLog(unittest.TestCase):
             for attrs, text in cells:
                 self.assertNotIn(text.strip(), ("", "-"), f"Empty or placeholder cell in #tab-trajectory row: {row}")
             self.assertIn(spans, ([1, 1, 1, 1, 1], [1, 1, 3]), f"Unexpected cell layout in #tab-trajectory row: {row}")
-        for run_label in ("MV-125/OOD-06", "MV-126", "MV-128", "MV-127", "MV-132"):
+        for run_label in ("MV-126/128", "MV-127", "MV-132", "MV-133"):
             self.assertIn(run_label, rows_by_run, f"Missing row {run_label!r}")
             self.assertEqual(len(rows_by_run[run_label]), 3, f"{run_label}: the result spans the three value columns")
             self.assertIn("colspan=3", rows_by_run[run_label][2][0])
