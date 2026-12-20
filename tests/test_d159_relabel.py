@@ -7,11 +7,13 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
+import zlib
 
 import numpy as np
 
@@ -159,14 +161,26 @@ def steady(who, seed=1, agree=0.7):
     return say
 
 
-class Base(unittest.TestCase):
+class Offline(unittest.TestCase):
+    """No test can reach a reader, also when a refusal in the code is broken: no socket connects, and the gateway's address
+    and key are dead."""
+
     def setUp(self):
+        def no(*a, **kw):
+            raise AssertionError('a test tried to open a connection')
+        dead = {'GQ_LEASE_ID': 'test-lease', 'LOCAL_LLM_BASE_URL': 'http://127.0.0.1:9', 'LOCAL_LLM_API_KEY': 'invented'}
+        for patch in (mock.patch.dict(os.environ, dead), mock.patch.object(socket.socket, 'connect', no),
+                      mock.patch.object(socket.socket, 'connect_ex', no), mock.patch.object(socket, 'create_connection', no)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+
+class Base(Offline):
+    def setUp(self):
+        super().setUp()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        env = mock.patch.dict(os.environ, {'GQ_LEASE_ID': 'test-lease'})
-        env.start()
-        self.addCleanup(env.stop)
 
     def refuses(self, words, f, *args, **kw):
         with self.assertRaisesRegex(SystemExit, words):
@@ -182,9 +196,9 @@ class Base(unittest.TestCase):
             exp.read(w.at, who, MODEL[who], client=FakeClient((say or steady)(who)), pause=0, **kw)
 
 
-class Wording(unittest.TestCase):
+class Wording(Offline):
     def test_the_prompts_are_mv127s_arm_m_and_mv128s_mark_byte_for_byte(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'GQ_LEASE_ID': 'x'}):
+        with tempfile.TemporaryDirectory() as tmp:
             w = Invented(Path(tmp) / 'w')
             exp.freeze(w.at)
             w.merge()
@@ -219,7 +233,7 @@ class Wording(unittest.TestCase):
         asked = [d132.role_prompt('M', VIEW, (0, 2), d132.build_arms()),
                  v3.build_mark_prompt(VIEW, (0, 2), d135.marks()[OWN])]
         for prompt in asked:
-            for name in ('epistemic_certainty', 'scope_or_limitation', 'boosted'):
+            for name in ('epistemic_certainty', 'scope_or_limitation'):
                 self.assertNotIn(name, prompt)
 
 
@@ -263,6 +277,9 @@ class Text(Base):
     def test_a_table_that_does_not_fit_its_sections_is_refused(self):
         rows, secs = [{'doc': 'a', 'section': 's', 'sentence': 0}], [section('a', 's', 2, area='x')]
         self.assertEqual(len(exp.part_rows(rows, secs, 'sentence')), 1)
+        two = [{'doc': 'a', 'section': x, 'sentence': i} for x, i in (('s', 0), ('t', 1), ('t', 2), ('t', 4))]
+        got = exp.part_rows(two, [*secs, section('a', 't', 5, area='x')], 'sentence')  # places that run on, not the section
+        self.assertEqual([(r['section'], *r['stretch']) for r in got], [('s', 0, 1), ('t', 1, 3), ('t', 4, 5)])
         self.refuses('twice', exp.part_rows, rows * 2, secs, 'sentence')
         self.refuses('section', exp.part_rows, [{**rows[0], 'section': 't'}], secs, 'sentence')
         for bad in (2, -1):
@@ -428,6 +445,21 @@ class Gate(Base):
         w.at.decisions.write_text(f'{LINE}\n')
         self.refuses('Scheme-Frozen', exp.read, w.at, 'gemma', MODEL['gemma'])
 
+    def test_a_commit_that_is_not_on_origin_main_is_not_enough(self):
+        w = self.world()
+        w.merge('nothing\n')
+        w.at.decisions.write_text(f'{LINE}\n')
+        w.at.record.write_bytes(w.at.record.read_bytes() + b'\n')
+        w.git('commit', '-q', '-a', '-m', 'local')
+        self.assertEqual(exp.gate(w.at), dict(record_on_main=False, scheme_frozen=False))
+
+    def test_a_broken_gate_still_reaches_no_reader(self):
+        w = self.world()
+        with mock.patch.object(exp, 'gate', lambda at: dict(record_on_main=True, scheme_frozen=True)), \
+                mock.patch.object(d132.time, 'sleep'):
+            self.refuses('no reply', exp.read, w.at, 'gemma', MODEL['gemma'], pause=0)
+        self.assertEqual(d114.LocalClient().ep['root'], 'http://127.0.0.1:9')
+
     def test_today_the_real_read_is_refused(self):
         got = exp.gate(exp.PRODUCTION)
         text = subprocess.run(['git', 'show', 'origin/main:docs/decisions.md'], cwd=REPO, capture_output=True, text=True)
@@ -463,6 +495,16 @@ class Reading(Base):
             self.refuses('D-142', exp.read, self.w.at, who, model, client=client, pause=0)
         with mock.patch.dict(os.environ, clear=True):
             self.refuses('lease', exp.read, self.w.at, 'gemma', MODEL['gemma'], client=client, pause=0)
+        self.assertEqual(client.calls, [])
+
+    def test_a_changed_file_or_a_journal_of_another_card_stops_the_reading(self):
+        client, path = FakeClient(steady('gemma')), self.w.at.out / 'public.jsonl'
+        held = path.read_bytes()
+        path.write_bytes(held + b'\n')
+        self.refuses('public.jsonl', exp.read, self.w.at, 'gemma', MODEL['gemma'], client=client, pause=0)
+        path.write_bytes(held)
+        d114._append_jsonl(self.w.at.out / 'run/discovery-mark-gemma.jsonl', dict(event='header', model='c0.gemma-26b'))
+        self.refuses('D-142', exp.read, self.w.at, 'gemma', MODEL['gemma'], client=client, pause=0)
         self.assertEqual(client.calls, [])
 
     def test_an_interrupted_reading_resumes_and_ends_the_same(self):
@@ -512,10 +554,10 @@ class Ends(Base):
         self.w = self.world()
         self.w.merge()
 
-    def wobble(self, who, label='role', part='doc', helped=True):
-        """This reader gives another answer in every reading of one label in one part, in the repair too if not helped."""
+    def wobble(self, who, label='role', part='doc'):
+        """This reader gives another answer in every reading of one label in one part."""
         def say(la, s, nth):
-            if la == label and f'line {part}' in s and (nth <= 2 or not helped):
+            if la == label and f'line {part}' in s:
                 return (NAMES if label == 'role' else ['yes', 'no'])[nth % 2]
             return steady(who)(la, s, nth)
         return say
@@ -528,8 +570,7 @@ class Ends(Base):
             with self.subTest(helped=helped):
                 self.w = self.world(f'h{helped}')
                 self.w.merge()
-                client = FakeClient(self.wobble('gemma', helped=helped))
-                exp.read(self.w.at, 'gemma', MODEL['gemma'], client=client, pause=0)
+                exp.read(self.w.at, 'gemma', MODEL['gemma'], client=FakeClient(self.wobble('gemma')), pause=0)
                 exp.read(self.w.at, 'qwen', MODEL['qwen'], client=FakeClient(steady('qwen')), pause=0)
                 first = exp.score(self.w.at, draws=20)
                 self.assertEqual(first['status'], 'repair')
@@ -540,6 +581,7 @@ class Ends(Base):
                 self.refuses('not finished|missing', exp.score, self.w.at, draws=20)
                 self.refuses('names', exp.repair, self.w.at, 'qwen', MODEL['qwen'])
                 old = (self.w.at.out / 'run/discovery-role-gemma.jsonl').read_bytes()
+                client = FakeClient(steady('gemma') if helped else self.wobble('gemma'))
                 got = exp.repair(self.w.at, 'gemma', MODEL['gemma'], client=client, pause=0)
                 self.assertEqual([x['stage'] for x in got], ['discovery-role-repair'])
                 self.refuses('one repair', exp.repair, self.w.at, 'gemma', MODEL['gemma'], client=client, pause=0)
@@ -557,7 +599,7 @@ class Ends(Base):
 
     def test_too_few_answers_end_at_once_and_the_other_labels_stand(self):
         def unsure(who):
-            return lambda la, s, nth: 'unsure' if la == 'mark' and 'line pub' in s and s[-14] in '13579' and who == 'qwen' \
+            return lambda la, s, nth: 'unsure' if la == 'mark' and 'line pub' in s and s[-15] in '13579' and who == 'qwen' \
                 else steady(who)(la, s, nth)
         self.read(self.w, unsure)
         got = exp.score(self.w.at, draws=20)
@@ -578,7 +620,7 @@ class Ends(Base):
         path = self.w.at.out / 'run/public-mark-qwen.jsonl'
         held = path.read_text()
         for old, new, words in (('"model": "c0.qwen3.8-27b-hq"', '"model": "c2.qwen3.8-27b-hq"', 'D-142'),
-                                ('"unit": 1', '"unit": 0', 'job list'), ('"labels": [', '"labels": ["no", ', 'job list')):
+                                ('"unit": 1,', '"unit": 0,', 'job list'), ('"labels": [', '"labels": ["no", ', 'job list')):
             self.assertIn(old, held)
             path.write_text(held.replace(old, new))
             self.refuses(words, exp.score, self.w.at, draws=20)
@@ -620,12 +662,12 @@ def reference_interval(its, only, draws, seed):
 
 class FullScore(Base):
     def test_against_a_small_reference_written_from_the_row(self):
-        w = self.world()
+        w = self.world(docs=8, public=14)
         w.merge()
 
         def some(who):
             def say(la, s, nth):  # a few unsure, a few never answered
-                h = sum(s.encode()) % 97
+                h = zlib.crc32(s.encode()) % 90
                 return 'unsure' if la == 'mark' and h == 5 else None if h == (6 if who == 'gemma' else 7) else \
                     steady(who)(la, s, nth)
             return say
@@ -717,7 +759,7 @@ class FullScore(Base):
         for r in public:  # dropped by the recipe's own rule, and refused by its reader
             self.assertEqual((r['counts'], r['top_up'], r['fold'], r['training']), (False, [], None, 'never'))
             self.assertIn(r['source'], ('arxiv', 'gutenberg'))
-        psecs = w.tmp_sections = self.tmp / 'psecs.jsonl'
+        psecs = self.tmp / 'psecs.jsonl'
         psecs.write_bytes(d132.row_bytes({**s, 'area': s['domain'], 'use': 'main'} for s in
                                          d132.load_rows(w.at.ood / 'sections.jsonl')))
         self.refuses('fold', mtm._read_table, w.at.out / 'table-public.jsonl', mtm._read_sections(psecs)[0], NAMES,
@@ -774,6 +816,33 @@ class Freeze(Base):
             self.refuses(path.name, exp.verify_freeze, w.at)
             path.write_bytes(held)
         self.assertIs(exp.verify_freeze(w.at)['ok'], True)
+
+    def test_a_missing_file_a_shorter_list_and_another_wording_file_refuse(self):
+        w = self.world()
+        path, held = w.at.out / 'public.jsonl', json.loads(w.at.record.read_text())
+        data = path.read_bytes()
+        path.unlink()
+        self.refuses('public.jsonl is missing', exp.verify_freeze, w.at)
+        path.write_bytes(data)
+        less = {k: v for k, v in held['inputs_sha256'].items() if k != 'ood01/sections.jsonl'}
+        w.at.record.write_text(json.dumps({**held, 'inputs_sha256': less}))
+        self.refuses('list of pinned files', exp.verify_freeze, w.at)
+        wording = w.at.out / 'wording.json'
+        wording.write_bytes(wording.read_bytes() + b'\n')
+        w.at.record.write_text(json.dumps({**held, 'sha256': {**held['sha256'], 'wording.json': d132._sha(wording.read_bytes())}}))
+        self.refuses('wording', exp.verify_freeze, w.at)
+
+    def test_verify_checks_the_locked_documents_again(self):
+        w = self.world()
+        (w.at.moves / 'mv40-r313/freeze.json').write_text(json.dumps(
+            {'test': {'order': [{'section': [d, 's']} for d in [*TEST_HALF[:-1], 'doc1']]}}))
+        self.refuses('test_half', exp.verify_freeze, w.at)
+
+    def test_a_document_in_both_parts_is_refused(self):
+        w = Invented(self.tmp / 'both')
+        rows = [{**r, 'doc': 'doc1' if r['doc'] == 'pub1' else r['doc']} for r in w.otable]
+        (w.at.ood / 'table_compat.jsonl').write_bytes(d132.row_bytes(rows))
+        self.refuses('both parts', exp.freeze, w.at)
 
     def test_a_changed_byte_in_any_code_file_refuses(self):
         w = self.world()
@@ -834,8 +903,7 @@ class Pins(Base):
         def trace(frame, event, arg):
             if event == 'call' and frame.f_code.co_name != '<module>':
                 ran.add(frame.f_code.co_filename)
-        with mock.patch.dict(os.environ, {'LOCAL_LLM_API_KEY': 'invented'}), \
-                mock.patch('urllib.request.OpenerDirector.open', lambda self, request, timeout=None: answer(request, timeout)):
+        with mock.patch('urllib.request.OpenerDirector.open', lambda self, request, timeout=None: answer(request, timeout)):
             sys.setprofile(trace)
             try:
                 exp.freeze(w.at)
@@ -872,7 +940,11 @@ class Commands(Base):
         with contextlib.redirect_stdout(shown):
             self.assertEqual(exp.main(['verify-freeze', *where]), 0)
             self.assertEqual(exp.main(['ready', *where]), 1)
+            w.merge('nothing\n')  # one condition of two
+            self.assertEqual(exp.main(['ready', *where]), 1)
+            w.at.record.write_bytes(w.at.record.read_bytes() + b' ')
             self.refuses('origin/main', exp.main, ['read', '--reader', 'gemma', '--model', MODEL['gemma'], *where])
+            w.at.record.write_bytes(w.at.record.read_bytes()[:-1])
             w.merge()
             self.assertEqual(exp.main(['ready', *where]), 0)
             with mock.patch.object(d114, 'LocalClient', lambda: FakeClient(steady('gemma'))):

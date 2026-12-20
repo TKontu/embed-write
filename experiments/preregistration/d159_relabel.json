@@ -1,0 +1,218 @@
+{
+  "status": "frozen",
+  "row": "MV-134",
+  "decision": "D-159",
+  "gate": "d159_relabel",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "basis": "LLM-built wording and rules; no expert or operator judgment.",
+  "requests_sent": 0,
+  "gpu_used": false,
+  "cloud_spend_usd": 0.0,
+  "step2_run": false,
+  "requests_note": "None about a sentence of this row. On 2026-12-20 tests run against deliberate faults in this module reached both live readers with invented test sentences and without a lease; see the document.",
+  "step2_precondition": "An independent D-034 audit of this freeze is recorded as passed, this record stands on origin/main, and a decision on origin/main holds the scheme line. The code checks the last two.",
+  "label_rule": "Both readers the same: the label. They differ: a training target split 0.5/0.5, in no evaluation and no reported share. Unsure or missing: no target.",
+  "letters": "In the new columns A is Gemma and B is Qwen. The kept marks keep the letters of their table, where A is Gemma in MV-64, MV-67 and OOD-01 and Qwen in MV-73 and MV-78. No target depends on the letters.",
+  "ends": {
+    "measured": "Both readers meet all three bars for this label in this part.",
+    "repair": "Enough answers, but a reader repeats less than 90 %: it reads this label of this part once more.",
+    "not_measured": "Too few answers, or still below a bar after the one repair: the table has no such column."
+  },
+  "interrupted_reading": "The same command resumes. Answered requests are kept, a line cut by a kill is asked again, and the score refuses until every request has its record.",
+  "request_order": "The four stages in their order; in each the first pass in the order of the stored table, then the tenth of the requests that MV-127's seed draws, once more.",
+  "isolation": {
+    "documents": 64,
+    "test_half_docs_checked": 29,
+    "test_half_docs_overlap": 0,
+    "mv33_docs_overlap": 0
+  },
+  "largest_prompt_bytes": {
+    "discovery-role": 58735,
+    "discovery-mark": 11706,
+    "public-role": 40458,
+    "public-mark": 11010
+  },
+  "mean_prompt_bytes": {
+    "discovery-role": 34238,
+    "discovery-mark": 5211,
+    "public-role": 31654,
+    "public-mark": 4817
+  },
+  "seconds_a_request": {
+    "gemma": {
+      "role": 0.75,
+      "mark": 0.35
+    },
+    "qwen": {
+      "role": 3.03,
+      "mark": 1.47
+    }
+  },
+  "estimated_minutes": {
+    "gemma": 26,
+    "qwen": 105
+  },
+  "step2_commands": {
+    "ready": "git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m experiments.d159_relabel ready",
+    "verify": "/work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n \"embed-write MV-134 verify\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d159_relabel verify-freeze",
+    "read_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 43m -n \"embed-write MV-134 read gemma\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d159_relabel read --reader gemma --model \"$GQ_MODEL\"'",
+    "read_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 146m -n \"embed-write MV-134 read qwen\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d159_relabel read --reader qwen --model \"$GQ_MODEL\"'",
+    "score": "/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n \"embed-write MV-134 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d159_relabel score",
+    "repair_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 43m -n \"embed-write MV-134 repair gemma\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d159_relabel repair --reader gemma --model \"$GQ_MODEL\"'",
+    "repair_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 146m -n \"embed-write MV-134 repair qwen\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d159_relabel repair --reader qwen --model \"$GQ_MODEL\"'",
+    "score_after_repair": "/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n \"embed-write MV-134 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d159_relabel score",
+    "unload_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 1m -n \"embed-write MV-134 gemma unload\" -- bash -c '\n  n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\")\n  [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }\n  . /work/gpuqueue/.env\n  printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" |\n    curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.gemma-26b",
+    "unload_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 1m -n \"embed-write MV-134 qwen unload\" -- bash -c '\n  n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\")\n  [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }\n  . /work/gpuqueue/.env\n  printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" |\n    curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.qwen3.8-27b-hq"
+  },
+  "inputs_sha256": {
+    "mv84/table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+    "mv84/sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+    "ood01/table_compat.jsonl": "8b317300a988faae3ff899abfc65a5682c52afbc800bedbd636728339b40a0f9",
+    "ood01/sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
+    "record/d112_pooled_5x_large_rehearsal.json": "8b087bd7a37fa17dea28357a01be9406585023034ec87df25f9bd234eb8baa13",
+    "record/d116_public_ood_eval.json": "0f655944f682e26ac146c9926dd6d5e6cd4ee7629a117eea4f87a5a39c23b5d6",
+    "record/d132_definition_round.json": "c1a63c2930742fe3afa0a8d969a8b8034071a212e56b80bd6e73548bb7e82f66",
+    "record/d135_own_conclusion.json": "dae06608d1fdef936c763ec7a4f8733993b9cd3cd9808912173996c9618061e6"
+  },
+  "sha256": {
+    "discovery.jsonl": "573e7c183783a9ee7d9bad3e7bb527c924a523a1b00b6c024bba52f99dbf8aa3",
+    "public.jsonl": "81f2d74e5b5c9d16e0c9815518b11faea723e1458a32e753e4a112f92d23d4e7",
+    "wording.json": "694834a299b1b4eedc41cbfa4c8736a5f7c96b3b6bbe3aa77cbe464b83cc814c"
+  },
+  "bars": {
+    "answered": 0.95,
+    "twice": 0.95,
+    "same": 0.9
+  },
+  "seeds": {
+    "bootstrap": 134001,
+    "repeat (MV-127)": 127006
+  },
+  "bootstrap_draws": 2000,
+  "readers": {
+    "gemma": "c2.gemma-26b",
+    "qwen": "c0.qwen3.8-27b-hq"
+  },
+  "scheme_line": "Scheme-Frozen: wording-M+states_own_conclusion",
+  "stages": [
+    "discovery-role",
+    "discovery-mark",
+    "public-role",
+    "public-mark"
+  ],
+  "left_out": [
+    "boosted (epistemic_certainty)",
+    "scope_or_limitation"
+  ],
+  "decoding": {
+    "temperature": 0,
+    "max_tokens": 4096,
+    "attempts": 3,
+    "chunk": 10
+  },
+  "population": {
+    "discovery": {
+      "documents": 24,
+      "sections": 327,
+      "stretches": 417,
+      "sentences": 6037,
+      "by_source": {
+        "private": {
+          "documents": 24,
+          "sections": 327,
+          "sentences": 6037
+        }
+      }
+    },
+    "public": {
+      "documents": 40,
+      "sections": 259,
+      "stretches": 259,
+      "sentences": 3360,
+      "by_source": {
+        "arxiv": {
+          "documents": 30,
+          "sections": 188,
+          "sentences": 2520
+        },
+        "gutenberg": {
+          "documents": 10,
+          "sections": 71,
+          "sentences": 840
+        }
+      }
+    }
+  },
+  "jobs_a_reader": {
+    "discovery-role": {
+      "first": 767,
+      "again": 77,
+      "sentences_read_twice": 590
+    },
+    "discovery-mark": {
+      "first": 767,
+      "again": 77,
+      "sentences_read_twice": 590
+    },
+    "public-role": {
+      "first": 500,
+      "again": 50,
+      "sentences_read_twice": 353
+    },
+    "public-mark": {
+      "first": 500,
+      "again": 50,
+      "sentences_read_twice": 353
+    }
+  },
+  "jobs_sha256": {
+    "discovery-role": "f1544473c9bdfdbb0d3b9246aa340b2dd2e0a92e7f41aa53afd88032c5708920",
+    "discovery-mark": "2ccbcd46f4bc39268927591381fc9833daeab8de822d8aa59eff6124c7d51385",
+    "public-role": "1c8e39dade64c2747678a6261fdb3f4deaec91bccc26fd6e1f8d321231be62db",
+    "public-mark": "70b4cca8077cbc6598d0eab6855fda8409e9ae0306d518ce7cc401b222db5d7f"
+  },
+  "kept_marks_sha256": {
+    "discovery": "29e2e002ce2b4b0eee0d8c851854433efdb317000105f7883a8e76939b4d9e78",
+    "public": "fa5edd3b7cb8ee69633d18b1919a685b528a839e3471ec57471f7ac40a0de75c"
+  },
+  "stored_role_targets": {
+    "discovery": {
+      "agreed": 4102,
+      "split": 1838,
+      "none": 97
+    },
+    "public": {
+      "agreed": 2171,
+      "split": 1151,
+      "none": 38
+    }
+  },
+  "wording_sha256": {
+    "arm M": "b4c8b92c12383026cc095bf5822fc80f2aefc9c9633b713063e11f48b2698a78",
+    "mark states_own_conclusion": "55d4eb7a580999f1bee017e830770c69811a6af9584204dafe17df75d4c51c44"
+  },
+  "code_sha256": {
+    "experiments/closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "experiments/candidate_test.py": "9ca45cc9d206999c5c6f7ebc900e573bf77c70d760ea084cfffa7606d25c499e",
+    "experiments/d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
+    "experiments/d132_definition_round.py": "a3381126cbf303403e9373e12ae3852cd32dd080ad8ae6659fdee6c72dec87be",
+    "experiments/moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "experiments/moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
+    "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
+    "experiments/d135_own_conclusion.py": "d4b3cf267b4b9e8959b07e69d8811ee98232900aab749f7e7bffbd5ae5175b03",
+    "experiments/moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "experiments/card_rule.py": "737bc7e3bfdbef22e860d725431f0936964752eaf4a762612420ebdbec9410df",
+    "experiments/d159_relabel.py": "29e9989eef99af9a1c2f1fc45b225ed075b1ae36a54c27f16f088b6b076e88dc",
+    "experiments/epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "experiments/epistemic_probe_vs_direction.py": "847e1ef0da06f4d89999192d73c1b713da93862d112457b27e58077dba58d418",
+    "experiments/membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "experiments/moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "experiments/zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6"
+  }
+}
