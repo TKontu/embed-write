@@ -5260,7 +5260,7 @@ class TestBuildDevLog(unittest.TestCase):
                 rows["BM-02/06"],
                 "D-155/D-156 | outside annotators’ labels, public abstracts; two checkers tell supported claims apart, AUC 0.8893/0.8785;"
                 " evidence sentence no better than similarity, +0.0050/-0.0067;"
-                " outside crowd labels, public abstracts; no better than BGE-M3: roles -0.0172/-0.0018, examples -0.0304/-0.0301",
+                " outside crowd labels, public abstracts; two newer embedding models no better than BGE-M3: roles -0.0172/-0.0018, examples -0.0304/-0.0301",
             )
             self.assertEqual(
                 rows["BM-08"],
@@ -5758,7 +5758,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(list(one_rows)[-2:], ["BM-06/07", "BM-08"])
             self.assertEqual(
                 one_rows["BM-06/07"],
-                "D-156/D-157 | outside crowd labels, public abstracts; no better than BGE-M3: roles -0.0172/-0.0018, examples -0.0304/-0.0301;"
+                "D-156/D-157 | outside crowd labels, public abstracts; two newer embedding models no better than BGE-M3: roles -0.0172/-0.0018, examples -0.0304/-0.0301;"
                 " outside crowd labels, public abstracts; prefix no better: roles -0.0406, examples -0.0004;"
                 " late chunking: roles +0.0061, no better; examples +0.0349, better, may be position",
             )
