@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import random
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -194,7 +195,7 @@ class World(unittest.TestCase):
         self.assertIn(text, str(caught.exception))
 
 
-# --- the row's constants ----------------------------------------------------------------------------------------------
+# --- the row's constants ------------------------------------------------------------------------------------------
 
 class PinTests(unittest.TestCase):
     def test_the_rows_encoder_arms_and_bars(self):
@@ -219,7 +220,7 @@ class PinTests(unittest.TestCase):
         self.assertEqual(pc.MODEL_SHA256['tokenizer.json'], pe.BASELINE_SHA256['tokenizer.json'])
 
 
-# --- what each arm reads ----------------------------------------------------------------------------------------------
+# --- what each arm reads ------------------------------------------------------------------------------------------
 
 THREE = [{'sentences': ['Bees fly.', ' Cats nap. ', 'Dogs bark loudly.']}, {'sentences': ['One alone.']},
          {'sentences': ['Rain fell.', 'Roads flooded.']}]
@@ -332,12 +333,13 @@ class MeanTests(unittest.TestCase):
             self.assertIn('no token', str(caught.exception))
 
 
-# --- rules --------------------------------------------------------------------------------------------------------------
+# --- rules --------------------------------------------------------------------------------------------------------
 
 class ReadingTests(unittest.TestCase):
     def test_every_bar(self):
-        for diff, low, want in ((0.03, 1e-9, BETTER), (0.03, 0.0, UNDECIDED), (math.nextafter(0.03, 0), 0.01, UNDECIDED),
-                                (0.5, -0.1, UNDECIDED), (0.01, 0.005, UNDECIDED),
+        for diff, low, want in ((0.03, 1e-9, BETTER), (0.03, 0.0, UNDECIDED),
+                                (math.nextafter(0.03, 0), 0.01, UNDECIDED), (0.5, -0.1, UNDECIDED),
+                                (0.01, 0.005, UNDECIDED),
                                 (math.nextafter(0.01, 0), 0.005, NO_BETTER), (0.0, -0.1, NO_BETTER),
                                 (-0.4, -0.5, NO_BETTER), (0.02, -0.01, UNDECIDED)):
             with self.subTest(diff=diff, low=low):
@@ -396,7 +398,7 @@ class CountTests(World):
             self.refuses('line break', pc.shape_of, rows)
 
 
-# --- freeze -------------------------------------------------------------------------------------------------------------
+# --- freeze -------------------------------------------------------------------------------------------------------
 
 class FreezeTests(World):
     def test_verify_gives_ok_and_the_record_carries_the_freeze(self):
@@ -409,7 +411,8 @@ class FreezeTests(World):
         self.assertEqual(record['invented_onnx_sha256'], pr.sha256(self.at.out / 'invented-onnx.npy'))
         commands = record['step2_commands']
         self.assertEqual(set(commands), {'verify_freeze', 'encode', 'evaluate'})
-        for name, claims, python in (('verify_freeze', ['cpu:2'], pe.CPU_PYTHON), ('evaluate', ['cpu:4'], pe.CPU_PYTHON),
+        for name, claims, python in (('verify_freeze', ['cpu:2'], pe.CPU_PYTHON),
+                                     ('evaluate', ['cpu:4'], pe.CPU_PYTHON),
                                      ('encode', ['gpu.3090:1', 'cpu:2'], pe.GPU_PYTHON)):
             words = shlex.split(commands[name])
             self.assertEqual([words[i + 1] for i, w in enumerate(words[:words.index('--')]) if w == '-c'], claims)
@@ -508,7 +511,7 @@ class FreezeTests(World):
         self.assertEqual(seen, [t for triple in pe.INVENTED for t in triple])
 
 
-# --- the check before every run -----------------------------------------------------------------------------------------
+# --- the check before every run -----------------------------------------------------------------------------------
 
 class CheckTests(unittest.TestCase):
     texts = [t for triple in pe.INVENTED for t in triple]
@@ -576,7 +579,7 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(sum(a == arm and len(i) == 1 for a, i in encoder.seen), len(self.texts))
 
 
-# --- encode -------------------------------------------------------------------------------------------------------------
+# --- encode -------------------------------------------------------------------------------------------------------
 
 class EncodeTests(World):
     def setUp(self):
@@ -679,6 +682,7 @@ class EncodeTests(World):
         for broken in ('nan', 'zero', 'short'):
             for arm in ('S', 'L'):
                 with self.subTest(broken=broken, arm=arm):
+                    shutil.rmtree(self.folder, ignore_errors=True)  # a run of its own, not a continuation
                     self.refuses('missing, zero or not finite', self.encode, FakeEncoder(broken=(broken, arm)))
                     self.assertEqual([p.name for p in self.folder.glob(f'{arm}-*.npz')], [])
                     self.assertFalse((self.folder / 'done.json').exists())
@@ -693,7 +697,7 @@ class EncodeTests(World):
             self.refuses('running', self.encode, FakeEncoder())
 
 
-# --- evaluate, against a reference written from the row ---------------------------------------------------------------
+# --- evaluate, against a reference written from the row -----------------------------------------------------------
 
 def length_one(v):
     size = math.sqrt(math.fsum(float(x) ** 2 for x in v))
@@ -1011,7 +1015,7 @@ class EvaluateTests(World):
             pc.evaluate(self.at, **MERGED)
 
 
-# --- the real encoder class and the trace, over stand-ins for the libraries ---------------------------------------------
+# --- the real encoder class and the trace, over stand-ins for the libraries ---------------------------------------
 
 class StandIns:
     """Invented ``torch`` and ``transformers``: one token for each word, the end token last, padding on the right."""
@@ -1034,8 +1038,9 @@ class StandIns:
             whole = invented_meaning(' '.join(own[1:-1]))
             whole = whole / np.linalg.norm(whole)
             out[row, 0] = whole
+            near = rng('near', *own).normal(size=12) * 0.02
             for k, w in enumerate(own[1:], 1):
-                out[row, k] = invented_meaning(w) + 0.1 * whole
+                out[row, k] = invented_meaning(w) + 0.1 * whole + near
         return out
 
     def modules(self):
@@ -1098,7 +1103,8 @@ class StandIns:
         return {
             'torch': types.SimpleNamespace(
                 float32='torch.float32', inference_mode=inference_mode, version=types.SimpleNamespace(cuda='13.0'),
-                cuda=types.SimpleNamespace(is_available=lambda: bool(outer.card), get_device_name=lambda i: outer.card)),
+                cuda=types.SimpleNamespace(is_available=lambda: bool(outer.card),
+                                           get_device_name=lambda i: outer.card)),
             'transformers': types.SimpleNamespace(
                 AutoTokenizer=load('tokenizer', Tokenizer), AutoModel=load('model', lambda: (Model(), outer.info)))}
 
