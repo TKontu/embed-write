@@ -706,7 +706,10 @@ class FullPass(Base):
         w = self.world(decision=ADDED)
         meta = self.run_to_score(w)
         self.assertEqual((meta['models'], meta['parity']['role_label_differences']), (15, 0))
-        got, ref = exp.evaluate(w.at), Reference(w, self.DRAWS)
+        with mock.patch.object(exp, 'role_reading', wraps=exp.role_reading) as rule:
+            got = exp.evaluate(w.at)
+        rule.assert_called_once_with(*(got['role'][p]['difference_interval'] for p in ('private', 'public')))  # (a), then (b)
+        ref = Reference(w, self.DRAWS)
         for part in ('private', 'public'):
             self.near(got['role'][part], ref.figures(part, 'role'))
             for m in KEPT:
