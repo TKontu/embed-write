@@ -1,10 +1,11 @@
 # MV-130 Step 1 freeze: are the grounds of a claim stated? Asked by kind of ground, before any answer exists
 
-- **Status:** frozen, waiting for the planner's independent D-034 review. No reader was asked, no GPU was used, no model was loaded, `$0.00`.
+- **Status:** frozen for the second time, waiting for the planner's second independent D-034 review. No reader was asked, no GPU was used, no model was loaded, `$0.00`.
 - **The question:** can two local readers agree whether a claim's grounds are stated, when three narrow questions replace the one broad question on which EP-43's critics differed?
 - **Who judged what:** wording, check passages, rules and code are LLM-built and provisional. No expert and no operator judged a sentence.
-- **Row, rulings:** MV-130; D-163 decides, with D-034, D-135 to D-137, D-140, D-142, D-143, D-161. **Code:** `experiments/d163_claim_grounds.py`, called by its own command line only; the row that follows D-163's ends reads its result. **Tests:** `tests/test_d163_claim_grounds.py`. **Record:** `experiments/preregistration/d163_claim_grounds.json`, sha256 `75647bb174895db930f75376237620f5ebc056cd26bf250f3b376a7e434314c1`.
-- **For the reviewer first:** section 5 lists the choices D-163 leaves open, and section 6 one consequence of its design that can end the row although a level passes.
+- **Row, rulings:** MV-130; D-163 decides, with D-034, D-135 to D-137, D-140, D-142, D-143, D-161. **Code:** `experiments/d163_claim_grounds.py`, called by its own command line only; the row that follows D-163's ends reads its result. **Tests:** `tests/test_d163_claim_grounds.py`. **Record:** `experiments/preregistration/d163_claim_grounds.json`, sha256 `6476ea2211787a23d562e59654deb5af38d5cbeec33be89d536ecf24ff20f0c8`.
+- **Why a second freeze:** the first one (record sha256 `75647bb174895db930f75376237620f5ebc056cd26bf250f3b376a7e434314c1`) ran the removal test on the section only. Its independent review showed that a good paragraph level could be lost that way, or pass without a test of its own. The planner then added Amendment 1 to D-163. **No reader had been asked when the first freeze was replaced.** Wording, claims, the seeds of the claims, check passages and bars are the same; the four private files have the same bytes.
+- **For the reviewer first:** the removal pass by level (section 4), and the choices D-163 leaves open (section 5).
 
 ## 1. The claims
 
@@ -171,25 +172,30 @@ With 48 passages the bar of 85 % allows 7 errors and fails at 8.
 | Its lower end | at least 0.50 | 2,000 draws of whole documents inside papers and inside books |
 | Share given, each reader and level | 0.10 to 0.90 | the claims this reader answered |
 | Invented passages, each reader | at least 0.85 | all 48; no answer is wrong |
-| Removal: claims tested, each reader | at least 30 | claims with both conditions answered |
-| Removal: changed to not given | at least 0.60 | the tested claims |
-| Removal: more than in the control | at least 0.30 | the tested claims |
+| Removal: claims tested, each reader and level | at least 30 | claims with both conditions answered |
+| Removal: changed to not given, each reader and level | at least 0.60 | the tested claims |
+| Removal: more than in the control, each reader and level | at least 0.30 | the tested claims |
 | One common sentence, each level | at least 0.60 | the claims both readers call given |
+| One common sentence besides the claim, each level | at least 0.60 | the claims both readers call given |
 
 | End | When |
 | --- | --- |
-| `window_at_the_levels_that_passed` | Item 4 at one level or both, and item 5 for both readers: a following row builds the widening window on MV-134's claims, at the levels that passed. |
-| `agreed_but_not_shown_to_rest_on_the_named_sentences` | Item 4 without item 5 for both readers: the answer is agreed but not shown to rest on the named sentences; no window is built on it. |
+| `window_at_the_levels_that_passed` | At one level or both, item 4 holds and item 5 holds there for both readers: a following row builds the widening window on MV-134's claims, at those levels only. |
+| `agreed_but_not_shown_to_rest_on_the_named_sentences` | Item 4 at one level or both, and at none of them item 5 for both readers: the answer is agreed but not shown to rest on the named sentences; no window is built on it. |
 | `no_shared_definition` | Neither level under item 4, and at least one level measured: MV-130 ends and MV-131 does not use grounds. |
 | `not_measured` | No level has a valid reading after the one repair: no agreement figure exists; MV-130 ends and MV-131 does not use grounds. |
 
-- **The common sentence changes no end.** It says only whether a level that passes may report "nearby, with the sentences named" or just "present, not located".
+- **A level goes to the window only if it holds both items itself:** item 4, and item 5 for both readers, from their answers at that level.
+- **The common sentence changes no end.** It says only what a level may report:
+  - under 0.60: "present, not located"
+  - at least 0.60, and also without the claim itself: "nearby, with the sentences named"
+  - at least 0.60, but less without the claim itself: "here", because the sentence both name is mostly the claim (Amendment 1)
 - **It fails closed.** A figure that is missing, undefined or impossible does not hold. If one bootstrap draw has no kappa, there is no lower end.
-- **An invalid reading** gets one repair: every request of that level once more, into new files, and only the new answers count. The first score then stores the answered and repeated shares and nothing about agreement. After the repair the level is "not measured".
+- **An invalid reading** gets one repair: every request of that level once more, into new files, and only the new answers count. The first score then stores the answered and repeated shares and nothing about agreement. After the repair the level is "not measured". At temperature 0 a habit of form fails in all three attempts and in the repair, because the same prompt is sent each time.
 
-**The removal pass** runs on the section for each reader apart, from that reader's own answers. One request leaves out the sentences it named, except the claim. The other leaves out as many sentences that it did not name, by seed. What is left is numbered anew. A claim that names only itself, or has too few other sentences, is left out and counted.
+**The removal pass** runs at each level for each reader apart, from that reader's own answers at that level. One request leaves out the sentences it named, except the claim. The other leaves out as many sentences of the same level that it did not name, by a seed that takes in the claim, the reader and the level. What is left is numbered anew. A claim that names only itself, or has too few other sentences, is left out and counted. A level whose reading is invalid for a reader is skipped for that reader. Both levels are asked before any agreement figure is seen.
 
-**Why the section and not the paragraph.** The control needs as many unnamed sentences as named ones:
+**Who can be tested.** The control needs as many unnamed sentences as named ones:
 
 | Sentences named besides the claim | Claims with room, section | Claims with room, paragraph |
 | --- | ---: | ---: |
@@ -197,7 +203,10 @@ With 48 passages the bar of 85 % allows 7 errors and fails at 8.
 | 2 | 362 | 232 |
 | 3 | 359 | 137 |
 
-On the paragraph many claims would drop out, and mostly those with many grounds. The section is also the stricter test, because all other text stays in view.
+- **On the paragraph, claims with many named sentences drop out.** A result there holds for claims with few named sentences or a long paragraph, and has to say so.
+- **The claim is never left alone,** because at least as many unnamed sentences stay as were removed.
+
+**The control is not EP-43's.** EP-43 took its control sentences from at most three neighbours to each side. On the section ours come from the whole section, so most stand further off: for a typical claim the other sentences stand 7.5 sentences away (median over claims of each claim's median), and on average 74 % of them are outside its paragraph. Sentences far off may be easier to lose without a change, so the section's control is the milder one. On the paragraph the same median is 2, so the control there is close to EP-43's. The distances of the removed and of the control sentences are reported beside.
 
 ## 5. Choices of mine that D-163 leaves open
 
@@ -205,14 +214,18 @@ On the paragraph many claims would drop out, and mostly those with many grounds.
 2. **"95 % answered" is asked of each reader apart.** The share both answered stands in the counts.
 3. **"Repeats" means the same answer to given or not given,** the answer that is judged. Whether the same sentences were named again stands beside.
 4. **Right on an invented passage** needs more than the right given or not given: where grounds are stated, at least one right sentence must be named, under any kind. The wrong kind is not an error.
-5. **The common sentence may be the claim itself,** because D-163 lets it be named. The share without it stands beside.
+5. **The common sentence may be the claim itself,** because D-163 lets it be named. If `common_besides_the_claim_share` is under 0.60, the following row reads the location as "here", not "nearby". Amendment 1 now decides this, and `decide` applies it.
 6. **If one level is measured and fails and the other is not measured,** the end is `no_shared_definition`. What follows is the same as for `not_measured`.
 7. **A removal request without an answer** leaves its claim untested. D-163 sets no bar for this; the number is reported.
-8. **The second pass comes before any agreement figure.** `score` refuses until both readers have done it. In EP-43 a report was read between two passes. The price is a pass that may turn out not to matter.
+8. **The second pass comes before any agreement figure.** `score` refuses until both readers have done it at each level where their reading is valid. In EP-43 a report was read between two passes. The price is a pass that may turn out not to matter.
+9. **A share of common sentences under 0.60 stays "present, not located".** Amendment 1 sets "here" against "nearby", so it applies only where D-163 item 6 would have allowed "nearby".
+
+The first freeze had one choice more, the removal on the section only. Amendment 1 has taken it away.
 
 ## 6. Limits
 
-- **The section can decide for the paragraph.** D-163 expects "nearly always given" on the section. If that comes true, a reader that loses its named sentences may find other grounds in the rest of the section and still say "given". Item 5 then fails, and no window is built even if the paragraph level passed. This follows from D-163 and the packet and was not changed here. If it should be different, it must be decided before the reading.
+- **The paragraph's test covers fewer claims.** See the table of expected tested claims below.
+- **The two levels are two chances.** A window needs one level that holds everything, and two are tried. D-163 sets no correction for that.
 - **The same model family wrote the prompt and the check passages.** A good score shows that a reader follows the rule on clear cases, no more.
 - **Agreement is not correctness.** No person checks whether a named sentence really is a ground.
 - **The claims are those two models agreed on.** Nothing follows for other claims or for private text.
@@ -234,25 +247,40 @@ The share of runs in which one reader meets item 5, by the true shares changed w
 | Claims tested | 0.50 against 0.10 | 0.60 against 0.10 | 0.65 against 0.10 | 0.70 against 0.10 | 0.65 against 0.30 | 0.70 against 0.30 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 30 | 18 % | 58 % | 78 % | 92 % | 65 % | 81 % |
-| 60 | 8 % | 55 % | 83 % | 96 % | 70 % | 89 % |
-| 120 | 2 % | 55 % | 89 % | 99 % | 78 % | 96 % |
-| 240 | 0 % | 52 % | 95 % | 100 % | 87 % | 99 % |
+| 45 | 12 % | 56 % | 80 % | 94 % | 65 % | 84 % |
+| 70 | 6 % | 55 % | 84 % | 97 % | 72 % | 91 % |
+| 120 | 2 % | 54 % | 89 % | 99 % | 78 % | 96 % |
+| 240 | 0 % | 53 % | 95 % | 100 % | 88 % | 99 % |
+
+How many claims each reader can be expected to have tested, if every claim it calls given names this many sentences besides itself and is answered:
+
+| Level | Share called given | 1 named | 2 named | 3 named |
+| --- | ---: | ---: | ---: | ---: |
+| section | 0.3 | 108 | 108 | 107 |
+| section | 0.5 | 181 | 181 | 179 |
+| section | 0.8 | 290 | 289 | 287 |
+| paragraph | 0.3 | 101 | 69 | 41 |
+| paragraph | 0.5 | 168 | 116 | 68 |
+| paragraph | 0.8 | 269 | 185 | 109 |
+
+The paragraph falls under the bar of 30 only if few claims are given or most name four or more sentences. With 45 tested claims, one reader meets item 5 in 94 % of runs at true shares of 0.70 against 0.10, and in 84 % at 0.70 against 0.30. Both readers must meet it.
 
 ## 7. Beside, deciding nothing
 
-Kappa for each kind alone. The claim itself named against only other sentences ("here" against "nearby"). The share given by each reader at each level. How far the named sentences stand, before or after the claim. Papers and books apart. Section against paragraph for the same claims. Intervals of the removal shares, and the removal for claims that did not name themselves.
+Kappa for each kind alone. The claim itself named against only other sentences ("here" against "nearby"). The share given by each reader at each level. How far the named sentences stand, before or after the claim. Papers and books apart. Section against paragraph for the same claims. Intervals of the removal shares, the removal for claims that did not name themselves, and how far the removed and the control sentences stood from the claim.
 
 ## 8. Step 2
 
-| Reader | Passages | Section | Paragraph | Removal, at most | All | Minutes, at most | Lease |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Gemma | 48 | 400 | 400 | 726 | 1,574 | 20 | `llm=c2.gemma-26b` |
-| Qwen | 48 | 400 | 400 | 726 | 1,574 | 80 | `llm=c0.qwen3.8-27b-hq` |
+| Reader | Passages | Section | Paragraph | Removal on the section, at most | Removal on the paragraph, at most | All | Minutes, at most | Lease |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gemma | 48 | 400 | 400 | 726 | 674 | 2,248 | 32 | `llm=c2.gemma-26b` |
+| Qwen | 48 | 400 | 400 | 726 | 674 | 2,248 | 114 | `llm=c0.qwen3.8-27b-hq` |
 
-- **Minutes** use MV-78's mean seconds for a role request, 0.75 and 3.03. Those prompts are longer than ours, so this is an upper estimate. The leases add 30 % and ten minutes for loading. A repair of both levels costs up to 1,526 requests more for that reader.
+- **Minutes** use the larger of two measured means for each reader: 0.83 seconds a request for Gemma and 3.03 for Qwen. MV-78 measured 0.75 and 3.03 seconds. MV-134 measured 0.83 and 2.17 seconds. This prompt has not been timed. The leases add 30 % and ten minutes for loading. A repair of both levels costs up to 2,200 requests more for that reader.
 - **Before it starts:** this freeze is reviewed and merged, and the readings of MV-134 and MV-136 are done (D-163). `ready` checks only that the record stands on `origin/main`; the order on the cards is the planner's.
 - **Order:** `ready`, `verify`, both `read` commands side by side, `score`. Each `read` command goes straight on to the second pass under the same lease.
-- **If `remove` says "waits for the repair",** that is no failure: run `score`, which names the repair, then the `repair` command of each named reader, then `score_after_repair`.
+- **A stopped command** is run again as it stands; nothing is asked twice, also when a repair stopped in its second pass.
+- **If `remove` says "waits for the repair" for a level,** that is no failure: run `score`, which names the repair, then the `repair` command of each named reader, then `score_after_repair`.
 - **Unload** both models at the end, also after a stop (D-089).
 
 ```bash
@@ -261,15 +289,15 @@ git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m e
 # verify
 /work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n "embed-write MV-130 verify-freeze" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds verify-freeze
 # read_gemma
-/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 36m -n "embed-write MV-130 read gemma" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader gemma --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 52m -n "embed-write MV-130 read gemma" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader gemma --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model "$GQ_MODEL"'
 # read_qwen
-/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 114m -n "embed-write MV-130 read qwen" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader qwen --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 159m -n "embed-write MV-130 read qwen" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader qwen --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model "$GQ_MODEL"'
 # score
 /work/gpuqueue/bin/gq run -c cpu:1 -e 4m -n "embed-write MV-130 score" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds score
 # repair_gemma
-/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 36m -n "embed-write MV-130 repair gemma" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader gemma --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 51m -n "embed-write MV-130 repair gemma" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader gemma --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model "$GQ_MODEL"'
 # repair_qwen
-/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 112m -n "embed-write MV-130 repair qwen" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader qwen --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model "$GQ_MODEL"'
+/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 156m -n "embed-write MV-130 repair qwen" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader qwen --model "$GQ_MODEL" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model "$GQ_MODEL"'
 # score_after_repair
 /work/gpuqueue/bin/gq run -c cpu:1 -e 4m -n "embed-write MV-130 score" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds score
 # unload_gemma
@@ -290,10 +318,11 @@ git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m e
 
 ## 9. Verification of the freeze
 
-- **Premises, all true:** the worktree was at the pinned base; `verify-freeze` of MV-128 was ok there; its stored readings hold 507 public sentences with yes from both readers, in 40 documents; MV-127's rows hold the paragraphs of the section around each.
-- **Freeze:** a second freeze gives the same bytes, in the record and in the four private files. One changed byte was refused in each of the 25 pinned files: 4 private files, 5 inputs, 16 code files.
-- **The whole of Step 2 was run on the real frozen rows with invented readers,** in a temporary folder with sockets blocked. `score` gave the same end, kappa and lower end as a small reference written from D-163.
-- **Deliberate faults:** 117 changes to the rules, the reply, the claims, the removal and the refusals, each on a copy with sockets blocked for the whole interpreter and a dead gateway address and key. The first run caught 109; one of these was an endless loop, stopped by hand and counted as caught. Six of the eight others showed gaps in the tests, not in the code. Tests were added, and all six are caught now.
+- **Premises, all true at the pinned base:** `verify-freeze` of MV-128 was ok; its stored readings hold 507 public sentences with yes from both readers, in 40 documents; MV-127's rows hold the paragraphs of the section around each. `origin/main` with Amendment 1 (`515c590b`) was then merged in, before the second freeze.
+- **Nothing had been read:** the private folder held the four frozen files and no `run` folder when it was frozen again. `freeze` refuses if one exists.
+- **Freeze:** running it again gives the same bytes, in the record and in the four private files. These four also have the bytes of the first freeze. One changed byte was refused in each of the 25 pinned files: 4 private files, 5 inputs, 16 code files.
+- **The whole of Step 2 was run on the real frozen rows with two invented readers,** in a temporary folder with sockets blocked. `score` gave the same end, window levels, kappas, lower ends and removal counts as a small reference written from the amended D-163. One invented reader names only the first ground it meets. On the section 0.15 of its answers changed without it, on the paragraph 0.62, and the window opened for the paragraph alone. The first freeze would have ended without a window there.
+- **Deliberate faults:** 148 changes to the rules, the reply, the claims, the removal, the levels and the refusals, each on a copy with sockets blocked for the whole interpreter and a dead gateway address and key. The tests caught 146, among them the three that the review found uncaught. One of the 146 was an endless loop, stopped by hand and counted as caught.
 - **Two survive, both harmless:** leaving out the test that the lower end is finite, because its range of 0.50 to 1 already excludes such values; and leaving out the test that the number of tested claims is a whole number, because the shares over it are then undefined and do not hold.
 - **No request was sent** to any model, by the freeze, a test or a fault.
 

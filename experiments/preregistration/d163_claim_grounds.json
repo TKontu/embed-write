@@ -1,7 +1,9 @@
 {
   "status": "frozen",
+  "freeze": "The second freeze. The first (record sha256 75647bb174895db930f75376237620f5ebc056cd26bf250f3b376a7e434314c1) was replaced after its independent review and before any reader was asked, because Amendment 1 of D-163 asks the removal at each level. Wording, claims, seeds of the claims, passages and bars are the same.",
   "row": "MV-130",
   "decision": "D-163",
+  "amendment": 1,
   "gate": "d163_claim_grounds",
   "provisional": true,
   "not_a_gate_pass": true,
@@ -12,8 +14,8 @@
   "step2_run": false,
   "step2_precondition": "An independent D-034 review of this freeze is recorded as passed and this record stands on origin/main; the code checks the last. The readings come after those of MV-134 and MV-136, which the planner sees to.",
   "outcomes": {
-    "window_at_the_levels_that_passed": "Item 4 at one level or both, and item 5 for both readers: a following row builds the widening window on MV-134's claims, at the levels that passed.",
-    "agreed_but_not_shown_to_rest_on_the_named_sentences": "Item 4 without item 5 for both readers: the answer is agreed but not shown to rest on the named sentences; no window is built on it.",
+    "window_at_the_levels_that_passed": "At one level or both, item 4 holds and item 5 holds there for both readers: a following row builds the widening window on MV-134's claims, at those levels only.",
+    "agreed_but_not_shown_to_rest_on_the_named_sentences": "Item 4 at one level or both, and at none of them item 5 for both readers: the answer is agreed but not shown to rest on the named sentences; no window is built on it.",
     "no_shared_definition": "Neither level under item 4, and at least one level measured: MV-130 ends and MV-131 does not use grounds.",
     "not_measured": "No level has a valid reading after the one repair: no agreement figure exists; MV-130 ends and MV-131 does not use grounds."
   },
@@ -24,11 +26,11 @@
     "kappa, low": "Each level: the claims both readers answered; given against not given. The lower end is the 2.5 % point over whole documents drawn again inside papers and inside books; none if one draw has no kappa.",
     "given": "Each reader and level: the claims this reader answered.",
     "check": "Each reader: all invented passages, read once, for both levels. Right: none under all kinds where nothing is stated; otherwise at least one sentence that states grounds, under any kind.",
-    "tested": "Each reader: the claims it called given on the section while naming another sentence than the claim, with enough others for a control, and answered without the named and without the control sentences.",
+    "tested": "Each reader and level: the claims it called given there while naming another sentence than the claim, with enough others at that level for a control, and answered without the named and without the control sentences.",
     "changed, more_than_control": "Of the tested claims: not given without the named sentences; that share less the share not given in the control.",
-    "common": "Each level: the claims both readers call given; at least one same sentence named, under any kind, the claim itself included."
+    "common": "Each level: the claims both readers call given; at least one same sentence named, under any kind, the claim itself included. If the share without the claim is under the same bar, the location is here and not nearby (Amendment 1)."
   },
-  "reported_beside": "They decide nothing: kappa for each kind; the claim itself named or only others; the share given; how far the named sentences stand; papers and books apart; the paragraph level without the claims that stand alone; the same sentences named at both readings; section against paragraph; the removal for claims that did not name themselves.",
+  "reported_beside": "They decide nothing: kappa for each kind; the claim itself named or only others; the share given; how far the named sentences stand; papers and books apart; the paragraph level without the claims that stand alone; the same sentences named at both readings; section against paragraph; the removal for claims that did not name themselves; how far the removed and the control sentences stood.",
   "isolation": {
     "documents": 40,
     "test_half_docs_checked": 29,
@@ -36,7 +38,7 @@
     "mv33_docs_overlap": 0
   },
   "design": {
-    "note": "Simulated on invented answers. Agreement: the share of runs in which kappa and its lower end both reach their bars; the true agreement of a document varies with a standard deviation of 0.10, which is a guess. Removal: the share of runs in which one reader meets item 5; claims counted as independent.",
+    "note": "Simulated on invented answers. Agreement: the share of runs in which kappa and its lower end both reach their bars; the true agreement of a document varies with a standard deviation of 0.10, which is a guess. Removal: the share of runs in which one reader meets item 5; claims counted as independent. Tested: expected claims if every claim called given names this many sentences besides itself and is answered, whatever the length of its text.",
     "claims": 363,
     "documents": 40,
     "repeats": 400,
@@ -80,54 +82,98 @@
         "true 0.65 against 0.30": 0.649,
         "true 0.70 against 0.30": 0.813
       },
-      "60 tested": {
-        "true 0.50 against 0.10": 0.076,
-        "true 0.60 against 0.10": 0.552,
-        "true 0.65 against 0.10": 0.828,
-        "true 0.70 against 0.10": 0.963,
-        "true 0.65 against 0.30": 0.704,
-        "true 0.70 against 0.30": 0.892
+      "45 tested": {
+        "true 0.50 against 0.10": 0.115,
+        "true 0.60 against 0.10": 0.56,
+        "true 0.65 against 0.10": 0.805,
+        "true 0.70 against 0.10": 0.943,
+        "true 0.65 against 0.30": 0.652,
+        "true 0.70 against 0.30": 0.838
+      },
+      "70 tested": {
+        "true 0.50 against 0.10": 0.06,
+        "true 0.60 against 0.10": 0.545,
+        "true 0.65 against 0.10": 0.841,
+        "true 0.70 against 0.10": 0.973,
+        "true 0.65 against 0.30": 0.717,
+        "true 0.70 against 0.30": 0.906
       },
       "120 tested": {
-        "true 0.50 against 0.10": 0.019,
-        "true 0.60 against 0.10": 0.549,
+        "true 0.50 against 0.10": 0.016,
+        "true 0.60 against 0.10": 0.539,
         "true 0.65 against 0.10": 0.89,
-        "true 0.70 against 0.10": 0.993,
+        "true 0.70 against 0.10": 0.992,
         "true 0.65 against 0.30": 0.78,
         "true 0.70 against 0.30": 0.956
       },
       "240 tested": {
         "true 0.50 against 0.10": 0.001,
-        "true 0.60 against 0.10": 0.521,
-        "true 0.65 against 0.10": 0.954,
+        "true 0.60 against 0.10": 0.527,
+        "true 0.65 against 0.10": 0.953,
         "true 0.70 against 0.10": 1.0,
-        "true 0.65 against 0.30": 0.873,
+        "true 0.65 against 0.30": 0.875,
         "true 0.70 against 0.30": 0.992
+      }
+    },
+    "tested": {
+      "section": {
+        "given 0.3": {
+          "1 named": 108,
+          "2 named": 108,
+          "3 named": 107
+        },
+        "given 0.5": {
+          "1 named": 181,
+          "2 named": 181,
+          "3 named": 179
+        },
+        "given 0.8": {
+          "1 named": 290,
+          "2 named": 289,
+          "3 named": 287
+        }
+      },
+      "paragraph": {
+        "given 0.3": {
+          "1 named": 101,
+          "2 named": 69,
+          "3 named": 41
+        },
+        "given 0.5": {
+          "1 named": 168,
+          "2 named": 116,
+          "3 named": 68
+        },
+        "given 0.8": {
+          "1 named": 269,
+          "2 named": 185,
+          "3 named": 109
+        }
       }
     }
   },
   "seconds_a_request": {
-    "gemma": 0.75,
+    "gemma": 0.83,
     "qwen": 3.03
   },
   "requests_at_most": {
-    "read": 1574,
-    "repair": 1526
+    "read": 2248,
+    "repair": 2200
   },
   "estimated_minutes": {
-    "read_gemma": 20,
-    "read_qwen": 80,
-    "repair_gemma": 20,
-    "repair_qwen": 78
+    "read_gemma": 32,
+    "read_qwen": 114,
+    "repair_gemma": 31,
+    "repair_qwen": 112
   },
   "step2_commands": {
     "ready": "git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds ready",
     "verify": "/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n \"embed-write MV-130 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds verify-freeze",
-    "read_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 36m -n \"embed-write MV-130 read gemma\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader gemma --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model \"$GQ_MODEL\"'",
-    "read_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 114m -n \"embed-write MV-130 read qwen\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader qwen --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model \"$GQ_MODEL\"'",
+    "read_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 52m -n \"embed-write MV-130 read gemma\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader gemma --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model \"$GQ_MODEL\"'",
+    "read_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 159m -n \"embed-write MV-130 read qwen\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds read --reader qwen --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model \"$GQ_MODEL\"'",
     "score": "/work/gpuqueue/bin/gq run -c cpu:1 -e 4m -n \"embed-write MV-130 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds score",
-    "repair_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 36m -n \"embed-write MV-130 repair gemma\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader gemma --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model \"$GQ_MODEL\"'",
-    "repair_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 112m -n \"embed-write MV-130 repair qwen\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader qwen --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model \"$GQ_MODEL\"'",
+    "repair_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 51m -n \"embed-write MV-130 repair gemma\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader gemma --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader gemma --model \"$GQ_MODEL\"'",
+    "repair_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 156m -n \"embed-write MV-130 repair qwen\" -- bash -c 'export PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1; /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds repair --reader qwen --model \"$GQ_MODEL\" && /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds remove --reader qwen --model \"$GQ_MODEL\"'",
     "score_after_repair": "/work/gpuqueue/bin/gq run -c cpu:1 -e 4m -n \"embed-write MV-130 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d163_claim_grounds score",
     "unload_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 1m -n \"embed-write MV-130 gemma unload\" -- bash -c '\n  n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\")\n  [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }\n  . /work/gpuqueue/.env\n  printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" |\n    curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.gemma-26b",
     "unload_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 1m -n \"embed-write MV-130 qwen unload\" -- bash -c '\n  n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\")\n  [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }\n  . /work/gpuqueue/.env\n  printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" |\n    curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.qwen3.8-27b-hq"
@@ -187,6 +233,18 @@
     ],
     "section_cut_to_the_budget": 0,
     "paragraph_holds_the_claim_alone": 8,
+    "claims_with_room_for_a_control": {
+      "section": {
+        "1": 363,
+        "2": 362,
+        "3": 359
+      },
+      "paragraph": {
+        "1": 337,
+        "2": 232,
+        "3": 137
+      }
+    },
     "paragraph_is_the_whole_section": 18,
     "sentences_shown_median_and_most": {
       "section": [
@@ -213,7 +271,8 @@
     "check": 48,
     "section": 400,
     "paragraph": 400,
-    "removal_at_most": 726
+    "removal_section_at_most": 726,
+    "removal_paragraph_at_most": 674
   },
   "jobs_sha256": {
     "check": "f8443744b649809e1c94d1904e2d490754fcebee66c448c50d85057cba214d2e",
@@ -253,6 +312,6 @@
     "experiments/d135_own_conclusion.py": "d4b3cf267b4b9e8959b07e69d8811ee98232900aab749f7e7bffbd5ae5175b03",
     "experiments/moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
     "experiments/zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
-    "experiments/d163_claim_grounds.py": "0dae92f8e8c67122096d8b1d65d54c49dd5dfb45c14fced277ed2001966914e3"
+    "experiments/d163_claim_grounds.py": "0e2bf6b776d3783ee71cd4385fabb301c3a42c27777e81d8f6a487abaf08ba1b"
   }
 }
