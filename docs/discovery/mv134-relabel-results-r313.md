@@ -355,5 +355,5 @@ ffdcd69f1254122883f60ff3c03f5ce8b9345a4b2be803573181ba4bf437392f  run/public-rol
 ## 9. Evidence
 
 - **Before the readings:** the four minor findings of the review of PR #1700, in a commit of their own. The new test passes on the real code and fails on a copy with the fault the review describes (`5b782f107d`, `efcfe41104`).
-- **Numbers:** a script that shares no code with the module or with the script that wrote the tables recounts every table from the journals and the label tables, and compares every number in the text. Kappas are computed again; intervals and draw counts are compared with `results.json`.
+- **Numbers:** a script that shares no code with the module or with the script that wrote the tables recounts every table from the journals and the label tables, and compares every number in the text but the 12 that the D-023 audit added in lines 5, 6 and 136; the audit counted those from the label tables. Kappas are computed again; intervals and draw counts are compared with `results.json`.
 - **At the final head:** tests, comparing script, gates, scans and the full gate are in the pull request.
