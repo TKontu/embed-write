@@ -78,9 +78,12 @@ BUILT = {}
 class World:
     """MV-84's, OOD-01's and MV-134's files in small, and a git checkout whose origin/main can be set."""
 
-    def __init__(self, root: Path, *, seed=11, **kw):
-        self.root, self.rng = root, np.random.default_rng(seed)
+    def __init__(self, root: Path, *, seed=11, reverse=False, **kw):
+        self.root, self.rng, self.reverse = root, np.random.default_rng(seed), reverse
         self.data = fixture(root / 'in', **kw)
+        if reverse:  # the table in another order than the sections, as a table with unread sentences between is
+            path = self.data.mv84_dir / 'table_compat.jsonl'
+            write_rows(path, rows_of(path)[::-1])
         (root / 'repo/docs/discovery').mkdir(parents=True)
         (root / 'repo/rec').mkdir()
         record = root / 'repo/rec/d159_relabel.json'  # a copy: tests write into every pinned file
@@ -183,7 +186,7 @@ class Base(Offline):
         self.tmp, self.engines, self.n = Path(tmp.name), [], itertools.count()
 
     def world(self, edit=None, merge=True, frozen=True, **kw):
-        w = World(self.tmp / f'w{next(self.n)}', **{k: kw.pop(k) for k in ('seed', 'test_doc_in_discovery') if k in kw})
+        w = World(self.tmp / f'w{next(self.n)}', **{k: kw.pop(k) for k in ('seed', 'reverse', 'test_doc_in_discovery') if k in kw})
         if edit:
             edit(w)
         w.write()
@@ -647,7 +650,8 @@ class Reference:
                 axes = (0,) if part == 'private' else (0, 1)
                 for side, held, key in ((self.n, new, f'{part}__{h}'), (self.o, old[part], f'shared__{h}')):
                     if key in held:
-                        side[part, h] = [names[k] for k in held[key].mean(axis=axes).argmax(1)]
+                        said = [names[k] for k in held[key].mean(axis=axes).argmax(1)]
+                        side[part, h] = said[::-1] if w.reverse and part == 'private' else said
 
     def figures(self, part, h):
         keep = [i for i, t in enumerate(self.truth[part, h]) if t is not None]
@@ -815,6 +819,37 @@ class FullPass(Base):
         path.write_text(json.dumps({**json.loads(good), key: '0' * 64}))
         self.refuses(words, f, *args)
         path.write_bytes(good)
+
+    def test_a_table_in_another_order_than_the_plan(self):
+        w = self.world(reverse=True, decision=ADDED)
+        self.run_to_score(w)
+        got, ref = exp.evaluate(w.at), Reference(w, self.DRAWS)
+        self.near(got['role']['private'], ref.figures('private', 'role'))
+        self.near(got['marks']['private']['hedged'], ref.figures('private', 'hedged'))
+        self.near(got['new_heads'][OWN]['private'], ref.figures('private', OWN))
+
+    def test_predictions_that_do_not_fit_are_refused(self):
+        w = self.world()
+        for k in range(5):
+            self.fit(w, k)
+
+        class Broken(Engine):
+            def probabilities(self, net, units):
+                out = super().probabilities(net, units)
+                return {h: [p * np.nan for p in x] for h, x in out.items()} if net['seed'] == 87002 else out
+        with self.assertRaisesRegex(SystemExit, 'non-finite'):
+            exp.score(w.at, engine_factory=lambda plan, device=None: Broken(plan))
+        self.assertFalse((w.at.out / 'score').exists())
+        self.score(w)
+        npz, meta = (w.at.out / 'score' / n for n in ('predictions.npz', 'score.json'))
+        with np.load(npz) as held:
+            good = {k: held[k] for k in held.files}
+        for key, cut in (('private__role', np.s_[:, :, :8]), ('public__role', np.s_[:4]), ('public__hedged', np.s_[:, :, :-1]),
+                         (f'private__{OWN}', np.s_[:2])):
+            np.savez(npz, **{**good, key: good[key][cut]})
+            meta.write_text(json.dumps({**json.loads(meta.read_text()), 'predictions_sha256': mtm._sha256_file(npz)}))
+            with self.subTest(key=key):
+                self.refuses('line up', exp.evaluate, w.at)
 
     def test_a_tie_is_read_as_mv84_and_ood01_read_it(self):
         tie = np.array([[.5, .5], [.6, .4], [.4, .6]])
