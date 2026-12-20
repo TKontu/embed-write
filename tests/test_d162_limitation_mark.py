@@ -519,7 +519,8 @@ class TheWeb(Offline):
             self.refuses('host', web.get, url)
         self.assertEqual(len(self.sent), 4)
         self.assertNotEqual(exp.USER_AGENT, ood.USER_AGENT)
-        for word in ('embed', 'semantic', 'workbench', 'vendelin', 'kontinen', '@', 'http'):
+        self.assertEqual(exp.USER_AGENT, 'Mozilla/5.0 (compatible; text-fetch/1.0)')  # no project, person or address
+        for word in ('embed', 'semantic', 'workbench', '@', 'http'):
             self.assertNotIn(word, exp.USER_AGENT.lower())
 
     def test_three_seconds_before_every_request_and_none_twice(self):
