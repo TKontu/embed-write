@@ -84,7 +84,7 @@ Computed before any answer, from the number of band pairs in each document. A ri
 | `8` | `20` | `0.013` to `0.025` |
 
 - F makes `28` errors in all, so B can gain at most `0.036`, and only if all of them lie in the band.
-- A model that is often wrong in the band cannot show a gain here, even if it is right more often than not.
+- With `8` wrong turns it takes `20` right ones, out of at most `28`. So only a model that is seldom wrong in the band can show a gain here.
 - `8` more topical pairs flagged than F flags read "the band harms", whatever the interval says.
 - In a real mix a topical turn weighs twice a paraphrase turn, so the figures are a guide and not a bound.
 
@@ -188,4 +188,9 @@ git fetch -q origin main && env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_
 
 ## Checks made in step 1
 
-To be filled.
+- **Tests first:** `3365803a` and the commit after it hold tests alone. The module did not exist, so the import failed and no test could run.
+- **Nothing reached a model:** the test file blocks sockets and sets a dead gateway address and dead keys. In one test every refusal is switched off and the real client gets the live gateway's address; its three attempts all end at the blocked socket. The mutation runner blocks sockets a second time, proves it before each run, and recorded no attempt.
+- **The whole path on invented data of full size:** from `read` to `score` over a fake gateway, against a reference written from D-164 with plain loops and exact fractions. All four ends occur.
+- **Private text:** a planted private sentence, section or document, a licence that is not allowed and a paraphrase that was not accepted each refuse before any prompt is built.
+- **Mutations:** `110` single changes to the module, each run in its own copy. `9` survived the first run. `7` of them showed a missing test, and the added tests catch them. `2` remain, and both are harmless: leaving out the bar on pairs answered once (a pair answered twice is also answered once, so the second bar implies it), and not catching a number overflow in the fit (it then stops with an error instead of a refusal). The two tests that compare the module with its record and this page were left out, because they fail at any change.
+- **The freeze, on copies of the real files:** a second freeze is byte-identical. One changed byte refuses in each of the `7` pinned inputs, `freeze.json` and the run record, and so does a changed line in each of the `12` code files.

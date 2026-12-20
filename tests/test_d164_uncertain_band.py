@@ -360,7 +360,7 @@ class ReadingTests(unittest.TestCase):
                 (dict(alone_b=226), EARNS), (dict(alone_b=225), HARMS),
                 (dict(topical=100, alone_f=95, alone_b=92), EARNS), (dict(topical=100, alone_f=95, alone_b=91), HARMS),
                 (dict(topical=100, alone_f=83, alone_b=80), EARNS), (dict(topical=100, alone_f=82, alone_b=79), HARMS),
-                (dict(alone_b=240), EARNS),
+                (dict(alone_b=240), EARNS), (dict(topical=100, alone_f=85, alone_b=99), EARNS),  # leaving more alone is no harm
                 # (c) and (d)
                 (dict(low=up), EARNS), (dict(low=0.0), NO_GAIN), (dict(low=down), NO_GAIN), (dict(low=0.0, high=0.0), NO_GAIN)):
             with self.subTest(**changed):
@@ -447,10 +447,11 @@ class FreezeTests(World):
             np.savez(path, **table)
             self.pin()
             self.refuses('band', mod.freeze, self.at)
-        table['deberta_nli_bidir_min'] = np.where(np.arange(828) == inside, np.nan, whole)
-        np.savez(path, **table)
-        self.pin()
-        self.refuses('refused', mod.freeze, self.at)
+        for k in (inside, outside):
+            table['deberta_nli_bidir_min'] = np.where(np.arange(828) == k, np.nan, whole)
+            np.savez(path, **table)
+            self.pin()
+            self.refuses('no finite score', mod.freeze, self.at)
 
     def test_step_1_reads_no_class_and_no_stored_judgment(self):
         """The same freeze with every class and label of the manifest turned into nonsense, and only named files opened."""
@@ -763,6 +764,22 @@ class RepairTests(World):
             self.assertEqual(result['repaired'], True)
             self.refuses('second', self.repair)
 
+    def test_the_answers_of_the_repair_make_the_arm(self):
+        self.says = {k: (lambda t, v=self.right[k]: reply({REPEATS: RECAP, RECAP: REPEATS}[v] if t == 1 else v))
+                     for k in self.band[:6]}
+        self.read()
+        self.assertEqual(self.score()['band']['kept'], 49)
+        self.repair()
+        turned = self.score()['turned']['all']
+        self.assertEqual([(x['right'], x['wrong']) for x in turned.values()], [(10, 0), (4, 0)])
+
+    def test_the_shares_count_pairs_answered_both_times_and_the_same(self):
+        said = {'a': (REPEATS, REPEATS), 'b': (REPEATS, RECAP), 'c': (REPEATS, None), 'd': (None, RECAP), 'e': (None, None),
+                'f': (RECAP, RECAP), 'elsewhere': (REPEATS, REPEATS)}
+        rows = [{'pass': which, 'key': k, 'content': v and reply(v)}
+                for i, which in enumerate(('first', 'again')) for k, v in ((k, x[i]) for k, x in said.items())]
+        self.assertEqual(mod.shares(rows, set('abcdef')), {'band': 6, 'answered': 4, 'twice': 3, 'kept': 2})
+
     def test_still_invalid_after_the_repair_is_not_measured_and_shows_only_the_shares(self):
         self.says = self.unstable(6, last=99)
         self.read()
@@ -895,6 +912,31 @@ class ScoreTests(World):
         result, ref = self.against_the_reference(says, HARMS)
         self.assertEqual(result['figures']['all']['B']['topical_specificity']['numerator'], 233)
         self.assertLess(ref['all']['difference']['balanced_accuracy'][2], 0)
+
+    def test_two_wrong_turns_lower_the_point_and_are_no_harm_yet(self):
+        says = {k: self.fast[k] for k in self.band}
+        result, ref = self.against_the_reference(says | {k: RECAP for k in self.rows_of('A', True)[:2]}, NO_GAIN)
+        point, _, high = ref['all']['difference']['balanced_accuracy']
+        self.assertLess(point, 0)
+        self.assertEqual(high, 0)
+
+    def test_the_end_is_read_over_all_documents_and_not_over_arxiv_alone(self):
+        books = {k for k in self.band if self.data['stratum'][self.rows[k]['doc']] == 'gutenberg_prose'}
+        wrong = {k: {REPEATS: RECAP, RECAP: REPEATS}[self.right[k]] for k in books if self.fast[k] == self.right[k]}
+        right = [k for k in self.band if k not in books and self.fast[k] != self.right[k]]
+        says = {k: self.fast[k] for k in self.band} | wrong | {k: self.right[k] for k in right}
+        says |= {k: self.fast[k] for k in self.rows_of('C', False) if k in books}  # so that the topical bar is met
+        _, ref = self.against_the_reference(says, NO_GAIN)
+        self.assertEqual(ruling({**ref, 'all': ref['stem_arxiv']}), EARNS)
+
+    def test_an_answer_taken_where_the_band_is_not_refuses(self):
+        mod.freeze(self.at)
+        self.read()
+        real = mod.classified
+        for changed in (lambda *a: (real(*a)[0], 'llm'), lambda *a: (real(*a)[0], 'fast_scorer')):
+            with mock.patch.object(mod, 'classified', changed):
+                self.refuses('outside the band', self.score)
+        self.assertFalse((self.at.out / 'results.json').exists())
 
     def test_an_unanswered_band_pair_keeps_the_answer_of_the_score(self):
         two = [self.rows_of('A', False)[0], self.rows_of('C', True)[0]]
