@@ -277,12 +277,13 @@ class Outcome(Offline):
 
     def test_impossible_input_is_refused(self):
         for change in (dict(beside=401), dict(documents=141), dict(both_yes=-1), dict(beside=True), dict(documents=0),
-                       dict(both_no=0.5), dict(sentences=13999), dict(both_no=20000), dict(both_yes=None), dict(beside=1, documents=True)):
+                       dict(both_no=0.5), dict(sentences=13999), dict(both_no=20000), dict(both_yes=None), dict(both_no=12701), dict(beside=1, documents=True)):
             self.refuses('impossible', self.decide, **change)
         for change in (dict(answered=14001), dict(twice=401), dict(same=381), dict(same=-1), dict(answered=1.5), dict(twice=True), dict(same=True)):
             self.refuses('impossible', self.decide, {'role-qwen': change})
         self.refuses('impossible', exp.decide, {r: counts() for r in READINGS[:3]}, (), figures())
         self.refuses('impossible', exp.decide, {r: counts() for r in (*READINGS, 'x')}, (), figures())
+        self.refuses('impossible', self.decide, repaired=['check-gemma'])
 
     def test_every_input_has_exactly_one_end(self):
         seen = Counter()
@@ -329,29 +330,31 @@ def line(doc, s, i) -> str:
 
 
 class FakeWeb:
-    """arXiv and Gutenberg in small. Every page is invented; ``closed``, ``gone``, ``short``, ``copied`` change some."""
+    """arXiv and Gutenberg in small. Every page is invented; ``closed``, ``gone``, ``short``, ``two`` change some."""
 
-    def __init__(self, closed=(), gone=(), short=(), copied=None, wrong_title=(), a_category=6):
-        self.closed, self.gone, self.short, self.copied = set(closed), set(gone), set(short), copied or {}
+    def __init__(self, closed=(), gone=(), short=(), two=(), wrong_title=(), a_category=6, empty=(), stated=None):
+        self.closed, self.gone, self.short, self.two, self.empty, self.stated = set(closed), set(gone), set(short), set(two), empty, stated
         self.wrong_title, self.a_category, self.asked = set(wrong_title), a_category, []
         self.titles = {str(i): t for its in exp.BOOKS.values() for i, t in its}
 
     def papers(self, category):
+        if category in self.empty:
+            return []
         n = zlib.crc32(category.encode()) % 900 * 10
         return [f'2610.{n + k:05d}' for k in range(self.a_category)]
 
     def lines(self, doc, s):
-        own = [line(doc, s, i) for i in range(4 if doc in self.short else 40)]
-        return own[:-1] + [self.copied[doc]] if doc in self.copied and s == 2 else own
+        return [line(doc, s, i) for i in range(4 if doc in self.short else 70 if doc in self.two else 40)]
 
     def get(self, url):
         self.asked.append(url)
         parts = urllib.parse.urlsplit(url)
         if parts.path == '/api/query':
             q = urllib.parse.parse_qs(parts.query)['search_query'][0]
-            entries = ''.join(f'<entry><id>http://arxiv.org/abs/{x}v1</id><title>Invented {x}</title></entry>'
-                              for x in self.papers(re.match(r'cat:(\S+)', q).group(1)))
-            return f'<feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'.encode()
+            papers = self.papers(re.match(r'cat:(\S+)', q).group(1))
+            entries = ''.join(f'<entry><id>http://arxiv.org/abs/{x}v1</id><title>Invented {x}</title></entry>' for x in papers)
+            return (f'<feed xmlns="http://www.w3.org/2005/Atom"><opensearch:totalResults xmlns:opensearch='
+                    f'"http://a9.com/-/spec/opensearch/1.1/">{self.stated or len(papers)}</opensearch:totalResults>{entries}</feed>').encode()
         if parts.path.startswith('/abs/'):
             doc = parts.path[5:-2]
             kind = 'by-nc-nd/4.0' if doc in self.closed else 'by/4.0'
@@ -360,7 +363,7 @@ class FakeWeb:
             doc = parts.path[6:-2]
             return None if doc in self.gone else ''.join(
                 f'<section class="ltx_section"><h2>Part {letters(s)}</h2><p>{" ".join(self.lines(doc, s))}</p></section>'
-                for s in (1, 2, 3, 4)).encode()
+                for s in ((1, 2) if doc in self.two else (1, 2, 3, 4))).encode()
         doc = re.search(r'/(\d+)/', parts.path).group(1)
         if doc in self.gone:
             return None
@@ -417,12 +420,12 @@ class Choice(Offline):
             key = d['doc_id'].split('__')[1].removeprefix('pg')
             ways = dict(page_missing=dict(gone=[key]), too_little_text=dict(short=[key]), read_before=dict(
                 ids=[d['doc_id'].split('__')[1]]))
-            ways |= dict(no_open_licence=dict(closed=[key])) if d is paper else dict(another_book=dict(wrong_title=[key]))
+            ways |= dict(no_open_licence=dict(closed=[key]), too_few_sections=dict(two=[key])) if d is paper else dict(another_book=dict(wrong_title=[key]))
             for why, kw in ways.items():
                 docs, _, report = self.choose(**kw)
                 self.assertNotIn(d['doc_id'], [x['doc_id'] for x in docs], why)
                 self.assertEqual(len(docs), 16)
-                self.assertEqual(report['left_out'][d['domain']], {why: 1})
+                self.assertEqual(report['left_out'][d['domain']], {'too_little_text' if why == 'too_few_sections' else why: 1})
                 if why == 'read_before':  # nothing of it is even asked for
                     self.assertFalse([u for u in self.web.asked if f'/{key}v' in u or f'/{key}/' in u])
 
@@ -446,10 +449,19 @@ class Choice(Offline):
     def test_one_paper_in_two_strata_is_taken_once(self):
         with mock.patch.object(FakeWeb, 'papers', lambda s, c: [f'2610.{k:05d}' for k in range(30)]):
             docs = self.choose()[0]
+            self.assertEqual([c['key'] for c in exp._papers(self.web.get, 'arxiv_cs')], self.web.papers('x'))  # once each
         self.assertEqual(len({d['doc_id'].split('__')[1] for d in docs}), len(docs))
 
     def test_too_few_documents_stop_the_fetch(self):
         self.refuses('arxiv_cs', self.choose, a_category=0)
+
+    def test_an_empty_category_gives_nothing_and_a_reply_with_fewer_papers_than_it_states_stops(self):
+        docs = self.choose(empty=['q-fin.EC'])[0]
+        self.assertEqual(len(docs), 16)
+        self.refuses('cs.CL', self.choose, stated=7)
+        self.refuses('cs.CL', self.choose, stated=300)
+        with mock.patch.object(exp, 'A_CATEGORY', 6):  # no more than we asked for
+            self.assertEqual(len(self.choose(stated=300)[0]), 16)
 
     def test_the_candidate_books_are_new_and_enough(self):
         known = {str(i) for its in d132.GUTENBERG.values() for i, _ in its}
@@ -713,7 +725,9 @@ class Text(Base):
                 'public/csabstruct/dev.jsonl': {'sentences': [text]}, 'public/csabstruct/test.jsonl': {'sentences': [text]},
                 'public/scifact/corpus.jsonl': {'abstract': [text]},
                 **{f'moves/{m}-r313/sections.jsonl': {**para, 'stretch': [0, 1]} for m in SLICES}}
-        for name, row in rows.items():
+        new = {'doc': doc, 'section': 'sec-9', 'paragraphs': [{'text': 'x', 'frame': ['Only the document is known here.']}]}
+        both = [*rows.items(), *((f'public-{n}', new) for n in ('ood-eval/sections.jsonl', 'mv127/sections.jsonl', 'ood-topup/topup_dataset.jsonl'))]
+        for name, row in both:
             path = w.at.output / name
             held = path.read_bytes()
             path.write_bytes(held + json.dumps(row).encode() + b'\n')
