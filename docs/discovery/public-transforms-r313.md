@@ -85,6 +85,7 @@ Intervals are 95 %, from `2,000` draws of whole read abstracts, the same draws f
 | Sign of a direction | Its largest entry is positive. No figure depends on it |
 | Equal variances | If the two variances at a cut (after direction `2`, `128`, `256` or `512`) differ by at most `1e-12` of the largest, the arm is not defined and `evaluate` refuses. Equal variances elsewhere change no figure |
 | Zero vectors | An abstract of one sentence centres to zero. A centred vector shorter than `1e-5` is rounding noise and counts as zero in every arm, so that whitening cannot enlarge the noise. Its cosines are `0`, ties go to the earlier train sentence, and it is counted |
+| Rank | Centring by abstract leaves at most `11,333 - 1,668 = 9,665` independent vectors, more than `1,024`, so it empties no direction. Should a direction hold almost no variance all the same, `eps` limits its enlargement to `1,000` times |
 | Length in task 1 | The transformed vectors as they are, as BM-07 takes its centred ones |
 | C against BM-07's S | Every figure within `1e-9`, and the same fits converged. Otherwise `evaluate` refuses before a transform is fitted, and writes nothing |
 | Number format | Vectors stored in `float32`, arithmetic in `float64`, `numpy.linalg.eigh` |
@@ -110,6 +111,7 @@ Written again in their form:
 - Abstracts are short and are not reports; five coarse roles; crowd labels.
 - One dataset, public since 2019, read by BM-04 to BM-07 before, so a small gain is weak evidence.
 - Task 1 standardises every column, so whitening can change it only through the penalty.
+- For a D the same standardising whitens the kept components. So in task 1 a D differs from C by the cut and by that whitening's effect through the penalty; in task 2 by the cut alone.
 - Task 2 has no correction for position.
 - One encoder, frozen.
 - The dimensions are principal components, because BGE-M3 is not known to be trained for cutting.
@@ -141,7 +143,7 @@ It waits for the independent review and merge of this PR, and for BM-07's audit 
   - the smallest D chosen by name instead of by size: the three names sort the same way;
   - the mean not removed before a transform, and the read vectors' own mean removed instead of the fitted one: all these means are zero, as said above.
 - **Time, memory and thread caps on random vectors of full size:** lease `2bf1ade509`. The four arms that BM-07's loader reads (about 240 MB) were not part of it.
-- **Freeze:** lease `2ea77e149a`. **On the real files** (lease `0573be77f8`): `verify-freeze` gives ok; one byte added to any of the `9` code files or to the run record makes it refuse; `evaluate` refuses before the merge and writes nothing; no file beside `bm08/` changed. For the data and vector files the refusal is tested on invented stand-ins.
+- **Freeze:** lease `2ea77e149a`; the freeze was written, but the script around it ended with exit 127. The checks that follow ran on the files it wrote. **On the real files** (lease `0573be77f8`): `verify-freeze` gives ok; one byte added to any of the `9` code files or to the run record makes it refuse; `evaluate` refuses before the merge and writes nothing; no file beside `bm08/` changed. For the data and vector files the refusal is tested on invented stand-ins.
 - Checks at the final head are in the PR.
 
 ## Pinned hashes (sha256)
