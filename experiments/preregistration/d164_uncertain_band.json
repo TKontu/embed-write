@@ -1,0 +1,161 @@
+{
+  "classes_read": false,
+  "cloud_spend_usd": 0.0,
+  "code_sha256": {
+    "analysis/redundancy_recap.py": "940ade0136feebfb3aca2d7aefc23cb8a7eddbe5627fae7fec1281c907a95d08",
+    "experiments/d112_rd02_redundancy_vs_recap_discovery.py": "edb0127c5428b4d1aa280e482828b1d971e80fbd2fe918dd319fab91e68cf814",
+    "experiments/d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/d118_ood04_redundancy_generalization.py": "1b63f693475084cb24984a03f3b8c8a34d257f02942117b573f3288c8e91c293",
+    "experiments/d118_ood06_cutoff_transfer.py": "b752b87b6ae7e9aacca96c6709d0ad454536a4c8701b1fb7c593b50a4eccc199",
+    "experiments/d118_ood07_new_paraphraser.py": "21b929163b46553f4ca3584abdcda1d524eee8cc7c7b0a2d2c293cc6ad8fedd2",
+    "experiments/d164_uncertain_band.py": "a62c6e058819d3c059edd3f252a3dbc0a89b0b01a360e76f30a98184f0ea8ffe",
+    "experiments/move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "generation/llm_client.py": "f02f181c9e0a5fb347470abcb2a44c69c0137df6121a0552f28cdfb6ba19a145",
+    "generation/run_record.py": "ce215914d80eccaa498ef897a2dfa08e0b0ec4d88c3fa71130301c27f4dfdfd6",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
+  },
+  "decisions": [
+    "D-164"
+  ],
+  "design": {
+    "balanced_accuracy_gained_by_them": {
+      "0": {
+        "all_paraphrases": 0.004166666666666667,
+        "all_topical": 0.008333333333333333
+      },
+      "2": {
+        "all_paraphrases": 0.008333333333333333,
+        "all_topical": 0.016666666666666666
+      },
+      "4": {
+        "all_paraphrases": 0.009375,
+        "all_topical": 0.01875
+      },
+      "8": {
+        "all_paraphrases": 0.0125,
+        "all_topical": 0.025
+      }
+    },
+    "band_pairs_by_document": {
+      "1": 13,
+      "2": 7,
+      "3": 5,
+      "4": 2,
+      "5": 1
+    },
+    "largest_possible_gain": 0.03645833333333333,
+    "placements": 400,
+    "right_turns_needed": {
+      "0": 4,
+      "2": 10,
+      "4": 13,
+      "8": 20
+    },
+    "seed": 164001,
+    "seen_in_share_of_placements": 0.8,
+    "topical_pairs_turned_wrong_that_read_harms": 8
+  },
+  "freeze_sha256": "2dd50bc85311d22667c3a1ae349bcdb489d6868bd1b9eed454024ae7ce1dcfef",
+  "gate": "d164_uncertain_band",
+  "gpu_runs": 0,
+  "llm_built": true,
+  "mapping": {
+    "band_from": 4.225291154359825,
+    "band_to": 6.899708845640175,
+    "intercept": -3.501480844834387,
+    "largest_gradient": 4.105835680126568e-14,
+    "middle": 5.5625,
+    "private_pairs": 523,
+    "private_paraphrases": 318,
+    "slope": 0.8215712095010562,
+    "steps": 8
+  },
+  "not_a_gate_pass": true,
+  "pairs_and_prompts_sha256": "d00038b95b776907723e72331bb89c7c7e90be354511d5e006be61af40de85f4",
+  "population": {
+    "band_documents": 28,
+    "band_pairs": 55,
+    "documents": 40,
+    "pairs": 720,
+    "scored_pairs": 828,
+    "settled_by_the_section_rule": 108
+  },
+  "provisional": true,
+  "requests_sent": 0,
+  "row": "OOD-08",
+  "rule": {
+    "answer_used": "that of the first pass; the second pass only checks it",
+    "arms": {
+      "B": "the same, but the model's verdict inside the band; a band pair without an answer keeps F's",
+      "F": "the fast score alone",
+      "path": "both through classify_pair_two_layer, F without a client, B with the stored answer as its client"
+    },
+    "band": "the pairs whose probability lies strictly between 0.25 and 0.75",
+    "bootstrap": {
+      "draws": 2000,
+      "interval": "2.5th to 97.5th percentile (linear)",
+      "seed": 606100,
+      "shared": "one set of draws for both arms and their difference; arXiv and books are each drawn among their own documents",
+      "unit": "whole documents, all 40, with replacement"
+    },
+    "decides": "gemma",
+    "difference": "balanced accuracy of B minus that of F on the 720 pairs; balanced accuracy is the mean of the recall on paraphrases and the share of topical pairs left alone",
+    "ends_in_order": [
+      "\"not measured\": of the band pairs fewer than 0.95 are answered, or fewer than 0.95 are answered both times (D-143), or fewer than 0.9 keep their verdict the second time; after the one repair",
+      "\"the band harms\": the upper end of the interval of the difference is under 0, or B leaves alone less than 0.8 of the topical pairs, or more than 0.03 less than F",
+      "\"the band earns its place\": the lower end of that interval is above 0",
+      "\"no gain shown\": otherwise"
+    ],
+    "flagged": "verdict \"repetition\"",
+    "interrupted_run": "the same command goes on; a half-written last line is dropped and its request asked again",
+    "malformed_reply": "final, as in the product: the pair has no answer and is not asked again",
+    "mapping": "probability = 1 / (1 + exp(-slope * (score - 5.5625))); the slope is that of the two-parameter logistic fit, without a penalty, of 'paraphrase' on the score over MV-117's 523 stored private pairs",
+    "no_reply": "3 attempts; then the run stops without a line for that request",
+    "not_read_because_written_by_the_reader": {
+      "qwen": "qwen38_27b"
+    },
+    "numbers": "JSON, shortest form that gives back the same 64-bit number; nothing is rounded",
+    "order": "the band pairs, the band pairs a second time, the other pairs; each in the stored order",
+    "pairs": "OOD-04's stored pairs whose normalized section types the product's section rule does not settle",
+    "readers": {
+      "gemma": "c2.gemma-26b",
+      "qwen": "c0.qwen3.8-27b-hq"
+    },
+    "repair": "only for gemma, only if its reading fails the first end, once: every request once more into a new file; only the new reading counts and the old one is kept; until then score shows the shares alone",
+    "request": {
+      "client": "the product's LLMClient, one user message",
+      "level": "sentence",
+      "parser": "parse_recap_response",
+      "prompt": "render_recap_prompt",
+      "sampling": {
+        "max_tokens": 256,
+        "seed": 0,
+        "temperature": 0.0,
+        "top_p": 1.0
+      },
+      "section_types": "OOD-04's normalized ones",
+      "similarity": "OOD-04's BGE-M3 cosine",
+      "timeout_s": 600.0
+    },
+    "score": "deberta_nli_bidir_min as stored: the lower of the two directions of (entailment - contradiction)",
+    "shares": "all band pairs are the denominator of the three shares of the first end; the bars are compared in whole numbers; a figure that is missing or no finite number refuses"
+  },
+  "status": "frozen",
+  "step2_run": false,
+  "upstream_sha256": {
+    "mv117": {
+      "fast_scores.npz": "5431a5e2f533b67204c7f8d6879a52d1db28cbbd339ee096a2aeab9614436e79"
+    },
+    "ood04": {
+      "fast_scores.npz": "bea4585fcd40e1a0f7d4147f03992aa445b4e8a0e1a04bb6e04e9a123158a8ef",
+      "generated_qwen38_27b.jsonl": "0bb9750ffb9c6ec9d591f72abb0615f92ae2ad48f2a7845fe8cafe86aa78c1fa",
+      "generated_qwen4_35b.jsonl": "aa1e5461fe02be01fe58b65c0f4b8745bce0852472bbe090240a62c9d7274796",
+      "pairs_manifest.json": "4bb081cee2dc739a74bc507229ea9b0bd4971f6b04e25f6dd3923a8142f5ed51"
+    },
+    "public": {
+      "manifest.json": "8ba3d8df5679f3a59114bfca875e1e2a3c04f0bc579879ce0fadec8d2378ca61",
+      "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc"
+    }
+  }
+}

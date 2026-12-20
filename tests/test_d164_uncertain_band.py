@@ -38,6 +38,7 @@ REPEATS, RECAP = 'repetition', 'intentional_recap'
 DEAD = {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'dead', 'LOCAL_LLM_API_KEY': 'dead',
         'GQ_LEASE_ID': 'invented', 'GQ_MODEL': GEMMA}
 REAL_OPENER = urllib.request.build_opener
+REAL_PINS = mod.PINS
 REACHED = []  # every address a test tried to connect to
 OPENED = []   # every file opened while WATCH is on
 WATCH = [False]
@@ -1117,7 +1118,7 @@ class WholeTests(World):
         frozen = json.loads(mod.PRODUCTION.record.read_text())
         self.assertEqual(frozen['code_sha256'], mod.code_hashes())
         self.assertEqual(frozen['rule'], json.loads(json.dumps(mod.rule_spec())))
-        self.assertEqual(frozen['upstream_sha256'], mod.PINS)
+        self.assertEqual(frozen['upstream_sha256'], REAL_PINS)
         self.assertEqual(mod.PRODUCTION.out, Path('/work/embed-write/output/public-ood/ood08-r313'))
         self.assertAlmostEqual(frozen['mapping']['slope'], 0.82157, delta=1e-5)
         self.assertEqual((round(frozen['mapping']['band_from'], 2), round(frozen['mapping']['band_to'], 2)), (4.23, 6.9))
