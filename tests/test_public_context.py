@@ -109,7 +109,9 @@ class FakeEncoder:
                 v = -v
         if self.broken == ('onnx', arm):
             v = v + self.drift * rng('drift').normal(size=12)
-        if context and self.broken != ('deaf', arm):
+        deaf = {'deaf': True, 'deaf to the first context': context.strip() == pc.CONTEXTS[0],
+                'deaf in one sentence': text == pe.INVENTED[3][1]}
+        if context and not (self.broken and self.broken[1] == arm and deaf.get(self.broken[0])):
             same = self.broken == ('one context for all', arm)
             v = v + rng('context', '' if same else context).normal(size=12) * 0.05
         return v
@@ -317,12 +319,19 @@ class MeanTests(unittest.TestCase):
             if all(any(b > x and a < y for a, b in tokens) for x, y in spans):
                 self.compare('x' * 60, spans, tokens)
 
-    def test_two_tokens_of_the_same_characters_both_count(self):
-        """The tokenizer gives a lone symbol two tokens with one span; ``late_chunk`` refuses such a list as input."""
+    def test_a_token_without_characters_counts_for_no_sentence(self):
+        got = pc.mean_over(np.eye(4, 7), [(0, 2), (2, 2), (2, 4), (7, 7)], [(0, 4)])
+        self.assertEqual(np.flatnonzero(got[0]).tolist(), [0, 2])
+
+    def test_two_tokens_that_share_characters_both_count(self):
+        """The tokenizer sometimes gives the word mark a token of its own on the word's first letter; ``late_chunk``
+        refuses such a list as input."""
         hidden, tokens = np.eye(4, 7), [(0, 1), (2, 3), (2, 3), (4, 5)]
         with self.assertRaises(late_chunking.LateChunkingError):
             late_chunking.late_chunk('x + y', [(0, 3), (4, 5)], types.SimpleNamespace(
                 embed_tokens=lambda t: (hidden.tolist(), tokens)), Level.SENTENCE)
+        # the same tokens with every character written twice, so that the two have a half each
+        self.compare('xx  ++  yy', [(0, 6), (8, 10)], [(0, 2), (4, 5), (5, 6), (8, 10)], hidden)
         got = pc.mean_over(hidden, tokens, [(0, 3), (4, 5)])
         np.testing.assert_allclose(got[:, :4], [[1 / 3, 1 / 3, 1 / 3, 0], [0, 0, 0, 1]])
 
@@ -373,6 +382,9 @@ class ReadingTests(unittest.TestCase):
                                        (0.0, -0.2, False), (0.1, 0.0, False), (1e-200, -1e-200, True)):
             with self.subTest(context=context, pooling=pooling):
                 self.assertIs(pc.opposite(context, pooling), want)
+
+    def test_a_centred_vector_counts_as_zero_under_1e_5(self):
+        self.assertEqual(pe.unit(np.array([[2e-5, 0], [5e-6, 0]]))[0].tolist(), [[1, 0], [0, 0]])
 
     def test_draws_are_over_whole_abstracts(self):
         W = pc.draw_weights(7)
@@ -447,6 +459,14 @@ class FreezeTests(World):
                 return '0' * 64 if str(path).endswith(changed) else real(path)
             with self.subTest(file=changed), patch.object(pr, 'sha256', sha):
                 self.refuses('code file', pc.verify_freeze, self.at)
+
+    def test_no_freeze_on_another_model(self):
+        for path in (self.at.model / 'pytorch_model.bin', self.at.onnx / 'model.onnx'):
+            held = path.read_bytes()
+            path.write_bytes(held + b' ')
+            self.refuses('another sha256 than the pin', self.freeze)
+            path.write_bytes(held)
+        self.assertFalse(self.at.record.exists())
 
     def test_a_changed_rule_or_an_extra_file_refuses(self):
         self.freeze()
@@ -539,6 +559,7 @@ class CheckTests(unittest.TestCase):
                 self.assertIn(f'arm {arm}', str(caught.exception))
 
     def test_stops_when_s_is_not_the_onnx_copy(self):
+        self.assertEqual((pc.ONNX_TOLERANCE, pe.BATCH_TOLERANCE), (1e-4, 1e-4))
         for drift, stops in ((pc.ONNX_TOLERANCE / 30, False), (pc.ONNX_TOLERANCE * 30, True)):
             with self.subTest(drift=drift):
                 # the same drift in P keeps 'no context: P is S' true, so that this check alone decides
@@ -553,10 +574,10 @@ class CheckTests(unittest.TestCase):
 
     def test_stops_when_context_does_nothing_or_does_not_matter(self):
         for arm in ('P', 'L'):
-            for broken, text in (('deaf', 'does not change'), ('one context for all', 'does not change')):
+            for broken in ('deaf', 'one context for all', 'deaf to the first context', 'deaf in one sentence'):
                 with self.subTest(arm=arm, broken=broken), self.assertRaises(SystemExit) as caught:
                     self.check(broken=(broken, arm))
-                self.assertIn(text, str(caught.exception))
+                self.assertIn('does not change', str(caught.exception))
 
     def test_stops_when_an_arm_without_context_is_not_its_control(self):
         for arm, control in (('P', 'S'), ('L', 'M')):
@@ -576,7 +597,9 @@ class CheckTests(unittest.TestCase):
                     rest = rest.replace(t, '')
                 self.assertEqual(rest.strip(), '')
         for arm in pc.ARMS:
-            self.assertEqual(sum(a == arm and len(i) == 1 for a, i in encoder.seen), len(self.texts))
+            alone = [i[0] for a, i in encoder.seen if a == arm and len(i) == 1]
+            self.assertEqual(alone, [pc.inputs(arm, [{'sentences': [pc.CONTEXTS[0], t]}])[-1]._replace(
+                numbers=alone[0].numbers) for t in self.texts])  # with its context, where the arm has one
 
 
 # --- encode -------------------------------------------------------------------------------------------------------
@@ -827,7 +850,9 @@ class ReferenceTests(World):
             got = []
             for a in range(n):
                 labels = r.choices(ROLES, (3, 2, 3, 3, 1), k=1 if a == 2 else r.randint(3, 12))
-                got.append({'sentences': [f'{"so " * r.randint(0, 6)}{WORDS[lab]} {tag} {a} {i}'
+                # the read sentences are longer, so that cut points for the length taken from them would differ
+                most = 6 if tag == 'train' else 12
+                got.append({'sentences': [f'{"so " * r.randint(0, most)}{WORDS[lab]} {tag} {a} {i}'
                                           for i, lab in enumerate(labels)],
                             'labels': labels, 'confs': [1.0] * len(labels)})
             return got
@@ -899,6 +924,21 @@ class ReferenceTests(World):
                 with self.subTest(name=name, task=task, bar=bar), \
                         patch.object(pe, 'BARS', {'better': bar, 'no_better': 0}):
                     self.assertEqual(self.again()['readings'][name][task]['reading'], want)
+
+
+class FewAbstractsTests(World):
+    def invent(self):
+        return {**super().invent(), 'dev': abstracts('dev', 3), 'test': abstracts('test', 2)}
+
+    def test_a_draw_without_a_split_has_no_share_and_is_counted(self):
+        got = self.run_all()
+        drawn = np.random.default_rng(91000106).integers(0, 5, (2000, 5))
+        for split, n in (('dev', int((drawn >= 3).all(1).sum())), ('test', int((drawn < 3).all(1).sum()))):
+            self.assertGreater(n, 0)
+            for contrast in (*got['readings'].values(), got['beside']['L minus M'], got['beside']['M minus S']):
+                apart = contrast['dev_test_apart'][split]
+                self.assertEqual((apart['p_at_5']['left_out'], apart['macro_f1']['left_out']), (n, 0))
+                self.assertEqual((contrast['task1']['left_out'], contrast['task2']['left_out']), (0, 0))
 
 
 class EvaluateTests(World):

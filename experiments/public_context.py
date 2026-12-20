@@ -109,9 +109,10 @@ CHOICES = {
                       'characters and take part in no mean',
     'tokens_of_a_sentence': 'a token counts for a sentence when their characters overlap, each such token once with '
                             'the same weight; one that crosses a boundary counts for both sentences; one that lies '
-                            'only in the joining space counts for none; two tokens with the same characters (a lone symbol '
-                            'gets two) both count, where late_chunk as it stands refuses its input; M is L for an '
-                            'abstract that is the sentence alone',
+                            'only in the joining space counts for none; two tokens that share characters (the '
+                            'tokenizer sometimes gives the word mark a token of its own on the first letter of the '
+                            'word) both count, as in MV-92, where late_chunk as it stands refuses its input; M is L '
+                            'for an abstract that is the sentence alone',
     'task1': "BM-04's 45 columns of position and length (cut points from train), then the centred vectors, each column "
              "standardised on the train rows, then BM-05's minimise; equal scores go to the first label in the order "
              'of the dataset table',
