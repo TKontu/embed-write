@@ -1711,8 +1711,32 @@ def scheme_reopened(decisions: list[dict[str, str]], frozen: dict[str, str]) -> 
     return False
 
 
-def scheme_sentence(frozen: dict[str, str]) -> str:
+# How MV-136's test of one more mark ended (D-162): one whole line of a later decision, under any heading.
+_TESTED_MARK = "states_a_limitation"
+_MARK_ENDS = {f"Mark-Added: {_TESTED_MARK}": True, f"Mark-Dropped: {_TESTED_MARK}": False}
+
+
+def tested_mark_end(decisions: list[dict[str, str]]) -> tuple[bool | None, str]:
+    """Whether a decision added the tested mark (None: no decision yet), and the id of that decision.
+
+    Both lines, one twice, or one with a space around it stops the build, as it stops MV-135's fit.
+    """
+    found = [(line, d["id"]) for d in decisions for line in d["body"].split("\n") if line.strip() in _MARK_ENDS]
+    if not found:
+        return None, ""
+    if len(found) > 1 or found[0][0] not in _MARK_ENDS:
+        raise SystemExit(
+            f"dev-log: docs/decisions.md: wanted at most one of the lines {' and '.join(map(repr, _MARK_ENDS))}, once and alone on "
+            f"its line, found {', '.join(f'{line!r} in {dec_id}' for line, dec_id in found)}. The build stops."
+        )
+    return _MARK_ENDS[found[0][0]], found[0][1]
+
+
+def scheme_sentence(frozen: dict[str, str], decisions: list[dict[str, str]]) -> str:
     """What is in the frozen scheme and what that does not mean, read strictly from its decision.
+
+    A mark that a decision added beside the freeze (`tested_mark_end`) is one more to train, unless the
+    freeze names it among the trained marks and so has counted it.
 
     The page says it in plain words: the author's own conclusion is the eighth mark to train
     (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`). The weak
@@ -1724,7 +1748,7 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     roles = rec.fig(r"the ([a-z]+) roles in wording M;", within=in_force)
     listed = r"the ([a-z]+) trained marks in their present wording \(([^)]*)\);"
     marks, names = rec.fig(listed, within=in_force), re.findall(r"`[a-z_]+`", rec.fig(listed, 2, within=in_force))
-    if marks not in _NUMBER_WORDS[:-1] or _NUMBER_WORDS.index(marks) != len(set(names)):
+    if marks not in _NUMBER_WORDS[:-2] or _NUMBER_WORDS.index(marks) != len(set(names)):
         raise rec.misfit(f"of one count of trained marks ({marks})", f"{len(set(names))} names")
     rec.fig(r"(`states_own_conclusion` in MV-128's wording;)", within=in_force)
     rec.fig(r"(`epistemic_certainty` found by the fixed word list of D-\d+ and not trained;)", within=in_force)
@@ -1733,10 +1757,16 @@ def scheme_sentence(frozen: dict[str, str]) -> str:
     rec.fig(r"(one person accepted definitions with examples\.)")
     rec.fig(r"(No person has checked a label on a sentence\.)")
     weak = rec.fig(r"The agreement figures stay as reported, with \"weak\" beside the ([a-z]+) roles")
-    to_train = _NUMBER_WORDS[_NUMBER_WORDS.index(marks) + 1]
+    added, added_by = tested_mark_end(decisions)
+    counted = f"`{_TESTED_MARK}`" in names
+    if counted and added is False:
+        raise rec.misfit(f"of trained marks without `{_TESTED_MARK}`, which {added_by} dropped", "it among them")
+    to_train = _NUMBER_WORDS[_NUMBER_WORDS.index(marks) + 1 + int(bool(added) and not counted)]
+    # The mark that is left out was wider; without a word about it the two would read as a contradiction.
+    narrower = f"; a narrower mark, only for stated limitations, was added ({added_by or frozen['id']})" if added or counted else ""
     return (
         f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list; "
-        "scope or limitation is left out. That fixes the wording, not its quality: one person accepted definitions with examples, no "
+        f"scope or limitation is left out{narrower}. That fixes the wording, not its quality: one person accepted definitions with examples, no "
         f"person has checked its labels on a sentence, and two LLMs agree weakly on {weak} roles."
     )
 
@@ -6581,7 +6611,7 @@ def render_html(
             f"dev-log: docs/decisions.md: wanted a decision headed '{_SCHEME_FROZEN_HEADING}', because the row of {_SCHEME_ROW} is "
             "ticked, found none. The build stops."
         )
-    scheme_said = f"<p><strong>Label scheme:</strong> {html.escape(scheme_sentence(frozen))}</p>\n" if frozen and not reopened else ""
+    scheme_said = f"<p><strong>Label scheme:</strong> {html.escape(scheme_sentence(frozen, decisions))}</p>\n" if frozen and not reopened else ""
     # What no person has done is said once: beside the frozen scheme, or else in the head of the results.
     unchecked = "" if scheme_said else "; no person of this project has checked a label on a sentence"
     scheme = " The label scheme is not frozen yet." if not scheme_said and scheme_row is False else ""
