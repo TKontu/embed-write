@@ -12,6 +12,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -59,16 +60,33 @@ def write_rows(path, rows):
     path.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
 
 
+TEMPLATES = tempfile.TemporaryDirectory()
+
+
+def fixture(root: Path, **kw) -> t126.Inputs:
+    """A copy of MV-126's fixture, built once for each kind; its links become files, so no copy can reach another."""
+    held = Path(TEMPLATES.name) / f'kind-{sorted(kw.items())}'
+    if held not in BUILT:
+        BUILT[held] = fx.build_fixture(held, **kw)
+    shutil.copytree(held, root, symlinks=False)
+    return t126.Inputs(**{k: root / v.relative_to(held) if isinstance(v, Path) else v for k, v in BUILT[held].__dict__.items()})
+
+
+BUILT = {}
+
+
 class World:
     """MV-84's, OOD-01's and MV-134's files in small, and a git checkout whose origin/main can be set."""
 
     def __init__(self, root: Path, *, seed=11, **kw):
         self.root, self.rng = root, np.random.default_rng(seed)
-        self.data = fx.build_fixture(root / 'in', **kw)
+        self.data = fixture(root / 'in', **kw)
         (root / 'repo/docs/discovery').mkdir(parents=True)
         (root / 'repo/rec').mkdir()
+        record = root / 'repo/rec/d159_relabel.json'  # a copy: tests write into every pinned file
+        record.write_bytes((REPO / 'experiments/preregistration/d159_relabel.json').read_bytes())
         self.at = exp.At(out=root / 'out', record=root / 'repo/rec/mv135.json', data=self.data, mv134=root / 'mv134',
-                         mv136=root / 'mv136', docs=root / 'repo/docs')
+                         mv134_record=record, mv136=root / 'mv136', docs=root / 'repo/docs')
         self.stored = {'discovery': rows_of(self.data.mv84_dir / 'table_compat.jsonl'),
                        'public': rows_of(self.data.ood_dir / 'table_compat.jsonl')}
         self.tables = {'discovery': [self.discovery_row(r) for r in self.stored['discovery']],
@@ -769,8 +787,7 @@ class FullPass(Base):
             self.fit(w, k)
         self.refuses('fold-4', self.score, w)
         self.refuses('score', exp.evaluate, w.at)
-        w.tables['discovery'][0]['role'] = cell('role', ROLES[0], ROLES[0])
-        w.tables['discovery'][1]['role'] = cell('role', ROLES[1], ROLES[1])
+        w.tables['discovery'][0]['role'] = cell('role', ROLES[5], ROLES[6])
         held = (w.at.mv134 / 'table-discovery.jsonl').read_bytes()
         w.write()
         w.merge()
@@ -779,7 +796,6 @@ class FullPass(Base):
         (w.at.mv134 / 'table-discovery.jsonl').write_bytes(held)
         w.merge()
         self.refuses('other labels', self.score, w)
-        import shutil
         shutil.rmtree(w.at.out / 'fold-4')
         self.fit(w, 4)
         weights = w.at.out / 'fold-2/fold-2/shared-s84003.safetensors'
@@ -813,6 +829,7 @@ class Step1(Base):
     def test_freeze_reads_bytes_only_and_is_repeatable(self):
         w = World(self.tmp / 'w')
         files = [p for x in exp.upstream(w.at).values() for p in x.values()]
+        self.assertFalse([p for p in files if not Path(p).resolve().is_relative_to(self.tmp.resolve())])
         for p in files:
             Path(p).write_bytes(b'\xff\x00 unparseable ' + str(p).encode())
         real, mine = mtm._load_json, (w.at.out / 'freeze.json', w.at.record)
@@ -843,6 +860,7 @@ class Step1(Base):
         for group, files in exp.upstream(w.at).items():
             for name, path in files.items():
                 path = Path(path).resolve()
+                self.assertTrue(path.is_relative_to(self.tmp.resolve()))
                 before = path.read_bytes()
                 path.write_bytes(before + b' ')
                 with self.subTest(file=f'{group}/{name}'):
@@ -852,7 +870,7 @@ class Step1(Base):
         for name in code:
             with mock.patch.object(exp, 'code_hashes', return_value={**code, name: '0' * 64}):
                 self.refuses(re.escape(name), exp.verify_freeze, w.at)
-        with mock.patch.object(exp, 'SEED', 1):
+        with mock.patch.dict(exp.SPEC, margin=0.03):
             self.refuses('refused', exp.verify_freeze, w.at)
         for path in (w.at.out / 'freeze.json', w.at.record):
             good = path.read_bytes()
