@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from hashlib import sha256
 from threading import Event
 from unittest.mock import Mock
 
@@ -599,3 +600,128 @@ class SlowPathRemovalLabelTests(unittest.TestCase):
         path.submit('s', 'a b', {}).result(WAIT)
         path.forget('s')
         self.assertEqual(len(self.records()), 2)
+
+
+class SlowPathNodeHashTests(ForgetCase):
+    """LY-11 (D-154): a result is stored under the text of the unit it speaks about."""
+
+    def submit(self, path, text, hashes, expected='accepted', section='s'):
+        future = path.submit(section, text, {}, node_hashes=hashes)
+        self.assertEqual(future.result(WAIT), expected)
+
+    def stored_hash(self, node):
+        return self.reconciler._entries[node, 'sentence', 'move'][1]
+
+    def offer_again(self, node, content_hash):
+        return self.reconciler.offer(word_signals(node, {})[0], content_hash)
+
+    def test_unchanged_sentence_keeps_its_confirmed_result(self):
+        hashes = {'a': 'hash a', 'b': 'hash b'}
+        path = self.make()
+        self.submit(path, 'a b', hashes)
+        self.assertEqual(self.offer_again('a', 'hash a'), 'ignored_provisional')
+        self.assertEqual(self.get(path, 'a').layer, 'confirmed')
+        self.submit(path, 'a', {'a': 'hash a'})
+        self.submit(path, 'a b', hashes, 'cached')
+        for node in 'ab':
+            self.assertEqual(self.offer_again(node, 'hash ' + node), 'ignored_provisional')
+
+    def test_changed_sentence_is_replaced(self):
+        path = self.make()
+        self.submit(path, 'a b', {'a': 'hash a', 'b': 'hash b'})
+        self.assertEqual(self.offer_again('a', 'new hash'), 'set_provisional')
+        self.assertEqual(self.get(path, 'a').layer, 'provisional')
+        self.assertEqual(self.get(path, 'b').layer, 'confirmed')
+
+    def test_a_node_not_named_stays_under_the_reviewed_text(self):
+        reviewed = sha256(b'a b').hexdigest()
+        path = self.make()
+        self.submit(path, 'a b', {'b': 'hash b', 'absent': 'hash c'})
+        self.assertEqual((self.stored_hash('a'), self.stored_hash('b')), (reviewed, 'hash b'))
+        self.assert_live(path, 'a b')
+        for hashes in (None, {}):
+            with self.subTest(hashes=hashes):
+                self.submit(path, 'a b', hashes, 'cached')
+                self.assertEqual((self.stored_hash('a'), self.stored_hash('b')),
+                                 (reviewed, reviewed))
+
+    def test_without_hashes_nothing_changes(self):
+        path = self.make()
+        self.review(path, 's', 'a b')
+        for expected in ('accepted', 'cached'):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.stored_hash('a'), sha256(b'a b').hexdigest())
+                self.assertEqual(self.offer_again('a', 'hash a'), 'set_provisional')
+                self.review(path, 's', 'a b', 'cached')
+
+    def test_cached_answer_is_stored_under_the_hashes_of_its_own_submission(self):
+        review = Mock(side_effect=word_signals)
+        path = self.make(review)
+        self.submit(path, 'a b', {'a': 'first'})
+        self.submit(path, 'a b', {'a': 'second'}, 'cached')
+        self.assertEqual(self.stored_hash('a'), 'second')
+        self.assertEqual(review.call_count, 1)
+
+    def test_each_running_review_keeps_its_own_hashes(self):
+        # Same revision, other hashes: neither review makes the other one stale.
+        started, release = Event(), Event()
+        hold = iter((True, False))
+        def review(text, context):
+            if next(hold):
+                started.set()
+                if not release.wait(WAIT):
+                    raise TimeoutError('test did not release review')
+            return word_signals(text, context)
+        path = self.make(review)
+        self.addCleanup(release.set)
+        first = path.submit('s', 'a', {}, node_hashes={'a': 'first'})
+        self.assertTrue(started.wait(WAIT))
+        self.submit(path, 'a', {'a': 'second'})
+        self.assertEqual(self.stored_hash('a'), 'second')
+        release.set()
+        self.assertEqual(first.result(WAIT), 'accepted')
+        self.assertEqual(self.stored_hash('a'), 'first')
+        self.assertEqual(path.discard_count, 0)
+
+    def test_hashes_are_copied_at_submission(self):
+        path, started, release = self.held()
+        hashes = {'a': 'hash a'}
+        future = path.submit('s', 'a b', {'hold': True}, node_hashes=hashes)
+        self.assertTrue(started.wait(WAIT))
+        hashes.update(a='later', b='later')
+        release.set()
+        self.assertEqual(future.result(WAIT), 'accepted')
+        self.assertEqual(self.stored_hash('a'), 'hash a')
+        self.assertEqual(self.stored_hash('b'), sha256(b'a b').hexdigest())
+
+    def test_invalid_hashes_raise_before_the_edit_is_recorded(self):
+        path = self.make()
+        for hashes, error in (([('a', 'hash')], TypeError), ('a', TypeError),
+                              ({1: 'hash'}, TypeError), ({'a': None}, TypeError),
+                              ({'': 'hash'}, ValueError), ({'a': ''}, ValueError)):
+            with self.subTest(hashes=hashes):
+                with self.assertRaises(error):
+                    path.submit('s', 'a', {}, node_hashes=hashes)
+                self.assertEqual(path._guard._current, {})
+        self.assert_live(path, '')
+
+    def test_review_of_older_text_still_ends_stale(self):
+        path, started, release = self.held()
+        future = path.submit('s', 'a b', {'hold': True}, node_hashes={'a': 'hash a'})
+        self.assertTrue(started.wait(WAIT))
+        path.note_edit('s', 'a b c', {'hold': True})
+        release.set()
+        self.assertEqual(future.result(WAIT), 'stale')
+        self.assert_live(path, '')
+
+    def test_removal_ownership_and_forget_find_named_sentences(self):
+        path = self.make()
+        self.submit(path, 'a m x', {'a': 'hash a', 'm': 'hash m', 'x': 'hash x'}, section='s1')
+        self.submit(path, 'b m', {'b': 'hash b', 'm': 'hash m'}, section='s2')
+        self.submit(path, 'a', {'a': 'hash a'}, section='s1')
+        self.assert_live(path, 'a b m')
+        path.forget('s2')
+        self.assert_live(path, 'a')
+        path.forget('s1')
+        self.assert_live(path, '')
+        self.assertEqual((path._held, path._owner), ({}, {}))

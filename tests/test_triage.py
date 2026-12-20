@@ -2,9 +2,12 @@
 import importlib.util
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from threading import Event
 from unittest.mock import Mock
 
+from analysis.reconcile_layers import LayerReconciler
+from analysis.signals import Signal
 from analysis.slow_path import SlowPath
 
 if importlib.util.find_spec('analysis.triage'):
@@ -117,4 +120,56 @@ class TriageTests(unittest.TestCase):
                           [Sentence('x', 'invalid', float('nan'))]]:
             with self.subTest(sentences=sentences), self.assertRaises(ValueError):
                 session.submit_section('s', 'whole', sentences, edited_section_id='s', context={})
+        self.assertEqual(session.call_count, 0)
+
+
+def word_signals(text, context):
+    """One sentence signal per word of the reviewed text."""
+    return [Signal(word, 'sentence', 'move', text, .8, 'synthetic', 'provisional',
+                   '2026-12-20T00:00:00Z') for word in text.split()]
+
+
+class TriageNodeHashTests(unittest.TestCase):
+    """LY-11 (D-154): the hashes of a section's sentences go with its reviews."""
+
+    HASHES = {'a': 'hash a', 'b': 'hash b'}
+
+    def stored(self, sentences, *, edited, **kwargs):
+        """Node -> hash it is stored under, after the selected reviews ended."""
+        store = LayerReconciler()
+        path = SlowPath(word_signals, reconciler=store)
+        self.addCleanup(path.shutdown)
+        session = TriageSession(path, session_id='session-a', cutoff=.7)
+        futures = session.submit_section('section', 'a b', sentences, context={},
+                                         edited_section_id='section' if edited else None,
+                                         **kwargs)
+        for future in futures.values():
+            self.assertEqual(future.result(5), 'accepted')
+        return {key[0]: entry[1] for key, entry in store._entries.items()}
+
+    def test_section_review_is_told_the_hashes(self):
+        self.assertEqual(self.stored([], edited=True, node_hashes=self.HASHES), self.HASHES)
+
+    def test_sentence_review_is_told_its_own_hash_only(self):
+        # The second word stands for a node outside the reviewed sentence.
+        stored = self.stored([Sentence('a', 'a b', .1)], edited=False,
+                             node_hashes=self.HASHES)
+        self.assertEqual(stored, {'a': 'hash a', 'b': sha256(b'a b').hexdigest()})
+
+    def test_without_hashes_the_reviewed_text_names_the_result(self):
+        reviewed = sha256(b'a b').hexdigest()
+        for kwargs in ({}, {'node_hashes': None}):
+            with self.subTest(kwargs=kwargs):
+                self.assertEqual(self.stored([], edited=True, **kwargs),
+                                 {'a': reviewed, 'b': reviewed})
+
+    def test_invalid_hashes_are_refused_before_any_submission(self):
+        path = SlowPath(word_signals)
+        self.addCleanup(path.shutdown)
+        session = TriageSession(path, session_id='session-a', cutoff=.7)
+        for hashes, error in (({'a': 'hash a', 'b': ''}, ValueError), (['a'], TypeError)):
+            with self.subTest(hashes=hashes), self.assertRaises(error):
+                session.submit_section('section', 'a b', [Sentence('a', 'a', .1)],
+                                       edited_section_id=None, context={},
+                                       node_hashes=hashes)
         self.assertEqual(session.call_count, 0)

@@ -65,6 +65,14 @@ class LayerReconciler:
             entry = self._entries.get((node_id, level, kind))
         return entry[0] if entry is not None else None
 
+    def entry(self, node_id: str, level: str, kind: str) -> tuple[Signal, str] | None:
+        """Return the stored signal with the hash it is stored under, in one read.
+
+        None for an empty key. Called by ``observe_before_reconcile`` (LY-08).
+        """
+        with self._lock:
+            return self._entries.get((node_id, level, kind))
+
     def state(self, node_id: str, level: str, kind: str) -> str:
         """Return empty, provisional or confirmed for this key (one read)."""
         signal = self.current(node_id, level, kind)

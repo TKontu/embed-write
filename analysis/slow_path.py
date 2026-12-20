@@ -18,10 +18,17 @@ those of a publication that failed part way. One publication costs O(signals of
 the new result + signals the identity held), never a scan of all live entries.
 forget is unwired by design until LY-01 calls it when a node is deleted.
 
+LY-11 (D-154): a signal is stored under the hash of the text of the node it speaks
+about, if the submission named that node in node_hashes, else under the hash of the
+reviewed text. The mapping costs O(nodes named, i.e. the sentences of one section)
+time and memory for each submission and lives as long as its review runs; its size
+is not bounded here.
+
 Text/context/signal byte sizes, signals per review and the number of identities
 are not bounded; large-document latency is untested. submit hashes and copies
 inputs synchronously but never waits for review or available capacity.
 """
+from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
@@ -34,6 +41,24 @@ from analysis.reconcile_layers import LayerReconciler
 from analysis.signals import Signal
 from analysis.slow_cache import SlowLayerCache
 from analysis.staleness import StalenessGuard
+
+
+def copy_node_hashes(node_hashes):
+    """Return a checked copy (node id -> content hash) as a dict; None gives {}.
+
+    Called by SlowPath.submit, TriageSession.submit_section and EditedSection.
+    """
+    if node_hashes is None:
+        return {}
+    if not isinstance(node_hashes, Mapping):
+        raise TypeError('node hashes must be a mapping from node id to content hash')
+    copied = dict(node_hashes)
+    for item in copied.items():
+        if any(not isinstance(value, str) for value in item):
+            raise TypeError('node ids and content hashes must be strings')
+        if not all(item):
+            raise ValueError('node ids and content hashes must not be empty')
+    return copied
 
 
 def _json(value):
@@ -112,8 +137,9 @@ class SlowPath:
         self._cache = SlowLayerCache(cache_entries)
         self._guard = StalenessGuard()
         self._reconciler = reconciler if reconciler is not None else LayerReconciler()
-        # LY-09: section_id -> {key: (published signal, content hash)} and the
-        # reverse key -> section_id; every key has one owner, its last publisher.
+        # LY-09: section_id -> {key: (published signal, hash it is stored under)}
+        # and the reverse key -> section_id; every key has one owner, its last
+        # publisher.
         self._held = {}
         self._owner = {}
         self._lock = Lock()
@@ -128,9 +154,18 @@ class SlowPath:
         with self._lock:
             self._guard.note_edit(section_id, content + context_hash)
 
-    def submit(self, section_id, text, context):
-        """Admit a review without waiting for its completion or free capacity."""
+    def submit(self, section_id, text, context, *, node_hashes=None):
+        """Admit a review without waiting for its completion or free capacity.
+
+        node_hashes maps nodes inside text to their content hashes, the ones the
+        fast layer offers them under. A signal about a named node is stored under
+        that hash, any other under the hash of text (LY-11). The mapping belongs to
+        this submission alone: it is copied here, a cached answer is stored under
+        the mapping of the submission that hit the cache, and it is no part of the
+        revision, so it neither makes a review stale nor misses the cache.
+        """
         content, context_hash, snapshot = _inputs(section_id, text, context)
+        node_hashes = copy_node_hashes(node_hashes)
         with self._lock:
             if self._closed:
                 raise RuntimeError('SlowPath is shut down')
@@ -138,7 +173,7 @@ class SlowPath:
             self._guard.note_edit(section_id, revision)
             cached = self._cache.get(content, context_hash)
             if cached is not None:
-                self._publish(section_id, cached, content)
+                self._publish(section_id, cached, content, node_hashes)
                 return _ready('cached')
             if self._pending >= self._max_pending:
                 return _ready('busy')
@@ -148,23 +183,25 @@ class SlowPath:
             result.set_running_or_notify_cancel()
             try:
                 self._executor.submit(self._run, section_id, text, snapshot, content,
-                                      context_hash, ticket, result)
+                                      context_hash, node_hashes, ticket, result)
             except Exception:
                 self._pending -= 1
                 self._guard.accept(ticket)
                 raise
             return result
 
-    def _publish(self, section_id, signals, content):
+    def _publish(self, section_id, signals, content, node_hashes):
         """Offer a whole result, then drop what this identity no longer has.
 
+        content is the hash for signals about nodes that node_hashes lacks.
         Called under the lock. If an offer fails, ownership is left as it was.
         """
         published = {}
         for signal in signals:
             signal = deepcopy(signal)
-            self._reconciler.offer(signal, content)
-            published[signal.node_id, signal.level, signal.kind] = (signal, content)
+            content_hash = node_hashes.get(signal.node_id, content)
+            self._reconciler.offer(signal, content_hash)
+            published[signal.node_id, signal.level, signal.kind] = (signal, content_hash)
         for key in published:
             owner = self._owner.get(key)
             if owner is not None and owner != section_id:
@@ -195,7 +232,7 @@ class SlowPath:
         _validate_section_id(section_id)
         with self._lock:
             self._guard.forget(section_id)
-            self._publish(section_id, (), None)
+            self._publish(section_id, (), None, {})
 
     def _store(self, signals):
         # DS-01: accepted fresh verdicts only; cached replays never reach here.
@@ -206,7 +243,8 @@ class SlowPath:
                                separators=(',', ':'), ensure_ascii=False, allow_nan=False)
             self._label_store.append(signal.node_id, label, self._model_version, self._clock())
 
-    def _run(self, section_id, text, context, content, context_hash, ticket, result):
+    def _run(self, section_id, text, context, content, context_hash, node_hashes,
+             ticket, result):
         error = None
         try:
             signals = tuple(self._review(text, context))
@@ -219,7 +257,7 @@ class SlowPath:
             accepted = self._guard.accept(ticket)
             try:
                 if error is None and accepted:
-                    self._publish(section_id, signals, content)
+                    self._publish(section_id, signals, content, node_hashes)
                     self._store(signals)
                     self._cache.put(content, context_hash, signals)
             except Exception as exc:

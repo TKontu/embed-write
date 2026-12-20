@@ -200,7 +200,9 @@ def observe_before_reconcile(
     Inspects ``reconciler`` without mutating it. Returns the recorded
     ``DisagreementEvent`` only when the reconciler currently holds a
     ``"provisional"`` signal for ``(confirmed.node_id, confirmed.level, confirmed.kind)``
-    stored under the same ``content_hash``; otherwise returns ``None``.
+    stored under the same ``content_hash``; otherwise returns ``None``. Pass the
+    hash the confirmed signal will be stored under: for a sentence that a section
+    review was told the hash of, the sentence's own (LY-11, D-154).
     """
     if not isinstance(reconciler, LayerReconciler):
         raise TypeError(
@@ -220,11 +222,10 @@ def observe_before_reconcile(
             f"monitor must be a DisagreementMonitor, got {type(monitor).__name__}"
         )
 
-    key = (confirmed.node_id, confirmed.level, confirmed.kind)
-    current = reconciler.current(*key)
-    if current is None or current.layer != "provisional":
+    entry = reconciler.entry(confirmed.node_id, confirmed.level, confirmed.kind)
+    if entry is None:
         return None
-    entry = reconciler._entries.get(key)
-    if entry is None or entry[0] is not current or entry[1] != content_hash:
+    current, stored_hash = entry
+    if current.layer != "provisional" or stored_hash != content_hash:
         return None
     return monitor.observe(current, confirmed, content_hash)
