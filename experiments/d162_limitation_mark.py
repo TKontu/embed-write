@@ -26,6 +26,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -391,13 +392,19 @@ def known(at: At) -> tuple[set[str], set[str]]:
 
 
 def _papers(get, stratum: str) -> list[dict]:
-    """Every paper the query names, by id. OOD-01's query and parser, for one closed month."""
-    m, found = budget._private_module(ood), {}
-    m._fetch_url_bytes = lambda url, *, policy, timeout: get(url)
+    """Every paper the query names, by id. OOD-01's query and parser, for one closed month. A category may be empty (arXiv
+    files q-fin.EC under econ.GN), but a reply with fewer papers than it states stops the fetch."""
+    m, found, page = budget._private_module(ood), {}, {}
+
+    def ask(url, *, policy, timeout):
+        page['now'] = get(url) or b'<none/>'
+        return page['now']
+    m._fetch_url_bytes = ask
     for category in ood.DOMAIN_STRATA[stratum]['categories']:
         its = m._query_arxiv_candidates(f'{category} AND submittedDate:[{WINDOW}]', policy=None, max_results=A_CATEGORY)
-        if not its:
-            raise _refuse(f'{stratum}: the query for {category} names no paper')
+        stated = re.search(rb'totalResults[^>]*>(\d+)<', page['now'])
+        if stated is None or len(its) != min(int(stated.group(1)), A_CATEGORY):
+            raise _refuse(f'{stratum}: the reply for {category} does not hold the papers it states')
         for c in its:
             found.setdefault(c['base_id'], dict(key=c['base_id'], id=c['arxiv_id'], title=c['title'], category=category))
     return [found[k] for k in sorted(found)]
