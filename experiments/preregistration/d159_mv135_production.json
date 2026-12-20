@@ -1,0 +1,269 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "fcdca6b2220c893d442536f599e0f24cbcd15a850965e8a2ff117557f3eaa634",
+  "gate": "d159_mv135_production",
+  "row": "MV-135",
+  "decision": "D-119, D-152, D-159, D-161, D-162",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "disclaimer": "LLM-built and provisional (D-110, D-112, D-159): the training labels are two local language models that agree. No expert or operator judged a sentence, it is no gate pass, and it changes no flag, gate or default. The locked private test_half is not read; an evaluation on it is MV-123 and needs the operator.",
+  "step2_run": false,
+  "labels_read": false,
+  "predictions_read": false,
+  "upstream_files_parsed_by_freeze": false,
+  "model_weights_loaded": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "may_run": {
+    "record": "docs/discovery/mv135-retrain-results-r313.md on origin/main, one whole line for each file: <sha256><two spaces><name>",
+    "files": [
+      "results.json",
+      "score/score.json",
+      "score/predictions.npz"
+    ],
+    "same": "the files are those of the digests; results.json and score.json name the same freeze, the same predictions and the labels that origin/main names now; the stored reading follows from the stored figures by the rules of MV-135",
+    "refused": "the role is worse or a kept mark is harmed: the planner decides, and MV-122's checkpoint stays",
+    "does_not_stop_it": "uncertain for the kept marks; a weak new head",
+    "checked_in": [
+      "train",
+      "calibrate",
+      "export-bundle",
+      "verify-bundle"
+    ],
+    "order": "both freezes, document ids against test_half and MV-33, the records, the labels, the result; then text",
+    "between_the_steps": "basis.json holds the labels and the result the first step used; a later step on others is refused"
+  },
+  "training": {
+    "data": "all 24 discovery documents, every fold; public rows never train; no top-up",
+    "recipe": "MV-135's config from its own function; changed are the seeds and the number of replacements only",
+    "heads": {
+      "dropped": [
+        "role",
+        "hedged",
+        "cites_source",
+        "quantified",
+        "evaluative",
+        "comparative_or_contrastive",
+        "causal_or_explanatory",
+        "signposting_or_metadiscourse",
+        "states_own_conclusion"
+      ],
+      "added": [
+        "role",
+        "hedged",
+        "cites_source",
+        "quantified",
+        "evaluative",
+        "comparative_or_contrastive",
+        "causal_or_explanatory",
+        "signposting_or_metadiscourse",
+        "states_own_conclusion",
+        "states_a_limitation"
+      ]
+    },
+    "loss_weights": {
+      "dropped": {
+        "role": 1.0,
+        "each_mark": "1/8"
+      },
+      "added": {
+        "role": 1.0,
+        "each_mark": "1/9"
+      }
+    },
+    "plan": "checked by MV-135's check_plan: MV-84's text, units and folds, and exactly the targets of the label table",
+    "replacement": "MV-122's rule: the next seed if the fit is not finite or any head is stalled at epoch 12 of 24 (at least 0.95 of the loss of a constant guess); after the third seed the run is refused"
+  },
+  "seed": 135101,
+  "replacement_seeds": [
+    135102,
+    135103
+  ],
+  "no_head": {
+    "epistemic_certainty": "found by the fixed word list, not trained (D-152, D-161): certainty_hit in experiments/d132_definition_round.py",
+    "scope_or_limitation": "stays out of the scheme (D-161)",
+    "states_a_limitation": "dropped by MV-136 (D-162)"
+  },
+  "label_provenance": {
+    "role": "MV-134's two readers in wording M",
+    "states_own_conclusion": "MV-134's two readers",
+    "states_a_limitation": "MV-136's two readers, if the mark is added",
+    "seven_kept_marks": "MV-84's stored labels"
+  },
+  "calibration": {
+    "predictions": "MV-135's private out-of-fold predictions: 15 models, 3 seeds pooled as single-model predictions; never MV-84's",
+    "labels": "the new labels on which both readers agree",
+    "method": "MV-122's function: MV-89 scalar temperature and 10%-error triage cutoff; MV-79 kappa-maximizing mark thresholds",
+    "reported": "nested: every fold is scored with values fitted on the other four",
+    "served": "values refitted on all five folds of those predictions",
+    "role_band": "accept iff calibrated max_prob >= role_accept_tau, else abstain; null tau abstains always",
+    "mark_rule": "positive iff calibrated p_yes >= tau_m"
+  },
+  "bundle": {
+    "schema": "mv135-production-bundle/1",
+    "files": [
+      "model.safetensors",
+      "calibration.json",
+      "bundle_manifest.json",
+      "config.json",
+      "special_tokens_map.json",
+      "tokenizer.json",
+      "tokenizer_config.json"
+    ],
+    "weak_head": "it is in the bundle with shown = false; load_bundle gives the flag with the head and refuses a manifest without it",
+    "parity_atol": 1e-06,
+    "latency_bar_ms": 100.0,
+    "latency_statistic": "p95 per section",
+    "latency_warmup_sections": 10,
+    "latency_excludes": "tokenization and model load"
+  },
+  "verdict_rules": {
+    "isolation_verdict": "isolated iff test_half_docs_overlap == 0, mv33_docs_overlap == 0, i9_violations == 0, discovery_docs == 24 and test_half_docs_checked == 29; else isolation_violated",
+    "training_verdict": "trained_ok iff train_finite is true, stalled_heads == 0 and min_train_agreement >= 0.60 over every head; else training_failed",
+    "calibration_verdict": "nested out-of-fold NLL (scaled - raw): calibration_improves iff role < 0 and the largest mark delta <= 0; calibration_neutral_or_mixed iff both are finite otherwise; else calibration_invalid",
+    "serve_verdict": "serve_ready iff parity_max_abs_diff <= 1e-6 (bundle vs in-memory trained model), reload_max_abs_diff <= 1e-6, latency_p95_ms <= 100, peak_vram_mb is finite and > 0, and the card is an RTX 3090; else serve_not_ready",
+    "production_bundle_verdict": "production_bundle_ready iff isolated, trained_ok, serve_ready, not calibration_invalid and role_cutoff_set; production_bundle_without_role_cutoff iff all but the last hold and the cutoff is null; else production_bundle_not_ready",
+    "fail_closed": "a missing, null, boolean-for-number, non-finite or wrongly typed metric fails its verdict",
+    "role_cutoff_verdict": "role_cutoff_set iff role_accept_tau is a number above 0 and at most 1; role_cutoff_null iff it is null (no cutoff keeps the error among accepted sentences at 10 %, so every role abstains); else role_cutoff_invalid"
+  },
+  "limits": [
+    "The calibration is carried over: it comes from fold models trained on about 80 % of the documents, and the served model is trained on all of them. Nothing in this run can test that.",
+    "It is one seed. The kappas of MV-135 are those of means of three seeds (of 15 models on public text), so they overstate what this checkpoint can be expected to reach.",
+    "No figure here estimates the quality on new text. Training agreement says that the fit converged.",
+    "The role cutoff aims at 10 % error among accepted sentences; the nested figure may be above it, and no verdict tests it.",
+    "The reference is two local readers agreeing. No person checked a label."
+  ],
+  "step2_precondition": "An independent D-034 review of this freeze is passed and it is merged; MV-135's results are audited and merged. ready checks all but the review and the audit.",
+  "step2_commands": {
+    "ready": "git fetch -q origin main && /work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n \"embed-write MV-135 production ready\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none /work/embed-write/.venv/bin/python -m experiments.d159_mv135_production ready",
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n \"embed-write MV-135 production verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none /work/embed-write/.venv/bin/python -m experiments.d159_mv135_production verify-freeze",
+    "train": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 35m -n \"embed-write MV-135 production train\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d159_mv135_production train",
+    "calibrate": "/work/gpuqueue/bin/gq run -c cpu:1 -e 5m -n \"embed-write MV-135 production calibrate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none /work/embed-write/.venv/bin/python -m experiments.d159_mv135_production calibrate",
+    "export_bundle": "/work/gpuqueue/bin/gq run -c cpu:1 -e 5m -n \"embed-write MV-135 production export-bundle\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none /work/embed-write/.venv/bin/python -m experiments.d159_mv135_production export-bundle",
+    "verify_bundle": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 10m -n \"embed-write MV-135 production verify-bundle\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d159_mv135_production verify-bundle"
+  },
+  "code_sha256": {
+    "analysis/__init__.py": "3236a8067aae4c8d626a9fef0d6097d303bb2bd310a326f527d9aaa0fd246217",
+    "analysis/signal_gates.py": "5d1d947303094c5ae74e010c46d57f10f37a5e3e53f25e72c3bff98fdff12aab",
+    "analysis/signals.py": "1a07d7d5089e32c1ac609f63bafedfba165fe95b45f974438b3e78ce50f04d91",
+    "experiments/__init__.py": "d4b1271070ed50649e17d0888e43afbe6a57942f252fbfc1ebd1ecf281f47892",
+    "experiments/annotate.py": "eee140fe7f9798569532f5ecfbd94b5a453b91f260775242791a6bd163aac085",
+    "experiments/annotation_sample.py": "623ffe876e4245fecf9be69619cf56d08b103fc190909d45f170a7cd178be882",
+    "experiments/candidate_test.py": "9ca45cc9d206999c5c6f7ebc900e573bf77c70d760ea084cfffa7606d25c499e",
+    "experiments/card_rule.py": "737bc7e3bfdbef22e860d725431f0936964752eaf4a762612420ebdbec9410df",
+    "experiments/closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "experiments/corpus.py": "254eb68a5d4cca48d57f7ba3c9245a86f3233e7e413eb3fffc8767c58e78523e",
+    "experiments/d112_confidence_triage_discovery.py": "be46e04fbe48ed598bd40e128d92c72f1f9e39c3056f5d1df4337ebb82f6ef95",
+    "experiments/d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "experiments/d112_pooled_3x_rehearsal.py": "a2283126b847c441730ef4431d9c924db1042f211dd9fa78199e5571ecff8140",
+    "experiments/d112_pooled_scaling_rehearsal.py": "033a8c1e56844a36235d1af5de6988990bfe9aa3411538345e52729463205224",
+    "experiments/d112_v2_balanced_loss_rehearsal.py": "f1894f40a744b4fb0c1c658e4eb711e9f2a9d99200fbbf3381f9d89a9bbaf03f",
+    "experiments/d112_v2_multihead_rehearsal.py": "1987de7611ec41a19b5e71915a2249064cf22c2ad8dd7f899b7ec5df2d131919",
+    "experiments/d112_v3_multihead_rehearsal.py": "ed2fa06fd83b63190967c7a3a9cac19c773b167323ad936efc913fde6d8dd33b",
+    "experiments/d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
+    "experiments/d119_mv126_topup_effect.py": "0c65ed47a0fad9756d7a95b8811d655d584d24d3e23da6e38550054690ae9fb0",
+    "experiments/d132_definition_round.py": "a3381126cbf303403e9373e12ae3852cd32dd080ad8ae6659fdee6c72dec87be",
+    "experiments/d135_own_conclusion.py": "d4b3cf267b4b9e8959b07e69d8811ee98232900aab749f7e7bffbd5ae5175b03",
+    "experiments/d159_mv135_production.py": "5659fba4223740d29833178316613d630b63e82ae3c996398fb70a20123742a1",
+    "experiments/d159_mv135_retrain.py": "e68c8db6c8076e7d2d3a87d914744f9d064c2cbb8037fc40809b1a2cba2875d6",
+    "experiments/d159_relabel.py": "29e9989eef99af9a1c2f1fc45b225ed075b1ae36a54c27f16f088b6b076e88dc",
+    "experiments/epistemic_anchor.py": "d37faec173856594081ad79c13ded12468b85ff1349be34d9a42221ebe0e5b0a",
+    "experiments/epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+    "experiments/epistemic_critic.py": "c8aa024846b49e594319eddc3fe1586bf851e733edbaaaed1dd8dce34c19f3f1",
+    "experiments/epistemic_directions.py": "31be59bf78d9a054efc07daacbfe1eb91a26fad4a9546bd0b347f63eb459c66c",
+    "experiments/epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "experiments/epistemic_markers.py": "d4ec2ab449509d6151604541e2ffac3817cd0c950860ba481b515f54be31d4b8",
+    "experiments/epistemic_probe_vs_direction.py": "847e1ef0da06f4d89999192d73c1b713da93862d112457b27e58077dba58d418",
+    "experiments/epistemic_stats.py": "bdfaba64bbe23cefdaffb1723da3e7f8c3c036ef783bab687dc67ce3da34b32b",
+    "experiments/epistemic_support.py": "8bb734ef705a11fc798d05495682d3d99416c31f531dae1f105827ba1463c359",
+    "experiments/epistemic_units.py": "44d02214632e8caa8c4d8d171034022d6c6a34e75d8029e8e87b25391ff86054",
+    "experiments/membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "experiments/move_categories.py": "64109c03d3375d83ceaae5be32441a835649aadf20c06c3092fb5260f4bbbdbc",
+    "experiments/move_discovery.py": "5ec4b82dea8e0120d6b5e44018adfd2bd105663f333059c1daac04904ddad8e6",
+    "experiments/move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "experiments/move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "experiments/move_paragraphs.py": "44fe035222c11130c26f2312db45bbe0669c050f1c4adbc0b33a9fe16345ccbb",
+    "experiments/move_reports.py": "f27ef05bd156f2039d799ff866c1134494dde8e17d05897627b3bfb064486f85",
+    "experiments/move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "experiments/move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "experiments/move_tagger_serve.py": "8ae7acc228761eedfb4f0cbd088e8ff3d4994c605544d55cd2515a4e75dde994",
+    "experiments/move_windows.py": "54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550",
+    "experiments/moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "experiments/moves_paragraphs.py": "8eb81c84c13884962408cc2f2257321de34cba7a374b3d7ca83a893792e3f376",
+    "experiments/moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "experiments/moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "experiments/moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "experiments/moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "experiments/open_codebook.py": "62e42cc04c67e0cffd08f581b28e24fe4217751683a54532d5aec1297b35b43e",
+    "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "experiments/placement_recovery.py": "bb389702521394720c8fe9f2e761cd112728062ae0e5206dabceb928a1b9fc52",
+    "experiments/prelabel.py": "53daa3401c06ce239b15ce2196c82212c1cdb4259603905a15a2e0fc7138206f",
+    "experiments/preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "experiments/splits.py": "525503daa772c7285624c5182887b4d7abf17fe8d9bdcd0d52fe2f1dcfa8eeea",
+    "experiments/trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "experiments/zone_probe.py": "add315647cbb08d1d817ec0f22ea204c679ca71bea8e8be9e252002741b10b45",
+    "experiments/zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "experiments/zone_sequences.py": "820f2c1156930b87a5a8403168343a23e1016a1727090b980b3995beed49d969",
+    "service/__init__.py": "2b439ffb8b076320b72e5e5548652e161df6484d4b2ab2769afbb4ca26e75014",
+    "service/annotation_store.py": "0d1e33fe3105c2a5ce7b7094a4107a689259c0afd188a02ad0ed5f3da698df5e",
+    "service/candidates.py": "35aabf8c696fbf07311278d64212256c1b00f9227856151237dcbb47e16b363b",
+    "service/embedder.py": "6b68ef6e4a6f43928a0d6fde16bdf12c2467f553225b459190f0aac38cefc04a",
+    "service/genre.py": "6f96d2a07eaf08e379fd53c58654c7eb7dfcd75772a0d99424cb6fc52cfdb79f",
+    "service/genre_scaffold.py": "d34333c848ddb7918995e37c7e449449de324ccd0dbc6cf96d679e786ae47398",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
+    "service/normalize.py": "74ed72c8077727e8b3967a0fa8cf38fe3bbbbba9dc001fa0c073b76fd24c0826",
+    "service/review_calibration.py": "e5594cf0676153a219a8a8356ab8472b1770a4ce5582772da06f7a88560c43a2",
+    "service/review_import.py": "8c10eee707a679a8587e4283de42acbdc0773d7c7f3c754dc111223a763ad1ec",
+    "service/review_moves.py": "32ae5e9102e488b1a7ff95deddfc35ffd99713b52c255ec614b4fee3c7c083f4",
+    "service/review_moves_gold.py": "e1bcba93c97a5485bf5d1c6736bc78879cd1d332b6c0df21dbbf520a43c18c60",
+    "service/review_pages.py": "4cfbc426ab6e331989b452ded6811098f6c72cc6bfe12d3b23379de2128c0d95",
+    "service/review_placement.py": "6689582a54b36314116cad47b7bbe27536b5790964decc5d328520d8940365db",
+    "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
+    "service/sentence_keys.py": "0b0fc564ad87e4f2a33b124b98c8987cd7c3cdf1468ee5042e4f3d8da2f4b712",
+    "service/vectors.py": "7bfcc0e8439636d74a4375f216ea0000116b03fe36719ab79e49c084d923fab3"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+      "report_compat.json": "35f94c20f099e23cfb6bf443446c48984e61f4eee267f36c078a9b04724a8a48",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "predictions.json": "4c32597c8e73f946a4712ad0cdf04e9057c67b3a8a9cd8a8fa6541f7360b8bb0",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "results.json": "d6f15ca7243609b2fe78e782c1ecb14591ee3bcf2621d842b5339fbb870fbe45",
+      "fold-0/shared-s84001.safetensors": "3d8cd63a4bc0d6dafb48115538110ae53fe4ed2fb3210a4d02db6fbe87c0e0b1"
+    },
+    "ood01": {
+      "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
+      "eval_plan.json": "b409b3f51668bda6ec4c87b78c2e7340b0552ac69f665ad11dd993ccb42b494d",
+      "table_compat.jsonl": "8b317300a988faae3ff899abfc65a5682c52afbc800bedbd636728339b40a0f9",
+      "mv84_predictions.npz": "f45b51d4e080273565a622da879e2a3749e47047bb699dc964001804c0257927",
+      "results.json": "6211f5785c8ed02ef97be050d1bdd73a3eb81d508cdf9dd7fa4bac90f8c39927"
+    },
+    "mv40": {
+      "freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588"
+    },
+    "mv33": {
+      "freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b"
+    },
+    "modernbert_large": {
+      "config.json": "55dca68059e98f0debf8eb63ab355c451c65b1f5d90fdca4754113fdaadd2cca",
+      "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    },
+    "mv134_record": {
+      "d159_relabel.json": "7eb5d402ecfe87c5762384932754fa9ca30c2d261e7016cb9d9675901b5a60b5"
+    },
+    "mv135": {
+      "freeze.json": "732147ff3847d3e52c49443611fc06f65ef64f031ac11af7651fed9b71b9e43f",
+      "d159_mv135_retrain.json": "a0aed228dfd88959eb97ca84ad2b0412e8cb412120695cd8117daec860760f1c"
+    }
+  }
+}
