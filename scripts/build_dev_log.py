@@ -833,6 +833,40 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-162 one more mark, for a limitation that a sentence states, read by two local models in one wording",
     },
     {
+        "item": "MV-130",
+        "path": "docs/discovery/mv130-claim-grounds-results-r313.md",
+        "kind": "mv130_claim_grounds",
+        "gate": "D-163",
+        "lead": "Grounds for a claim",
+        # The one end the page has words for; another one stops the build.
+        "ended": "no_shared_definition",
+        # Said wherever the result is shown: who judged the claims.
+        "limit": "no person judged a claim",
+        "scope": "D-163 whether the grounds of a claim are stated, asked of two local models on its section and on its paragraph",
+    },
+    {
+        "item": "MV-137",
+        "path": "docs/discovery/mv137-short-vectors-results-r313.md",
+        "kind": "mv137_short_vectors",
+        "gate": "D-166",
+        "lead": "Shorter BGE-M3 embeddings",
+        # The one reading the page has words for, of both arms in both tasks.
+        "ended": "keeps the role",
+        "limit": "labelled alike by two local models",
+        "scope": "D-166 the first principal components of BGE-M3's vector on our own roles, private sentences",
+    },
+    {
+        "item": "OOD-08",
+        "path": "docs/discovery/ood08-uncertain-band-results-r313.md",
+        "kind": "ood08_uncertain_band",
+        "gate": "D-164",
+        "lead": "Spotting repeated sentences",
+        # The one end the page has words for; another one stops the build.
+        "ended": "no gain shown",
+        "limit": "machine-made labels",
+        "scope": "D-164 a local model's verdict near the cut-off of the fast repetition score, on the public pairs of OOD-04",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1297,13 +1331,13 @@ _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 # moves to the table only, then the next oldest. The newest result always keeps its sentence.
 # The budget is no cap of its own: it is what leaves the page of the usual docs state 250 B or
 # more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph. It
-# holds up to four sentences since the table lost its typed rows of MV-69 to MV-77 (base-size runs,
-# overtaken by MV-76 to MV-84) and of MV-83 to MV-116 and OOD-02 (rescue runs in codes). The
-# records of those rows stay where the provenance pointer says. So do those of MV-79 (calibration)
+# holds four sentences, each kept short for it (MV-136, MV-130, MV-137 and OOD-08 fill the prose cap),
+# since the table lost its typed rows of MV-69 to MV-77 (base-size runs, overtaken by MV-76 to MV-84)
+# and of MV-83 to MV-116 and OOD-02 (rescue runs in codes). The records of those rows stay where the provenance pointer says. So do those of MV-79 (calibration)
 # and the rows of MV-67/71/73 and MV-76/80/81, figures without a word that MV-78 and MV-84 overtook,
 # and of MV-82, whose external figure is on the tile of the best student. Figure 1 draws those runs.
 _TLDR_NEWEST = 4
-_TLDR_CHARS = 1300
+_TLDR_CHARS = 1700
 # The results that are no longer in the paragraph share one table row. It names at most this many,
 # the newest of them: when a result joins, the oldest leaves the page. Its record stays where the
 # provenance pointer says, whose range covers every audited row. So the row does not grow with
@@ -1335,6 +1369,9 @@ _FREEZE_H1_RE = re.compile(
 )
 # "Step 1: the relabelling of roles, frozen before any reading": a freeze that does not use the noun.
 _FROZEN_H1_RE = re.compile(r"^(?:(?!\bstep 2\b).)*\bstep 1[a-z]?\b.*(?<!\bnot )\bfrozen before\b", re.IGNORECASE)
+# "step 1: does the cut-off hold on public text, frozen blind": a freeze that does not say before what.
+# Only as the last words of a heading, after a comma, and in a heading that names no Step 2.
+_FROZEN_BLIND_H1_RE = re.compile(r"^(?:(?!\bstep 2\b).)*\bstep 1[a-z]?\b(?:(?!\bstep 2\b).)*, frozen blind\s*$", re.IGNORECASE)
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:BM|MV|OOD)-\d+)\*\*", re.MULTILINE)
@@ -1349,13 +1386,13 @@ def _record_kind(file_name: str, heading: str) -> str:
 
     The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze,
     also when it names the results or the Step 2 results, and so is a "freeze before" the results
-    that names no step, and a Step 1 that was "frozen before" something. The one exception is the record of both steps, whose heading ends on the
-    pair ("Step 1 Freeze & Step 2 ... Results") and does not deny it ("Step 2 protocol, no
-    results"). Only then do the results patterns count.
+    that names no step, and a Step 1 that was "frozen before" something or ends on "frozen blind". The one
+    exception is the record of both steps, whose heading ends on the pair ("Step 1 Freeze & Step 2 ...
+    Results") and does not deny it ("Step 2 protocol, no results"). Only then do the results patterns count.
     """
     if "-results-" in file_name or _BOTH_STEPS_H1_RE.search(heading):
         return "results"
-    if _FREEZE_H1_RE.search(heading) or _FROZEN_H1_RE.search(heading):
+    if _FREEZE_H1_RE.search(heading) or _FROZEN_H1_RE.search(heading) or _FROZEN_BLIND_H1_RE.search(heading):
         return "freeze"
     if _STEP2_RESULTS_H1_RE.search(heading) or _RESULTS_H1_RE.search(heading):
         return "results"
@@ -1755,6 +1792,23 @@ def tested_mark_end(decisions: list[dict[str, str]]) -> tuple[bool | None, str]:
     return _MARK_ENDS[found[0][0]], found[0][1]
 
 
+def limitation_idea(repo_root: pathlib.Path) -> tuple[str, str]:
+    """The two decisions by which the idea behind the dropped mark goes on in another form (D-167, D-168).
+
+    Read from their headings and one line of the first; that the mark itself stays dropped is part of it. The
+    page says no more of it than that the operator is asked: no answer, and nothing of the page they answer on.
+    """
+    rel = "docs/decisions.md"
+    rec = _Record(rel, (repo_root / rel).read_text(encoding="utf-8") if (repo_root / rel).is_file() else "")
+    asked = rec.fig(
+        r"(?m)^## (D-\d+) — The limitation idea goes on in another form: a short page where the operator says what counts as a limitation \(MV-139\)"
+    )
+    body = rec.fig(r"(?ms)^## %s — [^\n]*\n(.*?)(?=^## |\Z)" % asked)
+    rec.fig(r"(the sentence mark `%s` stays dropped\.)" % _TESTED_MARK, within=body)
+    depends = rec.fig(r"(?m)^## (D-\d+) — MV-140 is not run as drafted: the operator's page answers decide whether it runs at all")
+    return asked, depends
+
+
 def scheme_sentence(frozen: dict[str, str], decisions: list[dict[str, str]]) -> str:
     """What is in the frozen scheme and what that does not mean, read strictly from its decision.
 
@@ -1785,12 +1839,12 @@ def scheme_sentence(frozen: dict[str, str], decisions: list[dict[str, str]]) -> 
     if counted and added is False:
         raise rec.misfit(f"of trained marks without `{_TESTED_MARK}`, which {added_by} dropped", "it among them")
     to_train = _NUMBER_WORDS[_NUMBER_WORDS.index(marks) + 1 + int(bool(added) and not counted)]
-    # The mark that is left out was wider; without a word about it the two would read as a contradiction.
-    narrower = f"; a narrower mark, for stated limitations, was added ({added_by or frozen['id']})" if added or counted else ""
+    # That scope or limitation is no mark, and that one person accepted the definitions, are read above and not said:
+    # the page has no room for them, and MV-136's sentence says what became of a mark for limitations.
+    narrower = f"; a mark for stated limitations was added ({added_by or frozen['id']})" if added or counted else ""
     return (
-        f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list; "
-        f"scope or limitation is left out{narrower}. That fixes the wording, not its quality: one person accepted definitions with examples, no "
-        f"person has checked its labels on a sentence, and two LLMs agree weakly on {weak} roles."
+        f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list{narrower}. "
+        f"That fixes the wording, not its quality: no person has checked its labels on a sentence, and two LLMs agree weakly on {weak} roles."
     )
 
 
@@ -5375,7 +5429,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             found = tuple(row.fig(figures_re, g) for g in range(1, len(wanted) + 1))
             if found != wanted:
                 raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(found))
-        of_all, of_all_bar = _fmt_fig(str(100 * Decimal(share)), 2), _fmt_fig(str(100 * Decimal(share_bar)), 0)
+        asked_by, depends_on = limitation_idea(repo_root)
         return {
             "item": entry["item"],
             "status_cls": "warn",
@@ -5384,27 +5438,248 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"{entry['scope']}: not added, dropped for good ({ended_by}) by the rule fixed before the readings; kappa {kappa} (bar {kappa_bar}); "
                 f"{only} of {both} agreed yes with the limitation role from neither reader, {beyond} (bar {beyond_bar}); {share} of all sentences "
                 f"(bar {share_bar}); in {stand_in} documents (bar {stand_bar}, holds); yes from Gemma {yes[0]}%, from Qwen {yes[1]}% "
-                f"(D-023 audited; {entry['limit']}; not proof that writers do not state limitations; the scheme is unchanged)."
+                f"(D-023 audited; {entry['limit']}; not proof that writers do not state limitations; the scheme is unchanged; "
+                f"the idea goes on in another form, {asked_by}, {depends_on})."
             ),
             "population": f"{int(sentences):,} sentences of {docs} public documents ({spend} USD cloud spend)",
             "basis": "LLM-built (D-023 audited; two local models; no expert judgment)",
             "source": rel_path,
-            "verdict": f"dropped for good by rule, {entry['limit']};",
+            # "Dropped for good" stands only where it is said beside it that the idea goes on.
+            "verdict": "mark dropped;",
             "gate": entry["gate"],
             "lead": entry["lead"],
-            "row": (
-                f"kappa {kappa}, bar ≥ {kappa_bar}; {only}/{both} beyond the role, {_fmt_fig(beyond, 2)}, bar ≥ {beyond_bar}; {of_all}% of all, bar ≥ {of_all_bar}%"
-            ),
+            # Any one condition that fails drops the mark. The other two that failed are in the reading and the record.
+            "row": f"kappa {kappa}, bar ≥ {kappa_bar}",
             "tldr": (
-                f"dropped for good by the rule fixed before the readings; three of four conditions failed. On {int(sentences):,} sentences of "
-                f"{docs} public documents two local models agree too little (kappa {_fmt_fig(kappa, 3)}, bar ≥ {kappa_bar}); of the {both} sentences "
-                f"both mark, only {only} say more than the role for limitations already does ({_fmt_fig(beyond, 2)}, bar ≥ {beyond_bar}; {of_all}% of all "
-                f"sentences, bar ≥ {of_all_bar}%). Gemma says yes to {yes[0]}%, Qwen to {yes[1]}%. "
-                f"{entry['limit'].capitalize()}; an end by rule, not proof that writers state no limitations"
+                f"dropped for good by rule: on {int(sentences):,} public sentences two local models, Gemma and Qwen, agree too little "
+                f"(kappa {_fmt_fig(kappa, 3)}, bar ≥ {kappa_bar}). {entry['limit'].capitalize()}; not proof that writers state no limitations"
             ),
             "docs": "",
             "docs_said": "public",
-            "outcome": "the scheme is unchanged",
+            # The mark stays dropped; what goes on is the idea (`limitation_idea`).
+            "outcome": (
+                "the idea goes on in another form: the operator is asked what counts as a limitation; whether a test follows depends on the answers"
+            ),
+        }
+
+    if kind == "mv130_claim_grounds":
+        rec = _Record(rel_path, text)
+        rec.fig(r"(\*\*The end, `%s`, in D-\d+'s words:\*\*)" % entry["ended"])
+        rec.fig(r"(No pinned file, command, wording or bar was changed\.)")
+        # The readings were valid: both readers answered enough, at both levels, and gave the same answer twice.
+        for condition in ("Claims answered", "Answered twice", "The same answer twice"):
+            valid_re = r"\| 4 \| %s \| at least ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \|" % condition
+            valid_bar, *shares = (rec.fig(valid_re, g) for g in range(1, 6))
+            if any(Decimal(share) < Decimal(valid_bar) for share in shares):
+                raise rec.misfit(f"of a valid reading ({condition.lower()}, from {valid_bar})", ", ".join(shares))
+        # What failed, at both levels: kappa and its lower end. Each figure again in the table of agreement, and from its counts.
+        missed_re = r"\| 4 \| %s \| at least ([0-9.]+) \| ([0-9.]+), \*\*missed\*\* \| the same \| ([0-9.]+), \*\*missed\*\* \| the same \|"
+        kappa_bar, *kappas = (rec.fig(missed_re % "Kappa of the two readers", g) for g in (1, 2, 3))
+        low_bar, *lows = (rec.fig(missed_re % "Its lower end", g) for g in (1, 2, 3))
+        sizes = []
+        for level, kappa, low in zip(("section", "paragraph"), kappas, lows):
+            level_re = r"\| %s \| all \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| ([0-9.]+) \| ([0-9.]+) to ([0-9.]+) \|" % level
+            claims, docs, answered, both, gemma, qwen, neither = (int(rec.fig(level_re, g)) for g in range(1, 8))
+            table = [rec.fig(level_re, g) for g in (8, 9, 10)]
+            by_chance = Decimal((both + gemma) * (both + qwen) + (neither + gemma) * (neither + qwen)) / answered**2
+            counted = _fmt_fig(str((Decimal(both + neither) / answered - by_chance) / (1 - by_chance)), 4)
+            fits = both + gemma + qwen + neither == answered <= claims and table[:2] == [kappa, low] and counted == kappa
+            if not fits or Decimal(kappa) >= Decimal(kappa_bar) or Decimal(low) >= Decimal(low_bar) or Decimal(table[2]) >= Decimal(kappa_bar):
+                raise rec.misfit(
+                    f"of the {level} that fit its counts and miss their bars ({kappa_bar}, {low_bar})", f"{kappa}, {low}; in the table {', '.join(table)}, counted {counted}"
+                )
+            sizes.append((str(claims), str(docs)))
+        (claims, docs), again = sizes
+        shown = tuple(rec.fig(r"under one frozen wording on (\d+) public claims in (\d+) documents", g) for g in (1, 2))
+        if again != (claims, docs) or shown != (claims, docs):
+            raise rec.misfit("of one set of claims at both levels", f"{claims} in {docs}, {' in '.join(again)}, {' in '.join(shown)}")
+        # How its audit says the end may be read, in the record's own words.
+        rec.fig(r"(\*\*A missed bar is not \"grounds are not stated\"\.\*\*)")
+        rec.fig(r"(It does not say that the claims lack grounds)")
+        rec.fig(r"(No person judged a claim or its grounds\. All of it is LLM-built and provisional\.)")
+        rec.fig(r"(changes no flag or default and is no gate pass\.)")
+        rec.fig(r"(No widening window is built\.)")
+        spend = rec.fig(r"`\$([0-9.]+)`, public text only")
+        # The record was closed before its audit: the row has the audit, the same end and the same figures.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`)")
+        row.fig(r"(\*\*the end is `%s`\.\*\*)" % entry["ended"])
+        row.fig(r"(This does not say that the claims lack grounds; no person judged one\. No widening window is built)")
+        row_re = (
+            r"On `(\d+)` public claims the two local readers agree on given or not given with kappa `([0-9.]+)` on the section and `([0-9.]+)` "
+            r"on the paragraph \(bar `([0-9.]+)`; lower ends `([0-9.]+)` and `([0-9.]+)`, bar `([0-9.]+)`\)"
+        )
+        wanted = (claims, *kappas, kappa_bar, *lows, low_bar)
+        if (said := tuple(row.fig(row_re, g) for g in range(1, 8))) != wanted:
+            raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(said))
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: they do not agree on given or not given; kappa {kappas[0]} on the section, {kappas[1]} on the paragraph "
+                f"(bar {kappa_bar}), lower ends {lows[0]} and {lows[1]} (bar {low_bar}); no window is built (D-023 audited; {entry['limit']}; "
+                "does not say that the claims lack grounds; not a gate pass)."
+            ),
+            "population": f"{claims} claims of {docs} public documents ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two local models; no expert judgment)",
+            "source": rel_path,
+            "verdict": "no shared definition;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"kappa {kappas[0]} section, {kappas[1]} paragraph, bar ≥ {kappa_bar}",
+            "tldr": (
+                f"two local models do not agree on whether they are stated: kappa {_fmt_fig(kappas[0], 2)} on the claim’s section, "
+                f"{_fmt_fig(kappas[1], 2)} on its paragraph (bar ≥ {kappa_bar}; {claims} claims of {docs} public documents). "
+                "This does not say that claims lack grounds; no person judged one"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "nothing is built",
+        }
+
+    if kind == "mv137_short_vectors":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        margin = rec.fig(r"\"Keeps the role\" means that the interval rules out a loss of `([0-9.]+)` or more\. It does not mean that nothing is lost\.")
+        # `task` stops the build when an interval does not lie above the margin, or a figure is not arm minus baseline.
+        arms, floor = (("D256", ended), ("D128", ended)), f"-{margin}"
+        tasks = [rec.task(heading, arms, margin, margin, floor) for heading in ("Task 1: the role of a sentence", "Task 2: examples with the same role")]
+        (_role_longer, role), (_examples_longer, examples) = tasks
+        if len(re.findall(r"\| interval wholly above `-%s` \|" % re.escape(margin), text)) != 4:
+            raise rec.misfit(f"of four readings with the margin -{margin}", "another margin beside a reading")
+        size = rec.fig(r"The smallest is D128, so `(\d+)` dimensions are the candidate size for the exemplar index \(EX-01\)")
+        full = rec.fig(r"\| \*\*C\*\*, the baseline \| all `([0-9,]+)` numbers of BGE-M3 at length 1")
+        if (cut := rec.fig(r"\| the first `256` and `(\d+)` principal components of C, fitted in each fold on its training documents alone \|")) != size:
+            raise rec.misfit(f"of one size of the smallest arm ({size})", cut)
+        population_re = r"\*\*Population:\*\* the `([0-9,]+)` private sentences, in `(\d+)` documents, on whose role both readers of MV-134 agree\."
+        sentences, docs = (rec.fig(population_re, g) for g in (1, 2))
+        # How the readings may be read, in the record's own words.
+        rec.fig(r"(nothing was fitted or evaluated again after it\.)")
+        rec.fig(r"(It is a candidate\. This run does not build or change an index\.)")
+        rec.fig(r"(\*\*No label was checked by a person\.\*\* Agreement with two local readers is not correctness)")
+        rec.fig(r"(Not a pass of G-03 or of any other gate; no flag, gate or default changes\.)")
+        # The record was closed before its audit: the row has the audit, the same reading and the same figures.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`)")
+        row.fig(r"(\"Keeps\" rules out a loss of `%s`, not every loss\.)" % re.escape(margin))
+        span = r"`(-?[0-9.]+)` \(`(-?[0-9.]+)` to `(-?[0-9.]+)`\)"
+        for wanted, figures_re in (
+            ((size, full), r"Do `(\d+)` dimensions of BGE-M3 carry our own roles as well as all `([0-9,]+)`"),
+            ((size,), r"\*\*both arms keep the role on both tasks, so `(\d+)` is the candidate size for EX-01,\*\*"),
+            ((*role[2:], *examples[2:]), r"D128 minus C: macro-F1 %s, P@5 %s\." % (span, span)),
+            ((sentences, docs), r"LLM-built labels on `([0-9,]+)` private sentences in `(\d+)` documents; no index is built or changed\."),
+        ):
+            said = tuple(row.fig(figures_re, g) for g in range(1, len(wanted) + 1))
+            if said != wanted:
+                raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(said))
+        exact = lambda task: f"{_fmt_fig(task[2], 4, True)} [{task[3]}, {task[4]}]"
+        plain = lambda task, word: f"{_fmt_fig(task[2], 3, True)}, {word}{_fmt_fig(task[3], 3, True)} to {_fmt_fig(task[4], 3, True)}"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: the first {size} in place of all {full} dimensions: {ended} on both tasks, a loss of {margin} or more is ruled out, "
+                f"not every loss; macro-F1 {role[0]} against {role[1]}, {exact(role)}; P@5 {examples[0]} against {examples[1]}, {exact(examples)}; "
+                f"a candidate size for the exemplar index, none is built (D-023 audited; {entry['limit']}, checked by no person; not a G-03 pass)."
+            ),
+            "population": f"{sentences} private sentences of {docs} documents (CPU only, nothing encoded)",
+            "basis": "LLM-built (D-023 audited; two local models; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"first {size} components;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"macro-F1 {exact(role)}, P@5 {exact(examples)}",
+            "tldr": (
+                f"the first {size} principal components, instead of {full} dimensions, keep our own roles on both tasks; that rules out a loss of "
+                f"{margin} or more, not every loss (naming roles: macro-F1 {plain(role, 'interval ')}; finding examples: P@5 {plain(examples, '')}). "
+                f"{sentences} private sentences in {docs} documents, {entry['limit']}"
+            ),
+            "docs": "",
+            "docs_said": "private",
+            "outcome": "a candidate size, nothing is built",
+        }
+
+    if kind == "ood08_uncertain_band":
+        rec = _Record(rel_path, text)
+        ended, count = entry["ended"], r"`([0-9.]+)` \(`(\d+)` of `(\d+)`\)"
+        said_re = (
+            r'\*\*Reading, in D-\d+\'s words: "%s" \(end d\)\.\*\* [^\n]*balanced accuracy on the `(\d+)` public pairs is `([0-9.]+)`\. The fast score alone '
+            r"reaches `([0-9.]+)`\. The difference is `(-?[0-9.]+)`, with an interval from `(-?[0-9.]+)` to `(-?[0-9.]+)`\." % ended
+        )
+        pairs, asked, fast, diff, low, high = (rec.fig(said_re, g) for g in range(1, 7))
+        rec.fig(r"(\| \*\*d\*\* \| \*\*%s\*\* \| otherwise \| \| \*\*yes\*\* \|)" % ended)
+        # The same figures from the table, and from its counts: paraphrases found and topical pairs left alone.
+        span = r"`[0-9.]+` to `[0-9.]+`"
+        table = [rec.fig(r"\| \*\*Balanced accuracy\*\* \| `([0-9.]+)` \| %s \| `([0-9.]+)` \| %s \|" % (span, span), g) for g in (1, 2)]
+        table += [rec.fig(r"\| \*\*Difference in balanced accuracy, B minus F\*\* \| \| \| \*\*`(-?[0-9.]+)`\*\* \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \|", g) for g in (1, 2, 3)]
+        counts = [
+            [int(rec.fig(r"\| %s \| %s \| %s \| %s \| %s \|" % (name, count, span, count, span), g)) for g in (2, 3, 5, 6)]
+            for name in ("Paraphrases found", "Topical pairs left alone")
+        ]
+        (found, positives, found_asked, positives_asked), (spared, negatives, spared_asked, negatives_asked) = counts
+        by_fast, by_asked = (
+            (Decimal(hit) / positives + Decimal(kept) / negatives) / 2 for hit, kept in ((found, spared), (found_asked, spared_asked))
+        )
+        counted = [_fmt_fig(str(figure), 4) for figure in (by_fast, by_asked, by_asked - by_fast)]
+        # Where the model could help at all: the errors of the fast score that lay in the band.
+        reach_re = r"The band holds only `(\d+)` of F's `(\d+)` errors \(`(\d+)` paraphrases, `(\d+)` topical pairs"
+        reach, errors, reach_found, reach_spared = (int(rec.fig(reach_re, g)) for g in range(1, 5))
+        fits = table == [fast, asked, diff, low, high] and counted == table[:3] and (positives_asked, negatives_asked) == (positives, negatives)
+        fits = fits and positives + negatives == int(pairs) and positives - found + negatives - spared == errors and reach_found + reach_spared == reach < errors
+        if not fits or not Decimal(low) <= 0 <= Decimal(high):
+            raise rec.misfit(
+                f'that fit "{ended}", their table and their counts (interval with 0 inside)',
+                f"{asked}, {fast}, {diff}, {low} to {high}; in the table {', '.join(table)}; counted {', '.join(counted)}; {reach} of {errors} errors",
+            )
+        # How its audit says the end may be read, in the record's own words.
+        rec.fig(r'(## 1\. "No gain shown" is not "no gain")')
+        rec.fig(r"(The labels are machine-made or assumed: [^\n]*no person judged a pair\.)")
+        rec.fig(r"(Not a `G-04` pass; no flag or default changes\.)")
+        cut = rec.fig(r"the candidate for G-04's slow step is the fast score alone at `([0-9.]+)`")
+        spend = rec.fig(r"Public text and local models only, `\$([0-9.]+)` USD\.")
+        docs = rec.fig(r"\| All `(\d+)` documents \| F, fast score alone \|")
+        # The record was closed before its audit. The audit asked for a wording and was ready on the second look.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `issuecomment-\d+`, `0` blocking, [^;\n]*\bapplied, second look `ready(?:-with-nits)?`;)")
+        row.fig(r"(LLM-built labels, no person judged a pair, not a G-04 pass\.)")
+        row_re = (
+            r'\*\*"%s" \(end d\)\.\*\* Balanced accuracy on the `(\d+)` public pairs: `([0-9.]+)` for the fast score alone, `([0-9.]+)` with the model in the '
+            r"band, difference `(-?[0-9.]+)` \(`(-?[0-9.]+)` to `(-?[0-9.]+)`\)\. Only `(\d+)` of the fast score's `(\d+)` errors lie in the band" % ended
+        )
+        wanted = (pairs, fast, asked, diff, low, high, str(reach), str(errors))
+        if (said := tuple(row.fig(row_re, g) for g in range(1, 9))) != wanted:
+            raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(said))
+        if (row_cut := row.fig(r"The candidate for G-04's slow step is the fast score alone at `([0-9.]+)`")) != cut:
+            raise row.misfit(f"of {entry['item']} as its record has them ({cut})", row_cut)
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended}, which is not proof of no gain; balanced accuracy {asked} with the model asked near the cut-off, {fast} for the "
+                f"fast score alone, {diff} [{low}, {high}]; only {reach} of the fast score's {errors} errors lay where the model was asked; the fast score "
+                f"alone at {cut} is the candidate for G-04's slow step (D-023 audited; {entry['limit']}, no person judged a pair; not a G-04 pass)."
+            ),
+            "population": f"{pairs} pairs of {docs} public documents ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; LLM paraphrases as positives, topical pairs assumed; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{asked} vs {fast}, {diff} [{low}, {high}]",
+            "tldr": (
+                f"asking a local model near the fast score’s cut-off shows no gain: balanced accuracy {_fmt_fig(asked, 3)}, against {_fmt_fig(fast, 3)} for the fast score alone ({_fmt_fig(diff, 3, True)}, "
+                f"interval {_fmt_fig(low, 3, True)} to {_fmt_fig(high, 3, True)}; {pairs} public pairs, {entry['limit']}). Only {reach} of that score’s "
+                f"{errors} errors lay where the model was asked, so this is not proof of no gain"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "the fast score alone is the candidate",
         }
 
     if kind == "mv126_topup_effect":
