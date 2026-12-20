@@ -129,6 +129,17 @@ class Wording(Offline):
         self.assertEqual(exp.source_mark(), self.source)
         self.assertEqual(self.source['name'], 'flags_limitation')
 
+    def test_another_text_of_d114_is_refused(self):
+        other = d114.build_atomic_scheme()
+        its = next(m for m in other['marks'] if m['name'] == 'flags_limitation')
+        for field in (its, its['near_misses'][0]):
+            key = 'no' if field is its else 'why_not'
+            held = field[key]
+            field[key] = held.replace('scope_bounded', 'another_mark')
+            with mock.patch.object(d114, 'build_atomic_scheme', lambda: json.loads(json.dumps(other))):
+                self.refuses('D-114', exp.mark_text)
+            field[key] = held
+
     def test_the_role_prompt_is_mv127s_arm_m(self):
         held = json.loads(d132.DEFAULT_RECORD.read_text(encoding='utf-8'))['wording_sha256']['arm M']
         self.assertEqual(exp.wording_hashes()['arm M'], held)
@@ -266,9 +277,9 @@ class Outcome(Offline):
 
     def test_impossible_input_is_refused(self):
         for change in (dict(beside=401), dict(documents=141), dict(both_yes=-1), dict(beside=True), dict(documents=0),
-                       dict(both_no=0.5), dict(sentences=13999), dict(both_no=20000), dict(both_yes=None)):
+                       dict(both_no=0.5), dict(sentences=13999), dict(both_no=20000), dict(both_yes=None), dict(beside=1, documents=True)):
             self.refuses('impossible', self.decide, **change)
-        for change in (dict(answered=14001), dict(twice=401), dict(same=381), dict(same=-1), dict(answered=1.5), dict(twice=True)):
+        for change in (dict(answered=14001), dict(twice=401), dict(same=381), dict(same=-1), dict(answered=1.5), dict(twice=True), dict(same=True)):
             self.refuses('impossible', self.decide, {'role-qwen': change})
         self.refuses('impossible', exp.decide, {r: counts() for r in READINGS[:3]}, (), figures())
         self.refuses('impossible', exp.decide, {r: counts() for r in (*READINGS, 'x')}, (), figures())
