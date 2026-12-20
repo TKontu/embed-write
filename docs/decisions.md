@@ -2256,3 +2256,14 @@ The audit found the freeze ready, with two weak points that a rule closes and no
   4. A browser look counts answers only if they were given with real input events; a click made by a script inside the page does not show that a person's click is saved.
 - **The outside judges (MV-133):** Sonnet is the first one to try in MV-131, for comparing two ways of asking over many sentences, after a repeat check on that task. Windows of two to four sentences have not been measured. No outside judge decides a single sentence, and none is supported yet for MV-130. Haiku is not asked again: its failure does not hang on the two cut reads.
 - **Overturn:** the loop-manager (D-031); the operator for the page and the template.
+
+## D-154 — A slow result about a sentence is stored under that sentence's own text (2026-12-20, planner, supervised round 5; delegated, D-031; under D-050; on the measurement of LY-10's item 4, PR #1688)
+
+- **Found (R313/A610, lease `794bd55c2c`, invented signals):** the store keeps a confirmed result over a provisional one only for the same content hash. The fast layer stores a sentence under the hash of the sentence, a section review stores it under the hash of the whole section. So after a section review an unchanged sentence that is offered again loses its confirmed result.
+- **Decided (row LY-11):**
+  1. A result is stored under the hash of the text of the unit it speaks about. What the review read, the whole section and its context, decides whether the review is stale and what the cache holds; it does not name the result.
+  2. Whoever submits a section review gives the hashes of its sentences along. A result about a sentence that was not named stays under the hash of the reviewed text, as before.
+  3. After an edit elsewhere in the section, an unchanged sentence keeps its last confirmed result until the next review. That was so already (LY-09, "Not in it"); whether the editor marks such a result as older stays with the row that wires it.
+- **Not chosen:** storing the fast layer's result under the hash of the section. Every edit would then drop the confirmed result of every sentence in the section, which is the flicker that architecture section 5.5 ("a stable picture") avoids.
+- **Cost:** O(sentences of one section) for each submission. No flag, gate, threshold or stored file changes.
+- **Overturn:** the loop-manager (D-031).
