@@ -1,6 +1,6 @@
 # MV-130 Step 1 freeze: are the grounds of a claim stated? Asked by kind of ground, before any answer exists
 
-- **Status:** frozen for the second time, waiting for the planner's second independent D-034 review. No reader was asked, no GPU was used, no model was loaded, `$0.00`.
+- **Status:** frozen for the second time, reviewed and merged before any reader was asked (PR #1710). Step 2 has run since: `docs/discovery/mv130-claim-grounds-results-r313.md`. When this was written no GPU was used and no model was loaded, `$0.00`.
 - **The question:** can two local readers agree whether a claim's grounds are stated, when three narrow questions replace the one broad question on which EP-43's critics differed?
 - **Who judged what:** wording, check passages, rules and code are LLM-built and provisional. No expert and no operator judged a sentence.
 - **Row, rulings:** MV-130; D-163 decides, with D-034, D-135 to D-137, D-140, D-142, D-143, D-161. **Code:** `experiments/d163_claim_grounds.py`, called by its own command line only; the row that follows D-163's ends reads its result. **Tests:** `tests/test_d163_claim_grounds.py`. **Record:** `experiments/preregistration/d163_claim_grounds.json`, sha256 `6476ea2211787a23d562e59654deb5af38d5cbeec33be89d536ecf24ff20f0c8`.

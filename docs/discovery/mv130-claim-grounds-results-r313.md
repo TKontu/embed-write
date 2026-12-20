@@ -182,8 +182,8 @@ How far the sentences that were left out stood from the claim, in sentences:
 | Changed 0.60 against 0.10 in the control, 120 tested | 54 %, one reader | the same |
 
 - **The weak spot of the design was a true kappa near the bar.** Such a definition would often have been missed. The data do not point there: both upper ends are under 0.60.
-- **What the simulation leaves out:** the bar on the share "given". With 90 % truly given, a reader often goes over 90 % by chance, so the section could have failed item 4 even with a shared definition. The spread of agreement between documents (standard deviation 0.10) is a guess of the freeze.
 - **The same holds for the removal:** the highest upper end of a share changed is 0.4030, against a bar of 0.60.
+- **What the simulation leaves out:** the bar on the share "given". With 90 % truly given, a reader often goes over 90 % by chance, so the section could have failed item 4 even with a shared definition. The spread of agreement between documents (standard deviation 0.10) is a guess of the freeze.
 - **What the miss says:** these two readers, asked in this wording, do not share the answer. It does not say that the claims lack grounds, nor that no wording could work.
 
 ## 6. Beside, deciding nothing

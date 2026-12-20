@@ -156,6 +156,7 @@ On CSAbstruct, with labels by crowd annotators, BM-08 read "keeps the role" for 
 - **No label was checked by a person.** Agreement with two local readers is not correctness, and only sentences on which they agree are read.
 - **`24` private documents and one frozen encoder.** Nothing here speaks for other documents, encoders or sizes.
 - **Task 1 does not isolate the cut.** Standardising every column also whitens the kept components, and the penalty of the fit then weighs them differently. Task 2 does isolate it.
+- **Task 1's last decimals depend on where the fit stops.** A few sentences have two roles with almost equal scores. The audit's stricter fit gives D256 minus C `-0.0103` (`-0.0262` to `0.0078`) and D128 minus C `0.0100` (`-0.0162` to `0.0380`), with the same readings.
 - A near neighbour has the same role or not; whether it is a good example for a writer was not measured.
 - `2` of the read sentences have a training sentence with the identical text in their pool. Near copies were not counted.
 
