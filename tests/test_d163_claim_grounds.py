@@ -7,6 +7,7 @@ import copy
 from fractions import Fraction
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -34,6 +35,7 @@ WHO, LEVELS, KINDS = ('gemma', 'qwen'), ('section', 'paragraph'), ('observation'
 WINDOW, NOT_RESTING = 'window_at_the_levels_that_passed', 'agreed_but_not_shown_to_rest_on_the_named_sentences'
 NO_DEFINITION, NOT_MEASURED = 'no_shared_definition', 'not_measured'
 NEARBY, NOT_LOCATED = 'nearby, with the sentences named', 'present, not located'
+HERE = 'here, in the claim itself, with the sentence named'
 DOCUMENT = REPO / 'docs' / 'discovery' / 'mv130-claim-grounds-r313.md'
 
 
@@ -291,9 +293,9 @@ class Removal(Offline):
         self.refuses('claim', exp.without, self.ROW, [4])
 
     def test_the_pass_takes_the_named_and_as_many_others(self):
-        for who in WHO:
+        for who, level in ((w, x) for w in WHO for x in LEVELS):
             for said in (self.said(1), self.said(1, 4, source=(6,)), self.said(1, reason=(1, 2, 9))):
-                rows, n = exp.removal_rows([self.ROW], [said], who)
+                rows, n = exp.removal_rows([self.ROW], [said], who, level)
                 named = set(exp.named(said)) - {4}
                 self.assertEqual([r['condition'] for r in rows], ['named', 'control'])
                 self.assertEqual(set(rows[0]['removed']), named)
@@ -308,19 +310,19 @@ class Removal(Offline):
     def test_who_is_left_out_and_counted(self):
         rows = [self.ROW] * 6
         answers = [None, self.said(), self.said(4), self.said(1, 2, 3, 5, 6), self.said(1, 2, 3, 5), self.said(4, source=(9,))]
-        got, n = exp.removal_rows(rows, answers, 'qwen')
+        got, n = exp.removal_rows(rows, answers, 'qwen', 'paragraph')
         self.assertEqual(n, dict(given=4, names_only_the_claim=1, too_few_others=1, planned=2))
         self.assertEqual([r['place'] for r in got], [4, 4, 5, 5])
         self.assertEqual(set(got[1]['removed']), {6, 7, 8, 9})  # exactly as many others as named ones
 
-    def test_the_control_is_drawn_by_seed_claim_and_reader(self):
+    def test_the_control_is_drawn_by_seed_claim_reader_and_level(self):
         rows = [dict(self.ROW, claim=k) for k in range(300)]  # 40 draws of 7 can miss one by chance
         answers = [self.said(1)] * 300
 
-        def drawn(who):
-            return [tuple(r['removed']) for r in exp.removal_rows(rows, answers, who)[0] if r['condition'] == 'control']
+        def drawn(who, level='section'):
+            return [tuple(r['removed']) for r in exp.removal_rows(rows, answers, who, level)[0] if r['condition'] == 'control']
         self.assertEqual(drawn('gemma'), drawn('gemma'))
-        self.assertNotEqual(drawn('gemma'), drawn('qwen'))
+        self.assertEqual(len({tuple(drawn(who, level)) for who in WHO for level in LEVELS}), 4)
         self.assertEqual({x for (x,) in drawn('gemma')}, {2, 3, 5, 6, 7, 8, 9})
         held = drawn('gemma')
         with mock.patch.dict(exp.SEED, control=1):
@@ -332,9 +334,10 @@ class Removal(Offline):
 def facts(**change):
     """Everything holds, each figure somewhere above its bar. ``change``: path with __ -> value."""
     level = {'readings': {who: dict(claims=400, answered=400, given=200, repeated=40, twice=40, same=40) for who in WHO},
-             'table': dict(both=180, only_gemma=20, only_qwen=20, neither=180), 'low': 0.7, 'common': 150}
+             'table': dict(both=180, only_gemma=20, only_qwen=20, neither=180), 'low': 0.7, 'common': 150,
+             'common_besides_the_claim': 140}
     f = {'check': {who: dict(right=48, of=48) for who in WHO}, 'levels': {name: copy.deepcopy(level) for name in LEVELS},
-         'removal': {who: dict(tested=100, named=80, control=10) for who in WHO}}
+         'removal': {name: {who: dict(tested=100, named=80, control=10) for who in WHO} for name in LEVELS}}
     for path, x in change.items():
         at, keys = f, path.split('__')
         for k in keys[:-1]:
@@ -364,8 +367,8 @@ class Rules(Offline):
         self.assertEqual(d['window_levels'], list(LEVELS))
         for name in LEVELS:
             self.assertEqual(d['levels'][name], dict(state='passed', failed=[], location=NEARBY))
-        for who in WHO:
-            self.assertEqual(d['rests_on_the_named'][who], dict(holds=True, failed=[]))
+            for who in WHO:
+                self.assertEqual(d['rests_on_the_named'][name][who], dict(holds=True, failed=[]))
 
     def test_every_bar_of_a_level_at_and_just_under_it(self):
         t = dict
@@ -427,27 +430,61 @@ class Rules(Offline):
         one = {'levels__section__readings__qwen__answered': 0, 'levels__paragraph__low': 0.1}
         self.assertEqual(self.end(facts(**one), fixed[:1])['outcome'], NO_DEFINITION)
 
-    def test_every_bar_of_the_removal_for_each_reader(self):
-        for who in WHO:
+    def test_every_bar_of_the_removal_for_each_reader_at_each_level(self):
+        for who, level in ((w, x) for w in WHO for x in LEVELS):
+            other = next(x for x in LEVELS if x != level)
             for x, failed in ((dict(tested=30, named=18, control=9), []), (dict(tested=29, named=29, control=0), ['tested']),
                               (dict(tested=100, named=59, control=0), ['changed']), (dict(tested=100, named=60, control=30), []),
                               (dict(tested=100, named=70, control=40), []), (dict(tested=100, named=70, control=41), ['more_than_control']),
                               (dict(tested=10, named=5, control=4), ['tested', 'changed', 'more_than_control'])):
-                d = self.end(facts(**{f'removal__{who}': x}))
-                self.assertEqual(d['rests_on_the_named'][who], dict(holds=not failed, failed=failed), x)
-                self.assertEqual(d['outcome'], NOT_RESTING if failed else WINDOW)
-                self.assertEqual(d['window_levels'], [] if failed else list(LEVELS))
+                d = self.end(facts(**{f'removal__{level}__{who}': x}))
+                self.assertEqual(d['rests_on_the_named'][level][who], dict(holds=not failed, failed=failed), x)
+                self.assertEqual((d['outcome'], d['window_levels']), (WINDOW, [other] if failed else list(LEVELS)))
+                d = self.end(facts(**{f'removal__{level}__{who}': x, f'levels__{other}__low': 0.2}))  # no other level to lean on
+                self.assertEqual((d['outcome'], d['window_levels']), (NOT_RESTING, []) if failed else (WINDOW, [level]))
+
+    def test_only_the_paragraph_holds_both_items(self):
+        for change in ({'levels__section__readings__gemma__given': 399}, {'removal__section__qwen__named': 30},
+                       {'levels__section__readings__gemma__given': 399, 'removal__section__qwen__named': 30}):
+            d = self.end(facts(**change))
+            self.assertEqual((d['outcome'], d['window_levels']), (WINDOW, ['paragraph']), change)
+
+    def test_a_paragraph_that_holds_item_4_alone_gets_no_window_from_the_section(self):
+        d = self.end(facts(removal__paragraph__gemma__named=30))
+        self.assertEqual((d['levels']['paragraph']['state'], d['outcome'], d['window_levels']), ('passed', WINDOW, ['section']))
+
+    def test_item_4_at_one_level_and_item_5_at_the_other_is_no_window(self):
+        for level, other in (LEVELS, LEVELS[::-1]):
+            d = self.end(facts(**{f'levels__{level}__low': 0.2, f'removal__{other}__qwen__control': 70}))
+            self.assertEqual((d['outcome'], d['window_levels']), (NOT_RESTING, []))
+
+    def test_item_5_for_one_reader_here_and_the_other_there_is_no_window(self):
+        d = self.end(facts(removal__section__qwen=None, removal__paragraph__gemma=None))
+        self.assertEqual((d['outcome'], d['window_levels']), (NOT_RESTING, []))
+
+    def test_under_thirty_tested_claims_at_one_level(self):
+        for level, other in (LEVELS, LEVELS[::-1]):
+            d = self.end(facts(**{f'removal__{level}__gemma': dict(tested=29, named=29, control=0)}))
+            self.assertEqual((d['rests_on_the_named'][level]['gemma']['failed'], d['window_levels']), (['tested'], [other]))
 
     def test_without_item_4_the_removal_changes_nothing(self):
         for who in WHO:
-            d = self.end(facts(**both('low', 0.2), **{f'removal__{who}': None}))
+            d = self.end(facts(**both('low', 0.2), **{f'removal__{level}__{who}': None for level in LEVELS}))
             self.assertEqual(d['outcome'], NO_DEFINITION)
 
     def test_the_location_at_and_under_its_bar_and_without_a_claim(self):
         for common, want in ((108, NEARBY), (107, NOT_LOCATED), (0, NOT_LOCATED), (None, NOT_LOCATED)):
-            d = self.end(facts(levels__section__common=common))
+            d = self.end(facts(levels__section__common=common, levels__section__common_besides_the_claim=common))
             self.assertEqual((d['levels']['section']['location'], d['levels']['paragraph']['location']), (want, NEARBY))
             self.assertEqual(d['outcome'], WINDOW)
+
+    def test_common_sentences_that_are_mostly_the_claim_itself_are_here_and_not_nearby(self):
+        for common, beside, want in ((108, 108, NEARBY), (150, 108, NEARBY), (150, 107, HERE), (108, 0, HERE), (107, 107, NOT_LOCATED),
+                                     (150, None, NOT_LOCATED), (150, 151, NOT_LOCATED), (None, 120, NOT_LOCATED)):  # 60 % of 180 is 108
+            for level, other in (LEVELS, LEVELS[::-1]):
+                d = self.end(facts(**{f'levels__{level}__common': common, f'levels__{level}__common_besides_the_claim': beside}))
+                self.assertEqual((d['levels'][level]['location'], d['levels'][other]['location']), (want, NEARBY), (common, beside))
+                self.assertEqual((d['outcome'], d['window_levels']), (WINDOW, list(LEVELS)))
 
     def test_missing_or_impossible_figures_never_hold(self):
         for x in (None, float('nan'), float('inf'), -0.1 - 1, 1.5, '0.7', True):
@@ -460,7 +497,8 @@ class Rules(Offline):
                 self.assertEqual(self.end(facts(**{f'check__{who}': x}))['outcome'], NO_DEFINITION, x)
             for x in (None, {}, dict(tested=100, named=101, control=0), dict(tested=100, named=80, control=-1),
                       dict(tested=100, named=80), dict(tested=float('inf'), named=80, control=1)):
-                self.assertEqual(self.end(facts(**{f'removal__{who}': x}))['outcome'], NOT_RESTING, x)
+                self.assertEqual(self.end(facts(**{f'removal__{level}__{who}': x for level in LEVELS}))['outcome'], NOT_RESTING, x)
+                self.assertEqual(self.end(facts(**{f'removal__section__{who}': x}))['window_levels'], ['paragraph'], x)
             for x in (None, {}, dict(claims=400, answered=401, given=200, repeated=40, twice=40, same=40),
                       dict(claims=0, answered=0, given=0, repeated=0, twice=0, same=0),
                       dict(claims=400, answered=400, given=200, repeated=40, twice=40, same=41)):
@@ -468,24 +506,26 @@ class Rules(Offline):
                 self.assertEqual(d['repair'], [f'section-{who}'])
                 d = self.end(facts(**{f'levels__section__readings__{who}': x}), [f'section-{who}'])
                 self.assertEqual(d['levels']['section']['state'], 'not_measured')
+        for x in (None, {}):
+            self.assertEqual(self.end(facts(removal=x))['outcome'], NOT_RESTING)
+            self.assertEqual(self.end(facts(removal__section=x))['window_levels'], ['paragraph'])
         empty = self.end({}, ['section-gemma'])
         self.assertEqual(empty['outcome'], NOT_MEASURED)
 
     def test_every_combination_has_exactly_one_end(self):
         state = {'passed': {}, 'failed': {'low': 0.0}, 'not_measured': {'readings__gemma__answered': 0}}
-        for a in state:
-            for b in state:
-                for g in (True, False):
-                    for q in (True, False):
-                        f = facts(**{f'levels__section__{k}': v for k, v in state[a].items()},
-                                  **{f'levels__paragraph__{k}': v for k, v in state[b].items()},
-                                  **({} if g else {'removal__gemma': None}), **({} if q else {'removal__qwen': None}))
-                        d = self.end(f, ['section-gemma', 'paragraph-gemma'])
-                        want = (NOT_MEASURED if a == b == 'not_measured' else NO_DEFINITION if 'passed' not in (a, b)
-                                else WINDOW if g and q else NOT_RESTING)
-                        self.assertEqual((d['levels']['section']['state'], d['levels']['paragraph']['state']), (a, b))
-                        self.assertEqual(d['outcome'], want)
-                        self.assertIn(d['outcome'], exp.OUTCOMES)
+        for a, b, *holds in itertools.product(state, state, *[(True, False)] * 4):
+            rests = dict(zip(itertools.product(LEVELS, WHO), holds))
+            f = facts(**{f'levels__section__{k}': v for k, v in state[a].items()},
+                      **{f'levels__paragraph__{k}': v for k, v in state[b].items()},
+                      **{f'removal__{level}__{who}': None for (level, who), ok in rests.items() if not ok})
+            d = self.end(f, ['section-gemma', 'paragraph-gemma'])
+            window = [x for x, its in zip(LEVELS, (a, b)) if its == 'passed' and all(rests[x, who] for who in WHO)]
+            want = (WINDOW if window else NOT_RESTING if 'passed' in (a, b) else NOT_MEASURED if a == b == 'not_measured'
+                    else NO_DEFINITION)
+            self.assertEqual((d['levels']['section']['state'], d['levels']['paragraph']['state']), (a, b))
+            self.assertEqual((d['outcome'], d['window_levels']), (want, window))
+            self.assertIn(d['outcome'], exp.OUTCOMES)
         self.assertEqual(set(exp.OUTCOMES), {WINDOW, NOT_RESTING, NO_DEFINITION, NOT_MEASURED})
 
     def test_kappa_is_exact(self):
@@ -525,7 +565,7 @@ class World:
         for k, r in enumerate(self.rows):
             for i in range(*r['stretch']):
                 a, b = draw('a', k, i) < agreed_yes or r['doc'] == 'p00', draw('b', k, i) < 0.9 or r['doc'] == 'p00'
-                self.yes[k, i] = dict(gemma=a, qwen=a and b)
+                self.yes[k, i] = dict(gemma=a, qwen=b if a else draw('c', k, i) < 0.2)  # each reader also says yes alone
         self.write()
         patches = [mock.patch.dict(exp.INPUTS, self.hashes(), clear=True),
                    mock.patch.dict(exp.DESIGN, repeats=2, draws=20),
@@ -625,6 +665,7 @@ class Claims(Offline):
             frames = next(s for s in self.world.sections if (s['doc'], s['section']) == (c['doc'], c['section']))['paragraphs']
             self.assertEqual(c['paragraphs'], [p['frame'] for p in frames])
         self.assertTrue(any(all(y.values()) for (k, _), y in self.world.yes.items() if self.world.rows[k]['source'] == 'private'))
+        self.assertEqual({tuple(y.values()) for y in self.world.yes.values()}, set(itertools.product((True, False), repeat=2)))
 
     def test_at_most_fifteen_a_document_by_seed(self):
         every = exp.agreed_claims(self.at)
@@ -669,13 +710,15 @@ class Claims(Offline):
         self.world.again()
         self.refuses('public', exp.agreed_claims, self.at)
 
-    def test_test_half_is_refused_by_document_id(self):
-        path = self.world.output / 'moves/mv40-r313/freeze.json'
-        held = json.loads(path.read_bytes())
-        held['test']['order'][0]['section'][0] = 'p00'
-        path.write_bytes(json.dumps(held).encode())
-        self.refuses('test_half', exp.freeze, self.at)
-        self.assertFalse(self.at.out.exists())
+    def test_test_half_is_refused_by_document_id_wherever_it_stands_among_the_claims(self):
+        path, docs = self.world.output / 'moves/mv40-r313/freeze.json', sorted({c['doc'] for c in exp.agreed_claims(self.at)})
+        plain = path.read_bytes()
+        for doc in (docs[0], docs[len(docs) // 2], docs[-1]):
+            held = json.loads(plain)
+            held['test']['order'][0]['section'][0] = doc
+            path.write_bytes(json.dumps(held).encode())
+            self.refuses('test_half', exp.freeze, self.at)
+            self.assertFalse(self.at.out.exists())
 
     def test_other_bytes_of_an_input_are_refused(self):
         for name in exp.INPUTS:
@@ -698,14 +741,14 @@ class Claims(Offline):
             self.assertEqual({tuple(j['chunk']) for j in jobs}, {(0, 2)})
             self.assertEqual(exp.build_jobs(f'{level}-repair', rows), jobs)
         self.assertEqual(*[[j['row'] for j in exp.build_jobs(level, rows)] for level in LEVELS])
-        for stage in ('check', 'removal'):
+        for stage in ('check', 'removal-section', 'removal-paragraph'):
             self.assertEqual(len(exp.build_jobs(stage, rows)), 41)
 
 
 # --- a small reference, written from D-163 ------------------------------------------------------------------------
 
 def reference(at, repaired=()):
-    """D-163 items 4 to 6 read again from the stored files, with nothing of the module but its seeds."""
+    """D-163 items 4 to 6 with Amendment 1, read again from the stored files, with nothing of the module but its seeds."""
     def rows(name):
         return [json.loads(x) for x in (at.out / name).read_text().splitlines()]
 
@@ -749,34 +792,38 @@ def reference(at, repaired=()):
         res['low'] = None if any(map(math.isnan, boot)) else float(np.percentile(boot, 2.5))
         common = [bool(g & q) for _, g, q in two if g and q]
         res['common'] = sum(common) / len(common) if common else None
+        beside = [bool((g & q) - {r['at'] + 1}) for r, g, q in two if g and q]
+        res['location'] = (NOT_LOCATED if not common or res['common'] < 0.6 else NEARBY if sum(beside) / len(beside) >= 0.6 else HERE)
         res['passed'] = res['valid'] and res['kappa'] >= 0.6 and res['low'] is not None and res['low'] >= 0.5 and all(
             0.1 <= res[who]['share'] <= 0.9 for who in WHO)
         out['levels'][level] = res
-    texts = [[s for p in r['paragraphs'] for s in p] for r in rows('section.jsonl')]
-    for who in WHO:
-        j = journal('section-repair' if f'section-{who}' in repaired else 'section', who)
-        if not (at.out / f'run/removal-{who}.jsonl').is_file():
-            out['removal'][who] = None
-            continue
-        asked, answers, changed = rows(f'removal-rows-{who}.jsonl'), journal('removal', who), {}
-        for k, r in enumerate(asked):
-            left = [s for p in r['paragraphs'] for s in p]
-            claim = r['claim']
-            at0 = rows('section.jsonl')[claim]['at']
-            named = numbers(j[f'first:{claim}:grounds']) - {at0 + 1}
-            gone = named if r['condition'] == 'named' else set(r['removed'])  # by place: a section can hold one text twice
-            kept = [i for i in range(len(texts[claim])) if i + 1 not in gone]
-            assert left == [texts[claim][i] for i in kept] and kept[r['at']] == at0
-            assert gone == named if r['condition'] == 'named' else (len(gone) == len(named) and not gone & (named | {at0 + 1}))
-            a = answers[f'first:{k}:grounds']
-            changed.setdefault(claim, {})[r['condition']] = None if a is None else not numbers(a)
-        full = [x for x in changed.values() if None not in (x['named'], x['control'])]
-        out['removal'][who] = dict(tested=len(full), named=sum(x['named'] for x in full), control=sum(x['control'] for x in full))
+    for level in LEVELS:
+        shown, out['removal'][level] = rows(f'{level}.jsonl'), {}
+        texts = [[s for p in r['paragraphs'] for s in p] for r in shown]
+        for who in WHO:
+            if not out['levels'][level][who]['valid']:
+                out['removal'][level][who] = None
+                continue
+            j = journal(f'{level}-repair' if f'{level}-{who}' in repaired else level, who)
+            asked, answers, changed = rows(f'removal-rows-{level}-{who}.jsonl'), journal(f'removal-{level}', who), {}
+            for k, r in enumerate(asked):
+                left, claim = [s for p in r['paragraphs'] for s in p], r['claim']
+                at0 = shown[claim]['at']
+                named = numbers(j[f'first:{claim}:grounds']) - {at0 + 1}
+                gone = named if r['condition'] == 'named' else set(r['removed'])  # by place: a section can hold one text twice
+                kept = [i for i in range(len(texts[claim])) if i + 1 not in gone]
+                assert left == [texts[claim][i] for i in kept] and kept[r['at']] == at0
+                assert gone == named if r['condition'] == 'named' else (len(gone) == len(named) and not gone & (named | {at0 + 1}))
+                a = answers[f'first:{k}:grounds']
+                changed.setdefault(claim, {})[r['condition']] = None if a is None else not numbers(a)
+            full = [x for x in changed.values() if None not in (x['named'], x['control'])]
+            out['removal'][level][who] = dict(tested=len(full), named=sum(x['named'] for x in full), control=sum(x['control'] for x in full))
     passed = [level for level in LEVELS if out['levels'][level]['passed']]
-    rests = all(x and x['tested'] >= 30 and x['named'] / x['tested'] >= 0.6 and (x['named'] - x['control']) / x['tested'] >= 0.3 - 1e-12
-                for x in out['removal'].values())
+    out['window'] = [level for level in passed if all(
+        x and x['tested'] >= 30 and x['named'] / x['tested'] >= 0.6 and (x['named'] - x['control']) / x['tested'] >= 0.3 - 1e-12
+        for x in out['removal'][level].values())]
     out['outcome'] = (NOT_MEASURED if not any(out['levels'][level]['valid'] for level in LEVELS) else NO_DEFINITION if not passed
-                      else WINDOW if rests else NOT_RESTING)
+                      else WINDOW if out['window'] else NOT_RESTING)
     return out
 
 
@@ -801,9 +848,10 @@ class FullPass(Offline):
 
     def compare(self, got, repaired=()):
         want = reference(self.at, repaired)
-        self.assertEqual(got['decision']['outcome'], want['outcome'])
+        self.assertEqual((got['decision']['outcome'], got['decision']['window_levels']), (want['outcome'], want['window']))
         for level in LEVELS:
             w = want['levels'][level]
+            self.assertEqual(got['decision']['levels'][level]['location'], w['location'] if w['passed'] else None)
             self.assertEqual(got['decision']['levels'][level]['state'],
                              'passed' if w['passed'] else 'failed' if w['valid'] else 'not_measured')
             if w['valid']:
@@ -813,15 +861,15 @@ class FullPass(Offline):
                 self.assertAlmostEqual(g['common_share'], w['common'], 12)
                 for who in WHO:
                     self.assertAlmostEqual(g['given'][who]['share'], w[who]['share'], 12)
-        for who in WHO:
-            w = want['removal'][who]
-            self.assertEqual({k: got['removal'][who][k] for k in ('tested', 'named', 'control')} if w else None, w)
+            for who in WHO:
+                w, g = want['removal'][level][who], got['removal'][level][who]
+                self.assertEqual({k: g[k] for k in ('tested', 'named', 'control')} if g else None, w)
         return want
 
     def test_the_window_end_against_the_reference(self):
         got = self.run_all(steady())
         want = self.compare(got)
-        self.assertEqual(want['outcome'], WINDOW)
+        self.assertEqual((want['outcome'], want['window']), (WINDOW, list(LEVELS)))
         self.assertEqual(json.loads((self.at.out / 'results.json').read_bytes()), got)
         self.assertEqual(got['check'], {who: got['check'][who] for who in WHO})
         self.assertEqual({x['right'] for x in got['check'].values()}, {len(exp.CHECK)})
@@ -839,6 +887,83 @@ class FullPass(Offline):
                 return got
             return {'observation': [at - 1 if at > 1 else min(2, len(sentences))]}
         self.assertEqual(self.compare(self.run_all(say))['outcome'], NOT_RESTING)
+
+    @staticmethod
+    def is_paragraph(sentences):
+        return len({s.split(' ')[3] for s in sentences}) == 1
+
+    def test_only_the_paragraph_holds_both_because_the_section_has_other_grounds_left(self):
+        def say(who, sentences, at, nth):  # names the first ground it meets; without it, the next one
+            claim = sentences[at - 1]
+            if claim in KEYS:
+                return KEYS[claim]
+            its = [k for k, s in enumerate(sentences, 1) if draw(claim, s) < 0.16]
+            return {'reason': its[:1]}
+        got = self.run_all(say)
+        want = self.compare(got)
+        self.assertEqual((want['outcome'], want['window']), (WINDOW, ['paragraph']))
+        for who in WHO:
+            x = {level: got['removal'][level][who] for level in LEVELS}
+            self.assertLess(x['section']['named_share'], 0.6)
+            self.assertGreaterEqual(x['paragraph']['named_share'], 0.6)
+            self.assertGreaterEqual(x['paragraph']['tested'], 30)
+
+    def test_the_paragraph_holds_item_4_and_not_item_5_while_the_section_holds_both(self):
+        base = steady()
+
+        def say(who, sentences, at, nth):
+            claim = sentences[at - 1]
+            if claim in KEYS or not self.is_paragraph(sentences):
+                return base(who, sentences, at, nth)
+            return {'reason': [at - 1 if at > 1 else min(2, len(sentences))]} if draw(claim, 'given') < 0.5 else {}
+        got = self.run_all(say)
+        want = self.compare(got)
+        self.assertEqual((want['outcome'], want['window']), (WINDOW, ['section']))
+        self.assertEqual(got['decision']['levels']['paragraph']['state'], 'passed')
+        self.assertFalse(any(x['holds'] for x in got['decision']['rests_on_the_named']['paragraph'].values()))
+
+    def test_too_few_tested_claims_at_the_paragraph(self):
+        base = steady()
+
+        def say(who, sentences, at, nth):  # on a paragraph it names all the others, so that no control is left
+            claim = sentences[at - 1]
+            if claim in KEYS or not self.is_paragraph(sentences):
+                return base(who, sentences, at, nth)
+            return {'reason': [k for k in range(1, len(sentences) + 1) if k != at]} if draw(claim, 'given') < 0.5 else {}
+        got = self.run_all(say)
+        self.assertEqual(self.compare(got)['window'], ['section'])
+        for who in WHO:
+            self.assertEqual(got['removal']['paragraph'][who]['tested'], 0)
+            self.assertGreater(got['removal']['paragraph'][who]['too_few_others'], 30)
+            self.assertIn('tested', got['decision']['rests_on_the_named']['paragraph'][who]['failed'])
+
+    def test_each_level_and_reader_has_its_own_rows_and_journal(self):
+        self.ask('read', steady())
+        said = self.ask('remove', steady())
+        names = {f'{level}-{who}' for level in LEVELS for who in WHO}
+        self.assertEqual({p.name for p in self.at.out.glob('removal-rows*')}, {f'removal-rows-{x}.jsonl' for x in names})
+        self.assertEqual({p.name for p in (self.at.out / 'run').glob('removal*')}, {f'removal-{x}.jsonl' for x in names})
+        for who in WHO:
+            self.assertEqual({level: x['state'] for level, x in said[who]['levels'].items()}, dict.fromkeys(LEVELS, 'read'))
+            for level in LEVELS:
+                row, its = ({r['claim']: r for r in d132.load_rows(self.at.out / f'{level}.jsonl')},
+                            d132.load_rows(self.at.out / f'removal-rows-{level}-{who}.jsonl'))
+                self.assertEqual(len(its), 2 * said[who]['levels'][level]['planned'])
+                for r in its:  # taken from what stands at this level, not from the other one
+                    whole = [s for p in row[r['claim']]['paragraphs'] for s in p]
+                    self.assertEqual([s for p in r['paragraphs'] for s in p], [s for k, s in enumerate(whole, 1) if k not in r['removed']])
+
+    def test_how_far_the_removed_and_the_control_sentences_stand(self):
+        got = self.run_all(steady())
+        for who, level in itertools.product(WHO, LEVELS):
+            at = {r['claim']: r['at'] + 1 for r in d132.load_rows(self.at.out / f'{level}.jsonl')}
+            for what in ('named', 'control'):
+                far = [k - at[r['claim']] for r in d132.load_rows(self.at.out / f'removal-rows-{level}-{who}.jsonl')
+                       if r['condition'] == what for k in r['removed']]
+                d = got['removal'][level][who]['distance'][what]
+                self.assertEqual(d, {**{str(k): sum(abs(x) == k for x in far) for k in (1, 2, 3)}, '4 to 10': sum(4 <= abs(x) <= 10 for x in far),
+                                     'more than 10': sum(abs(x) > 10 for x in far), 'before': sum(x < 0 for x in far), 'after': sum(x > 0 for x in far)})
+                self.assertGreater(d['before'] + d['after'], 0)
 
     def test_nearly_always_given_fails_by_the_share(self):
         got = self.run_all(steady(always=True, agree=1.0))
@@ -865,8 +990,8 @@ class FullPass(Offline):
         say = self.wobbly('gemma')
         self.ask('read', say)
         got = exp.remove(self.at, 'gemma', MODEL['gemma'], client=Fake('gemma', say), pause=0)
-        self.assertEqual(got['state'], 'waits for the repair')
-        self.assertFalse((self.at.out / 'removal-rows-gemma.jsonl').exists())
+        self.assertEqual({k: x['state'] for k, x in got['levels'].items()}, dict.fromkeys(LEVELS, 'waits for the repair'))
+        self.assertEqual(list(self.at.out.glob('removal-rows*')), [])
         first = exp.score(self.at, draws=200)
         self.assertEqual(set(first['repair']), {'section-gemma', 'paragraph-gemma'})
         self.assertFalse((self.at.out / 'results.json').exists())
@@ -878,7 +1003,9 @@ class FullPass(Offline):
         self.wobble = False
         self.ask('repair', say, ('gemma',))
         self.assertEqual({k: (self.at.out / 'run' / k).read_bytes() for k in held}, held)  # the old reading is kept
-        self.refuses('one repair', exp.repair, self.at, 'gemma', MODEL['gemma'])
+        held = {p.name: p.read_bytes() for p in (self.at.out / 'run').iterdir()}
+        self.assertEqual(self.ask('repair', say, ('gemma',)), {'gemma': []})  # its one repair is done: nothing is asked again
+        self.assertEqual((self.client.calls, {p.name: p.read_bytes() for p in (self.at.out / 'run').iterdir()}), ([], held))
         self.refuses('remove', exp.score, self.at)
         self.ask('remove', say)
         got = exp.score(self.at, draws=200)
@@ -891,25 +1018,69 @@ class FullPass(Offline):
         self.ask('remove', say, ('qwen',))
         exp.score(self.at)
         self.ask('repair', say, ('gemma',))
-        self.assertEqual(self.ask('remove', say, ('gemma',))['gemma']['state'], 'not measured')
+        self.assertEqual({k: x['state'] for k, x in self.ask('remove', say, ('gemma',))['gemma']['levels'].items()},
+                         dict.fromkeys(LEVELS, 'not measured'))
+        self.assertEqual(self.client.calls, [])
         got = exp.score(self.at, draws=200)
         self.assertEqual(got['decision']['outcome'], NOT_MEASURED)
         self.assertEqual(got['decision']['repair'], [])
-        self.assertIsNone(got['removal']['gemma'])
         for level in LEVELS:
+            self.assertIsNone(got['removal'][level]['gemma'])
             self.assertNotIn('figures', got['levels'][level])
-        self.refuses('one repair', exp.repair, self.at, 'gemma', MODEL['gemma'])
+        self.ask('repair', say, ('gemma',))  # no second repair
+        self.assertEqual(self.client.calls, [])
 
-    def test_a_paragraph_repair_leaves_the_finished_removal_alone(self):
-        say = self.wobbly('qwen', lambda sentences: len({s.split(' ')[3] for s in sentences}) == 1)  # one paragraph
+    def test_a_repair_command_stopped_in_its_second_pass_can_be_run_again(self):
+        say = self.wobbly('gemma')
+        self.ask('read', say)
+        self.ask('remove', say, ('qwen',))
+        exp.score(self.at)
+        self.wobble = False
+        with self.assertRaises(KeyboardInterrupt):
+            self.ask('repair', say, ('gemma',), stop_after=7)
+        self.ask('repair', say, ('gemma',))
+        with self.assertRaises(KeyboardInterrupt):
+            self.ask('remove', say, ('gemma',), stop_after=5)
+        self.refuses('not finished', exp.score, self.at)
+        self.ask('repair', say, ('gemma',))  # the same command again: repair && remove
+        self.assertEqual(self.client.calls, [])
+        self.ask('remove', say, ('gemma',))
+        self.assertGreater(len(self.client.calls), 0)
+        self.compare(exp.score(self.at, draws=200), ['section-gemma', 'paragraph-gemma'])
+
+    def test_a_level_still_invalid_after_the_repair_is_skipped_and_the_other_is_asked(self):
+        for reader, level in (('gemma', 'section'), ('qwen', 'paragraph')):
+            with self.subTest(level=level):
+                self.world = World(self, self.tmp / level)
+                self.at = self.world.at
+                exp.freeze(self.at)
+                say = self.wobbly(reader, lambda sentences: self.is_paragraph(sentences) == (level == 'paragraph'))
+                self.ask('read', say)
+                first = self.ask('remove', say)[reader]['levels']
+                other = next(x for x in LEVELS if x != level)
+                self.assertEqual((first[level]['state'], first[other]['state']), ('waits for the repair', 'read'))
+                self.assertEqual(exp.score(self.at)['repair'], [f'{level}-{reader}'])
+                self.ask('repair', say, (reader,))
+                again = self.ask('remove', say, (reader,))[reader]['levels']
+                self.assertEqual((again[level]['state'], again[other]['state'], self.client.calls), ('not measured', 'read', []))
+                self.assertFalse((self.at.out / f'removal-rows-{level}-{reader}.jsonl').exists())
+                got = exp.score(self.at, draws=200)
+                self.compare(got, [f'{level}-{reader}'])
+                self.assertEqual((got['decision']['window_levels'], got['removal'][level][reader]), ([other], None))
+
+    def test_a_paragraph_repair_leaves_the_finished_removal_of_the_section_alone(self):
+        say = self.wobbly('qwen', self.is_paragraph)
         self.ask('read', say)
         self.ask('remove', say)
         self.assertEqual(exp.score(self.at)['repair'], ['paragraph-qwen'])
         self.wobble = False
         self.ask('repair', say, ('qwen',))
-        held = (self.at.out / 'removal-rows-qwen.jsonl').read_bytes()
+        names = ('removal-rows-section-qwen.jsonl', 'run/removal-section-qwen.jsonl')
+        held = [d132.load_journal(self.at.out / n)[0] if n.startswith('run') else (self.at.out / n).read_bytes() for n in names]
+        self.refuses('remove', exp.score, self.at)
         self.ask('remove', say, ('qwen',))
-        self.assertEqual((self.client.calls, (self.at.out / 'removal-rows-qwen.jsonl').read_bytes()), ([], held))
+        self.assertEqual([d132.load_journal(self.at.out / n)[0] if n.startswith('run') else (self.at.out / n).read_bytes() for n in names], held)
+        self.assertEqual(len(self.client.calls), len(d132.load_rows(self.at.out / 'removal-rows-paragraph-qwen.jsonl')))
         self.compare(exp.score(self.at, draws=200), ['paragraph-qwen'])
 
     def test_malformed_replies_are_asked_three_times_and_then_no_answer(self):
@@ -939,8 +1110,8 @@ class FullPass(Offline):
                 return 'no idea'
             return base(who, sentences, at, nth)
         got = self.run_all(say)
-        for who in WHO:
-            x = got['removal'][who]
+        for who, level in itertools.product(WHO, LEVELS):
+            x = got['removal'][level][who]
             self.assertGreater(x['unanswered'], 0)
             self.assertEqual(x['tested'] + x['unanswered'], x['planned'])
             self.assertEqual(x['planned'] + x['names_only_the_claim'] + x['too_few_others'], x['given'])
@@ -961,7 +1132,7 @@ class FullPass(Offline):
         self.ask('remove', steady())
         self.compare(exp.score(self.at, draws=200))
 
-    def test_score_needs_the_removal_of_both_readers(self):
+    def test_score_needs_the_removal_of_both_readers_at_both_levels(self):
         self.ask('read', steady())
         self.refuses('remove', exp.score, self.at)
         self.ask('remove', steady(), ('gemma',))
@@ -969,11 +1140,18 @@ class FullPass(Offline):
         with self.assertRaises(KeyboardInterrupt):
             self.ask('remove', steady(), ('qwen',), stop_after=3)
         self.refuses('not finished', exp.score, self.at)
+        n = len(d132.load_rows(self.at.out / 'removal-rows-section-qwen.jsonl'))
+        with self.assertRaises(KeyboardInterrupt):  # the section is whole, the paragraph is not
+            self.ask('remove', steady(), ('qwen',), stop_after=n - 3 + 5)
+        self.refuses('paragraph.*not finished', exp.score, self.at)
+        self.ask('remove', steady(), ('qwen',))
+        self.compare(exp.score(self.at, draws=200))
 
     def test_other_removal_rows_or_records_are_refused(self):
         self.run_all(steady())
         (self.at.out / 'results.json').unlink()
-        for name, change in (('removal-rows-gemma.jsonl', lambda t: t.replace('"condition": "named"', '"condition": "control"', 1)),
+        for name, change in (*((f'removal-rows-{level}-gemma.jsonl', lambda t: t.replace('"condition": "named"', '"condition": "control"', 1))
+                               for level in LEVELS),
                              ('run/section-qwen.jsonl', lambda t: t.replace('"chunk": [0, ', '"chunk": [1, ', 1)),
                              ('run/section-qwen.jsonl', lambda t: re.sub(r'"observation": \[\d+', '"observation": [999', t, count=1))):
             path = self.at.out / name
@@ -1058,7 +1236,7 @@ class Found(Offline):
     def test_the_common_share_is_counted_of_the_claims_both_call_given(self):
         t = dict(both=100, only_gemma=10, only_qwen=10, neither=280)
         for common, want in ((60, NEARBY), (59, NOT_LOCATED)):
-            d = exp.decide(facts(levels__section__table=t, levels__section__common=common))
+            d = exp.decide(facts(levels__section__table=t, levels__section__common=common, levels__section__common_besides_the_claim=common))
             self.assertEqual(d['levels']['section']['location'], want)
 
     def test_common_sentences_are_those_both_readers_name(self):
@@ -1069,7 +1247,8 @@ class Found(Offline):
         q = said([3], [2], [2, 4], [4], [], [1])
         f = exp.figures(rows, dict(gemma=g, qwen=q), [True] * 6, 20)
         self.assertEqual((f['table'], f['answered_by_both']), (dict(both=4, only_gemma=1, only_qwen=0, neither=0), 5))
-        self.assertEqual((f['common'], f['common_share'], f['common_besides_the_claim_share']), (3, 0.75, 0.25))
+        self.assertEqual((f['common'], f['common_share'], f['common_besides_the_claim'], f['common_besides_the_claim_share']),
+                         (3, 0.75, 1, 0.25))
         self.assertEqual(f['place']['gemma'], dict(here=2, here_only=1, nearby_only=3))
         self.assertEqual({k: f['here_where_both_say_given'][k] for k in ('both', 'only_gemma', 'only_qwen', 'neither')},
                          dict(both=2, only_gemma=0, only_qwen=0, neither=2))
@@ -1081,6 +1260,7 @@ class Found(Offline):
         path.write_bytes(path.read_bytes() + b'\n')
         for f in (exp.read, exp.remove, exp.repair):
             self.refuses('paragraph.jsonl', f, at, 'gemma', MODEL['gemma'], client=client)
+        self.refuses('paragraph.jsonl', exp.score, at)
         self.assertEqual(client.calls, [])
 
     def test_a_stored_answer_that_no_reply_can_give_is_refused_in_every_journal(self):
@@ -1147,7 +1327,14 @@ class Freeze(Offline):
         self.assertEqual(set(r['outcomes']), set(exp.OUTCOMES))
         n = r['population']['claims']
         self.assertEqual(r['requests_a_reader'], dict(check=len(exp.CHECK), section=n + math.ceil(n / 10),
-                                                      paragraph=n + math.ceil(n / 10), removal_at_most=2 * n))
+                                                      paragraph=n + math.ceil(n / 10), **{
+            f'removal_{level}_at_most': 2 * sum(len(exp._flat(x)) > 2 for x in d132.load_rows(self.at.out / f'{level}.jsonl')) for level in LEVELS}))
+        self.assertEqual(r['requests_at_most']['read'], sum(r['requests_a_reader'].values()))
+        for level in LEVELS:
+            others = [len(exp._flat(x)) - 1 for x in d132.load_rows(self.at.out / f'{level}.jsonl')]
+            self.assertEqual(r['population']['claims_with_room_for_a_control'][level], {str(k): sum(x >= 2 * k for x in others) for k in (1, 2, 3)})
+        self.assertIn('second freeze', r['freeze'].lower())
+        self.assertIn('Amendment 1', r['freeze'])
         rows = d132.load_rows(self.at.out / 'paragraph.jsonl')
         self.assertEqual(r['population']['paragraph_holds_the_claim_alone'], sum(len(x['paragraphs'][0]) == 1 for x in rows))
         self.assertEqual(r['population']['section_cut_to_the_budget'], 0)
