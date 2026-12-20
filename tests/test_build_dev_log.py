@@ -5133,10 +5133,10 @@ class TestBuildDevLog(unittest.TestCase):
             head_wide = " (provisional, 24 documents unless said; no gate pass)."
             mv134 = (
                 " Relabelling in the frozen wording (MV-134): two local models, Gemma and Qwen, read the roles and the mark for the"
-                " author’s own conclusion; both labels are measured on private and public text (enough answered, stable when asked"
-                " again). On private text a role agreed before and now hardly changes (45 of 3,736 sentences), but the role’s training"
+                " author’s own conclusion; both labels are measured on private and public text (enough answered, stable when"
+                " repeated). On private text a role agreed before and now hardly changes (45 of 3,736 sentences), but the role’s training"
                 " target changed for 1,061 of 6,037, mostly in which sentences have one agreed role. The weak point is the mark’s width:"
-                " Gemma says yes to 36%, Qwen to 26%; the 868 where they differ train as half yes, half no and count in no evaluation."
+                " Gemma says yes to 36% of these sentences, Qwen to 26%; the 868 where they differ train as half yes, half no and count in no evaluation."
                 " No person judged a label; agreement is not correctness; nothing was trained."
             )
             ood07 = (
