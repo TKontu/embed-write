@@ -2300,3 +2300,15 @@ The audit found the freeze ready, with two weak points that a rule closes and no
   3. The row is frozen before any figure of BM-06 exists (D-034). Step 1 is blind; step 2 needs its independent review and merge first. Nothing is downloaded.
 - **Not taken:** whitening (MV-92 found it mixed; a third question in one row), and a second encoder.
 - **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
+
+## D-158 — The next frozen analysis run asks whether whitening helps and whether fewer dimensions suffice on sentence roles that people labelled (BM-08) (2026-12-20, planner, supervised round 10; delegated, D-031; on the precedent of D-067 and D-155 to D-157; under D-050, D-056, D-102, D-110 and D-132)
+
+- **Found:** with BM-06 and BM-07 run, what G-03.2 and G-03.5 still lack on human labels is whitening and truncated dimensions. MV-92 called whitening mixed, but it compared whitened vectors that kept their document's mean with plain vectors that had it removed (`normalize_oof_zca_whitened` and `normalize_doc_centred` in `experiments/d112_g03_embedding_discovery.py`), so two things changed at once. Its `eps` of `1e-2` is also at least ten times the average variance of a direction (at most `1/1,024` for vectors of length 1), so it hardly whitened. Its figures for shortened vectors carry its own caveat: each fold had its own axes.
+- **Why D-132 does not hold it (the planner's reading):** as for BM-06 and BM-07. BM-08 reads no role or mark of our scheme and no text of ours, trains nothing that ships and changes no default, flag or gate. It is not a formal run of G-03.
+- **Decided:**
+  1. BM-08 runs on the vectors that BM-07 stored, with both sides centred by abstract and every transform fitted on `train` alone. It needs no card and no new encoding.
+  2. For fewer dimensions the question is whether they keep enough, so the bar is a largest allowed loss, `0.03`, the size that counts as a gain elsewhere.
+  3. The row is frozen before any figure of a whitened or shortened vector exists on this data (D-034). The readings of BM-06 and BM-07 were known. Step 1 is blind; step 2 waits for its independent review and for BM-07's audit and merge.
+- **D-102:** after BM-07 no frozen work of this project can use an RTX 3090 until the scheme is frozen. BM-08 stocks the CPU only.
+- **Not taken:** the late-chunked vectors of BM-07 as a second input, and MV-92's `eps` as a second whitening; each would be a further question in one row.
+- **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
