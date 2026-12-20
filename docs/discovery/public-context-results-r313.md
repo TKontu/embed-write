@@ -1,6 +1,6 @@
 # BM-07 · Does context help BGE-M3 on sentence roles that people labelled: Step 2 results (D-157)
 
-> **Status:** encoded and evaluated once, with the frozen commands. The independent D-023 audit is still to come. A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
+> **Status:** encoded and evaluated once, with the frozen commands. The independent D-023 audit confirms all four readings (PR #1696). A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
 
 **Result.** The sentence before it as a prefix (P) does not help on either task, and on roles it lowers the figure. Late chunking (L) is better for finding examples and no better for roles. By the row, P leaves the list of G-03.2 for BGE-M3 unless a decision gives a new reason, and L stays on it undecided.
 
@@ -56,8 +56,8 @@ This task has no correction for position, so L's gain may be position (see the n
 | L minus M | context, same pooling | `0.0019` | `-0.0162` to `0.0208` | `0.0737` | `0.0617` to `0.0862` |
 | M minus S | pooling, no context | `0.0042` | `-0.0070` to `0.0158` | `-0.0388` | `-0.0463` to `-0.0306` |
 
-- **Task 2: the signs are opposite.** The row says what follows: MV-92's fall cannot be read as the effect of context. Here the context raises P@5, and the mean over the tokens lowers it.
-- **Task 1: the signs are the same**, so the row's condition is not met there. Both differences are small and both intervals include `0`. MV-92's fall was in macro-F1, this task's figure; on this data neither L's context nor its pooling lowers it. P, the other form of context, does.
+- **Task 2: the signs are opposite.** The row says what follows: MV-92's fall cannot be read as the effect of context. Here the context raises P@5, and the mean over the tokens lowers it. This gain, too, may be position.
+- **Task 1: the signs are the same**, so the row's condition is not met there. Both differences are small and both intervals include `0`. MV-92 fell in both figures, macro-F1 by `0.2694` and P@5 by `0.1486`. On this data neither L's context nor its pooling is shown to lower macro-F1. P, the other form of context, does.
 
 ### Without position and length, and position and length alone
 
@@ -157,10 +157,10 @@ Each command ran once with exit code 0; none was interrupted. The last is the fr
 
 | Step | Lease | Time |
 | --- | --- | --- |
-| `verify-freeze`, before | `4e0252bb82` | not recorded |
-| `encode` | `c08a4fa0c4` | 186 s (3.1 min) with the lease |
+| `verify-freeze`, before | `4e0252bb82` | 4 s |
+| `encode` | `c08a4fa0c4` | 185 s (3.1 min) with the lease |
 | `evaluate` | `ed3c20191e` | 40 s with the lease |
-| `verify-freeze --allow-step2-outputs`, after | `dedaa332b3` | not recorded |
+| `verify-freeze --allow-step2-outputs`, after | `dedaa332b3` | 3 s |
 
 - **Encoding:** one NVIDIA GeForce RTX 3090 (card 0), `float32`, thread cap 2; torch `2.15.0` (CUDA `13.2`), transformers `5.27.1`, tokenizers `0.23.3`, safetensors `0.8.0`, numpy `2.5.5`.
 - **Inputs:** `14,708` each for S, P and M, and `2,189` for L. None was cut in any arm.

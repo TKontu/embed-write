@@ -1,6 +1,6 @@
 # BM-06 · Two embedding candidates against BGE-M3 on sentence roles that people labelled: Step 2 results (D-156)
 
-> **Status:** encoded and evaluated once, with the frozen commands; the independent D-023 audit is still to come. A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
+> **Status:** encoded and evaluated once, with the frozen commands; the independent D-023 audit confirms all four readings (PR #1695, `60,925` values compared, `0` differ). A component check: no gate, no flag, no default, nothing about our own reports. The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything.
 
 **Result.** Neither candidate carries the sentence roles better than BGE-M3, for a classifier or for finding examples. All four readings are "no better than BGE-M3". By the row, both candidates leave the list of G-03.1 unless a decision gives a new reason.
 
@@ -17,6 +17,8 @@ Figure: macro-F1 over the five labels, from BM-05's converged fit on all `11,333
 | --- | ---: | ---: | ---: | --- | --- |
 | Qwen3-Embedding-0.6B | `0.5622` | `0.5794` | `-0.0172` | `-0.0362` to `0.0026` | **no better than BGE-M3** |
 | modernbert-embed-base | `0.5776` | `0.5794` | `-0.0018` | `-0.0203` to `0.0159` | **no better than BGE-M3** |
+
+Both intervals include `0`, so task 1 does not show that either candidate is worse. For modernbert-embed-base the interval also reaches above the `0.01` bar; the row takes this reading from the difference, not from the interval.
 
 All three fits converged, so the reading "not decided: the fit did not converge" does not apply.
 

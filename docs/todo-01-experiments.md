@@ -419,7 +419,9 @@ remain human tasks; the detailed revised steering rubric remains to be confirmed
 ## G-03 — Embedding model and chunking strategy
 
 - [ ] **G-03.1** `[A]` Candidates: BGE-M3, Jina v3, Nomic Embed, a ModernBERT-based model, one Qwen3-Embedding size
+  - measured outside the gate, on crowd labels of public abstracts (BM-06, PR #1695): Qwen3-Embedding-0.6B and modernbert-embed-base (the Nomic and the ModernBERT candidate) are no better than BGE-M3 on roles or examples and leave this list. Jina v3 is not taken (licence, remote code; D-156).
 - [ ] **G-03.2** `[A]` Arms: independent sentence embedding; late chunking; contextual prefix; each with and without per-level whitening
+  - measured outside the gate, on the same labels with BGE-M3 (BM-07, PR #1696): the prefix is no better on either task and leaves this list; late chunking is better for examples only and stays undecided. Whitening and fewer dimensions: BM-08.
 - [ ] **G-03.3** `[A]` Task 1: move classification, macro-F1 with a fixed classifier head, documents split train/test
 - [ ] **G-03.4** `[A]` Task 2: exemplar retrieval, does the nearest neighbour perform the same move?
 - [ ] **G-03.5** `[A]` Latency and memory per 1 000 words; quality at truncated dimensions
