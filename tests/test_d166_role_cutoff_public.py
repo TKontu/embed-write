@@ -411,6 +411,11 @@ class MayRun(Base):
         w, at = self.world138(own=False)
         self.stops('own record', at)
         w, at = self.world138()
+        w.merge(decision=w.decision, record=False)  # this row's record stands there, MV-135's differs
+        self.stops('own record', at)
+        self.assertIn('own record', exp.ready(at)['own_record'])
+        w.merge(decision=w.decision)
+        self.assertIs(exp.ready(at)['own_record'], True)
         (w.at.out / 'stray').write_text('x')
         self.stops('stray', at)
         (w.at.out / 'stray').unlink()

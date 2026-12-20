@@ -1,7 +1,7 @@
 # MV-138 step 1: does the role cut-off fitted on private reports hold on public text, frozen blind
 
 - **Status:** frozen, before MV-135's predictions exist. Nothing was fitted, no label, prediction or figure under `output/` was opened, no card and no language model was used, `$0.00`.
-- **Time:** the freeze was whole on 2026-12-20 at 15:20:27 UTC. `output/moves/mv135-r313/score` did not exist then; that folder held `freeze.json` only. The time of the push is in the pull request.
+- **Time:** the freeze was whole on 2026-12-20 at 15:20:27 UTC. `output/moves/mv135-r313/score` did not exist then; that folder held `freeze.json` only. The freeze was pushed at 15:22:24 UTC as commit `4a75ce58`, and the folder was the same then.
 - **What it is:** everything needed to evaluate once without a further choice. LLM-built and provisional: no person judged a sentence, and it is no gate pass.
 - **Row, rulings:** MV-138; D-166, D-034, D-161, D-165. **Lane:** `R313/A644`, Claude Opus 5.5, base `54e2185ddff8b3dcb814bbe41fde880f5d7bfbcb`.
 - **Code:** `experiments/d166_role_cutoff_public.py` (caller: its own command line; unwired by design until G-04). **Tests:** `tests/test_d166_role_cutoff_public.py`.
@@ -108,8 +108,12 @@ Then the results record and the D-023 audit.
 | Tests before the code (commit `f263e98e`, tests only) | 1 error at the import, as intended | `a54ab88d95` |
 | Freeze, second freeze, `verify-freeze` | same bytes; ok | `787d41342f` |
 | Full-size timing on invented arrays | section 8 | `033de2b297` |
-| Deliberate faults, one at a time, in scratch copies, sockets blocked, dead gateway and key | still running when the freeze was pushed | `68b2c49955` |
+| Deliberate faults, one at a time, in scratch copies, sockets blocked, dead gateway and key | 68 tried: 67 caught at once, the last after one more test | `68b2c49955`, `1a154a2373` |
 | At the final head: tests, gates, full gate | in the pull request | there |
+
+**The one that got through at first** left out the check that MV-135's own record stands on `origin/main`. A test was added and catches it. The other 67 were not run again: the module and the freeze did not change. The faults cover the refusals, each reading with its order and both bars, and the figures. An earlier start of this run is void, because the unchanged module failed in that set-up (lease `00ce2c016f`).
+
+**What was opened:** `freeze` and `verify-freeze` hash bytes and parse only their own two files. Of MV-135's two folders only the `freeze.json` in each was read, by its own `verify-freeze` and as bytes. `ready` was not run on the real files, because it reads MV-134's labels.
 
 ## 10. Pins
 
