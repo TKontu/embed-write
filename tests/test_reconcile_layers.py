@@ -120,6 +120,20 @@ class LayerReconcilerTests(unittest.TestCase):
                     operation()
                 self.assertIs(self.store.current(*self.key), item)
 
+    def test_entry_gives_the_signal_and_the_hash_it_is_stored_under(self):
+        self.assertIsNone(self.store.entry(*self.key))
+        first, second = signal("confirmed"), signal()
+        self.store.offer(first, "a")
+        self.store.offer(signal(), "a")  # ignored
+        stored, content_hash = self.store.entry(*self.key)
+        self.assertIs(stored, first)
+        self.assertEqual(content_hash, "a")
+        self.store.offer(second, "b")
+        stored, content_hash = self.store.entry(*self.key)
+        self.assertIs(stored, second)
+        self.assertEqual(content_hash, "b")
+        self.assertIsNone(self.store.entry("n2", "sentence", "move"))
+
     def test_remove_drops_only_the_stored_signal_at_its_hash(self):
         item, other = signal("confirmed"), signal("confirmed", node_id="n2")
         self.store.offer(item, "a")
@@ -277,7 +291,7 @@ class LayerReconcilerConcurrencyTests(unittest.TestCase):
     def test_every_public_method_takes_the_lock_and_gives_it_back(self):
         item = signal()
         calls = {"offer": (item, "a"), "current": self.key, "state": self.key,
-                 "remove": (item, "a"), "invalidate": ("n1", "a")}
+                 "entry": self.key, "remove": (item, "a"), "invalidate": ("n1", "a")}
         self.assertEqual(set(calls), {name for name in vars(LayerReconciler)
                                       if not name.startswith("_")})
         for name, args in calls.items():

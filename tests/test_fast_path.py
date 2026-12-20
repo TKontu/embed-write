@@ -522,6 +522,57 @@ class FastPathOlderReviewTest(unittest.TestCase):
         self.assertEqual((kept.value, kept.layer), (self.NEW, "confirmed"))
         self.assertEqual((outcome, self.slow.discard_count), ("stale", 1))
 
+    def test_edit_stays_reported_when_a_hook_raises(self):
+        def fail(*args):
+            raise RuntimeError("hook failed")
+
+        for identity in ("sec", "s1"):
+            for hook in ("embed_fn", "classify_fn"):
+                with self.subTest(identity=identity, hook=hook):
+                    self.build(with_triage=False)
+                    running = self.slow.submit(identity, self.OLD, self.CONTEXT)
+                    self.assertTrue(self.started.wait(WAIT))
+                    hooks = {"embed_fn": _fake_embed, "classify_fn": _fake_classify, hook: fail}
+                    fast = FastPath(**hooks, reconciler=self.store, slow_path=self.slow,
+                                    flags=_enable_flags("move"))
+                    with self.assertRaisesRegex(RuntimeError, "hook failed"):
+                        fast.on_dirty([DirtyNode("s1", self.NEW, section_id="sec")],
+                                      edited_sections=[
+                                          EditedSection("sec", self.NEW, self.CONTEXT)])
+                    self.release.set()
+                    self.assertEqual(running.result(WAIT), "stale")
+                    self.assertIsNone(self.store.current("s1", "sentence", "move"))
+
+    def test_older_review_of_a_sentence_in_a_deleted_section_is_stale(self):
+        self.build(with_triage=False)
+        running = self.slow.submit("s1", self.OLD, self.CONTEXT)
+        self.assertTrue(self.started.wait(WAIT))
+        outcome = []
+
+        def end_review():
+            self.release.set()
+            outcome.append(running.result(WAIT))
+
+        self.store.after = end_review
+        self.fast.on_dirty([DirtyNode("s1", self.NEW, section_id="sec")],
+                           deleted_sections=["sec"])
+        self.assertEqual(outcome, ["stale"])
+        kept = self.store.current("s1", "sentence", "move")
+        self.assertEqual((kept.value, kept.layer), (self.NEW, "provisional"))
+
+    def test_deleted_section_given_as_a_dirty_node_stays_forgotten(self):
+        # Reporting it again would let the running review of the same text count.
+        for section_id in ("sec", None):
+            with self.subTest(section_id=section_id):
+                self.build(with_triage=False)
+                running = self.slow.submit("sec", self.OLD, {})
+                self.assertTrue(self.started.wait(WAIT))
+                self.fast.on_dirty(
+                    [DirtyNode("sec", self.OLD, level="section", section_id=section_id)],
+                    deleted_sections=["sec"])
+                self.release.set()
+                self.assertEqual(running.result(WAIT), "stale")
+
     def test_running_review_of_the_reported_text_is_not_made_stale(self):
         # Reported as edited with the text and context under review, or only
         # passed along for its context (edited=False): the review stays good.
@@ -536,6 +587,189 @@ class FastPathOlderReviewTest(unittest.TestCase):
                                        edited_sections=[section])
                     self.release.set()
                     self.assertEqual(running.result(WAIT), "accepted")
+
+
+class _RecordingSlowPath(SlowPath):
+    """Keeps the Future of every submission, so a test can wait for them all."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.futures = []
+
+    def submit(self, *args, **kwargs):
+        future = super().submit(*args, **kwargs)
+        self.futures.append(future)
+        return future
+
+    def outcomes(self):
+        done, self.futures = [f.result(WAIT) for f in self.futures], []
+        return done
+
+
+class FastPathSentenceHashTest(unittest.TestCase):
+    """LY-11 (D-154): both layers store a sentence under the sentence's own hash."""
+
+    TEXTS = {"s1": "One.", "s2": "Two."}
+    SECTION = "One. Two."
+    KEY = ("s1", "sentence", "move")
+
+    def setUp(self):
+        self.confidence = 0.9
+        self.during_embed = None
+        self.extra = []  # signals of the sequence hook
+
+        def review(text, context):
+            found = [_sig(node, value="slow", method_ref="slow/v1")
+                     for node, own in self.TEXTS.items() if own in text]
+            if text == self.SECTION:
+                found.append(_sig("sec", level="section", value="slow"))
+            return found
+
+        def embed(nodes):
+            if self.during_embed is not None:
+                self.during_embed()
+            return _fake_embed(nodes)
+
+        self.store = LayerReconciler()
+        self.slow = _RecordingSlowPath(review, reconciler=self.store)
+        self.addCleanup(self.slow.shutdown)
+        self.fast = FastPath(
+            embed_fn=embed,
+            classify_fn=lambda nodes, embs: [
+                _sig(n.node_id, level=n.level, value="fast", confidence=self.confidence)
+                for n in nodes
+            ],
+            sequence_fn=lambda nodes, moves: self.extra,
+            reconciler=self.store,
+            slow_path=self.slow,
+            triage=TriageSession(self.slow, session_id="t", cutoff=0.5),
+            flags=_enable_flags("move"),
+            # G-04 open: a provisional result is hidden, so a lost mark shows.
+            visibility=VisibilityPolicy.from_rates({"move": 0.01}, gate_passed=False),
+        )
+
+    def node(self, node_id="s1", **kwargs):
+        return DirtyNode(node_id, kwargs.pop("text", self.TEXTS.get(node_id)),
+                         section_id="sec", **kwargs)
+
+    def section(self, **kwargs):
+        return EditedSection("sec", self.SECTION, **kwargs)
+
+    def named(self):
+        return {node: sha256(text.encode("utf-8")).hexdigest()
+                for node, text in self.TEXTS.items()}
+
+    def edit(self, nodes, sections, expected):
+        """One call with its slow reviews ended; ``expected`` are their outcomes."""
+        result = self.fast.on_dirty(nodes, edited_sections=sections)
+        self.assertEqual(self.slow.outcomes(), expected)
+        return result
+
+    def assert_kept(self, node):
+        """The unchanged node, offered again, keeps and shows its confirmed result."""
+        result = self.fast.on_dirty([node])
+        self.slow.outcomes()
+        key = (node.node_id, node.level, "move")
+        self.assertEqual(result.reconciled[key], "ignored_provisional")
+        self.assertEqual([(s.node_id, s.value, s.layer) for s in result.visible],
+                         [(node.node_id, "slow", "confirmed")])
+
+    def test_dirty_sentence_keeps_the_result_of_its_section_review(self):
+        for outcome in ("accepted", "cached"):
+            with self.subTest(outcome=outcome):
+                self.edit([self.node("s1"), self.node("s2")], [self.section()], [outcome])
+                self.assert_kept(self.node("s1"))
+                self.assert_kept(self.node("s2"))
+
+    def test_sentence_named_by_the_section_keeps_its_result(self):
+        section = self.section(sentence_hashes=self.named())
+        for outcome in ("accepted", "cached"):
+            with self.subTest(outcome=outcome):
+                self.edit([self.node("s1")], [section], [outcome])
+                self.assert_kept(self.node("s2"))
+
+    def test_changed_sentence_is_replaced_and_its_neighbour_is_not(self):
+        self.edit([self.node("s1")], [self.section(sentence_hashes=self.named())],
+                  ["accepted"])
+        result = self.fast.on_dirty([self.node("s1", text="One, changed.")])
+        self.assertEqual(result.reconciled[self.KEY], "set_provisional")
+        self.assertEqual(result.visible, ())
+        self.assertEqual(self.store.current("s2", "sentence", "move").layer, "confirmed")
+
+    def test_both_layers_use_the_hash_a_caller_gives(self):
+        node = self.node("s1", content_hash="own hash")
+        cases = {"section": (0.9, [self.section()]), "plain id": (0.9, ["sec"]),
+                 "field outranked": (0.9, [self.section(sentence_hashes=self.named())]),
+                 "uncertain, section not listed": (0.1, []),
+                 "uncertain, section not edited": (0.1, [self.section(edited=False)])}
+        for name, (confidence, sections) in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                self.confidence = confidence
+                self.edit([node], sections, ["accepted"])
+                self.assertEqual(self.store.current(*self.KEY).layer, "confirmed")
+                self.confidence = 0.9
+                self.assert_kept(node)
+
+    def test_section_given_as_a_dirty_node_keeps_its_result(self):
+        for section_id in ("sec", None):
+            with self.subTest(section_id=section_id):
+                self.setUp()
+                node = DirtyNode("sec", self.SECTION, level="section",
+                                 section_id=section_id, content_hash="own hash")
+                self.edit([node], [self.section()], ["accepted"])
+                self.assert_kept(node)
+
+    def test_hook_signal_about_a_named_sentence_keeps_its_result(self):
+        section = self.section(sentence_hashes=self.named())
+        self.edit([self.node("s1")], [section], ["accepted"])
+        self.extra = [_sig("s2", value="fast")]
+        result = self.edit([self.node("s1")], [section], ["cached"])
+        self.assertEqual(result.reconciled["s2", "sentence", "move"], "ignored_provisional")
+
+    def test_review_accepted_between_the_notice_and_the_offer_is_kept(self):
+        # Forced: the review of the new text starts and ends inside the embed hook,
+        # after the notice and before the offer.
+        ended = []
+
+        def review_now():
+            future = self.slow.submit("sec", self.SECTION, {}, node_hashes=self.named())
+            ended.append(future.result(WAIT))
+
+        self.during_embed = review_now
+        result = self.edit([self.node("s1")], [self.section(sentence_hashes=self.named())],
+                           ["accepted", "cached"])
+        self.assertEqual(ended, ["accepted"])
+        self.assertEqual(result.reconciled[self.KEY], "ignored_provisional")
+        self.assertEqual([s.layer for s in result.visible], ["confirmed"])
+        self.assertEqual(self.slow.discard_count, 0)
+
+    def test_hashes_are_checked_and_copied_when_the_section_is_made(self):
+        for hashes, error in ((["s1"], TypeError), ({"s1": 1}, TypeError),
+                              ({"s1": ""}, ValueError), ({"": "hash"}, ValueError)):
+            with self.subTest(hashes=hashes), self.assertRaises(error):
+                self.section(sentence_hashes=hashes)
+        hashes = {"s1": "hash"}
+        section = self.section(sentence_hashes=hashes)
+        hashes["s1"] = "later"
+        self.assertEqual(section.sentence_hashes, {"s1": "hash"})
+        self.assertEqual(self.section().sentence_hashes, {})
+
+
+class FastPathContextTest(unittest.TestCase):
+    """Finding 3 of the review of PR #1688, kept on purpose."""
+
+    def test_context_that_is_not_json_raises_before_any_hook_without_triage(self):
+        slow = SlowPath(lambda text, context: [])
+        self.addCleanup(slow.shutdown)
+        calls = []
+        fast = FastPath(embed_fn=calls.append, classify_fn=lambda nodes, embs: calls.append(1),
+                        slow_path=slow)
+        section = EditedSection("sec", "One.", {"genre": object()})
+        for nodes in ([DirtyNode("s1", "One.", section_id="sec")], []):
+            with self.subTest(nodes=len(nodes)), self.assertRaises(TypeError):
+                fast.on_dirty(nodes, edited_sections=[section])
+        self.assertEqual(calls, [])
 
 
 class FastPathLockOrderTest(unittest.TestCase):

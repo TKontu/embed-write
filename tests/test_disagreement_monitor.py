@@ -18,6 +18,7 @@ from analysis.disagreement_monitor import (
 )
 from analysis.reconcile_layers import LayerReconciler
 from analysis.signals import BANNED_WORDS, Signal
+from analysis.slow_path import SlowPath
 
 
 def _signal(
@@ -312,6 +313,51 @@ class DisagreementMonitorTests(unittest.TestCase):
         self.assertIsNone(observe_before_reconcile(reconciler, conf2, "h1", monitor))
         self.assertEqual(monitor.snapshot()["move"].total, 1)
         self.assertIs(reconciler.current("s1", "sentence", "move"), conf)
+
+    def test_a_sentence_is_paired_with_a_review_of_its_section(self) -> None:
+        # LY-11: both layers store the sentence under the sentence's own hash.
+        monitor = DisagreementMonitor(window_size=10, clock=lambda: 5.0)
+        events = []
+
+        class Observed(LayerReconciler):
+            def offer(self, signal, content_hash):
+                if signal.layer == "confirmed":
+                    events.append(
+                        observe_before_reconcile(self, signal, content_hash, monitor)
+                    )
+                return super().offer(signal, content_hash)
+
+        store = Observed()
+        store.offer(_signal("provisional", value="claim"), "hash of s1")
+        slow = SlowPath(lambda text, context: [_signal(value="evidence")], reconciler=store)
+        self.addCleanup(slow.shutdown)
+        future = slow.submit("sec", "One. Two.", {}, node_hashes={"s1": "hash of s1"})
+        self.assertEqual(future.result(5), "accepted")
+        self.assertEqual(len(events), 1)
+        self.assertIsNotNone(events[0])
+        self.assertEqual(
+            (events[0].provisional_value, events[0].confirmed_value, events[0].content_hash),
+            ("claim", "evidence", "hash of s1"),
+        )
+        self.assertEqual(monitor.rate("move"), 1.0)
+
+    def test_observe_before_reconcile_reads_the_store_only_under_its_lock(self) -> None:
+        store = LayerReconciler()
+        store.offer(_signal("provisional"), "h1")
+        unlocked = []
+
+        class Watched(dict):
+            def get(self, *args):
+                if not store._lock.locked():
+                    unlocked.append(args)
+                return super().get(*args)
+
+        store._entries = Watched(store._entries)
+        event = observe_before_reconcile(
+            store, _signal("confirmed"), "h1", DisagreementMonitor(window_size=5)
+        )
+        self.assertIsNotNone(event)
+        self.assertEqual(unlocked, [])
 
     def test_observe_before_reconcile_validation(self) -> None:
         reconciler = LayerReconciler()
