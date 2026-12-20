@@ -5,6 +5,7 @@ from collections import Counter
 import contextlib
 from fractions import Fraction
 import functools
+import hashlib
 import io
 import itertools
 import json
@@ -277,9 +278,11 @@ class Outcome(Offline):
 
     def test_impossible_input_is_refused(self):
         for change in (dict(beside=401), dict(documents=141), dict(both_yes=-1), dict(beside=True), dict(documents=0),
-                       dict(both_no=0.5), dict(sentences=13999), dict(both_no=20000), dict(both_yes=None), dict(both_no=12701), dict(beside=1, documents=True)):
+                       dict(both_no=0.5), dict(sentences=13999), dict(both_no=20000), dict(both_yes=None), dict(both_no=12701),
+                       dict(beside=1, documents=True)):
             self.refuses('impossible', self.decide, **change)
-        for change in (dict(answered=14001), dict(twice=401), dict(same=381), dict(same=-1), dict(answered=1.5), dict(twice=True), dict(same=True)):
+        for change in (dict(answered=14001), dict(twice=401), dict(same=381), dict(same=-1), dict(answered=1.5), dict(twice=True),
+                       dict(same=True)):
             self.refuses('impossible', self.decide, {'role-qwen': change})
         self.refuses('impossible', exp.decide, {r: counts() for r in READINGS[:3]}, (), figures())
         self.refuses('impossible', exp.decide, {r: counts() for r in (*READINGS, 'x')}, (), figures())
@@ -333,7 +336,8 @@ class FakeWeb:
     """arXiv and Gutenberg in small. Every page is invented; ``closed``, ``gone``, ``short``, ``two`` change some."""
 
     def __init__(self, closed=(), gone=(), short=(), two=(), wrong_title=(), a_category=6, empty=(), stated=None):
-        self.closed, self.gone, self.short, self.two, self.empty, self.stated = set(closed), set(gone), set(short), set(two), empty, stated
+        self.closed, self.gone, self.short, self.two = set(closed), set(gone), set(short), set(two)
+        self.empty, self.stated = empty, stated
         self.wrong_title, self.a_category, self.asked = set(wrong_title), a_category, []
         self.titles = {str(i): t for its in exp.BOOKS.values() for i, t in its}
 
@@ -420,7 +424,8 @@ class Choice(Offline):
             key = d['doc_id'].split('__')[1].removeprefix('pg')
             ways = dict(page_missing=dict(gone=[key]), too_little_text=dict(short=[key]), read_before=dict(
                 ids=[d['doc_id'].split('__')[1]]))
-            ways |= dict(no_open_licence=dict(closed=[key]), too_few_sections=dict(two=[key])) if d is paper else dict(another_book=dict(wrong_title=[key]))
+            ways |= (dict(no_open_licence=dict(closed=[key]), too_few_sections=dict(two=[key])) if d is paper else
+                     dict(another_book=dict(wrong_title=[key])))
             for why, kw in ways.items():
                 docs, _, report = self.choose(**kw)
                 self.assertNotIn(d['doc_id'], [x['doc_id'] for x in docs], why)
@@ -650,7 +655,7 @@ class FakeClient:
 
 
 def draw(*key) -> float:
-    return zlib.crc32(repr(key).encode()) / 2 ** 32
+    return int(hashlib.sha256(repr(key).encode()).hexdigest()[:12], 16) / 2 ** 48
 
 
 def steady(who, agree=0.95, yes=0.3, limit=0.4):
@@ -726,7 +731,8 @@ class Text(Base):
                 'public/scifact/corpus.jsonl': {'abstract': [text]},
                 **{f'moves/{m}-r313/sections.jsonl': {**para, 'stretch': [0, 1]} for m in SLICES}}
         new = {'doc': doc, 'section': 'sec-9', 'paragraphs': [{'text': 'x', 'frame': ['Only the document is known here.']}]}
-        both = [*rows.items(), *((f'public-{n}', new) for n in ('ood-eval/sections.jsonl', 'mv127/sections.jsonl', 'ood-topup/topup_dataset.jsonl'))]
+        both = [*rows.items(), *((f'public-{n}', new) for n in ('ood-eval/sections.jsonl', 'mv127/sections.jsonl',
+                                                                'ood-topup/topup_dataset.jsonl'))]
         for name, row in both:
             path = w.at.output / name
             held = path.read_bytes()
@@ -741,6 +747,19 @@ class Text(Base):
         path = w.at.public / 'sections.jsonl'
         path.write_bytes(path.read_bytes().replace(b'pump', b'pomp', 1))
         self.refuses('manifest', exp.sample, w.at)
+
+    def test_a_manifest_with_other_documents_or_a_short_document_is_refused(self):
+        w = World(self.tmp / 'w')
+        path = w.at.public / 'manifest.json'
+        held = path.read_text()
+        for change in (lambda x: x[0].update(doc_id=x[0]['doc_id'] + 'x'), lambda x: x[0].update(domain=x[-1]['domain'])):
+            obj = json.loads(held)
+            change(obj['documents'])
+            path.write_text(json.dumps(obj))
+            self.refuses('five a stratum', exp.sample, w.at)
+        path.write_text(held)
+        with mock.patch.object(exp, 'PER_DOC', 500):
+            self.refuses('500 sentences', exp.sample, w.at)
 
 
 class Jobs(Base):
@@ -821,6 +840,13 @@ class Gate(Base):
         w = self.world(lines=['nothing'])
         self.assertIn(SCHEME, w.at.decisions.read_text().split('\n'))
         self.refuses('Scheme-Frozen', self.go, w)
+
+    def test_a_changed_file_stops_the_reading(self):
+        w = self.world()
+        path = w.at.out / 'sample.jsonl'
+        path.write_bytes(path.read_bytes() + b'\n')
+        for f in (exp.read, exp.repair):
+            self.refuses('sample.jsonl', self.go, w, f)
 
     def test_label_needs_its_own_line_and_the_scored_result(self):
         w = self.world()
@@ -938,7 +964,8 @@ class Ends(Base):
         shown = (w.at.out / 'needs-repair.json').read_text()
         for word in ('kappa', 'both_yes', 'beside', 'yes_share'):
             self.assertNotIn(word, shown)
-        self.refuses('gemma', exp.repair, w.at, 'gemma', MODEL['gemma'], client=FakeClient(steady('gemma')), pause=0)
+        self.refuses('no score names gemma', exp.repair, w.at, 'gemma', MODEL['gemma'], client=FakeClient(steady('gemma')),
+                     pause=0)
         held = (w.at.out / 'run/mark-qwen.jsonl').read_bytes()
         client = FakeClient(steady('qwen'))
         exp.repair(w.at, 'qwen', MODEL['qwen'], client=client, pause=0)
@@ -976,7 +1003,8 @@ class Ends(Base):
     def test_no_repair_without_a_score_that_asks_for_it(self):
         w = self.world()
         self.read(w)
-        self.refuses('gemma', exp.repair, w.at, 'gemma', MODEL['gemma'], client=FakeClient(steady('gemma')), pause=0)
+        self.refuses('no score names gemma', exp.repair, w.at, 'gemma', MODEL['gemma'], client=FakeClient(steady('gemma')),
+                     pause=0)
 
     def test_score_verifies_the_freeze_first(self):
         w = self.world()
@@ -1011,6 +1039,9 @@ class FullScore(Base):
                     m, role = say('mark', s, 1), say('role', s, 1)
                     x[who] = (m if m != 'unsure' else None, role if role in NAMES else None)
                 its.append(x)
+        names = sorted({x['doc'] for x in its})
+        weights = d132.Sample([x['doc'] for x in its], [x['source'] for x in its], {
+            'x': (np.zeros(len(its), int),) * 2}).weights(200, exp.SEED['bootstrap'])
         for scope, part in (('all', its), ('arxiv', [x for x in its if x['source'] == 'arxiv']),
                             ('gutenberg', [x for x in its if x['source'] == 'gutenberg'])):
             f = got['figures'][scope]
@@ -1035,8 +1066,16 @@ class FullScore(Base):
             for who in MODEL:
                 said = [x[who][0] for x in part if x[who][0]]
                 self.assertEqual(f['yes'][who], dict(answered=len(said), yes=said.count('yes'), share=said.count('yes') / len(said)))
-            self.assertLessEqual(f['ci95'][0], f['kappa'])
-            self.assertGreaterEqual(f['ci95'][1], f['kappa'])
+            self.assertEqual((f['only_gemma'], f['only_qwen'], f['both_no']),
+                             (pairs['yes', 'no'], pairs['no', 'yes'], pairs['no', 'no']))
+            per = {name: Counter((x['gemma'][0], x['qwen'][0]) for x in both if x['doc'] == name) for name in names}
+            drawn = []
+            for row in weights:  # whole documents, drawn inside arXiv and inside the books
+                t = [sum(k * per[name][p] for k, name in zip(row, names)) for p in itertools.product(('yes', 'no'), repeat=2)]
+                n = sum(t)
+                pe = ((t[0] + t[1]) * (t[0] + t[2]) + (t[2] + t[3]) * (t[1] + t[3])) / n ** 2
+                drawn.append(((t[0] + t[3]) / n - pe) / (1 - pe))
+            np.testing.assert_allclose(f['ci95'], np.percentile(drawn, [2.5, 97.5]), rtol=1e-9)
         a = got['figures']['all']
         self.assertEqual(got['decision']['outcome'] == 'added', a['kappa'] >= .6 and a['beside_share'] >= .35
                          and a['beside_of_all'] >= .01 and a['documents'] >= 10)
@@ -1048,7 +1087,7 @@ class FullScore(Base):
             def f(la, s, nth):
                 if la == 'mark':
                     return 'yes' if draw(s) < .5 else 'no'
-                return 'no such role' if who == 'qwen' and draw(s, 'r') < .04 else 'other'
+                return 'no such role' if who == 'qwen' and draw(s, 'r') < .015 else 'other'
             return f
         w = self.world()
         self.read(w, say)
@@ -1135,7 +1174,8 @@ class Labels(Base):
         self.label(w, bad)
         self.assertEqual(exp.label_table(w.at)['repair'], ['public-qwen'])
         self.assertFalse((w.at.out / 'label-discovery.jsonl').exists())
-        self.refuses('gemma', exp.label, w.at, 'gemma', MODEL['gemma'], client=FakeClient(bad('gemma')), pause=0, repair=True)
+        self.refuses('no score names gemma', exp.label, w.at, 'gemma', MODEL['gemma'], client=FakeClient(bad('gemma')),
+                     pause=0, repair=True)
         exp.label(w.at, 'qwen', MODEL['qwen'], client=FakeClient(bad('qwen')), pause=0, repair=True)
         got = exp.label_table(w.at)
         self.assertEqual({p: x['status'] for p, x in got['parts'].items()}, dict(discovery='measured', public='not_measured'))
