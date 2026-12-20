@@ -2289,3 +2289,14 @@ The audit found the freeze ready, with two weak points that a rule closes and no
   3. Network and I9 as in D-067 item 2: plain downloads of public model files at a pinned revision, nothing of ours is sent; all encoding is local.
 - **Not taken:** BM-03 (style embeddings). Register belongs to the later category layer (G-12, G-06), so it would help nothing now.
 - **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
+
+## D-157 — The next frozen analysis run asks whether context helps BGE-M3 on sentence roles that people labelled (BM-07) (2026-12-20, planner, supervised round 9; delegated, D-031; on the precedent of D-067, D-155 and D-156; under D-050, D-056, D-102, D-110 and D-132)
+
+- **Found:** G-03.2 names three ways to embed a sentence: alone, by late chunking and with a contextual prefix. The gate brief lists the prefix as not measured. Late chunking was measured once, by MV-92, on roles that models labelled: macro-F1 fell by `0.2694`. That arm changed two things at once: it gave the sentence its context, and it took the mean over the tokens, while the baseline takes the first token, for which BGE-M3 was trained. So the record cannot say which of the two did the harm.
+- **Why D-132 does not hold it (the planner's reading):** as for BM-06. BM-07 reads no role or mark of our scheme and no text of ours, trains nothing that ships and changes no default, flag or gate. It is not a formal run of G-03.
+- **Decided:**
+  1. BM-07 runs on BM-06's data, tasks and bars, with one encoder (BGE-M3) and four ways to use it: alone, with the sentence before it as a prefix, late chunking, and alone with the mean over its tokens, which is the control for late chunking.
+  2. In an abstract, context gives away position, and position alone carries much of the role (BM-04: kappa `0.493`). So task 1 adds position and length to every arm, and context counts only for what it adds beyond them.
+  3. The row is frozen before any figure of BM-06 exists (D-034). Step 1 is blind; step 2 needs its independent review and merge first. Nothing is downloaded.
+- **Not taken:** whitening (MV-92 found it mixed; a third question in one row), and a second encoder.
+- **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
