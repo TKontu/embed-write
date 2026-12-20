@@ -121,7 +121,7 @@ Used only to confirm that components work at all. They do not replace the gates 
   - **What each reading leads to (none changes a default or a gate):** better on both tasks: the candidate is measured first on our own roles once the scheme is frozen, and is named to the operator with G-03. No better on both: it leaves G-03.1's list unless a decision gives a new reason. Anything else: it stays on the list undecided; no second dataset, no other size or prefix without a new row.
   - **Limits, for the record:** abstracts are not reports; five coarse roles; crowd labels; one dataset, public since 2019, so a candidate may have seen its text; L2 is not tuned for vectors of different length; frozen encoders only (on our own sentences MV-92 found the trained representation better for examples).
   - **Step 1 (CPU, blind):** module, tests on invented data, download of the two candidates with pinned revision and hashes, freeze and run record; no text of the dataset goes through a candidate. **Step 2 (one RTX 3090, after the independent review and merge):** encode, evaluate, record, D-023 audit.
-  - partial (step 1 started: R313/A613, 2026-12-20, base `c47f23bb`, Claude Opus 5.5 lane on Claude Code).
+  - partial (step 1 started: R313/A613, 2026-12-20, base `c47f23bb`, Claude Opus 5.5 lane on Claude Code). PR #1691, head `b997cd6e`: independent D-034 review on `claude-opus-5-5` `needs-fix` `issuecomment-7878882864`, `0` blocking, `2` material, `2` minor: `service/normalize.py` runs when BGE-M3 encodes and is not pinned; the tests let `43` of the reviewer's `71` changes through, though the code agrees with the reviewer's own reference. Planner Amendment 1 repairs both and freezes again, still blind.
 
 ---
 
