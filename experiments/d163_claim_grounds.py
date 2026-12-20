@@ -10,7 +10,8 @@ Caller: its own command line (unwired in product code by design; the row that fo
     python -m experiments.d163_claim_grounds repair --reader gemma|qwen --model "$GQ_MODEL"  (only if the score names it)
 
 The claims are MV-128's public sentences with yes from both readers, by hash. One prompt, one claim a request, asked on the
-claim's section and apart from that on its paragraph alone. ``decide`` is the one rule of D-163, pure, from whole numbers.
+claim's section and apart from that on its paragraph alone; the second pass is asked at each of the two levels (Amendment 1).
+``decide`` is the one rule of D-163, pure, from whole numbers.
 The reader, its journal, the kappa and the bootstrap are MV-127's and MV-128's, imported and not changed. LLM-built and
 provisional: no expert or operator judgment is in it. ``test_half`` is refused by document id.
 """
@@ -59,8 +60,11 @@ PUBLIC, INVENTED = ('arxiv', 'gutenberg'), 'invented'
 PER_DOC = 15
 SEED = dict(claims=130001, again=130002, control=130003, bootstrap=130004, design=130005)
 DESIGN = dict(repeats=400, draws=500)
-SECONDS = dict(gemma=0.75, qwen=3.03)  # MV-78's mean seconds of a role request, the longest kind of request measured
+SECONDS = dict(gemma=0.83, qwen=3.03)  # the larger mean of MV-78 (0.75, 3.03) and MV-134 (0.83, 2.17) for a request
 LEVELS, TASK = ('section', 'paragraph'), 'grounds'
+FREEZE = ('The second freeze. The first (record sha256 75647bb174895db930f75376237620f5ebc056cd26bf250f3b376a7e434314c1) was replaced after '
+          'its independent review and before any reader was asked, because Amendment 1 of D-163 asks the removal at each level. Wording, '
+          'claims, seeds of the claims, passages and bars are the same.')
 
 
 def _refuse(text: str) -> SystemExit:
@@ -423,9 +427,9 @@ def without(view: dict, drop) -> dict:
     return dict(view, paragraphs=[p for p in pars if p], at=view['at'] - sum(i <= view['at'] for i in drop))
 
 
-def removal_rows(rows: list[dict], answers: list, who: str) -> tuple[list[dict], dict]:
-    """D-163 item 5, from one reader's own answers on the section: without the sentences it named, and as a control without as many
-    others. The claim stays. A claim that names only itself, or has too few others, is left out and counted."""
+def removal_rows(rows: list[dict], answers: list, who: str, level: str) -> tuple[list[dict], dict]:
+    """D-163 item 5 at one level, from one reader's own answers there: without the sentences it named, and as a control without as
+    many others of the same level. The claim stays. A claim that names only itself, or has too few others, is left out and counted."""
     out, n = [], dict(given=0, names_only_the_claim=0, too_few_others=0, planned=0)
     for place, (row, a) in enumerate(zip(rows, answers, strict=True)):
         if a is None or not given(a):
@@ -437,7 +441,7 @@ def removal_rows(rows: list[dict], answers: list, who: str) -> tuple[list[dict],
             n['too_few_others' if mine else 'names_only_the_claim'] += 1
             continue
         n['planned'] += 1
-        rng = np.random.default_rng([SEED['control'], row['claim'], list(MODELS).index(who)])
+        rng = np.random.default_rng([SEED['control'], row['claim'], list(MODELS).index(who), LEVELS.index(level)])
         control = sorted(int(k) for k in rng.choice(others, size=len(mine), replace=False))
         out += [dict(without(row, drop), condition=what, removed=drop, place=place) for what, drop in (('named', mine), ('control', control))]
     return out, n
@@ -450,10 +454,10 @@ BARS = dict(answered='0.95', twice='0.95', same='0.90', kappa='0.60', low='0.50'
 WINDOW, NOT_RESTING, NO_DEFINITION, NOT_MEASURED = (
     'window_at_the_levels_that_passed', 'agreed_but_not_shown_to_rest_on_the_named_sentences', 'no_shared_definition', 'not_measured')
 OUTCOMES = {
-    WINDOW: 'Item 4 at one level or both, and item 5 for both readers: a following row builds the widening window on MV-134\'s claims, at '
-            'the levels that passed.',
-    NOT_RESTING: 'Item 4 without item 5 for both readers: the answer is agreed but not shown to rest on the named sentences; no window is '
-                 'built on it.',
+    WINDOW: 'At one level or both, item 4 holds and item 5 holds there for both readers: a following row builds the widening window on '
+            'MV-134\'s claims, at those levels only.',
+    NOT_RESTING: 'Item 4 at one level or both, and at none of them item 5 for both readers: the answer is agreed but not shown to rest on '
+                 'the named sentences; no window is built on it.',
     NO_DEFINITION: 'Neither level under item 4, and at least one level measured: MV-130 ends and MV-131 does not use grounds.',
     NOT_MEASURED: 'No level has a valid reading after the one repair: no agreement figure exists; MV-130 ends and MV-131 does not use '
                   'grounds.'}
@@ -500,6 +504,14 @@ def invalid(levels: dict) -> dict[str, list[str]]:
     return {k: v for k, v in got.items() if v}
 
 
+def _location(f: dict, both) -> str:
+    """D-163 item 6 with Amendment 1: common sentences that are mostly the claim itself are "here" and not "nearby"."""
+    common, beside = _share(f.get('common'), both), _share(f.get('common_besides_the_claim'), both)
+    if not _least(common, 'common') or beside is None or beside > common:
+        return 'present, not located'
+    return 'nearby, with the sentences named' if _least(beside, 'common') else 'here, in the claim itself, with the sentence named'
+
+
 def _level(f: dict, check: dict, bad: list[str]) -> dict:
     """D-163 items 4 and 6 at one level."""
     if bad:
@@ -511,13 +523,11 @@ def _level(f: dict, check: dict, bad: list[str]) -> dict:
              **{f'given_{who}': _least(x, 'given_least') and x <= Fraction(BARS['given_most']) for who, x in share.items()},
              **{f'check_{who}': _least(_share(*((check.get(who) or {}).get(k) for k in ('right', 'of'))), 'check') for who in MODELS}}
     failed = [k for k, ok in holds.items() if not ok]
-    near = _least(_share(f.get('common'), t.get('both')), 'common')
-    return dict(state='failed' if failed else 'passed', failed=failed,
-                location=None if failed else 'nearby, with the sentences named' if near else 'present, not located')
+    return dict(state='failed' if failed else 'passed', failed=failed, location=None if failed else _location(f, t.get('both')))
 
 
 def _rests(x: dict | None) -> dict:
-    """D-163 item 5 for one reader."""
+    """D-163 item 5 for one reader at one level."""
     x = x or {}
     tested, mine, control = x.get('tested'), _share(x.get('named'), x.get('tested')), _share(x.get('control'), x.get('tested'))
     holds = dict(tested=type(tested) is int and tested >= BARS['tested'], changed=_least(mine, 'changed'),
@@ -528,22 +538,23 @@ def _rests(x: dict | None) -> dict:
 
 def decide(facts: dict, repaired=()) -> dict:
     """D-163 items 4 to 7, pure, from whole numbers and without rounding; ``low`` is the one computed figure. What is missing,
-    undefined or impossible does not hold. An invalid reading has one repair, asked for once and for all invalid readings
-    together; after it the level is not measured."""
+    undefined or impossible does not hold. A level goes to the window only if items 4 and 5 both hold there. An invalid reading has
+    one repair, asked for once and for all invalid readings together; after it the level is not measured."""
     levels = facts.get('levels') or {}
     bad = invalid(levels)
     if bad and not repaired:
         return dict(status='repair', outcome=None, repair=list(bad), causes=bad)
     state = {level: _level(levels.get(level) or {}, facts.get('check') or {},
                            [f'{k} of {who}' for who in MODELS for k in bad.get(f'{level}-{who}', ())]) for level in LEVELS}
-    rests = {who: _rests((facts.get('removal') or {}).get(who)) for who in MODELS}
+    removal = facts.get('removal') or {}
+    rests = {level: {who: _rests((removal.get(level) or {}).get(who)) for who in MODELS} for level in LEVELS}
     passed = [level for level in LEVELS if state[level]['state'] == 'passed']
+    window = [level for level in passed if all(x['holds'] for x in rests[level].values())]
     if passed:
-        outcome = WINDOW if all(x['holds'] for x in rests.values()) else NOT_RESTING
+        outcome = WINDOW if window else NOT_RESTING
     else:
         outcome = NOT_MEASURED if all(x['state'] == 'not_measured' for x in state.values()) else NO_DEFINITION
-    return dict(status='end', outcome=outcome, repair=[], levels=state, rests_on_the_named=rests,
-                window_levels=passed if outcome == WINDOW else [])
+    return dict(status='end', outcome=outcome, repair=[], levels=state, rests_on_the_named=rests, window_levels=window)
 
 
 # --- the jobs and the readers -------------------------------------------------------------------------------------
@@ -565,7 +576,7 @@ def _reader(who: str):
         answer = request(chunk)[0]
         return [answer], 'unanswered' if answer is None else 'ok'
     m = budget._private_module(d132)
-    m.STAGE_FILE = {'check': 'check.jsonl', 'removal': f'removal-rows-{who}.jsonl',
+    m.STAGE_FILE = {'check': 'check.jsonl', **{f'removal-{level}': f'removal-rows-{level}-{who}.jsonl' for level in LEVELS},
                     **{f'{level}{end}': f'{level}.jsonl' for level in LEVELS for end in ('', '-repair')}}
     m.MARK_TASKS, m.mark_texts, m._ask = (TASK,), lambda: {TASK: None}, ask
     m.v3 = SimpleNamespace(build_mark_prompt=lambda view, chunk, mark: build_prompt(view), parse_marks=lambda text, n: [parse_reply(text, n)])
@@ -641,27 +652,33 @@ def read(at: At, who: str, model: str, *, client=None, pause: float = 2.0) -> li
 
 
 def remove(at: At, who: str, model: str, *, client=None, pause: float = 2.0) -> dict:
-    """The second pass of one reader. It waits while its section reading still has a repair, and is not asked if that reading
-    stays invalid."""
+    """The second pass of one reader, at both levels. A level waits while its reading still has a repair, and is not asked if that
+    reading stays invalid."""
     _open(at, who, model)
-    rows, repaired = d132.load_rows(at.out / 'section.jsonl'), _repaired(at)
-    first, again = _level_answers(at, 'section', who, rows, repaired)
-    if causes(reading_counts(first, again)):
-        return dict(state='not measured' if repaired else 'waits for the repair', reader=who)
-    asked, n = removal_rows(rows, first, who)
-    d132.put(at.out / f'removal-rows-{who}.jsonl', d132.row_bytes(asked))
-    return dict(state='read', reader=who, **n, run=_ask(at, ('removal',), who, model, client, pause)[0])
+    repaired, out, plan = _repaired(at), {}, {}
+    for level in LEVELS:
+        rows = d132.load_rows(at.out / f'{level}.jsonl')
+        first, again = _level_answers(at, level, who, rows, repaired)
+        if causes(reading_counts(first, again)):
+            out[level] = dict(state='not measured' if repaired else 'waits for the repair')
+        else:
+            plan[level] = removal_rows(rows, first, who, level)
+    for level, (asked, n) in plan.items():
+        d132.put(at.out / f'removal-rows-{level}-{who}.jsonl', d132.row_bytes(asked))
+        out[level] = dict(state='read', **n, run=_ask(at, (f'removal-{level}',), who, model, client, pause)[0])
+    return dict(reader=who, levels={level: out[level] for level in LEVELS})
 
 
 def repair(at: At, who: str, model: str, *, client=None, pause: float = 2.0) -> list[dict]:
-    """The one repair: every request of the levels the score named for this reader, into new files."""
+    """The one repair: every request of the levels the score named for this reader, into new files. If it is done, nothing is asked
+    again, so that the same command can go on to a second pass that was stopped."""
     _open(at, who, model)
     its = [x.split('-')[0] for x in _repaired(at) if x.endswith(f'-{who}')]
     if not its:
         raise _refuse(f'no score names {who} for a repair')
     if all(len(d132.load_journal(d132._journal_path(at.out, f'{level}-repair', who))[0])
            == len(build_jobs(level, d132.load_rows(at.out / f'{level}.jsonl'))) for level in its):
-        raise _refuse(f'{who} has had its one repair')
+        return []
     return _ask(at, [f'{level}-repair' for level in its], who, model, client, pause)
 
 
@@ -691,6 +708,12 @@ def _reading_shown(c: dict, first: list, again: list, with_given: bool) -> dict:
     return out
 
 
+def _distances(far: list[int]) -> dict[str, int]:
+    """How many sentences stand how far from the claim, and on which side."""
+    return {**{str(d): sum(abs(x) == d for x in far) for d in (1, 2, 3)}, '4 to 10': sum(4 <= abs(x) <= 10 for x in far),
+            'more than 10': sum(abs(x) > 10 for x in far), 'before': sum(x < 0 for x in far), 'after': sum(x > 0 for x in far)}
+
+
 def figures(rows: list[dict], said: dict[str, list], keep: list[bool], draws: int) -> dict:
     """Every figure of one scope of one level. Counts and shares; no text and no document."""
     code = {None: -1, False: 0, True: 1}
@@ -706,29 +729,28 @@ def figures(rows: list[dict], said: dict[str, list], keep: list[bool], draws: in
     common, beside = sum(bool(x) for x in shared.values()), sum(bool(x - {rows[i]['at'] + 1}) for i, x in shared.items())
     out = dict(claims=len(use), documents=len({rows[i]['doc'] for i in use}), answered_by_both=sum(t.values()), table=t,
                kappa=_float(kappa_of(t)), low=k['low'], ci95=k['ci95'], common=common, common_share=_float(_share(common, len(both))),
-               common_besides_the_claim_share=_float(_share(beside, len(both))), given={}, place={}, distance={})
+               common_besides_the_claim=beside, common_besides_the_claim_share=_float(_share(beside, len(both))), given={}, place={}, distance={})
     for who in MODELS:
         its = [(rows[i], said[who][i]) for i in use if said[who][i] is not None]
         some = [(r, named(a)) for r, a in its if given(a)]
         here, far = [r['at'] + 1 in n for r, n in some], [n - r['at'] - 1 for r, ns in some for n in ns if n != r['at'] + 1]
         out['given'][who] = dict(answered=len(its), given=len(some), share=_float(_share(len(some), len(its))))
         out['place'][who] = dict(here=sum(here), here_only=sum(len(n) == 1 and h for (_, n), h in zip(some, here)), nearby_only=len(some) - sum(here))
-        out['distance'][who] = {**{str(d): sum(abs(x) == d for x in far) for d in (1, 2, 3)}, '4 to 10': sum(4 <= abs(x) <= 10 for x in far),
-                                'more than 10': sum(abs(x) > 10 for x in far), 'before': sum(x < 0 for x in far), 'after': sum(x > 0 for x in far)}
+        out['distance'][who] = _distances(far)
     out['here_where_both_say_given'] = _agreement(*([rows[i]['at'] + 1 in named(said[who][i]) for i in both] for who in MODELS))
     out['by_kind'] = {kind: _agreement(*([None if said[who][i] is None else bool(said[who][i][kind]) for i in use] for who in MODELS))
                       for kind in KIND_NAMES}
     return out
 
 
-def removal_result(at: At, who: str, rows: list[dict], first: list, draws: int) -> dict:
-    """The second pass of one reader. Tested: both conditions answered. The last figures stand beside and decide nothing."""
-    path, (asked, n) = at.out / f'removal-rows-{who}.jsonl', removal_rows(rows, first, who)
+def removal_result(at: At, level: str, who: str, rows: list[dict], first: list, draws: int) -> dict:
+    """The second pass of one reader at one level. Tested: both conditions answered. The last figures stand beside and decide nothing."""
+    path, (asked, n) = at.out / f'removal-rows-{level}-{who}.jsonl', removal_rows(rows, first, who, level)
     if not path.is_file():
         raise _refuse(f'run remove for {who} first')
     if path.read_bytes() != d132.row_bytes(asked):
-        raise _refuse(f'{path.name} does not fit the answers on the section')
-    answers, pairs = load_answers(at, 'removal', who, asked)[0], []
+        raise _refuse(f'{path.name} does not fit the answers on the {level}')
+    answers, pairs = load_answers(at, f'removal-{level}', who, asked)[0], []
     for k in range(0, len(asked), 2):
         a, b = answers[k:k + 2]
         if a is not None and b is not None:
@@ -740,7 +762,9 @@ def removal_result(at: At, who: str, rows: list[dict], first: list, draws: int) 
     c = count(pairs)
     out = dict(**n, unanswered=n['planned'] - len(pairs), **c, named_share=_float(_share(c['named'], c['tested'])),
                control_share=_float(_share(c['control'], c['tested'])), documents=len({x[0]['doc'] for x in pairs}),
-               claims_that_did_not_name_themselves=count([x for x in pairs if not x[3]]))
+               claims_that_did_not_name_themselves=count([x for x in pairs if not x[3]]),
+               distance={what: _distances([k - rows[r['place']]['at'] - 1 for r in asked if r['condition'] == what for k in r['removed']])
+                         for what in ('named', 'control')})
     if pairs:
         s = d132.Sample([x[0]['doc'] for x in pairs], [x[0]['source'] for x in pairs],
                         {'x': (np.zeros(len(pairs), dtype=int),) * 2})
@@ -753,7 +777,7 @@ def removal_result(at: At, who: str, rows: list[dict], first: list, draws: int) 
 
 def score(at: At = PRODUCTION, *, draws: int = d132.DRAWS) -> dict:
     """The validity first: if a repair is due, only the answered and repeated shares are stored and nothing about agreement. Then
-    the second pass must be there for each reader with a valid section reading, so that no agreement is seen before it. Then
+    the second pass must be there at each level for each reader with a valid reading, so that no agreement is seen before it. Then
     the figures and the one rule, once."""
     verify_freeze(at)
     for who in MODELS:
@@ -771,7 +795,8 @@ def score(at: At = PRODUCTION, *, draws: int = d132.DRAWS) -> dict:
         result = dict(head, readings={level: shown(level, False) for level in LEVELS}, repair=list(bad), decision=decide(facts))
         d132.put(at.out / 'needs-repair.json', d132._json_bytes(result))
         return json.loads(json.dumps(result))
-    removal = {who: None if f'section-{who}' in bad else removal_result(at, who, rows['section'], said['section'][who][0], draws) for who in MODELS}
+    removal = {level: {who: None if f'{level}-{who}' in bad else removal_result(at, level, who, rows[level], said[level][who][0], draws)
+                       for who in MODELS} for level in LEVELS}
     facts |= dict(check=checked, removal=removal)
     result = dict(head, check=checked, levels={}, removal=removal)
     for level in LEVELS:
@@ -784,7 +809,7 @@ def score(at: At = PRODUCTION, *, draws: int = d132.DRAWS) -> dict:
         if level == 'paragraph':
             scopes['claim_not_alone'] = [len(_flat(r)) > 1 for r in its]
         shown_figures = result['levels'][level]['figures'] = {s: figures(its, first, keep, draws) for s, keep in scopes.items()}
-        facts['levels'][level] |= {k: shown_figures['all'][k] for k in ('table', 'low', 'common')}
+        facts['levels'][level] |= {k: shown_figures['all'][k] for k in ('table', 'low', 'common', 'common_besides_the_claim')}
     if not bad:
         result['given_on_section_and_paragraph'] = {who: dict(zip(('both', 'only_section', 'only_paragraph', 'neither'), _table(*(
             [None if a is None else given(a) for a in said[level][who][0]] for level in LEVELS)).values())) for who in MODELS}
@@ -795,10 +820,11 @@ def score(at: At = PRODUCTION, *, draws: int = d132.DRAWS) -> dict:
 
 # --- Step 1: what the design can detect, and the freeze -----------------------------------------------------------
 
-def design(rows: list[dict]) -> dict:
+def design(rows: list[dict], room: dict) -> dict:
     """Invented answers on the real spread of claims over documents: how often kappa and its lower end both reach their bars. Both
     readers say "given" on ``given`` of the claims; with the chance ``kappa``, drawn for each document around its mean, they
-    share one answer, and otherwise they answer independently. Beside it, the same for item 5."""
+    share one answer, and otherwise they answer independently. Beside it, the same for item 5, and how many claims item 5 can
+    test at each level: of those with ``room`` for a control, the part that is called given."""
     sample = d132.Sample([r['doc'] for r in rows], [r['source'] for r in rows], {'x': (np.zeros(len(rows), dtype=int),) * 2})
     rng, w, n = np.random.default_rng(SEED['design']), sample.weights(DESIGN['draws'], SEED['design']), len(rows)
     agreement, sd = {}, 0.10
@@ -814,15 +840,18 @@ def design(rows: list[dict]) -> dict:
                 good += bool(d132.kappas(per_doc.sum(0))[0] >= 0.6 and low >= 0.5)
             agreement.setdefault(f'given {share:.1f}', {})[f'true kappa {mean:.2f}'] = good / DESIGN['repeats']
     removal = {}
-    for tested in (30, 60, 120, 240):
+    for tested in (30, 45, 70, 120, 240):
         for mine, control in ((0.50, 0.10), (0.60, 0.10), (0.65, 0.10), (0.70, 0.10), (0.65, 0.30), (0.70, 0.30)):
             a, b = rng.binomial(tested, mine, 20000), rng.binomial(tested, control, 20000)
             removal.setdefault(f'{tested} tested', {})[f'true {mine:.2f} against {control:.2f}'] = round(float(np.mean(
                 (10 * a >= 6 * tested) & (10 * (a - b) >= 3 * tested))), 3)
     return dict(note='Simulated on invented answers. Agreement: the share of runs in which kappa and its lower end both reach their bars; '
                      'the true agreement of a document varies with a standard deviation of 0.10, which is a guess. Removal: the share of '
-                     'runs in which one reader meets item 5; claims counted as independent.', claims=n, documents=len(sample.doc_names),
-                **DESIGN, agreement=agreement, removal=removal)
+                     'runs in which one reader meets item 5; claims counted as independent. Tested: expected claims if every claim called given '
+                     'names this many sentences besides itself and is answered, whatever the length of its text.', claims=n, documents=len(sample.doc_names),
+                **DESIGN, agreement=agreement, removal=removal,
+                tested={level: {f'given {g}': {f'{k} named': math.floor(Fraction(g) * n) for k, n in its.items()} for g in ('0.3', '0.5', '0.8')}
+                        for level, its in room.items()})
 
 
 def code_hashes() -> dict[str, str]:
@@ -856,6 +885,7 @@ def _files(at: At) -> tuple[dict[str, bytes], dict, dict]:
         public_claims_both_readers_agree_on=len(every), documents=len(have), documents_over_the_cap=sum(n > PER_DOC for n in have.values()),
         claims=len(claims), by_source={s: by(s) for s in PUBLIC}, fewest_and_most_claims_a_document=[min(kept.values()), max(kept.values())],
         section_cut_to_the_budget=sum(r['cut'] for r in rows['section']), paragraph_holds_the_claim_alone=sum(n == 1 for n in sizes['paragraph']),
+        claims_with_room_for_a_control={level: {str(k): sum(n > 2 * k for n in x) for k in (1, 2, 3)} for level, x in sizes.items()},
         paragraph_is_the_whole_section=sum(a == b for a, b in zip(*sizes.values())),
         sentences_shown_median_and_most={level: [float(np.median(x)), max(x)] for level, x in sizes.items()},
         prompt_bytes_median_and_most={level: [float(np.median(x)), max(x)] for level, x in (
@@ -870,7 +900,8 @@ def _frozen(files: dict[str, bytes], population: dict) -> dict:
     return {'bars': BARS, 'seeds': SEED, 'bootstrap_draws': d132.DRAWS, 'readers': MODELS, 'claims_a_document': PER_DOC,
             'decoding': dict(temperature=0, max_tokens=d132.MAX_TOKENS, attempts=d132.ATTEMPTS, claims_a_request=1,
                              most_prompt_bytes=d132.MAX_PROMPT_BYTES), 'population': population,
-            'requests_a_reader': {**{s: len(its) for s, its in jobs.items()}, 'removal_at_most': 2 * population['claims']},
+            'requests_a_reader': {**{s: len(its) for s, its in jobs.items()}, **{
+                f'removal_{level}_at_most': 2 * population['claims_with_room_for_a_control'][level]['1'] for level in LEVELS}},
             'jobs_sha256': {s: d132._sha(d132._json_bytes(its)) for s, its in jobs.items()},
             'sha256': {name: d132._sha(data) for name, data in files.items()}, 'inputs_sha256': INPUTS,
             'wording_sha256': wording_hashes(), 'code_sha256': code_hashes()}
@@ -888,7 +919,8 @@ def freeze(at: At = PRODUCTION) -> dict:
     asked = dict(read=sum(n.values()), repair=sum(n.values()) - n['check'])
     minutes = {f'{what}_{who}': math.ceil(k * SECONDS[who] / 60) for what, k in asked.items() for who in MODELS}
     obj = {
-        'status': 'frozen', 'row': 'MV-130', 'decision': 'D-163', 'gate': 'd163_claim_grounds', 'provisional': True, 'not_a_gate_pass': True,
+        'status': 'frozen', 'freeze': FREEZE, 'row': 'MV-130', 'decision': 'D-163', 'amendment': 1, 'gate': 'd163_claim_grounds',
+        'provisional': True, 'not_a_gate_pass': True,
         'basis': 'LLM-built wording, check passages and rules; no expert or operator judgment.', 'requests_sent': 0, 'gpu_used': False,
         'cloud_spend_usd': 0.0, 'step2_run': False,
         'step2_precondition': 'An independent D-034 review of this freeze is recorded as passed and this record stands on origin/main; the '
@@ -903,14 +935,17 @@ def freeze(at: At = PRODUCTION) -> dict:
             'given': 'Each reader and level: the claims this reader answered.',
             'check': 'Each reader: all invented passages, read once, for both levels. Right: none under all kinds where nothing is stated; '
                      'otherwise at least one sentence that states grounds, under any kind.',
-            'tested': 'Each reader: the claims it called given on the section while naming another sentence than the claim, with enough others '
-                      'for a control, and answered without the named and without the control sentences.',
+            'tested': 'Each reader and level: the claims it called given there while naming another sentence than the claim, with enough others '
+                      'at that level for a control, and answered without the named and without the control sentences.',
             'changed, more_than_control': 'Of the tested claims: not given without the named sentences; that share less the share not given in the control.',
-            'common': 'Each level: the claims both readers call given; at least one same sentence named, under any kind, the claim itself included.'},
+            'common': 'Each level: the claims both readers call given; at least one same sentence named, under any kind, the claim itself included. '
+                      'If the share without the claim is under the same bar, the location is here and not nearby (Amendment 1).'},
         'reported_beside': 'They decide nothing: kappa for each kind; the claim itself named or only others; the share given; how far the named '
                            'sentences stand; papers and books apart; the paragraph level without the claims that stand alone; the same '
-                           'sentences named at both readings; section against paragraph; the removal for claims that did not name themselves.',
-        'isolation': isolation, 'design': design([json.loads(x) for x in files['section.jsonl'].decode('utf-8').splitlines()]),
+                           'sentences named at both readings; section against paragraph; the removal for claims that did not name themselves; how '
+                           'far the removed and the control sentences stood.',
+        'isolation': isolation, 'design': design([json.loads(x) for x in files['section.jsonl'].decode('utf-8').splitlines()],
+                                                 population['claims_with_room_for_a_control']),
         'seconds_a_request': SECONDS, 'requests_at_most': asked, 'estimated_minutes': minutes, 'step2_commands': step2_commands(minutes), **frozen}
     data = d132._json_bytes(obj)
     at.record.parent.mkdir(parents=True, exist_ok=True)
