@@ -799,6 +799,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-160 late chunking for BGE-M3 on CSAbstruct with the place held equal, public abstracts with crowd labels",
     },
     {
+        "item": "OOD-07",
+        "path": "docs/discovery/ood07-new-paraphraser-results-r313.md",
+        "kind": "ood07_new_paraphraser",
+        "gate": "D-118",
+        "lead": "Spotting repeated sentences reworded by new models",
+        # The one reading the page has words for; another one stops the build.
+        "ended": "the cut-off holds",
+        # Said wherever the reading is shown: for whose paraphrases it speaks.
+        "limit": "for Gemma’s paraphrases only",
+        "scope": "D-161 the repetition cut-off of OOD-06, unchanged, on paraphrases by two model families it never saw",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1361,6 +1373,18 @@ def parse_row_states(repo_root: pathlib.Path) -> dict[str, bool]:
         for m in _ROW_RE.finditer(path.read_text(encoding="utf-8")):
             states[m.group(2)] = m.group(1) in "xX"
     return states
+
+
+def parse_row_text(repo_root: pathlib.Path, item: str) -> tuple[str, str]:
+    """The file and the text of one row of the tracked `docs/todo*.md`, from its checkbox to the next row or heading.
+
+    For a record that is closed before its audit: the audit then stands in the row alone.
+    """
+    for path in sorted((repo_root / "docs").glob("todo*.md")):
+        m = re.search(r"(?ms)^- \[[ xX~]\] \*\*%s\*\*.*?(?=^- \[|^#|\Z)" % re.escape(item), path.read_text(encoding="utf-8"))
+        if m:
+            return f"docs/{path.name}", sanitize_text(m.group(0))
+    raise SystemExit(f"dev-log: docs/todo*.md: wanted the row of {item} with its audit, found none. The build stops.")
 
 
 def _row_key(item: str) -> tuple[str, int]:
@@ -5070,6 +5094,78 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": n_docs,
             "docs_said": "public",
             "outcome": "bars reached" if reached else _BAR_OUTCOME[False],
+        }
+
+    if kind == "ood07_new_paraphraser":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        cut = rec.fig(r'\*\*Reading, in the row\'s words: "%s"\.\*\* At the unchanged cut-off `([0-9.]+)`' % ended)
+        share, span = r"`([0-9.]+)`(?:\*\*)? \(`(\d+)` of `(\d+)`\)", r"`(-?[0-9.]+)` to `(-?[0-9.]+)`"
+        accepted_re = r"\| Accepted by OOD-04's checks \| `(\d+)` of `(\d+)` \| none \| at least `(\d+)` \|"
+        recall_re = r"\| \*\*Recall at `%s`\*\* \| \*\*%s \| %s \| at least `([0-9.]+)` \|" % (re.escape(cut), share, span)
+        diff_re = r"\| \*\*Difference, Gemma minus Qwen\*\* \| \*\*`(-?[0-9.]+)`\*\* \| %s \| lower end above `(-[0-9.]+)` \|" % span
+        recall, hits, asked, _low, _high, bar = (rec.fig(recall_re, g) for g in range(1, 7))
+        qwen = rec.fig(r"\| Stored Qwen recall on the same sentences \| %s" % share)
+        diff, low, high, margin = (rec.fig(diff_re, g) for g in range(1, 5))
+        other_re = r"\| Granite, all `\d+` \| %s \| %s \| %s \| %s \| `(-?[0-9.]+)` \| %s \|" % (share, span, share, span, span)
+        other, other_hits, other_asked, *_mid, other_diff, other_low, other_high = (rec.fig(other_re, g) for g in range(1, 14))
+        other_qwen = rec.fig(other_re, 6)
+
+        def fits(value: str, hit: str, of: str, base: str, gap: str, lo: str, hi: str) -> bool:
+            # The record rounds each figure by itself, to four decimals or more.
+            near = Decimal("0.0002")
+            exact = abs(Decimal(hit) / Decimal(of) - Decimal(value)) < near and abs(Decimal(value) - Decimal(base) - Decimal(gap)) < near
+            return exact and Decimal(lo) <= Decimal(gap) <= Decimal(hi)
+
+        # The reading's own rule (row OOD-07), and that Granite's whole interval lies under zero.
+        holds = int(rec.fig(accepted_re)) >= int(rec.fig(accepted_re, 3)) and Decimal(recall) >= Decimal(bar) and Decimal(low) > Decimal(margin)
+        if not holds or not fits(recall, hits, asked, qwen, diff, low, high):
+            raise rec.misfit(f'of Gemma that fit "{ended}" (recall from {bar}, interval above {margin})', f"{recall}, {hits} of {asked}, {qwen}, {diff}, {low} to {high}")
+        if Decimal(other_high) >= 0 or not fits(other, other_hits, other_asked, other_qwen, other_diff, other_low, other_high):
+            raise rec.misfit("of Granite whose interval is under 0", f"{other}, {other_hits} of {other_asked}, {other_qwen}, {other_diff}, {other_low} to {other_high}")
+        # How its audit says the reading may be read, in the record's own words.
+        rec.fig(r"(beside and without a reading:\*\* Granite's recall is `%s`)" % re.escape(other))
+        rec.fig(r"(The reading speaks for Gemma only)")
+        rec.fig(r"(No expert or operator judgment\. Not a `G-04` pass\.)")
+        rec.fig(r"(No one checked that a paraphrase keeps the meaning)")
+        rec.fig(r"(Repetition that writers produce themselves stays open\.)")
+        rec.fig(r"(`%s` stays the candidate for the fast layer of G-04\. The row decides nothing else\.)" % re.escape(cut))
+        spend = rec.fig(r"Public text and local models only, `\$([0-9.]+)` USD")
+        # The record was closed before its audit, so the audit is read from the row: that it is there, that
+        # it passed, and that the row has the same reading and the same figure.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`)")
+        if (said := row.fig(r'\*\*"%s"\*\* for Gemma\'s paraphrases: recall `([0-9.]+)`' % ended)) != recall:
+            raise row.misfit(f"of {entry['item']} as its record has them ({recall})", said)
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended}, {entry['limit']} (at the cut-off {cut} recall {recall}, {hits} of {asked}, bar ≥ {bar}; {diff} "
+                f"[{low}, {high}] against the stored Qwen ones; beside it, without a reading, Granite {other}, {other_hits} of {other_asked}, "
+                f"{other_diff} [{other_low}, {other_high}], clearly lower) (D-023 audited; models wrote the paraphrases and no person judged "
+                "a pair; repetition by real writers is not measured; not a G-04 pass)."
+            ),
+            "population": f"{asked} Gemma and {other_asked} Granite paraphrases of the same sentences of public OOD-01 docs ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; LLM paraphrases as positives; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended}, {entry['limit']};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"recall {recall}, {diff} [{low}, {high}] vs Qwen; Granite clearly lower, no reading: {other}, {other_diff} [{other_low}, {other_high}]",
+            "tldr": (
+                f"the unchanged score cut-off holds, {entry['limit']}: it catches {hits} of {asked} (recall {_fmt_fig(recall, 3)}, bar ≥ {bar}; "
+                f"{_fmt_fig(diff, 3, True)} against Qwen’s for the same public sentences, interval {_fmt_fig(low, 3, True)} to "
+                f"{_fmt_fig(high, 3, True)}); Granite’s recall is clearly lower, {_fmt_fig(other, 3)} ({_fmt_fig(other_diff, 3, True)}, interval "
+                f"{_fmt_fig(other_low, 3, True)} to {_fmt_fig(other_high, 3, True)}, wholly under zero), with no reading of its own; "
+                "machine-made: models wrote the paraphrases, no person judged a pair; repetition by real writers is not measured"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            # That it is no gate pass stands in the head of the paragraph, for every result.
+            "outcome": "the cut-off stays a candidate",
         }
 
     if kind == "mv126_topup_effect":
