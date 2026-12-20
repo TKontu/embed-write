@@ -23,6 +23,7 @@ import numpy as np
 from experiments import public_encoders as pe
 from experiments import public_roles as pr
 from experiments import public_roles_fit
+from tests.test_public_checkers import repository_files
 
 QWEN, NOMIC, BGE = 'qwen3-embedding-0.6b', 'modernbert-embed-base', 'bge-m3'
 WORDS = {'background': 'lamps were often yellow', 'objective': 'we ask whether lamps matter',
@@ -157,8 +158,8 @@ class Tensor(np.ndarray):
 class StandIns:
     """Invented ``torch``, ``transformers``, ``onnxruntime`` and ``tokenizers``; records what is asked of them."""
 
-    def __init__(self, meaning, card=pe.CARD, info=None):
-        self.meaning, self.card, self.info = meaning, card, info or {}
+    def __init__(self, meaning, card=pe.CARD, info=None, held=None):
+        self.meaning, self.card, self.info, self.held = meaning, card, info or {}, held
         self.vocabulary, self.asked, self.batches, self.masks = Vocabulary(), {}, [], []
         self.inference = self.evaluating = False
 
@@ -202,7 +203,7 @@ class StandIns:
                 return self
 
             def parameters(self):
-                return [types.SimpleNamespace(dtype=outer.asked['model']['dtype'])]
+                return [types.SimpleNamespace(dtype=outer.held or outer.asked['model']['dtype'])]
 
             def __call__(self, input_ids, attention_mask):
                 assert outer.inference and outer.evaluating
@@ -575,6 +576,7 @@ class FigureTests(unittest.TestCase):
         got, zero = pe.unit(np.array([[3.0, 4], [0, 0], [1e-9, 0]]))
         self.assertEqual(got.tolist(), [[0.6, 0.8], [0, 0], [0, 0]])
         self.assertEqual(zero, 2)
+        self.assertEqual(pe.unit(np.array([[2e-5, 0], [5e-6, 0]]))[0].tolist(), [[1, 0], [0, 0]])
 
     def test_draws_are_over_whole_abstracts_and_shared(self):
         W = pe.draw_weights(7)
@@ -750,7 +752,7 @@ class EncodeTests(World):
         self.assertEqual(got['sentences'], len(want))
         self.assertEqual(got['words'], sum(len(t.split()) for t in want))
         self.assertAlmostEqual(got['seconds_for_1000_words'], got['seconds'] / got['words'] * 1000)
-        self.assertGreater(got['peak_bytes'], 1000)
+        self.assertEqual(got['peak_bytes'], 1000 + self.encoders[QWEN].calls)
         blocks = [c for c in self.encoders[QWEN].seen if c and c[0] in want]
         self.assertTrue(all(len(b) <= 8 and [len(t) for t in b] == sorted(len(t) for t in b) for b in blocks))
         self.refuses('already', self.encode, QWEN)
@@ -961,13 +963,11 @@ class EvaluateTests(World):
 
     def test_every_repository_file_that_runs_is_pinned(self):
         """Both real encoder classes run, over invented libraries; only a model and a card are missing."""
-        used, functions = set(), set()
+        used = set()
         watch, tool = sys.monitoring, 4
 
         def started(code, offset):
-            if code.co_filename.startswith(str(pe.REPO)) and '/tests/' not in code.co_filename:
-                used.add(str(Path(code.co_filename).relative_to(pe.REPO)))
-                functions.add(code.co_qualname)
+            used.add((code.co_filename, code.co_qualname))
             return watch.DISABLE  # each function is reported once
         pe.freeze(self.at)
         with StandIns(FakeEncoder(QWEN, 1)._one).installed():
@@ -982,9 +982,12 @@ class EvaluateTests(World):
             finally:
                 watch.set_events(tool, 0)
                 watch.free_tool_id(tool)
+        names = {name for name, _ in used}
+        ran = {f for f in repository_files(names) if not f.startswith('tests/')}
+        functions = {function for name, function in used if name in {str(pe.REPO / f) for f in ran}}
         self.assertLessEqual({'BaselineEncoder.encode', 'TorchEncoder.encode', 'OnnxEmbedder.embed', '_ClsSession.run',
                               'minimise'}, functions)
-        self.assertEqual(used - set(pe.code_hashes()), set())
+        self.assertEqual(ran - set(pe.code_hashes()), set())
 
 
 # --- the figures once more, written from the row ----------------------------------------------------------------------
@@ -1226,6 +1229,7 @@ class RealEncoderTests(World):
                                                    'versions': pe.VERSIONS['gpu']})
                 self.assertEqual((enc.model.device, enc.peak_bytes()), ('cuda', 4096))
                 self.assertEqual(os.environ['HF_HUB_OFFLINE'], '1')
+        self.assertEqual(self.load(QWEN, held='torch.float16')[1].environment['number_format'], 'float16')
         stand, enc = self.load(QWEN, card=None)
         self.assertEqual((enc.environment['device'], enc.model.device, enc.peak_bytes()), ('cpu', 'cpu', None))
 
