@@ -1,0 +1,197 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "3c5d36464a0940825590e284cc19718be4813a70592765e53383e1198c31e424",
+  "row": "BM-02",
+  "gate": "public_checkers",
+  "decision": "D-155",
+  "version": "public-checkers-v1",
+  "component_check": "no gate, no flag, no threshold, nothing about our own reports",
+  "step2_run": false,
+  "dataset_scores_made": 0,
+  "gpu_runs": 0,
+  "data": {
+    "url": "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz",
+    "archive_bytes": 3115079,
+    "listing": [
+      "._data",
+      "data/claims_dev.jsonl",
+      "data/claims_test.jsonl",
+      "data/claims_train.jsonl",
+      "data/corpus.jsonl",
+      "data/cross_validation/._fold_1",
+      "data/cross_validation/._fold_4",
+      "data/cross_validation/fold_1/claims_dev_1.jsonl",
+      "data/cross_validation/fold_1/claims_train_1.jsonl",
+      "data/cross_validation/fold_2/claims_dev_2.jsonl",
+      "data/cross_validation/fold_2/claims_train_2.jsonl",
+      "data/cross_validation/fold_3/claims_dev_3.jsonl",
+      "data/cross_validation/fold_3/claims_train_3.jsonl",
+      "data/cross_validation/fold_4/claims_dev_4.jsonl",
+      "data/cross_validation/fold_4/claims_train_4.jsonl",
+      "data/cross_validation/fold_5/claims_dev_5.jsonl",
+      "data/cross_validation/fold_5/claims_train_5.jsonl"
+    ],
+    "licences": {
+      "claims": "CC BY 4.0",
+      "abstracts": "ODC-By 1.0",
+      "source": "github.com/allenai/scifact, LICENSE.md"
+    },
+    "counts": {
+      "abstracts": 5183,
+      "train": {
+        "claims": 809,
+        "pairs": 919,
+        "SUPPORT": 370,
+        "CONTRADICT": 194,
+        "NO_EVIDENCE": 355
+      },
+      "dev": {
+        "claims": 300,
+        "pairs": 340,
+        "SUPPORT": 138,
+        "CONTRADICT": 71,
+        "NO_EVIDENCE": 131
+      }
+    },
+    "repeated_pairs": {
+      "train": 0,
+      "dev": 1
+    }
+  },
+  "bars": {
+    "auc_pass": 0.8,
+    "auc_low": 0.75,
+    "auc_fail": 0.7,
+    "map_pass": 0.05,
+    "map_fail": 0.02
+  },
+  "rules": {
+    "part_a": {
+      "figure": "ROC-AUC of SUPPORT against CONTRADICT and NO_EVIDENCE together, all pairs",
+      "separates supported claims": "AUC >= 0.80 and interval low >= 0.75",
+      "does not separate them": "AUC < 0.70",
+      "not decided": "otherwise"
+    },
+    "part_b": {
+      "figure": "mean average precision over the SUPPORT pairs, checker minus the better similarity rival",
+      "finds evidence better than similarity": "difference >= 0.05 and interval low > 0",
+      "no better than similarity": "difference < 0.02",
+      "not decided": "otherwise"
+    },
+    "not_a_number": "None, NaN, inf and bool meet no bar, so a figure that is one of them reads \"not decided\"; evaluate refuses non-finite scores before any figure",
+    "rounding": "every reading is taken from the unrounded figures",
+    "consequence": [
+      "fails A or B: not offered again as evidence about support without a new reason in a decision",
+      "passes both: while it is weak on our own pairs, this points at our model-built reference or at the genre; the reference is checked first when G-07 resumes after the scheme is frozen",
+      "not decided: closes nothing; no second dataset without a new row"
+    ]
+  },
+  "choices": {
+    "repeated_citation": "pairs are counted as the claims file lists them, which gives the 919 and 340 of the row; dev claim 1245 lists one NO_EVIDENCE abstract twice, so 1,258 of the 1,259 pairs are distinct",
+    "text": "each sentence and claim is stripped at both ends, nothing else is changed; the title is not used",
+    "abstract_as_premise": "the sentences in file order joined by one space",
+    "marked_sentences": "the union of the sentence numbers of all rationales of the pair",
+    "word_overlap": "words are the runs of [a-z0-9] in the lower-cased text, each counted once; the score is the share of the words of the claim that the sentence contains; 0 for a claim without words",
+    "cosine": "cosine of the BGE-M3 vectors of claim and sentence, each text embedded on its own",
+    "ties_in_average_precision": "the expected average precision over all orders of the tied sentences, in closed form; a random order is the case where every sentence is tied",
+    "mean": "every SUPPORT pair counts once",
+    "auc_ties": "a tie between a supported and another pair counts one half",
+    "draws": "default_rng(155002).integers(0, n, (2000, n)) over the n claims, train then dev in file order; one set of draws for both parts, all arms and all figures beside; quantiles 0.025 and 0.975; a draw in which a figure is not defined is left out of that figure and counted",
+    "better_rival": "the similarity rival with the higher mean average precision on all SUPPORT pairs, unrounded, BGE-M3 on a tie; chosen once and kept in every draw",
+    "cutoff": "the train score c with the best balanced accuracy of \"supported when the score is at least c\", the lowest such c on a tie; applied unchanged to dev",
+    "factcg_length": "a prompt over 2048 tokens refuses the run before any score (D-125); a premise over 550 words, where the authors would cut it into chunks, is scored whole and counted",
+    "nli_length": "over 512 tokens the premise alone is cut at its end; counted",
+    "scores": "FactCG: logit 1 minus logit 0; NLI: entailment logit minus contradiction logit",
+    "control": "FactCG: the 24 invented pairs and the margin rule of MV-125; NLI: the polarity check of MV-115. The two-pair FactCG check of MV-115 is not used: it expects an identical pair above 0, which holds for the plain-pair call and not for the published format"
+  },
+  "boot_seed": 155002,
+  "draws": 2000,
+  "checkers": {
+    "factcg": {
+      "model": "yaxili96/FactCG-DeBERTa-v3-Large",
+      "max_tokens": 2048,
+      "template": "inference_template",
+      "prompt_sha256": "e153b26f5893ca0c2b4eaede9529fc653ff0b3d98fe4d87a8ab6eee2b7116489"
+    },
+    "nli": {
+      "model": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+      "max_tokens": 512
+    }
+  },
+  "card": "NVIDIA GeForce RTX 3090",
+  "precision": "bfloat16_autocast",
+  "batching": {
+    "inputs_per_batch_at_most": 32,
+    "n_times_longest_squared_at_most": 10485760,
+    "block": 128
+  },
+  "step2_files": [
+    "run.lock",
+    "run.json",
+    "control_check.json",
+    "blocks",
+    "scores_checkers.json",
+    "scores_similarity.json",
+    "results.json"
+  ],
+  "inputs": {
+    "pairs": 1259,
+    "support_pairs": 508,
+    "sentences": 4774
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 3m -n \"embed-write BM-02 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.public_checkers verify-freeze --out /work/embed-write/output/public/scifact --record experiments/preregistration/public_checkers.json",
+    "score_checkers": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 8m -n \"embed-write BM-02 step 2 score checkers (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 RAYON_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.public_checkers score --part checkers --out /work/embed-write/output/public/scifact --record experiments/preregistration/public_checkers.json",
+    "score_similarity": "/work/gpuqueue/bin/gq run -c cpu:4 -e 20m -n \"embed-write BM-02 step 2 score similarity (thread cap 4)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.public_checkers score --part similarity --out /work/embed-write/output/public/scifact --record experiments/preregistration/public_checkers.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write BM-02 step 2 evaluate (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.public_checkers evaluate --out /work/embed-write/output/public/scifact --record experiments/preregistration/public_checkers.json"
+  },
+  "data_sha256": {
+    "data.tar.gz": "11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be",
+    "claims_train.jsonl": "f4c8fa82d8bd0653a9cc8d61a6ea48c25eacea64e90af5dbf390ebb1b74372f0",
+    "claims_dev.jsonl": "86f0435d08fdb65d1aa41d1472684f57e6e71930626497bdf4d7a9ec1a632217",
+    "corpus.jsonl": "b8d6c89624cb2ed74dee8938effc4f5d8bd2086887880af8110d64be4ceade62"
+  },
+  "model_sha256": {
+    "factcg": {
+      "config.json": "6cd7a7f11c44516a4a8e4378514ee0c18e4bf5fa252857fd56254db2e4279184",
+      "tokenizer_config.json": "557b3d33d3f41b81ad769244e506549e98a1857d41dd58160aacd4d98d710b5a",
+      "tokenizer.json": "05402ffae6dd382a8491b1d29bfc139bec5d332662e86a026f433ce54c25c202",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "379a343d1ca25c9dfe24ae149f76cc958ea4f09c00dae88bd49bbbf58c749d5e",
+      "special_tokens_map.json": "9463f61e1b109a8eb4688b829260d7c6b1e6dff04c98ff7269bb89e2b92369b9",
+      "added_tokens.json": "dc046d04c9b0ada7ae6f1dc89c465801799acdf0c9a6aab8c15a1b2d5ca4e91f",
+      "README.md": "133ac0d64db295f235264ec8faba70dc1de1509d04f433c2038388db4df7eb4e"
+    },
+    "nli": {
+      "config.json": "7f9d420b616691c5b575bab8839719aefbddc656d8e1316519414b097ce43e3d",
+      "tokenizer_config.json": "556a192d83e3edb45a09a6207095dd9295c3b2279062e5cc430feac4cb7a0817",
+      "tokenizer.json": "7aa118770f066a74530d161c7d0b994d0629cc0ff3a0df213f184192773f960a",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "c03cd208bf920b4fbbb182a0535859a566e8acc3477d2b536bf87b769978524b",
+      "added_tokens.json": "cd0141b19e809eb963a8f8244fad72530233f729e1f6960d281e1fbb3537b2fb",
+      "special_tokens_map.json": "fcfbeb4e25cd37fb5b8030406394253b245230fd3b552750092bab7d24d827da"
+    },
+    "bge_m3": {
+      "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
+      "model.onnx.data": "303112e49a08e26e450d7cf90c3fecf2978983433432db4d1bdc5eb2ecd8e1f0",
+      "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08"
+    }
+  },
+  "code_sha256": {
+    "experiments/d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "experiments/d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
+    "experiments/d112_mv125_factcg_published_format_rescore.py": "68436ebeb388dcc864d4a3c662585b6f5afa3fca7ea0b8560ff58df449c17add",
+    "experiments/d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+    "experiments/move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "experiments/preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "experiments/public_checkers.py": "30094323080d353bb694efcbf5fbb4b365bc0ca5d110f03b54c796ccaaa12841",
+    "experiments/public_roles.py": "f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a",
+    "service/candidates.py": "35aabf8c696fbf07311278d64212256c1b00f9227856151237dcbb47e16b363b",
+    "service/embedder.py": "6b68ef6e4a6f43928a0d6fde16bdf12c2467f553225b459190f0aac38cefc04a",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
+    "service/normalize.py": "74ed72c8077727e8b3967a0fa8cf38fe3bbbbba9dc001fa0c073b76fd24c0826",
+    "service/vectors.py": "7bfcc0e8439636d74a4375f216ea0000116b03fe36719ab79e49c084d923fab3"
+  }
+}
