@@ -2330,3 +2330,15 @@ The audit found the freeze ready, with two weak points that a rule closes and no
   5. **Then MV-130** (grounds of a claim; its unit is now `states_own_conclusion`), **then MV-131** (hard cases).
 - **Allowed now:** the blind Step 1 of MV-134, which asks no reader and makes no label.
 - **Overturn:** the operator items 1 to 3 of the answers; the loop-manager the plan.
+
+## D-160 — The next frozen analysis run asks whether late chunking's gain on examples is more than position (BM-09) (2026-12-20, planner, supervised round 12; delegated, D-031; on the precedent of D-155 to D-158; under D-050, D-056, D-102, D-110 and D-132)
+
+- **Found:** after BM-06 to BM-08 one arm of G-03.2 is undecided for BGE-M3: late chunking. It is no better for roles and better for examples (P@5 `+0.0349`), but `0.5224` of its neighbours stand in the same fifth of their abstract, against `0.3478` for the sentence alone, and BM-07 had no correction for position in that task. If the gain is position, a filter on the place does the same without a second way of encoding.
+- **Why D-132 does not hold it (the planner's reading):** as for BM-06 to BM-08. BM-09 reads no role or mark of our scheme and no text of ours, trains nothing and changes no default, flag or gate. It is not a formal run of G-03.
+- **Decided:**
+  1. BM-09 runs on the vectors that BM-07 stored, with the pool of examples held to the same fifth of the abstract for every arm. It needs no card and no new encoding.
+  2. BM-07's bars stay. Its whole gain was only just above the bar of `0.03`, so "not decided" is a likely end; the bar is not lowered for that.
+  3. The row is frozen before any neighbour under this control is computed (D-034). BM-07's figures were known. Step 1 is blind; step 2 waits for its independent review and merge.
+- **D-102:** this stocks the CPU only. No frozen work of this project can use an RTX 3090 until the scheme is frozen (D-159: two answers are open).
+- **Not taken:** a correction by a fitted model of position, and the sentence alone with a bonus for place; each adds a choice that would have to be tuned.
+- **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
