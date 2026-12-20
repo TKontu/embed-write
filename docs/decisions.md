@@ -2267,3 +2267,14 @@ The audit found the freeze ready, with two weak points that a rule closes and no
 - **Not chosen:** storing the fast layer's result under the hash of the section. Every edit would then drop the confirmed result of every sentence in the section, which is the flicker that architecture section 5.5 ("a stable picture") avoids.
 - **Cost:** O(sentences of one section) for each submission. No flag, gate, threshold or stored file changes.
 - **Overturn:** the loop-manager (D-031).
+
+## D-155 — While the scheme waits for the operator, the analysis lane checks the two support checkers against human labels on public data (BM-02) (2026-12-20, planner, supervised round 6; delegated, D-031; on the precedent of D-067; under D-050, D-056, D-110 and D-132)
+
+- **Found:** rounds 3 to 5 said that no analysis lane could be planned. A reading of the open rows found one that reads no role and no mark: BM-02. The two checkers behind MV-115, MV-117, MV-121 and MV-125 (`FactCG-DeBERTa-v3-Large` and `DeBERTa-v3-large-mnli-fever-anli-ling-wanli`) have never been measured here against a human label. MV-125's audit says that FactCG is at chance on our pairs alone (`Recall@5` `0.1210` against `0.1133`), and that this does not show that it fails against expert labels. Our reference for "supports" was itself built by models, so the fault may be in the checker or in the reference.
+- **Why D-132 does not hold it (the planner's reading):** it holds "new downstream work that depends on the scheme" and names "rescues for G-05 to G-08". BM-02 reads no role, no mark and no text of ours, trains nothing, labels nothing and changes no flag, threshold or gate. It is a component check, as BM-04 was under D-067. Nothing in it is offered as a step towards G-07 or G-08.
+- **Decided:**
+  1. BM-02 runs now, on SciFact instead of SummaC or AggreFact: scientific claims with evidence sentences marked by annotators, closer to reports than news summaries, openly downloadable, with a licence that allows it (claims CC BY 4.0, abstracts ODC-By 1.0). AggreFact is gated and does not allow derived versions.
+  2. The question, data, bars and consequences are frozen in the row before any score is made (D-034). Step 1 is blind; step 2 needs its independent review and merge first.
+  3. Network and I9 as in D-067 item 2: one GET for a public file, nothing is sent; all scoring is local.
+- **Not taken:** RD-02's uncertain band. D-132 holds its neighbour OOD-07 by name although that row reads no role label, so the band waits for the scheme or for the loop-manager's word.
+- **Overturn:** the operator any item; the loop-manager the planner's reading and choices (D-031).
