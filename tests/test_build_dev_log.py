@@ -5069,14 +5069,14 @@ class TestBuildDevLog(unittest.TestCase):
             bm09 = (
                 " Late chunking for the embedding model BGE-M3 (BM-09): on public abstracts of papers, not reports, with roles"
                 " labelled by crowd annotators, people outside this project, reading the whole abstract is no better than the sentence"
-                " alone at finding examples, taken only from the same fifth of an abstract (P@5, the share of the five nearest with the"
+                " alone at finding examples, taken only from the same fifth of their abstracts (P@5, the share of the five nearest with the"
                 " same role, 0.540 against 0.562; -0.022, interval -0.031 to -0.013; 3,375 sentences; bar ≥ 0.03); the gain without"
                 " this control (BM-07) is not seen here, so late chunking leaves the list of candidates; no default, flag or gate changed."
             )
             bm08 = (
                 " Whitening and fewer dimensions for BGE-M3 (BM-08): on the same abstracts and labels, whitening and removing the top"
                 " two directions are no better than the plain vector for roles (macro-F1 -0.016 and -0.013 against 0.633)"
-                " or examples (P@5 -0.067 and -0.020 against 0.474; bar ≥ 0.03); the first 512, 256"
+                " or examples from anywhere (P@5 -0.067 and -0.020 against 0.474; bar ≥ 0.03); the first 512, 256"
                 " and 128 principal components keep the role on both: a loss of 0.03 or more is ruled out, not a smaller one; 128 is only"
                 " a candidate for a smaller index; nothing is shown about our own roles; no default, flag or gate changed."
             )
@@ -6617,6 +6617,15 @@ class TestBuildDevLog(unittest.TestCase):
             ("fixture-run-r313.md", " · Freeze before the Step 2 results", "freeze"),
             ("fixture-run-r313.md", " · Step 1 freeze and Step 2 protocol, no results", "freeze"),
             ("fixture-run-r313.md", " · Step 1 freeze and Step 2 protocol without results", "freeze"),
+            # The review of PR #1708: a Step 1 that says "frozen before" and not "freeze" (MV-134 to MV-136).
+            ("mv134-relabel-r313.md", " Step 1: the relabelling of roles and of `states_own_conclusion`, frozen before any reading", "freeze"),
+            ("mv135-retrain-r313.md", " step 1: the retraining on MV-134's labels, frozen before those labels exist", "freeze"),
+            ("fixture-trial-r313.md", " Step 1b: a second trial, frozen before any request of it", "freeze"),
+            ("fixture-run-r313.md", " Step 1: the run, frozen before the Step 2 results", "freeze"),
+            ("fixture-run-results-r313.md", " Step 1: the run, frozen before any reading", "results"),  # the file name decides first
+            ("fixture-run-r313.md", " Step 2 results on the set of Step 1, frozen before any reading", "results"),
+            ("fixture-run-r313.md", " Step 1: the design, not frozen before the review", "other"),
+            ("fixture-run-r313.md", " Step 1: the design, to be frozen", "other"),
             ("fixture-notes-r313.md", " · Notes on a pilot", "other"),
             ("fixture-freeze-r313.md", " · A freeze of something, no step named", "other"),
         ):
@@ -6954,6 +6963,15 @@ class TestBuildDevLog(unittest.TestCase):
                 ruling(170, "A new mark", "The operator opens the scheme again."),
                 ruling(170, "A new mark", "This overturns D-161."),
                 ruling(170, "A new mark", "D-161 no longer holds."),
+                # Finding 1 of the review of PR #1708: the past tense, "superseded" and the active forms.
+                ruling(170, "A new mark", "D-161 was overturned by the operator."),
+                ruling(170, "A new mark", "The operator overturned D-161."),
+                ruling(170, "A new mark", "D-161 is superseded."),
+                ruling(170, "A new mark", "The freeze of the label scheme has been lifted."),
+                ruling(170, "A new mark", "The operator lifts the freeze of the label scheme."),
+                ruling(170, "A new mark", "The scheme was opened again."),
+                ruling(170, "A new mark", "This supersedes D-161."),
+                ruling(170, "A new mark", "The operator withdrew the freeze of D-161."),
             ):
                 with self.subTest(open_again=later):
                     page = page_with(later=later)
@@ -6972,6 +6990,8 @@ class TestBuildDevLog(unittest.TestCase):
                 ruling(170, "A look back", "Before that ruling the scheme was not frozen, and the freeze of D-132 is lifted."),
                 ruling(170, "A question", "The scheme is open to criticism. This does not overturn D-161, and D-160 no longer holds."),
                 ruling(170, "A condition", "Until the scheme has been reopened, or once D-161 is lifted, nothing is trained."),
+                ruling(170, "Other holds", "D-161 lifted the holds of D-132, and D-164 supersedes D-160. D-161 has not been lifted."),
+                ruling(170, "A denial", "Nobody lifted the freeze of the label scheme, and the operator never overturned D-161."),
             ):
                 with self.subTest(still_frozen=later):
                     self.assertTrue(is_frozen(page_with(later=later)))
