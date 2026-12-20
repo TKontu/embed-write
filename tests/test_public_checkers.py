@@ -121,6 +121,9 @@ class FakeRuntime:
         self.environment = {'card': card, 'precision': precision, 'torch': 'fake-1', 'transformers': 'fake-1'}
         self.checkers = {n: FakeChecker(n, self.log, n in good, tokens) for n in ('factcg', 'nli')}
 
+    def load(self):
+        pass
+
     def dataset_calls(self):
         return [x for x in self.log if 'Lantern' in x[1]]
 
@@ -152,6 +155,7 @@ class Base(unittest.TestCase):
                          [('data/claims_test.jsonl', b'{}\n')]))
         self.patch('FILES', {k: sha(v) for k, v in self.files.items()})
         self.patch('COUNTS', counts)
+        self.patch('REPEATED', {'train': 0, 'dev': 0})
         self.patch('LISTING', ('data/claims_dev.jsonl', 'data/claims_test.jsonl', 'data/claims_train.jsonl',
                                'data/corpus.jsonl'))
 
@@ -266,6 +270,29 @@ class Count(Base):
         (self.out / 'corpus.jsonl').write_bytes(self.files['corpus.jsonl'] + b'\n')
         self.refuses('sha256', pc.count, self.out)
 
+    def test_a_pinned_repeat_counts_as_listed_and_any_other_refuses(self):
+        train, dev, corpus = invented()
+        dev[3]['cited_doc_ids'] = [104, 104]  # the same NO_EVIDENCE abstract twice, as one claim of the dataset has
+        self.use(train, dev, corpus)
+        self.fetched()
+        self.refuses('twice', pc.count, self.out)
+        self.patch('REPEATED', {'train': 0, 'dev': 1})
+        got = pc.count(self.out)
+        self.assertEqual((got['counts'], got['repeated_pairs']), (COUNTS, {'train': 0, 'dev': 1}))
+        self.assertEqual(len(pc.inputs_a(pc.load_data(self.out))), N_A)
+
+    def test_the_rows_figures_are_the_pinned_ones(self):
+        with mock.patch.dict(sys.modules):
+            del sys.modules['experiments.public_checkers']
+            real = importlib.import_module('experiments.public_checkers')
+        self.assertEqual(real.COUNTS['train'], {'claims': 809, 'pairs': 919, 'SUPPORT': 370, 'CONTRADICT': 194,
+                                                'NO_EVIDENCE': 355})
+        self.assertEqual(real.COUNTS['dev'], {'claims': 300, 'pairs': 340, 'SUPPORT': 138, 'CONTRADICT': 71,
+                                              'NO_EVIDENCE': 131})
+        self.assertEqual((real.COUNTS['abstracts'], real.REPEATED, real.ARCHIVE_BYTES),
+                         (5183, {'train': 0, 'dev': 1}, 3115079))
+        self.assertEqual(len(real.LISTING), 17)
+
     def test_refuses_data_that_breaks_the_pair_definition(self):
         def broken(change):
             train, dev, corpus = invented()
@@ -360,8 +387,9 @@ class Figures(Base):
         np.testing.assert_array_equal(w[3], np.bincount(idx[3], minlength=7))
         claims = [0, 0, 1, 2]
         mean = pc.draw_means([1., 3., 5., 0.], claims, w[:, :3])
-        expect = (w[:, 0] * 4 + w[:, 1] * 5) / (2 * w[:, 0] + w[:, 1] + w[:, 2])
-        np.testing.assert_allclose(mean[~np.isnan(mean)], expect[~np.isnan(mean)], rtol=1e-12)
+        num, den = w[:, 0] * 4 + w[:, 1] * 5, 2 * w[:, 0] + w[:, 1] + w[:, 2]
+        np.testing.assert_array_equal(np.isnan(mean), den == 0)
+        np.testing.assert_allclose(mean[den > 0], num[den > 0] / den[den > 0], rtol=1e-12)
         self.assertEqual(pc.interval([1.0] * 5 + [NAN]), {'low': 1.0, 'high': 1.0, 'left_out': 1})
 
     def test_an_arm_against_itself_has_a_zero_interval(self):
@@ -503,7 +531,7 @@ class Score(Base):
         self.frozen()
         for good in (('factcg',), ('nli',)):
             rt = FakeRuntime(good=good)
-            with mock.patch.object(pc, 'load_data', side_effect=AssertionError('data opened')):
+            with mock.patch.object(pc, 'inputs_a', side_effect=AssertionError('dataset text prepared')):
                 self.refuses('control|polarity', pc.score_checkers, self.out, self.record, load=lambda: rt)
             self.assertEqual(rt.dataset_calls(), [])
             self.assertFalse((self.out / 'scores_checkers.json').exists())
@@ -524,8 +552,8 @@ class Score(Base):
         self.assertEqual(got['factcg']['B'], {'inputs': N_B, 'max_tokens': 20, 'over_512': 0, 'truncated': 0})
 
     def test_continues_after_an_interruption_without_scoring_twice(self):
-        self.frozen()
         self.patch('BLOCK', 4)
+        self.frozen()
         rt = FakeRuntime()
         rt.checkers['nli'].fail_after = 2 + 9  # 2 control pairs, then inside the third block of part A
         with self.assertRaises(KeyboardInterrupt):
@@ -543,8 +571,8 @@ class Score(Base):
         self.assertEqual(whole['scores'], json.loads((other / 'scores_checkers.json').read_text())['scores'])
 
     def test_never_mixes_two_runs(self):
-        self.frozen()
         self.patch('BLOCK', 4)
+        self.frozen()
 
         def interrupted():
             rt = FakeRuntime()
