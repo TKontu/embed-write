@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,7 @@ class PinTests(unittest.TestCase):
 
     def test_the_baseline_is_bm04s_encoder(self):
         self.assertEqual(set(pe.BASELINE_SHA256), set(pr.ENCODER_FILES))
+        self.assertEqual((pe.BATCH, pe.BLOCK % pe.BATCH), (32, 0))
 
 
 class FetchTests(World):
@@ -503,6 +505,9 @@ class CheckTests(unittest.TestCase):
 class EncodeTests(World):
     def setUp(self):
         super().setUp()
+        small = patch.object(pe, 'BLOCK', 8)  # before the freeze, which pins it
+        small.start()
+        self.addCleanup(small.stop)
         pe.freeze(self.at)
 
     def dataset_texts(self, encoder):
@@ -532,8 +537,7 @@ class EncodeTests(World):
                 self.assertEqual(self.encoders[QWEN].seen, [])
 
     def test_encodes_every_sentence_once_shortest_first(self):
-        with patch.object(pe, 'BLOCK', 8):
-            got = self.encode(QWEN)
+        got = self.encode(QWEN)
         want = [t for s in pr.SPLITS for r in self.rows[s] for t in r['sentences']]
         self.assertEqual(sorted(self.dataset_texts(self.encoders[QWEN])), sorted(want))
         self.assertEqual(got['sentences'], len(want))
@@ -545,27 +549,25 @@ class EncodeTests(World):
         self.refuses('already', self.encode, QWEN)
 
     def test_continues_after_an_interruption_without_encoding_twice(self):
-        with patch.object(pe, 'BLOCK', 8):
-            self.encoders[QWEN] = FakeEncoder(QWEN, 1, fail_after=3)
-            with self.assertRaises(RuntimeError):
-                self.encode(QWEN)
-            first = self.dataset_texts(self.encoders[QWEN])[:24]
-            self.encoders[QWEN] = FakeEncoder(QWEN, 1)
-            got = self.encode(QWEN)
+        self.encoders[QWEN] = FakeEncoder(QWEN, 1, fail_after=3)
+        with self.assertRaises(RuntimeError):
+            self.encode(QWEN)
+        first = self.dataset_texts(self.encoders[QWEN])[:24]
+        self.encoders[QWEN] = FakeEncoder(QWEN, 1)
+        got = self.encode(QWEN)
         self.assertFalse(set(first) & set(self.dataset_texts(self.encoders[QWEN])))
         self.assertEqual(len(got['sessions']), 2)
 
     def test_never_mixes_two_runs(self):
-        with patch.object(pe, 'BLOCK', 8):
-            self.encoders[QWEN] = FakeEncoder(QWEN, 1, fail_after=1)
-            with self.assertRaises(RuntimeError):
-                self.encode(QWEN)
-            other = {**self.encoders[QWEN].environment, 'cuda': 'another'}
-            self.encoders[QWEN] = FakeEncoder(QWEN, 1, other)
-            self.refuses('never mixed', self.encode, QWEN)
-            (self.at.out / f'encode-{QWEN}' / 'run.json').unlink()
-            self.encoders[QWEN] = FakeEncoder(QWEN, 1)
-            self.refuses('another run', self.encode, QWEN)
+        self.encoders[QWEN] = FakeEncoder(QWEN, 1, fail_after=1)
+        with self.assertRaises(RuntimeError):
+            self.encode(QWEN)
+        other = {**self.encoders[QWEN].environment, 'cuda': 'another'}
+        self.encoders[QWEN] = FakeEncoder(QWEN, 1, other)
+        self.refuses('never mixed', self.encode, QWEN)
+        (self.at.out / f'encode-{QWEN}' / 'run.json').unlink()
+        self.encoders[QWEN] = FakeEncoder(QWEN, 1)
+        self.refuses('another run', self.encode, QWEN)
 
     def test_refuses_vectors_that_are_not_finite(self):
         self.encoders[QWEN] = FakeEncoder(QWEN, 1, broken='nan')
@@ -599,7 +601,6 @@ class EncodeTests(World):
         whole, parts = Batches(), Batches()
         whole.seen, parts.seen = [], []
         ec.vectors(whole, texts)
-        self.assertEqual(pe.BLOCK % ec.BATCH, 0)
         for block in pe.blocks_of(texts, 2 * ec.BATCH):
             ec.vectors(parts, [texts[i] for i in block])
         self.assertEqual(parts.seen, whole.seen)
@@ -720,9 +721,22 @@ class CommandTests(World):
         self.refuses('origin/main', pe.main, ['evaluate', *where])
 
     def test_merged_compares_with_origin_main(self):
-        self.assertFalse(pe.merged_on_main(self.at.record))
-        tracked = pe.REPO / 'experiments' / 'preregistration' / 'public_roles.json'
-        self.assertTrue(pe.merged_on_main(tracked))
+        repo = self.at.data.parent / 'repo'
+        repo.mkdir()
+
+        def git(*args):
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.org', *args], cwd=repo, check=True,
+                           capture_output=True)
+        record = repo / 'public_encoders.json'
+        record.write_text('{"status": "frozen"}')
+        git('init', '-q')
+        git('add', '.')
+        git('commit', '-q', '-m', 'x')
+        self.assertFalse(pe.merged_on_main(record))  # committed, but no origin/main holds it
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.assertTrue(pe.merged_on_main(record))
+        record.write_text('{"status": "frozen" }')
+        self.assertFalse(pe.merged_on_main(record))
 
 
 if __name__ == '__main__':
