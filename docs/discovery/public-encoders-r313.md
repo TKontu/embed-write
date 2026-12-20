@@ -4,6 +4,7 @@
 
 - **Row and lane:** BM-06 of `docs/todo-08-evaluation.md`, lane `R313/A613` (2026-12-20), under D-156.
 - **Module:** `experiments/public_encoders.py` with `fetch-models`, `count`, `freeze`, `verify-freeze`, `encode`, `evaluate`. Caller: its command line; unwired by design (D-156).
+- **Second freeze:** the first freeze was replaced after its independent review (PR #1691), before any text of the dataset went through a candidate. It did not pin `service/normalize.py`, which runs when BGE-M3 encodes; no rule, model or command changed.
 - **Run record:** `experiments/preregistration/public_encoders.json`, the freeze with its sha256. It counts as confirmed when this PR is reviewed and merged: `encode` and `evaluate` refuse until the record stands byte for byte on `origin/main`.
 
 ## Question
@@ -140,13 +141,17 @@ Two interpreters are needed: `torch` is only in `/work/embed-write-train/venv`, 
 - **Real candidates on invented text, CPU** (leases `d909efd5f3`, `e63c168192`): the weights load without a missing or extra entry and without remote code; token ids equal those of `tokenizer.json`; alone or in a batch the vectors differ by at most `2.2e-07`. Each also gives its card's printed example figures to within `5e-07` (Qwen) and to all four printed decimals (ModernBERT Embed). Those few sentences are the publishers' own examples.
 - **BGE-M3 on invented text** (lease `1b8c48943f`): the check passes; alone and in a padded batch the vectors are identical.
 - **Run times on invented data:** leases `24a8dbc423`, `7556088a38`.
-- **Freeze and `verify-freeze`:** leases `3a8851fe04`, `4d953c996b`, `ok = true`.
+- **Second freeze:** lease `8da3489a06`. Compared with the first, only the hash of the module, the added pin and the note about the replacement differ. The first file stays beside it, unchanged.
 - **Before the merge** the real `encode` and `evaluate` commands refuse and write nothing (leases `680cb4b415`, `3eb78bb11c`).
+- **Tests after the review:** `8ff7cf7c` holds tests alone, `2` of `72` red on the first module (the missing pin, the name of the replaced freeze). They compare `evaluate` on weak, unequal invented vectors with a reference written from the row, with a fit of its own, and run both real encoder classes over invented stand-ins for their libraries.
+- **The review's `71` mutations:** the first tests let `43` through, the present ones `2` (leases `5aa12f09b8`, `af8d1676fc`). Neither changes a result: one only puts the draws of task 2 in another order for all models, the other drops the first of two comparisons of the code hashes. `28` further mutations of our own are all caught.
+- Not covered by any test: PyTorch, `transformers`, ONNX Runtime and the card themselves. The trials with the real models above cover the first three on the CPU.
 - Checks at the final head are in the PR.
 
 ## Pinned hashes (sha256)
 
-- `output/public/csabstruct/bm06/freeze.json`: `de37ea9c045d15c4258aa423f6d9ee467b3328c07533eaad7b769ee95b81b3d1`
-- `experiments/preregistration/public_encoders.json`: `8a6a3b7c5a1e6efaaf2aa99f15dddbb857557e236c8b519f630eb5783af2293b`
-- `experiments/public_encoders.py`: `1a1c37d7fa55f0512258627dfb5b66ff3ec7ad65637c59846db42326ce417ccc`
-- The record also pins the three data files, `12` model files and `9` code files. A test traces a full invented run and finds no repository file outside that list.
+- `output/public/csabstruct/bm06/freeze.json`: `8b5cba33a641d04f442d3fb7b0bb51f4a0c946774b0d6705e85f15be6a035a12`
+- `output/public/csabstruct/bm06/freeze-replaced-before-any-use.json`, the first freeze: `de37ea9c045d15c4258aa423f6d9ee467b3328c07533eaad7b769ee95b81b3d1`
+- `experiments/preregistration/public_encoders.json`: `dbf2aabb1cfb452d22ea07c9bcd1e58a0e0d0063872612f5650083d250a36ff0`
+- `experiments/public_encoders.py`: `b4c0159bc95ccb28c8b6b3c220faeb0bf7b2a34a8193fb2d14aaffa99d8e59a9`
+- The record also pins the three data files, `12` model files and `10` code files. A test traces `encode` and `evaluate` through both real encoder classes, over invented libraries, and finds no repository file with a running function outside that list. Files that are only imported are not pinned.
