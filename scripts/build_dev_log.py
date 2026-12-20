@@ -5299,9 +5299,9 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "tldr": (
                 f"two local models, Gemma and Qwen, read the roles and the mark for the author’s own conclusion; both labels are {ended} "
-                "on private and public text (enough answered, stable when asked again). On private text a role agreed before and now "
+                "on private and public text (enough answered, stable when repeated). On private text a role agreed before and now "
                 f"hardly changes ({other} of {agreed} sentences), but the role’s training target changed for {changed} of {asked}, mostly in "
-                f"which sentences have one agreed role. The weak point is the mark’s width: Gemma says yes to {gemma}%, Qwen to {qwen}%; the "
+                f"which sentences have one agreed role. The weak point is the mark’s width: Gemma says yes to {gemma}% of these sentences, Qwen to {qwen}%; the "
                 f"{differ} where they differ train as half yes, half no and count in no evaluation. "
                 f"{entry['limit'].capitalize()}; agreement is not correctness"
             ),
