@@ -159,10 +159,10 @@ After an interruption the same `encode` command continues at the first missing b
 
 - **Tests first:** `74176cdb` holds tests alone: the import fails, so none of its `62` tests could run (unittest counts this as `1` error).
 - **The figures against a reference written from the row:** `evaluate` runs on weak, unequal invented vectors, with abstracts of one sentence and abstracts repeated in `train`. Every figure, interval, neighbour and reading equals the reference, which has its own fit and uses no figure function of the module.
-- **Mutations of the rules:** `162` tried, `160` caught (leases `cb873f7402`, `1f68e11942`, `bced0a0a83`). The first pass of `140` let `9` through; the tests were tightened, the code did not change. The two left change no result:
+- **Mutations of the rules:** `162` tried, `160` caught (leases `cb873f7402`, `1f68e11942`, `bced0a0a83`). The first pass of `140` let `9` through; the tests were tightened, and in the code only the wording of one frozen choice changed, before the freeze. The two left change no result:
   - the draws of task 2 in another order, for every arm alike: the intervals stay the same;
   - the first of two comparisons of the model's hashes in `freeze`: the second still refuses before `freeze.json` is written.
-- **The real model on invented text, CPU** (lease `c8b8bf7cfe`): the weights load offline without a missing or extra entry and without remote code. L in a padded batch equals `late_chunk` on unbatched hidden states to `9.8e-08`, and M equals the mean of all places but the first and last to `6.9e-08`. A cut input keeps its end token and is counted.
+- **The real model on invented text, CPU** (lease `c8b8bf7cfe`): the weights load offline without a missing or extra entry and without remote code. L in a padded batch equals `late_chunk` on unbatched hidden states to `9.8e-08`, once the tokens that share a letter are given separate positions so that `late_chunk` accepts them, and M equals the mean of all places but the first and last to `6.9e-08`. A cut input keeps its end token and is counted.
 - **ONNX copy on invented text:** lease `19d97428e7`, and again in `freeze`.
 - **Run time of `evaluate` on invented data:** lease `1ca86709be`.
 - **Freeze:** lease `fab119ce93`.
