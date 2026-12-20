@@ -138,7 +138,7 @@ Both frozen commands ran exactly as the runbook writes them. The checks at the f
 
 The record above is the audited text, unchanged. The independent audit (`claude-opus-5-5`, `ready-with-nits`, `issuecomment-7862475497`) recomputed `162` of `162` values, intervals included, with its own code and no difference, and asks for four additions.
 
-1. **Same paraphrasers (material).** The public and the private paraphrases come from the same two local models (`qwen4-35b-a3b-iq4`, `qwen3.8-27b-hq`), with the same prompt and the same pair-mining settings. The `480` public paraphrases are `240` sentences, each paraphrased twice. The transfer shown is across documents, **not across paraphrasers**; other paraphrasers belong under "Not supported". Row OOD-07 asks that question.
+1. **Same paraphrasers (material).** The public and the private paraphrases come from the same two local models (`qwen4-35b-a3b-iq4`, `qwen3.8-27b-hq`), with the same prompt and the same pair-mining settings. The `480` public paraphrases are `240` sentences, each paraphrased twice. The transfer shown is across documents, **not across paraphrasers**; other paraphrasers belong under "Not supported". Row OOD-07 asks that question. *(Answered on 2026-12-20 for one new family, Gemma: the cut-off holds; `docs/discovery/ood07-new-paraphraser-results-r313.md`.)*
 2. **The recall bar.** When `0.80` was committed, OOD-04's balanced accuracy of `0.9528` (recall about `0.946`) was already known.
 3. **The arXiv recap bar.** The first table reads "none of its own". The frozen stratum reading uses `0.80` for it; the frozen summary does not read it.
 4. **Few documents carry recap:** `18` public and `6` private ones. This belongs beside the lead's "yes".
