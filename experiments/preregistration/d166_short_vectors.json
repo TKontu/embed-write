@@ -1,0 +1,155 @@
+{
+ "status": "frozen",
+ "freeze_sha256": "103f938488820f502306a6bbc19ef1cb82a37c00bf53d3c66236f86ceb3542f2",
+ "row": "MV-137",
+ "gate": "d166_short_vectors",
+ "decision": "D-166",
+ "version": "short-vectors-v1",
+ "basis": "LLM-built and provisional; the reference is two local readers agreeing; no person checked a label; not a pass of G-03",
+ "axes_fitted_on_a_real_vector": 0,
+ "role_labels_opened": 0,
+ "gpu_runs": 0,
+ "requests_sent": 0,
+ "cloud_spend_usd": 0.0,
+ "counts": {
+  "sentences": 6037,
+  "documents": 24,
+  "folds": {
+   "0": {
+    "documents": 5,
+    "sentences": 1252
+   },
+   "1": {
+    "documents": 5,
+    "sentences": 1596
+   },
+   "2": {
+    "documents": 5,
+    "sentences": 917
+   },
+   "3": {
+    "documents": 4,
+    "sentences": 1252
+   },
+   "4": {
+    "documents": 5,
+    "sentences": 1020
+   }
+  }
+ },
+ "isolation": {
+  "documents": 24,
+  "test_half_docs_checked": 29,
+  "test_half_docs_overlap": 0,
+  "mv33_docs_overlap": 0
+ },
+ "array": {
+  "name": "bge_m3_indep",
+  "shape": [
+   6037,
+   1024
+  ]
+ },
+ "agreed": 4165,
+ "roles": [
+  "other",
+  "propose_or_recommend",
+  "state_limitation_or_caveat",
+  "compare_or_contrast",
+  "define_or_classify",
+  "describe_method_or_procedure",
+  "report_finding_or_observation",
+  "explain_mechanism_or_cause",
+  "provide_background_or_context"
+ ],
+ "arms": {
+  "C": "the stored vector scaled to length 1, then the mean of its own document removed (over all its stored sentences)",
+  "D256": "in each fold: the first 256 principal components of C's vectors, axes and mean fitted on all stored sentences of the training documents, with or without an agreed role; held-out sentences are placed in the same axes",
+  "D128": "the same with the first 128"
+ },
+ "base": "C",
+ "kept": {
+  "D256": 256,
+  "D128": 128
+ },
+ "rules": {
+  "task1": "macro-F1 over the held-out sentences of all five folds together; BM-05's fit on position, length and the vector, fitted on the training documents",
+  "task2": "P@5: the five nearest sentences by cosine among the training documents of the same fold, in the same axes; the share with the same role",
+  "difference": "arm minus C, unrounded; a difference or interval end that is no finite number refuses",
+  "readings, tried in this order": {
+   "not decided: the fit did not converge": "task 1 only: in any fold, the arm's fit or C's",
+   "keeps the role": "the 95 % interval lies wholly above -0.03",
+   "loses the role": "the difference is -0.03 or lower and the interval is below 0",
+   "not decided": "otherwise"
+  },
+  "leads_to": [
+   "the smallest arm that keeps the role on both tasks is the candidate size for the exemplar index (EX-01) and is named with G-03.5; no other size without a new row",
+   "no arm keeps the role on both tasks: BM-08's candidate is dropped for our own text and the index keeps 1,024; no other size without a new row"
+  ]
+ },
+ "choices": {
+  "position": "BM-04's 45 columns with the section in the place of the abstract: place from the start and from the end (0 to 8, then 9 and more), fifth, sentences of the section (1 to 14, then 15 and more), words in quintiles. The section is the stored one, with the sentences that stand in no table",
+  "length": "whitespace words; the quintiles are cut on the training sentences of the fold, as BM-04 does",
+  "agreed_sentences": "the fit, the pool and the read sentences are those with one role; the others count only for the mean of their document and for the axes (MV-92 took its pool in the same way)",
+  "labels": "the nine stored roles, other included, in every fold; equal scores go to the first in the stored order",
+  "a_role_that_a_fold_lacks": "no rule changes: the fit keeps nine labels, the figure is taken over all folds together, and a role never predicted, or absent from a draw, counts 0 in the plain mean of nine (BM-06)",
+  "macro_f1_of_one_fold": "beside only: also the plain mean of nine, so a role that the fold lacks counts 0",
+  "draws": "default_rng(137001).integers(0, n, (2000, n)) over the n documents in the order of the table; quantiles 0.025 and 0.975",
+  "seed": "the number of the row, as MV-134 and MV-135 chose theirs",
+  "ties": "cosines equal after rounding to 12 decimals; the earlier sentence of the table comes first (BM-06)",
+  "same_text": "a training sentence with the text of a read sentence stays in the pool, because the row names all training documents; such read sentences are counted",
+  "task1_vectors": "the vectors as the arm gives them, not scaled to length 1 again; every column standardised on the fold's training sentences (BM-08)",
+  "zero_vectors": "in task 2 a vector of an arm shorter than 1e-05 counts as zero: its cosines are 0, and it is counted (BM-06)",
+  "equal_variances": "if the variances on both sides of a cut differ by no more than 1e-12 times the largest, the arm is not defined and evaluate refuses (BM-08)",
+  "index_bytes": "bare float32 vectors of all stored sentences; the axes and the mean that a shortened index needs stand apart",
+  "number_format": "vectors stored in float32, all arithmetic in float64, numpy.linalg.eigh of the covariance with n - 1",
+  "threads": "4; evaluate refuses another number or another numpy, because the last digits depend on both"
+ },
+ "largest_loss": 0.03,
+ "tied": 1e-12,
+ "seed": 137001,
+ "draws": 2000,
+ "k": 5,
+ "fit": {
+  "l2": 0.01,
+  "gradient": 1e-05,
+  "max_iterations": 20000
+ },
+ "environment": {
+  "numpy": "2.5.5",
+  "threads": [
+   "4",
+   "4",
+   "4"
+  ]
+ },
+ "step2_commands": {
+  "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-137 step 2 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d166_short_vectors verify-freeze --out /work/embed-write/output/moves/mv137-r313 --record experiments/preregistration/d166_short_vectors.json --moves /work/embed-write/output/moves --mv92-record experiments/preregistration/d112_g03_embedding_discovery.json --labels-record docs/discovery/mv134-relabel-results-r313.md",
+  "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 3m -n \"embed-write MV-137 step 2 evaluate (thread cap 4)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d166_short_vectors evaluate --out /work/embed-write/output/moves/mv137-r313 --record experiments/preregistration/d166_short_vectors.json --moves /work/embed-write/output/moves --mv92-record experiments/preregistration/d112_g03_embedding_discovery.json --labels-record docs/discovery/mv134-relabel-results-r313.md"
+ },
+ "inputs_sha256": {
+  "mv92-r313/vectors.npz": "9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939",
+  "mv92-r313/timings.json": "4214875a1449b556e445b379db0948cc0da6fed47ec8b18226e10d3ad6902ff9",
+  "mv92-r313/freeze.json": "538b1127376c73252c0cc55e35f81dc2fc342ead901c6a03c1ef3baccb72dbb5",
+  "mv84-r313/table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+  "mv84-r313/sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+  "mv134-r313/table-discovery.jsonl": "1c7eb69cb35ba4326d9809c795f2402a856661ad3163880ecc25afb64b1f3c9e",
+  "mv40-r313/freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+  "mv33-r313/freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b"
+ },
+ "code_sha256": {
+  "experiments/closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+  "experiments/d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
+  "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
+  "experiments/d132_definition_round.py": "a3381126cbf303403e9373e12ae3852cd32dd080ad8ae6659fdee6c72dec87be",
+  "experiments/d159_mv135_retrain.py": "e68c8db6c8076e7d2d3a87d914744f9d064c2cbb8037fc40809b1a2cba2875d6",
+  "experiments/d159_relabel.py": "29e9989eef99af9a1c2f1fc45b225ed075b1ae36a54c27f16f088b6b076e88dc",
+  "experiments/d166_short_vectors.py": "d9cd9aae89e6697ee7812874fd8aefdbc71dd0c71b0dec01dccd8d9cf404dab3",
+  "experiments/move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+  "experiments/public_encoders.py": "b4c0159bc95ccb28c8b6b3c220faeb0bf7b2a34a8193fb2d14aaffa99d8e59a9",
+  "experiments/public_roles.py": "f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a",
+  "experiments/public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307",
+  "experiments/public_transforms.py": "c705f9d737a6c6961cad4480a6f8db464e1d85e5531a841e3f762a062d43ea4c",
+  "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
+ }
+}
