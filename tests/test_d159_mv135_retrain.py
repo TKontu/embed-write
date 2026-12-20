@@ -151,6 +151,14 @@ class World:
         self.at.record.write_bytes(held)
 
 
+class Engine(fx.FakeEngine):
+    """MV-126's fake engine with a model of its own for each fold, so that a prediction shows which fold's model made it."""
+
+    def fit(self, units, arm, heads, fold, seed, config):
+        net, info = super().fit(units, arm, heads, fold, seed, config)
+        return {'seed': net['seed'] + 1000 * fold}, info
+
+
 class Offline(unittest.TestCase):
     def setUp(self):
         def no(*a, **kw):
@@ -187,7 +195,7 @@ class Base(Offline):
 
     def fit(self, w, fold, **engine):
         def factory(plan, device=None):
-            self.engines.append(fx.FakeEngine(plan, **engine))
+            self.engines.append(Engine(plan, **engine))
             return self.engines[-1]
         return exp.fit(fold, w.at, engine_factory=factory)
 
@@ -380,6 +388,8 @@ class Labels(Base):
             yield 'no target field', lambda t: t[d][0].update(role={'A': ROLES[0], 'B': ROLES[0]})
             yield 'a name that is no role', lambda t: t[d][0].update(role=cell('role', 'refute', 'refute'))
             yield 'an answer that is none', lambda t: t[d][0]['marks'].update({OWN: {'A': 'maybe', 'B': 'no', 'soft': None}})
+            yield 'two public keys swapped', lambda t: [r.update(sentence=x) for r, x in zip(t[p][:2], (
+                t[p][1]['sentence'], t[p][0]['sentence']))]
             for field, value in (('training', 'yes'), ('counts', True), ('fold', 0), ('top_up', ['role'])):
                 yield f'public {field}', lambda t, f=field, v=value: t[p][0].update({f: v})
             yield 'the parts swapped', lambda t: t.update({d: t[p], p: t[d]})
@@ -404,6 +414,16 @@ class Labels(Base):
     def test_a_locked_public_document_is_refused(self):
         w = self.world()
         self.refuses('locked', exp.load_labels, w.at, {w.tables['public'][0]['doc']})
+
+    def test_a_public_document_of_test_half_stops_the_fit(self):
+        def lock(w):
+            path = w.data.mv40_dir / 'freeze.json'
+            held = json.loads(path.read_text())
+            held['test']['order'][3]['section'][0] = w.tables['public'][0]['doc']
+            path.write_text(json.dumps(held))
+        w = self.world(lock)
+        self.refuses('locked', self.fit, w, 0)
+        self.assertIn('locked', exp.ready(w.at)['labels'])
 
     def test_test_half_stops_before_any_text(self):
         w = self.world(test_doc_in_discovery=True)
@@ -488,6 +508,22 @@ class Fit(Base):
         with mock.patch.object(fx.FakeEngine, 'probabilities', lambda self, net, units: {
                 h: [np.roll(p, 1, axis=1) for p in x] for h, x in roll(self, net, units).items()}):
             self.refuses('like with like', self.fit, w, 0)
+        self.assertFalse([f for e in self.engines for f in e.fits])
+
+    def test_fit_checks_the_freeze_and_the_plan(self):
+        w = self.world()
+        (w.at.out / 'stray').write_text('x')
+        with mock.patch.object(exp, 'load_labels', side_effect=AssertionError('labels read')):
+            self.refuses('stray', self.fit, w, 0)
+        (w.at.out / 'stray').unlink()
+        real = exp.training_rows
+
+        def altered(labels):
+            rows = real(labels)
+            at = next(i for i, r in enumerate(rows) if r['role']['soft'])
+            return [{**r, 'role': cell('role', 'other', None)} if i == at else r for i, r in enumerate(rows)]
+        with mock.patch.object(exp, 'training_rows', altered):
+            self.refuses('targets of role', self.fit, w, 0)
         self.assertFalse([f for e in self.engines for f in e.fits])
 
     def test_resume_finish_and_bad_folds(self):
@@ -659,7 +695,7 @@ class FullPass(Base):
         return self.score(w, **engine)
 
     def score(self, w, **engine):
-        return exp.score(w.at, engine_factory=lambda plan, device=None: fx.FakeEngine(plan, **engine))
+        return exp.score(w.at, engine_factory=lambda plan, device=None: Engine(plan, **engine))
 
     def near(self, got, want):
         for key, x in want.items():
@@ -736,6 +772,52 @@ class FullPass(Base):
                         mine = [i for i in at if part == 'public' or folds[i] == fold]
                         self.assertAlmostEqual(got['beside']['each_model'][part][h][side][fold][place], plain_kappa(
                             [truth[i] for i in mine], [names[k] for k in one[mine].argmax(1)]))
+
+    def test_each_sentence_is_predicted_by_the_models_that_never_saw_it(self):
+        w = self.world()
+        with mock.patch.object(exp, 'check_plan', wraps=exp.check_plan) as checks:
+            self.run_to_score(w)
+        self.assertEqual(checks.call_count, 10)  # once in each fit, once for each fold in the score
+        base = t126.baseline_plan(w.data)
+        units, index, _ = t126.public_units(w.data.ood_dir, base.config, None)
+        with np.load(w.at.out / 'score/predictions.npz') as got:
+            for fold in range(5):
+                plan, _ = mtm._planned(w.at.out / f'fold-{fold}')
+                engine = Engine(plan)
+                for place, seed in enumerate((84001, 84002, 84003)):
+                    net = {'seed': seed + 1000 * fold}
+                    mine = [u for u in plan.units if u['fold'] == fold]
+                    private, public = engine.probabilities(net, mine), engine.probabilities(net, units)
+                    for h in plan.active_heads:
+                        for u, p in zip(mine, private[h], strict=True):
+                            np.testing.assert_array_equal(got[f'private__{h}'][place, slice(*u['span'])], p)
+                        np.testing.assert_array_equal(got[f'public__{h}'][fold, place], np.concatenate(public[h])[index])
+
+    def test_tampered_records_of_the_run_are_refused(self):
+        w = self.world()
+        for k in range(5):
+            self.fit(w, k)
+        self.tampered(w, 'fold-3/fold_summary.json', 'plan_sha256', 'another plan', self.score, w)
+        self.score(w)
+        self.tampered(w, 'score/score.json', 'public_keys_sha256', 'line up', exp.evaluate, w.at)
+        self.tampered(w, 'score/score.json', 'freeze_sha256', 'another freeze', exp.evaluate, w.at)
+        few = {'lo': 0.1, 'hi': 0.2, 'n_valid_draws': self.DRAWS - 1}
+        with mock.patch.object(d116, '_cluster_bootstrap_ci', return_value=few):
+            self.refuses('draws', exp.evaluate, w.at)
+        self.assertFalse((w.at.out / 'results.json').exists())
+
+    def tampered(self, w, name, key, words, f, *args):
+        path = w.at.out / name
+        good = path.read_bytes()
+        path.write_text(json.dumps({**json.loads(good), key: '0' * 64}))
+        self.refuses(words, f, *args)
+        path.write_bytes(good)
+
+    def test_a_tie_is_read_as_mv84_and_ood01_read_it(self):
+        tie = np.array([[.5, .5], [.6, .4], [.4, .6]])
+        for part, want in (('private', [0, 0, 1]), ('public', [1, 0, 1])):
+            self.assertEqual(exp._said(types.SimpleNamespace(part=part), 'hedged', tie).tolist(), want)
+            self.assertEqual(exp._said(types.SimpleNamespace(part=part), 'role', tie).tolist(), [0, 0, 1])
 
     def test_dropped_and_not_measured(self):
         def no_own(w):
