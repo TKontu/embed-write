@@ -746,6 +746,29 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-155 the support checkers of MV-115 to MV-125 on SciFact, public biomedical abstracts",
     },
     {
+        "item": "BM-06",
+        "path": "docs/discovery/public-encoders-results-r313.md",
+        "kind": "bm06_public_encoders",
+        "gate": "D-156",
+        "lead": "Two newer embedding models against BGE-M3",
+        # The one reading the page has words for, in both tasks; another one stops the build.
+        "ended": "no better than BGE-M3",
+        "limit": "nothing is shown about our own roles",
+        "scope": "D-156 two embedding candidates on CSAbstruct, public abstracts with crowd labels",
+    },
+    {
+        "item": "BM-07",
+        "path": "docs/discovery/public-context-results-r313.md",
+        "kind": "bm07_public_context",
+        "gate": "D-157",
+        "lead": "Context for the embedding model BGE-M3",
+        "ended": "no better than the sentence alone",
+        "ended_late_examples": "better than the sentence alone",
+        # Said wherever the gain of late chunking is shown (its audit, PR #1696).
+        "limit": "a gain that may be position in the abstract",
+        "scope": "D-157 two forms of context for BGE-M3 on CSAbstruct, public abstracts with crowd labels",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1540,6 +1563,36 @@ class _Record:
         under it.
         """
         return f"bar {_BAR_SIDE[self.fig(pattern, group)]} {self.fig(pattern, group + 1)}"
+
+
+    def misfit(self, wanted: str, found: str) -> SystemExit:
+        return SystemExit(f"dev-log: {self.rel_path}: wanted figures {wanted}, found {found}. The build stops.")
+
+    def task(self, heading: str, arms: tuple[tuple[str, str], ...], bar: str, under: str) -> list[tuple[str, ...]]:
+        """The arms of one task against its baseline: `(figure, baseline, difference, low, high)` each.
+
+        `arms` pairs the name of a row with the reading the page has words for. Read from the table
+        under `heading` alone, because the tables of a record's tasks have the same form. A row whose
+        figures do not fit its reading ("better than": the difference reaches `bar` and its interval
+        is above 0; "no better than": the difference is under `under`), or that has another baseline
+        than the row before it, stops the build.
+        """
+        section = self.fig(r"(?ms)^## %s\n(.*?)(?=^## |\Z)" % heading)
+        rows: list[tuple[str, ...]] = []
+        for name, reading in arms:
+            row = r"\| %s \| `([0-9.]+)` \| `([0-9.]+)` \| `(-?[0-9.]+)` \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \| \*\*%s\*\* \|" % (name, reading)
+            figures = tuple(self.fig(row, group, within=section) for group in range(1, 6))
+            value, base, diff, low, _high = (Decimal(figure) for figure in figures)
+            fits = diff < Decimal(under) if reading.startswith("no better") else diff >= Decimal(bar) and low > 0
+            # The record rounds each figure to four decimals by itself.
+            if not fits or abs(value - base - diff) > Decimal("0.0002") or (rows and figures[1] != rows[0][1]):
+                raise self.misfit(
+                    f'of {name} under "{heading}" that fit "{reading}" and one baseline (better: from {bar}, interval above 0; '
+                    f"no better: under {under})",
+                    ", ".join(figures),
+                )
+            rows.append(figures)
+        return rows
 
 
 # How a record's rule reads on the page, and the two outcomes of a bar axis. "Missed" holds for
@@ -5145,7 +5198,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "population": f"{n_sent} public sentences of {n_docs} public documents ({rec.fig(r'\*\*The row\*\* \| ([0-9.]+) \|')} USD cloud spend)",
             "basis": "LLM-built (D-023 audited; one cloud model beside two local ones on public text; no expert judgment)",
             "source": rel_path,
-            "verdict": "decides nothing;",
+            "verdict": "Claude judge: decides nothing;",
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": f"repeat {equal}/{n_votes}; Qwen {qwen}, Gemma {gemma} of {n_hard}",
@@ -5207,7 +5260,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "population": f"{n_claims} claims, {n_pairs} pairs of a claim and a public abstract, {n_support} of them supported",
             "basis": "Labels by SciFact's annotators, people outside this project (D-023 audited; no expert judgment)",
             "source": rel_path,
-            "verdict": "outside annotators’ labels;",
+            "verdict": "outside annotators’ labels, public abstracts;",
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": (
@@ -5224,6 +5277,112 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "public",
             "outcome": "no flag, gate or threshold changed",
+        }
+
+    if kind in ("bm06_public_encoders", "bm07_public_context"):
+        rec = _Record(rel_path, text)
+        no_better = entry["ended"]
+        bars_re = (
+            r'"%s" needs (?:a difference of )?at least `([0-9.]+)` and an interval above `0`; "%s" is (?:a difference )?under `([0-9.]+)`'
+            % (no_better.removeprefix("no "), no_better)
+        )
+        bar, under = rec.fig(bars_re), rec.fig(bars_re, 2)
+        count_re = r"CSAbstruct `?dev`? and `?test`? together, `([0-9,]+)` sentences in `([0-9,]+)` abstracts"
+        n_sent, n_abstracts = rec.fig(count_re), rec.fig(count_re, 2)
+        # Whose labels they are, and that the result says nothing about this project's own text.
+        rec.fig(r"(The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything)")
+        rec.fig(r"(nothing about our own reports)")
+        on_what = (
+            "on public abstracts of papers, not reports, with sentence roles labelled by crowd annotators, people outside this project"
+        )
+        common = {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "population": f"{n_sent} sentences in {n_abstracts} public abstracts",
+            "basis": "Labels by the crowd annotators of CSAbstruct, people outside this project (D-023 audited; no expert judgment)",
+            "source": rel_path,
+            "verdict": "outside crowd labels, public abstracts;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "no default, flag or gate changed",
+        }
+        bars_said = f"better needs {bar} and an interval above 0, no better is under {under}"
+
+        if kind == "bm06_public_encoders":
+            names = ("Qwen3-Embedding-0.6B", "modernbert-embed-base")
+            arms = tuple((name, no_better) for name in names)
+            roles = rec.task("Task 1: the role from the vector", arms, bar, under)
+            examples = rec.task("Task 2: examples with the same role", arms, bar, under)
+            # The audit's finding (PR #1695): "no better" is read from the difference, and the intervals
+            # of the roles leave open whether a candidate is worse.
+            rec.fig(r"(Both intervals include `0`, so task 1 does not show that either candidate is worse)")
+            for name, (_value, _base, _diff, low, high) in zip(names, roles):
+                if not Decimal(low) < 0 < Decimal(high):
+                    raise rec.misfit(f"of {name} for roles whose interval includes 0", f"{low} to {high}")
+            rec.fig(r"(it leaves G-03\.1's list unless a decision gives a new reason)")
+            rec.fig(r"(No default, flag or gate changes)")
+            role_diffs, example_diffs = ([row[2] for row in rows] for rows in (roles, examples))
+            return {
+                **common,
+                "reading": (
+                    f"{entry['scope']}: "
+                    + "; ".join(
+                        f"{name} macro-F1 {a[0]}, {a[2]} [{a[3]}, {a[4]}], and P@5 {b[0]}, {b[2]} [{b[3]}, {b[4]}]"
+                        for name, a, b in zip(names, roles, examples)
+                    )
+                    + f"; each {no_better} ({roles[0][1]} and {examples[0][1]}) (D-023 audited; {bars_said}; for roles neither is shown "
+                    f"to be worse; both leave the list of candidates unless a decision gives a new reason; {entry['limit']}; no default, "
+                    "flag or gate changed)."
+                ),
+                "row": f"{no_better}: roles {'/'.join(role_diffs)}, examples {'/'.join(example_diffs)}",
+                "tldr": (
+                    # The paragraph drops its oldest result first, so BM-07's sentence, which names the
+                    # abstracts and the labels, always stands before this one.
+                    f"on the same abstracts and labels, neither {names[0]} nor {names[1]} is better than BGE-M3, for roles (macro-F1 "
+                    f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against its {_fmt_fig(roles[0][1], 3)}, {n_sent} sentences; "
+                    "neither is shown to be worse) or for examples with the same role (P@5 "
+                    f"{' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); both "
+                    "leave the list of candidates unless a decision gives a new reason"
+                ),
+            }
+
+        late_better = entry["ended_late_examples"]
+        prefix, late = rec.task("Task 1: the role of a sentence", (("P", no_better), ("L", no_better)), bar, under)
+        prefix_ex, late_ex = rec.task("Task 2: examples with the same role", (("P", no_better), ("L", late_better)), bar, under)
+        rec.fig(r"(P's whole interval is under `0`: with this prefix the figure falls)")
+        if Decimal(prefix[4]) >= 0:
+            raise rec.misfit("of P for roles whose interval is under 0", f"{prefix[3]} to {prefix[4]}")
+        rec.fig(r"(This task has no correction for position, so L's gain may be position)")
+        rec.fig(r"(it leaves the list of G-03\.2 for BGE-M3 unless a decision gives a new reason)")
+        rec.fig(r"(it stays on the list of G-03\.2 undecided)")
+        rec.fig(r"(No flag, gate or default changes)")
+
+        def said(row: tuple[str, ...]) -> str:
+            return f"{row[0]}, {row[2]} [{row[3]}, {row[4]}]"
+
+        ours = "nothing is shown about our own roles"
+        return {
+            **common,
+            "reading": (
+                f"{entry['scope']}: the sentence before as a prefix macro-F1 {said(prefix)}, {no_better}, and P@5 {said(prefix_ex)}, "
+                f"{no_better}; late chunking macro-F1 {said(late)}, {no_better}, and P@5 {said(late_ex)}, {late_better}, {entry['limit']} "
+                f"(the sentence alone {prefix[1]} and {prefix_ex[1]}; D-023 audited; {bars_said}; the prefix leaves the list of candidates "
+                f"unless a decision gives a new reason; late chunking stays on it undecided; {ours}; no default, flag or gate changed)."
+            ),
+            "row": (
+                f"prefix no better: roles {prefix[2]}, examples {prefix_ex[2]}; late chunking: roles {_fmt_fig(late[2], 4, True)}, no "
+                f"better; examples {_fmt_fig(late_ex[2], 4, True)}, better, may be position"
+            ),
+            "tldr": (
+                f"{on_what}, the sentence before as a prefix helps neither roles nor examples and lowers the role figure (macro-F1 "
+                f"{_fmt_fig(prefix[2], 3, True)} against {_fmt_fig(prefix[1], 3)} for the sentence alone, {n_sent} sentences); late chunking, "
+                f"which reads the abstract at once, is no better for roles ({_fmt_fig(late[2], 3, True)}) and finds better examples (P@5, the "
+                f"share of the five nearest with the same role, {_fmt_fig(late_ex[2], 3, True)} against {_fmt_fig(late_ex[1], 3)}; bar ≥ {bar}), "
+                f"{entry['limit']}; late chunking stays undecided; {ours}"
+            ),
         }
 
     if kind == "mv112_g07_modernbert_xenc_rescue":
