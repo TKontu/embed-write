@@ -5233,8 +5233,8 @@ class TestBuildDevLog(unittest.TestCase):
             # What is left of a result on the page once its sentence is gone says whose labels or votes it rests on.
             self.assertEqual(
                 rows["MV-133/BM-02"],
-                "D-147/D-155 | Claude judge: decides nothing; repeat 57/60; Qwen 24, Gemma 10 of 40;"
-                " outside annotators’ labels, public abstracts; supported claims told apart, AUC 0.8893/0.8785;"
+                "D-147/D-155 | Claude judge: decides nothing; repeat 57/60; sides with Qwen 24, Gemma 10 of 40;"
+                " outside annotators’ labels, public abstracts; two checkers tell supported claims apart, AUC 0.8893/0.8785;"
                 " evidence sentence no better than similarity, +0.0050/-0.0067",
             )
             self.assertEqual(
@@ -5330,7 +5330,7 @@ class TestBuildDevLog(unittest.TestCase):
                 wide_rows["MV-127"], "D-132 | wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002 [-0.016, +0.021]"
             )
             self.assertEqual(wide_rows["MV-132"], "D-138 | outside judges: decides nothing; rewrite C−P +0.045 [-0.023, +0.112]; Qwen 20, Gemma 8 of 40")
-            self.assertEqual(wide_rows["MV-133"], "D-147 | Claude judge: decides nothing; repeat 57/60; Qwen 24, Gemma 10 of 40")
+            self.assertEqual(wide_rows["MV-133"], "D-147 | Claude judge: decides nothing; repeat 57/60; sides with Qwen 24, Gemma 10 of 40")
             for item in ("BM-06", "BM-07"):
                 self.assertEqual(wide_rows[item], rows[item])
             self.assertNotIn("n/a", html_text)
@@ -5715,7 +5715,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(list(one_rows)[-2:], ["BM-02/06", "BM-07"])
             self.assertEqual(
                 one_rows["BM-02/06"],
-                "D-155/D-156 | outside annotators’ labels, public abstracts; supported claims told apart, AUC 0.8893/0.8785;"
+                "D-155/D-156 | outside annotators’ labels, public abstracts; two checkers tell supported claims apart, AUC 0.8893/0.8785;"
                 " evidence sentence no better than similarity, +0.0050/-0.0067;"
                 " outside crowd labels, public abstracts; no better than BGE-M3: roles -0.0172/-0.0018, examples -0.0304/-0.0301",
             )
@@ -6094,6 +6094,10 @@ class TestBuildDevLog(unittest.TestCase):
                 ("encoders-our-reports", self._BM06_REL, ("nothing about our own reports", "and so for our own reports"), "nothing about our own reports"),
                 ("encoders-not-worse", self._BM06_REL, ("so task 1 does not show that either candidate is worse", "so both are worse"), "does not show that either candidate is worse"),
                 ("encoders-list", self._BM06_REL, ("it leaves G-03.1's list unless a decision gives a new reason", "it stays on the list"), "unless a decision gives a new reason"),
+                # The page says "Audited through": the record has to say that its audit confirmed the readings
+                # (finding 1 of the review of PR #1698).
+                ("encoders-audit", self._BM06_REL, ("the independent D-023 audit confirms all four readings", "the independent D-023 audit does not confirm the four readings"), "audit confirms all four readings"),
+                ("context-audit", self._BM07_REL, ("The independent D-023 audit confirms all four readings", "The independent D-023 audit does not confirm the four readings"), "audit confirms all four readings"),
                 ("encoders-flag", self._BM06_REL, ("No default, flag or gate changes", "One default changes"), "No default, flag or gate changes"),
                 ("context-prefix-roles", self._BM07_REL, ("`-0.0581` to `-0.0234` | **no better than the sentence alone** |", "`-0.0581` to `-0.0234` | **not decided** |"), "no better than the sentence alone"),
                 ("context-late-examples", self._BM07_REL, ("`0.0231` to `0.0478` | **better than the sentence alone** |", "`0.0231` to `0.0478` | **not decided** |"), "better than the sentence alone"),
@@ -6152,6 +6156,10 @@ class TestBuildDevLog(unittest.TestCase):
                 ("context-gain-under-bar", self._BM07_REL, ("| `0.5093` | `0.4744` | `0.0349` |", "| `0.4995` | `0.4744` | `0.0251` |"), "0.0251"),
                 ("context-gain-unsure", self._BM07_REL, ("`0.0231` to `0.0478`", "`-0.0031` to `0.0478`"), "-0.0031"),
                 ("context-no-fall", self._BM07_REL, ("`-0.0581` to `-0.0234`", "`-0.0581` to `0.0034`"), "0.0034"),
+                # An interval that does not hold its own difference (finding 2 of the review of PR #1698).
+                ("context-above-its-difference", self._BM07_REL, ("`0.0231` to `0.0478`", "`0.0731` to `0.0478`"), "0.0731"),
+                ("context-below-its-difference", self._BM07_REL, ("`0.0231` to `0.0478`", "`0.0231` to `0.0341`"), "0.0341"),
+                ("encoder-above-its-difference", self._BM06_REL, ("`-0.0203` to `0.0159`", "`-0.0011` to `0.0159`"), "-0.0011"),
             ):
                 with self.subTest(contradiction=label):
                     message = failing_build(label, lambda repo, rel=rel, pair=pair: self._mutate(repo, rel, (pair,)))
