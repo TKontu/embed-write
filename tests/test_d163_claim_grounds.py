@@ -94,8 +94,7 @@ class Wording(Offline):
             self.assertEqual([n['case'] for n in k['near_misses']], ['background', 'parallel claim', 'repetition'])
             for text in (k['definition'], k['test'], k['no'], *(e['text'] for e in k['examples']),
                          *(x for n in k['near_misses'] for x in (n['text'], n['why_not']))):
-                self.assertEqual(self.prompt.count(text), 1 + sum(
-                    e['claim'] == e['text'] == text for e in k['examples']) * 0, text)
+                self.assertEqual(self.prompt.count(text), 1, text)
 
     def test_the_sentences_are_numbered_over_the_paragraphs_and_the_claim_is_marked(self):
         shown = self.prompt.split('Sentences:\n', 1)[1]
@@ -528,6 +527,7 @@ class World:
                 self.yes[k, i] = dict(gemma=a, qwen=a and b)
         self.write()
         patches = [mock.patch.dict(exp.INPUTS, self.hashes(), clear=True),
+                   mock.patch.dict(exp.DESIGN, repeats=2, draws=20),
                    mock.patch.object(exp, '_main_bytes', lambda path: Path(path).read_bytes() if Path(path).is_file() else None)]
         for p in patches:
             p.start()
@@ -848,21 +848,19 @@ class FullPass(Offline):
         self.assertEqual(got['decision']['outcome'], NO_DEFINITION)
         self.assertIn('check_gemma', got['decision']['levels']['section']['failed'])
 
-    def wobbly(self, until):
-        """Gemma's section answers flip at the second reading of a prompt, up to the nth reading in all."""
-        base, count = steady(), Counter()
+    def wobbly(self, reader, only=lambda sentences: True):
+        """While ``self.wobble`` is set, this reader's answer flips at the second reading of a prompt in one command."""
+        base, self.wobble = steady(), True
 
         def say(who, sentences, at, nth):
-            key = (who, tuple(sentences), at)
-            count[key] += 1
             got = base(who, sentences, at, nth)
-            if who == 'gemma' and sentences[at - 1] not in KEYS and count[key] % 2 == 0 and count[key] <= until:
+            if self.wobble and who == reader and nth == 2 and sentences[at - 1] not in KEYS and only(sentences):
                 return {} if any(got.values()) else {'reason': [at]}
             return got
         return say
 
     def test_one_repair_and_then_the_new_answers_count(self):
-        say = self.wobbly(2)
+        say = self.wobbly('gemma')
         self.ask('read', say)
         got = exp.remove(self.at, 'gemma', MODEL['gemma'], client=Fake('gemma', say), pause=0)
         self.assertEqual(got['state'], 'waits for the repair')
@@ -875,6 +873,7 @@ class FullPass(Offline):
             self.assertNotIn(f'"{word}', text)
         self.refuses('no score names qwen', exp.repair, self.at, 'qwen', MODEL['qwen'])
         held = {p.name: p.read_bytes() for p in (self.at.out / 'run').iterdir()}
+        self.wobble = False
         self.ask('repair', say, ('gemma',))
         self.assertEqual({k: (self.at.out / 'run' / k).read_bytes() for k in held}, held)  # the old reading is kept
         self.refuses('one repair', exp.repair, self.at, 'gemma', MODEL['gemma'])
@@ -885,7 +884,7 @@ class FullPass(Offline):
         self.assertEqual((got['decision']['outcome'], got['repaired']), (WINDOW, first['repair']))
 
     def test_still_invalid_after_the_repair_is_not_measured_and_shows_no_agreement(self):
-        say = self.wobbly(10 ** 9)
+        say = self.wobbly('gemma')
         self.ask('read', say)
         self.ask('remove', say, ('qwen',))
         exp.score(self.at)
@@ -900,19 +899,11 @@ class FullPass(Offline):
         self.refuses('one repair', exp.repair, self.at, 'gemma', MODEL['gemma'])
 
     def test_a_paragraph_repair_leaves_the_finished_removal_alone(self):
-        base, count = steady(), Counter()
-
-        def say(who, sentences, at, nth):
-            key = (who, tuple(sentences), at)
-            count[key] += 1
-            got = base(who, sentences, at, nth)
-            small = len({s.split(' ')[3] for s in sentences}) == 1  # one paragraph
-            if who == 'qwen' and sentences[at - 1] not in KEYS and small and count[key] == 2:
-                return {} if any(got.values()) else {'reason': [at]}
-            return got
+        say = self.wobbly('qwen', lambda sentences: len({s.split(' ')[3] for s in sentences}) == 1)  # one paragraph
         self.ask('read', say)
         self.ask('remove', say)
         self.assertEqual(exp.score(self.at)['repair'], ['paragraph-qwen'])
+        self.wobble = False
         self.ask('repair', say, ('qwen',))
         held = (self.at.out / 'removal-rows-qwen.jsonl').read_bytes()
         self.ask('remove', say, ('qwen',))
@@ -938,7 +929,7 @@ class FullPass(Offline):
         self.compare(got)
 
     def test_an_unanswered_removal_is_not_tested_and_is_counted(self):
-        base, full = steady(), {sum(map(len, r['paragraphs'])) for r in []}
+        base = steady()
         texts = {tuple(s for p in r['paragraphs'] for s in p) for level in LEVELS for r in d132.load_rows(self.at.out / f'{level}.jsonl')}
 
         def say(who, sentences, at, nth):
@@ -952,7 +943,6 @@ class FullPass(Offline):
             self.assertEqual(x['tested'] + x['unanswered'], x['planned'])
             self.assertEqual(x['planned'] + x['names_only_the_claim'] + x['too_few_others'], x['given'])
         self.compare(got)
-        self.assertFalse(full)
 
     def test_a_stopped_reading_goes_on_and_cannot_be_scored(self):
         with self.assertRaises(KeyboardInterrupt):
@@ -1022,7 +1012,7 @@ class FullPass(Offline):
         for p in [self.at.out / 'results.json', self.at.record, *(self.at.out / 'run').iterdir()]:
             self.assertNotIn('Statement', p.read_text())
             self.assertNotIn('p00', p.read_text())
-        self.assertIn('LLM', got['basis'] + 'LLM')
+        self.assertIn('no expert', got['basis'])
 
     def test_what_stands_beside(self):
         got = self.run_all(steady())
