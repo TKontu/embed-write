@@ -446,8 +446,12 @@ class FreezeTests(World):
                 with self.assertRaises(SystemExit):
                     pc.verify_freeze(self.at)
                 path.unlink()
-                with self.assertRaises((SystemExit, FileNotFoundError)):
-                    pc.verify_freeze(self.at)
+                if path.parent == self.at.data:
+                    with self.assertRaises(FileNotFoundError):  # BM-04's count opens the three files
+                        pc.verify_freeze(self.at)
+                else:
+                    with self.assertRaises(SystemExit):
+                        pc.verify_freeze(self.at)
                 path.write_bytes(held)
         pc.verify_freeze(self.at)
 
@@ -680,6 +684,18 @@ class EncodeTests(World):
         self.assertEqual(len(first) + len(mine), sum(got['inputs'].values()))
         self.assertEqual({n: (self.folder / n).read_bytes() for n in stored}, stored)
         self.assertEqual([set(s['check']['arms']) for s in got['sessions']], [set(pc.ARMS)] * 2)
+
+    def test_a_block_is_whole_or_absent(self):
+        def half(path, data):
+            path.with_name(path.name + '.part').write_bytes(data[:9])
+            raise RuntimeError('power cut')
+        real = pe._write_bytes
+        with patch.object(pe, '_write_bytes', lambda p, d: (half if p.suffix == '.npz' else real)(p, d)), \
+                self.assertRaises(RuntimeError):
+            self.encode()
+        self.assertEqual(list(self.folder.glob('*.npz')), [])
+        self.encode(FakeEncoder())
+        pc.evaluate(self.at, **MERGED)
 
     def test_never_mixes_two_runs(self):
         with self.assertRaises(RuntimeError):
