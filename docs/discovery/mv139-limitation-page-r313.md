@@ -70,3 +70,83 @@ From MV-136's `3,360` public sentences and the first reading of the mark by each
 - The criticism cases by answer, beside the answer to the general question.
 - The number of notes; the notes themselves stay private.
 - With the words "one person, a chosen sample". No kappa, no rate for all text and no figure for the scheme.
+
+## 5. What the rule gave
+
+Frozen once from the code of commit `a9335f8c`, then not changed. Sentences that qualify, and those drawn:
+
+| | Qualify | Drawn | of these criticism: qualify | drawn |
+| --- | --- | --- | --- | --- |
+| Readers differ | 103 | 18 | 5 | 2 |
+| Both yes | 51 | 6 | 2 | 2 |
+| Both no | 1,716 | 6 | 18 | 2 |
+| **All** | **1,870** | **30** | **25** | **6** |
+
+- The pool is all `3,360` sentences in `40` documents. The `30` come from `20` documents: `25` sentences from arXiv papers, `5` from
+  books. `6` of the `30` paragraphs are marked as rough.
+- **Criticism cases:** the `6` asked for are there. Only `25` sentences in the pool meet the rule; it was not changed.
+- **The numbers of the packet hold:** the groups have more than `18`, `6` and `6` qualifying sentences.
+- **Time: 8.94 minutes** with `30` sentences, so `25` was not needed. `686` words of highlighted sentences, `190` of questions and
+  `85` of first and last lines at 200 a minute are `288.3` seconds; `31` answers at `8` seconds are `248`.
+
+| File (private, `output/moves/mv139-r313/`) | sha256 |
+| --- | --- |
+| `freeze.json` | `777c2a5e646d40b0176b27f1fa1abfd672e1c9fd2c82c1052bc55170ecca8f87` |
+| `doc-review-template.html` (the copy) | `12e7cfe807387e91fe999e41ecd9fb817f9f59e0f6b3ffdfe7725035291fad8e` |
+| `preview-root/pages/limitation-public-r313.html` | `d28a6eac7585daffa3e19d14a1e143fd2dd2848ad29c1e620c3c4dd47a861bd5` |
+| the page's own number (`page_sha256`) | `b90b4d9ef62e877a5942c5d971154563fade9f8e880a2c98cc6b9e4eb0d6d57b` |
+
+Inputs, refused if changed (under `output/`):
+
+| File | sha256 |
+| --- | --- |
+| `moves/mv136-r313/sample.jsonl` | `262af980936ab88caa83104ad8b722d81ef80ad9cc73853424183e00d3fd0189` |
+| `moves/mv136-r313/run/mark-gemma.jsonl` | `279138039c1f7f7ba7693863640f29878c5f3cbb946c7785c414ea0b38fb3650` |
+| `moves/mv136-r313/run/mark-qwen.jsonl` | `ab90bd1c086bbf9590a47bcf923c880fdbae07aba95a896c77082b76cf6475ad` |
+| `public-mv136/manifest.json` | `52706a8312df90e44a79f9c181f1f42730705fca82743df842a121ab58c47883` |
+
+Two freezes in two folders and two builds in two roots gave the same bytes, the keys too (leases `b0ba7f3b18`, `c23829e14d`;
+`5618f77ca4`, `b8eef9c608`); `verify-freeze` made the freeze again (`fe48247348`).
+
+## 6. The look in a real browser
+
+Headless Chromium, offline, on loopback copies of the preview root, stopped at the end; real mouse, touch and key input; one
+lease for each width (`06552d4110`, `28b9bb6032`, `d3eabb9026`).
+
+| Width | Input | Anchors exact | Overlaps | Sideways scroll | First press saved | Keys alone answer all | Holds after reload / from the server alone | Console errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1440 | mouse, keys | 59/59 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
+| 1000 | mouse, keys | 59/59 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
+| 390 | touch, keys | 59/59 | 0 | 0 px | 93/93 | 31/31 | yes / yes | 0 |
+
+- The `59` items are `31` questions and `28` sources. `93` presses are each of the three answers of each question, once; each was
+  saved at the first press and changed no other answer. Digits typed into a note change no answer.
+- **Traffic:** the page, its answers, the icon and one blocked host with the two font files. What is sent holds the page's number, the
+  question, the answer, the note and times; no telling word.
+- **`report`** on invented answers (a seeded coin) gave the same counts as a count written apart from it, `0` differences, and
+  refused when the freeze was taken away.
+
+## 7. Read once as the expert would: what still reads badly
+
+An LLM's reading after the freeze. Nothing was changed for it and no sentence was exchanged.
+
+1. **Five highlighted sentences lost a formula or symbol** in the conversion (the first on the page is one). Two of them can hardly be
+   judged; "Not sure" is the honest answer there.
+2. **The mark for rough text misses some places:** one unmarked paragraph lost two numbers, and one heading of a book shows the
+   underscores of its italics.
+3. **Some paragraphs are very short or begin or end in the middle of a thought,** because a formula cut them in the source. Two
+   are a single sentence of a book with no text around it.
+4. **The title of a document stands again at each of its headings,** so some sources appear twice in a row.
+5. **On a phone** the arrows of the sheet also stop at the sources ("2 of 59"); tapping the sentences goes faster.
+6. **Papers about language models** name such models in their own text and titles. That is the papers' text and says nothing about
+   how a sentence came to the page; the search for telling words leaves the documents' own text out for that reason.
+
+## 8. Limits
+
+- One person and a chosen sample: what comes back settles a wording (MV-140) and is no rate for any text and no figure for the
+  scheme.
+- A third of the criticism cases comes from each group, by my turn, not by how often they occur.
+- The rule for criticism works on words. Some cases may be no criticism, and criticism in other words is not counted.
+- The estimate does not count the paragraphs. Somebody who reads them all needs longer.
+- The page is not live. The D-023 audit and the loop-manager's look come first. After answers exist, `report` needs this file's code
+  unchanged.
