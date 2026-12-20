@@ -111,7 +111,7 @@ The held search calls BM-06's `neighbours` once for each part, on that part alon
 
 - Abstracts are short and are not reports; five coarse roles; crowd labels.
 - One dataset, public since 2019, read by BM-04 to BM-08 before. BM-07's figures were known when the row was written.
-- A fifth is coarse, so some place is left inside it. The tenths show whether that matters, and decide nothing.
+- A fifth is coarse, so some place is left inside it. The tenths show how the difference moves when the cut is finer; some place is left there too. They decide nothing.
 - With the place equal, a gain may still come from the roles of the sentences around.
 - A smaller pool can lower or raise P@5 for every arm, so the reading compares arms inside one pool only. S' minus S, L' minus L and S' minus L compare two pools.
 - A gain that shrinks to between `0.01` and `0.03` reads "not decided".
