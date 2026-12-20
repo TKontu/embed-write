@@ -23,6 +23,7 @@ import numpy as np
 from experiments import public_encoders as pe
 from experiments import public_roles as pr
 from experiments import public_roles_fit
+from tests.test_public_checkers import repository_files
 
 QWEN, NOMIC, BGE = 'qwen3-embedding-0.6b', 'modernbert-embed-base', 'bge-m3'
 WORDS = {'background': 'lamps were often yellow', 'objective': 'we ask whether lamps matter',
@@ -962,13 +963,11 @@ class EvaluateTests(World):
 
     def test_every_repository_file_that_runs_is_pinned(self):
         """Both real encoder classes run, over invented libraries; only a model and a card are missing."""
-        used, functions = set(), set()
+        used = set()
         watch, tool = sys.monitoring, 4
 
         def started(code, offset):
-            if code.co_filename.startswith(str(pe.REPO)) and '/tests/' not in code.co_filename:
-                used.add(str(Path(code.co_filename).relative_to(pe.REPO)))
-                functions.add(code.co_qualname)
+            used.add((code.co_filename, code.co_qualname))
             return watch.DISABLE  # each function is reported once
         pe.freeze(self.at)
         with StandIns(FakeEncoder(QWEN, 1)._one).installed():
@@ -983,9 +982,12 @@ class EvaluateTests(World):
             finally:
                 watch.set_events(tool, 0)
                 watch.free_tool_id(tool)
+        names = {name for name, _ in used}
+        ran = {f for f in repository_files(names) if not f.startswith('tests/')}
+        functions = {function for name, function in used if name in {str(pe.REPO / f) for f in ran}}
         self.assertLessEqual({'BaselineEncoder.encode', 'TorchEncoder.encode', 'OnnxEmbedder.embed', '_ClsSession.run',
                               'minimise'}, functions)
-        self.assertEqual(used - set(pe.code_hashes()), set())
+        self.assertEqual(ran - set(pe.code_hashes()), set())
 
 
 # --- the figures once more, written from the row ----------------------------------------------------------------------
