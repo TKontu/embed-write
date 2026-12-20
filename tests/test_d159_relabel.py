@@ -597,6 +597,23 @@ class Ends(Base):
                     s = text_of(r['doc'], r['section'], r['sentence'])
                     self.assertEqual(row['role']['A'], steady('gemma')('role', s, 1))
 
+    def test_a_repair_due_outside_the_first_stage_for_each_reader_is_named_and_mends_its_own_label(self):
+        wobbling = dict(gemma=self.wobble('gemma', 'role', 'pub'), qwen=self.wobble('qwen', 'mark', 'pub'))
+        self.read(self.w, wobbling.get)
+        first = exp.score(self.w.at, draws=20)
+        self.assertEqual((first['status'], first['repair']), ('repair', {'public-role': ['gemma'], 'public-mark': ['qwen']}))
+        self.assertEqual({k: x['status'] for k, x in first['labels'].items()}, {
+            'discovery-role': 'measured', 'discovery-mark': 'measured', 'public-role': 'repair', 'public-mark': 'repair'})
+        self.assertEqual(self.files(), ['needs-repair.json'])
+        for who, stage in (('gemma', 'public-role'), ('qwen', 'public-mark')):
+            got = exp.repair(self.w.at, who, MODEL[who], client=FakeClient(steady(who)), pause=0)
+            self.assertEqual([x['stage'] for x in got], [f'{stage}-repair'])
+        last = exp.score(self.w.at, draws=20)
+        self.assertEqual(last['status'], 'done')
+        self.assertEqual({k: (x['status'], x['repaired']) for k, x in last['labels'].items()}, {
+            'discovery-role': ('measured', []), 'discovery-mark': ('measured', []),
+            'public-role': ('measured', ['gemma']), 'public-mark': ('measured', ['qwen'])})
+
     def test_too_few_answers_end_at_once_and_the_other_labels_stand(self):
         def unsure(who):
             return lambda la, s, nth: 'unsure' if la == 'mark' and 'line pub' in s and s[-15] in '13579' and who == 'qwen' \
