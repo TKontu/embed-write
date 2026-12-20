@@ -4995,7 +4995,7 @@ class TestBuildDevLog(unittest.TestCase):
             mv133 = (
                 " Claude Sonnet as outside judge (MV-133): in a repeat check 57 of 60 votes were the same (bar ≥ 53), but"
                 " steady is not the same as right; where the two local reader models, Qwen and Gemma, differ, it sides with Qwen"
-                " on 24 of 40 public sentences, with Gemma on 10, which does not show that Qwen is right; no difference between the wordings is shown, and"
+                " on 24 of 40 public sentences, with Gemma on 10, which does not show that Qwen is right; no difference between role wordings is shown, and"
                 " it is not independent there: Claude wrote the candidates; windows of several sentences were not measured;"
                 " Haiku, the other Claude model, was not admitted; no judge is supported for a verdict on a single"
                 " sentence; the wording stays M."

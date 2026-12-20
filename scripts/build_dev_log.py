@@ -962,7 +962,7 @@ _JUDGES_FORM = (
 )
 _JUDGE_ITEM = (
     r"the (?:outside judges of [A-Z]+-\d+(?:(?:, | and )[A-Z]+-\d+)*|[A-Z]\w+ judge's key), "
-    r"`(\d+\.\d{2})`(?: of `\d+(?:\.\d+)?`)? USD(?: \([^()`]*\))?"
+    r"`(\d+\.\d{2})`(?: of `\d+(?:\.\d+)?`)? USD(?: \((?:D|MV)-\d+(?:, (?:D|MV)-\d+)*\))?"
 )
 _JUDGES_RE = re.compile(rf" {_JUDGE_ITEM}(?:,? and {_JUDGE_ITEM})*\.(?P<after>.*)")
 # What may not follow that sentence on the line: an amount that nothing here has read.
@@ -978,10 +978,10 @@ def _parse_judges_usd(text: str) -> list[str]:
     line_m = re.search(r"^\*\*DeepSeek spend on this line .*$", text, flags=re.MULTILINE)
     line = line_m.group(0) if line_m else ""
     _before, head, apart = line.partition(_JUDGES_HEAD)
-    if not head and "judge" not in line.lower():
+    if not head and "judge" not in line.lower() and _JUDGES_HEAD not in text:
         return []
     m = _JUDGES_RE.fullmatch(apart)
-    if not m or _AMOUNT_RE.search(m.group("after")):
+    if not m or "judge" in _before.lower() or _AMOUNT_RE.search(m.group("after")):
         raise SystemExit(
             f"dev-log: docs/todo.md: wanted the outside judges' spend on the DeepSeek line as {_JUDGES_FORM!r}, "
             f"with no other amount after it; found {(apart or line).strip()!r}. The build stops."
@@ -5151,7 +5151,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "tldr": (
                 f"in a repeat check {equal} of {n_votes} votes were the same (bar ≥ {bar}), but {entry['limit']}; where the two local "
                 f"reader models, Qwen and Gemma, differ, it sides with Qwen on {qwen} of {n_hard} public sentences, with Gemma on {gemma}, "
-                "which does not show that Qwen is right; no difference between the wordings is shown, and it is not independent there: Claude wrote the "
+                "which does not show that Qwen is right; no difference between role wordings is shown, and it is not independent there: Claude wrote the "
                 "candidates; windows of several sentences were not measured; Haiku, the other Claude model, was not admitted; no judge is "
                 "supported for a verdict on a single sentence"
             ),
