@@ -53,7 +53,7 @@ Every difference, in the order it is applied (`EDITS` in the module; a test show
 | --- | --- | --- |
 | `name` | `states_a_limitation` | The name D-162 gives the mark. |
 | `parent_mv67` | taken out | Not a field of the present marks and in no prompt. |
-| `singular_example` | the whole rule is taken out | Not a field of the present marks and in no prompt. |
+| `singular_example` | taken out | Not a field of the present marks and in no prompt. |
 | `no` | ` -> scope_bounded` taken out | The scheme has no mark scope_bounded; the case stays a plain no. |
 | `no` | added: `HARD EXCLUSIONS (force "no"): Critiques of external prior literature/baselines used solely to motivate the paper ("Existing heuristics suffer from high variance"). Solved/prevented problems ("Gradient clipping prevents divergence"). Neutral domain error/loss/noise variables or failure-rate measurements ("We minimize L2 error", "Outage rates fell 12%").` | The three hard exclusions of the D-117 advisory, word for word (D-162). |
 | `contrastive_boundaries.1.rule` | `flags_limitation` becomes `states_a_limitation`, twice | The new name, twice. |
@@ -198,6 +198,10 @@ git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m e
 
 `label` and `label-table` refuse unless the score says "added" and `docs/decisions.md` on `origin/main` holds `Mark-Added: states_a_limitation` as a whole line, which only a later decision can carry.
 
+The row ends with exactly one of two whole lines in `docs/decisions.md`: `Mark-Added: states_a_limitation` or `Mark-Dropped: states_a_limitation`. This module reads the first only; MV-135 needs one of them, once. After `label-table`, `docs/discovery/mv136-limitation-mark-labels-r313.md` holds the sha256 of `label-discovery.jsonl` and `label-public.jsonl`, one line each as `sha256sum` writes it.
+
+Only the decision that adds the mark may show this line alone on a line, also not in a fenced block. Run `ready` directly before every `read`, `repair` and `label`; those do not fetch. The Step 2 record gives the sha256 of `results.json`; compare it before `label`.
+
 ```bash
 # ready_label
 git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m experiments.d162_limitation_mark ready --label
@@ -218,7 +222,7 @@ git fetch -q origin main && PYTHONPATH=. /work/embed-write/.venv/bin/python -m e
 - **What is read:** the mark on MV-84's 6,037 sentences and OOD-01's 3,360, in the sections, chunks and repeats of MV-134: our two files are byte for byte the ones MV-134 froze.
 - **Requests a reader:** 844 and 550, together **1,394**; about 8 minutes for Gemma and 34 for Qwen.
 - **Output:** `label-discovery.jsonl` and `label-public.jsonl`, keyed by `doc`, `section`, `sentence` as MV-134's tables. MV-84's rule: both the same gives the label, a difference `0.5`, unsure or missing none. `A` is Gemma, `B` is Qwen. Public rows carry `"training": "never"`, `"counts": false`, no top-up and no fold, as MV-134 marks them.
-- **An end for each part (my choice, D-162 names none):** the three bars of section 4 and one repair (`label --repair`); a part that stays invalid gets no file, so MV-135 has no such column there.
+- **An end for each part (my choice, D-162 names none):** the three bars of section 4 and one repair (`label --repair`); a part that stays invalid gets no file. For the public part MV-135 then takes `not-measured` in the place of the digest; without the private part it refuses to fit, and the planner decides.
 - `label-table`: 5.7 seconds, 149 MB.
 
 **After the last stage of each reader, also if a run failed** (`AGENTS.md`, D-089):

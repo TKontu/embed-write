@@ -842,6 +842,12 @@ class Gate(Base):
         self.assertIn(SCHEME, w.at.decisions.read_text().split('\n'))
         self.refuses('Scheme-Frozen', self.go, w)
 
+    def test_a_local_commit_is_not_enough(self):
+        w = self.world(lines=['nothing'])
+        w.at.decisions.write_text(f'{SCHEME}\n{ADDED}\n')
+        w.git('commit', '-qam', 'only here')
+        self.assertEqual(exp.gate(w.at), dict(record_on_main=True, scheme_frozen=False, mark_added=False))
+
     def test_a_changed_file_stops_the_reading(self):
         w = self.world()
         path = w.at.out / 'sample.jsonl'
