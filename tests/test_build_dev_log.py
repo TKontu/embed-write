@@ -44,14 +44,14 @@ DOCS = pathlib.Path("/nonexistent/dev-log-fixture-not-built")
 _FIXTURE_TMP: tempfile.TemporaryDirectory[str] | None = None
 
 FIXTURE_COVERS = "BM-02"
-FIXTURE_IN_PROGRESS = 4
+FIXTURE_IN_PROGRESS = 5
 FIXTURE_POINTER = (
     f"BM-02 &amp; OOD-01/02/04/05/06 &amp; MV-42–MV-122/125/126/127/128/132/133 audited; {FIXTURE_IN_PROGRESS} rows in progress, no figures; OOD-03 deferred"
 )
 FIXTURE_NEXT = (
     " 0/12 gates read passed. The label scheme is not frozen yet."
     " Frozen, Step 2 not yet recorded: OOD-07."
-    " No record yet: MV-124, MV-129, OOD-08."
+    " No record yet: BM-08, MV-124, MV-129, OOD-08."
 )
 
 # The tests that may read the live checkout, and why.
@@ -163,8 +163,8 @@ _FIXTURE_DECISIONS = """# Decisions (fixture)
 """
 
 # Rows with their checkboxes: MV-37 is an old open row with a freeze record, below the rows the
-# in-progress line looks at; MV-123 is open but held; the others mirror a state with every result
-# of the catalog merged, one frozen run (OOD-07) and three rows without a record.
+# in-progress line looks at, and BM-05 is another; MV-123 is open but held; the others mirror a
+# state with every result of the catalog merged, one frozen run (OOD-07) and four rows without a record.
 _FIXTURE_ROWS = {
     "docs/todo-09-corpus.md": (
         "# Corpus rows (fixture)\n\n"
@@ -192,6 +192,14 @@ _FIXTURE_ROWS = {
         "- [x] **OOD-06** `[A]` Row.\n"
         "- [ ] **OOD-07** `[A]` Row.\n"
         "- [ ] **OOD-08** `[A]` Row.\n"
+    ),
+    "docs/todo-08-evaluation.md": (
+        "# Evaluation rows (fixture)\n\n"
+        "- [x] **BM-02** `[A]` Row.\n"
+        "- [ ] **BM-05** `[A]` Old open row.\n"
+        "- [x] **BM-06** `[A]` Row.\n"
+        "- [x] **BM-07** `[A]` Row.\n"
+        "- [ ] **BM-08** `[A]` Row.\n"
     ),
 }
 _FIXTURE_FREEZES = {
@@ -5148,7 +5156,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 rows["MV-127/132"],
                 "D-132/D-138 | wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002;"
-                " decides nothing; rewrite C−P +0.045; Qwen 20, Gemma 8 of 40",
+                " outside judges: decides nothing; rewrite C−P +0.045; Qwen 20, Gemma 8 of 40",
             )
             self.assertEqual(rows["MV-133"], "D-147 | decides nothing; repeat 57/60; Qwen 24, Gemma 10 of 40")
             self.assertEqual(
@@ -5224,7 +5232,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 wide_rows["MV-127"], "D-132 | wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002 [-0.016, +0.021]"
             )
-            self.assertEqual(wide_rows["MV-132"], "D-138 | decides nothing; rewrite C−P +0.045 [-0.023, +0.112]; Qwen 20, Gemma 8 of 40")
+            self.assertEqual(wide_rows["MV-132"], "D-138 | outside judges: decides nothing; rewrite C−P +0.045 [-0.023, +0.112]; Qwen 20, Gemma 8 of 40")
             for item in ("MV-133", "BM-02"):
                 self.assertEqual(wide_rows[item], rows[item])
             self.assertNotIn("n/a", html_text)
@@ -5587,7 +5595,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(list(one_rows)[-2:], ["MV-132/133", "BM-02"])
             self.assertEqual(
                 one_rows["MV-132/133"],
-                "D-138/D-147 | decides nothing; rewrite C−P +0.045; Qwen 20, Gemma 8 of 40;"
+                "D-138/D-147 | outside judges: decides nothing; rewrite C−P +0.045; Qwen 20, Gemma 8 of 40;"
                 " decides nothing; repeat 57/60; Qwen 24, Gemma 10 of 40",
             )
             self.assertEqual(one_rows["BM-02"], rows["BM-02"])
@@ -6130,6 +6138,11 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertEqual(
             states,
             {
+                "BM-02": True,
+                "BM-05": False,
+                "BM-06": True,
+                "BM-07": True,
+                "BM-08": False,
                 "MV-37": False,
                 "MV-118": True,
                 "MV-119": True,
@@ -6167,7 +6180,7 @@ class TestBuildDevLog(unittest.TestCase):
             ("BM-02", "results"),
         ):
             self.assertEqual(index.get(item), kind, f"{item} should read {kind!r}")
-        for item in ("MV-123", "MV-124", "MV-129", "OOD-08"):
+        for item in ("MV-123", "MV-124", "MV-129", "OOD-08", "BM-05", "BM-08"):
             self.assertNotIn(item, index, f"{item} has no record in the pinned docs state")
 
         todo_data = build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md")
@@ -6185,13 +6198,14 @@ class TestBuildDevLog(unittest.TestCase):
 
         gates = " 0/12 gates read passed. The label scheme is not frozen yet."
 
-        # 2) The line of the pinned state. MV-37 (old open row with a freeze) and MV-123 (held) are not named.
+        # 2) The line of the pinned state. MV-37 (old open row with a
+        #    freeze), BM-05 (old open row) and MV-123 (held) are not named.
         page = render(states, index)
         self.assertEqual(self._paragraph(page, "Next"), FIXTURE_NEXT)
         self.assertIn(f"<h1>Audited through {FIXTURE_COVERS}; {FIXTURE_IN_PROGRESS} rows in progress</h1>", page)
         self.assertIn(FIXTURE_POINTER, page)
         # Named without figures: the only digits are row ids, step numbers and the gate count.
-        stripped = re.sub(r"(?:MV|OOD)-\d+|Step [12]|\d+/\d+ gates", "", FIXTURE_NEXT)
+        stripped = re.sub(r"(?:BM|MV|OOD)-\d+|Step [12]|\d+/\d+ gates", "", FIXTURE_NEXT)
         self.assertIsNone(re.search(r"\d", stripped), f"Unexpected figure in the in-progress line: {stripped!r}")
         # No note about a row is typed into the builder any more: a row is named, nothing else.
         self.assertFalse(hasattr(build_dev_log, "_NO_RECORD_NOTES"))
@@ -6201,21 +6215,21 @@ class TestBuildDevLog(unittest.TestCase):
         # that a result is merged which it does not show yet.
         moved = next_line({**states, "OOD-07": True}, {**index, "OOD-07": "results"})
         self.assertEqual(
-            moved, gates + " No record yet: MV-124, MV-129, OOD-08. Merged, not yet on this page: OOD-07."
+            moved, gates + " No record yet: BM-08, MV-124, MV-129, OOD-08. Merged, not yet on this page: OOD-07."
         )
         # The record alone is enough (the row is not ticked yet): never in progress with a results record.
         self.assertEqual(next_line(states, {**index, "OOD-07": "results"}), moved)
         # A row is ticked without a results record (closed otherwise): it leaves the line and nothing is claimed.
-        self.assertEqual(next_line({**states, "OOD-07": True}, index), gates + " No record yet: MV-124, MV-129, OOD-08.")
+        self.assertEqual(next_line({**states, "OOD-07": True}, index), gates + " No record yet: BM-08, MV-124, MV-129, OOD-08.")
         # A freeze lands for a row without a record: it joins the frozen rows.
         self.assertEqual(
             next_line(states, {**index, "OOD-08": "freeze"}),
-            gates + " Frozen, Step 2 not yet recorded: OOD-07, OOD-08. No record yet: MV-124, MV-129.",
+            gates + " Frozen, Step 2 not yet recorded: OOD-07, OOD-08. No record yet: BM-08, MV-124, MV-129.",
         )
         # New rows appear on `main` that the builder has never heard of: they are named like the others.
         self.assertEqual(
             next_line({**states, "MV-135": False, "OOD-09": False}, {**index, "OOD-09": "freeze"}),
-            gates + " Frozen, Step 2 not yet recorded: OOD-07, OOD-09. No record yet: MV-124, MV-129, MV-135, OOD-08.",
+            gates + " Frozen, Step 2 not yet recorded: OOD-07, OOD-09. No record yet: BM-08, MV-124, MV-129, MV-135, OOD-08.",
         )
         # The newest results, which the page now shows, are in no group: not in progress, not
         # "merged, not yet on this page".
@@ -6273,12 +6287,12 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(page_index["MV-124"], "page")
             self.assertEqual(
                 build_dev_log.in_progress_rows(build_dev_log.parse_row_states(repo), page_index, covered),
-                {"frozen": ["OOD-07"], "page": ["MV-124"], "other": [], "open": ["MV-129", "OOD-08"], "uncovered": []},
+                {"frozen": ["OOD-07"], "page": ["MV-124"], "other": [], "open": ["BM-08", "MV-129", "OOD-08"], "uncovered": []},
             )
             _res, page_html = self._build(repo, pathlib.Path(tmp) / "out")
             self.assertEqual(
                 self._paragraph(page_html, "Next"),
-                gates + " Frozen, Step 2 not yet recorded: OOD-07. Page record, no Step 2 run: MV-124. No record yet: MV-129, OOD-08.",
+                gates + " Frozen, Step 2 not yet recorded: OOD-07. Page record, no Step 2 run: MV-124. No record yet: BM-08, MV-129, OOD-08.",
             )
             queued_m = re.search(r" Frozen, Step 2 not yet recorded: ([^.]*)\.", self._paragraph(page_html, "Next"))
             assert queued_m is not None
@@ -6293,7 +6307,7 @@ class TestBuildDevLog(unittest.TestCase):
                 self._paragraph(other_html, "Next"),
                 gates
                 + " Frozen, Step 2 not yet recorded: OOD-07. Page record, no Step 2 run: MV-124."
-                " Record of another kind: MV-129. No record yet: OOD-08.",
+                " Record of another kind: MV-129. No record yet: BM-08, OOD-08.",
             )
             # When a row has several records the furthest one counts, whatever the file order.
             (discovery / "a-fixture-mv129-freeze-r313.md").write_text("# MV-129 · Fixture run: Step 1 freeze\n", encoding="utf-8")
@@ -6331,7 +6345,7 @@ class TestBuildDevLog(unittest.TestCase):
             _res, moved_html = self._build(moved_repo, pathlib.Path(tmp) / "out-moved")
             self.assertEqual(
                 self._paragraph(moved_html, "Next"),
-                gates + " No record yet: MV-124, MV-129. Merged, not yet on this page: OOD-07, OOD-08.",
+                gates + " No record yet: BM-08, MV-124, MV-129. Merged, not yet on this page: OOD-07, OOD-08.",
             )
             for unaudited in ("0.4242", "0.5151"):
                 self.assertNotIn(unaudited, moved_html, "A result without a parser must not reach the page")
@@ -6346,14 +6360,14 @@ class TestBuildDevLog(unittest.TestCase):
             _res, frozen_html = self._build(frozen_repo, pathlib.Path(tmp) / "out-frozen")
             self.assertEqual(
                 self._paragraph(frozen_html, "Next"),
-                gates + " Frozen, Step 2 not yet recorded: MV-129, OOD-07. No record yet: MV-124, OOD-08.",
+                gates + " Frozen, Step 2 not yet recorded: MV-129, OOD-07. No record yet: BM-08, MV-124, OOD-08.",
             )
             self.assertNotIn(build_dev_log._MERGED_LABEL, frozen_html)
 
         # 7) The parsed groups, at unit level. A covered result is not "merged, not yet on this page".
         self.assertEqual(
             build_dev_log.in_progress_rows(states, index, covered),
-            {"frozen": ["OOD-07"], "page": [], "other": [], "open": ["MV-124", "MV-129", "OOD-08"], "uncovered": []},
+            {"frozen": ["OOD-07"], "page": [], "other": [], "open": ["BM-08", "MV-124", "MV-129", "OOD-08"], "uncovered": []},
         )
         self.assertEqual(build_dev_log.in_progress_rows(states, index, covered - {"MV-121"})["uncovered"], ["MV-121"])
         self.assertEqual(
@@ -6365,28 +6379,39 @@ class TestBuildDevLog(unittest.TestCase):
             groups = build_dev_log.in_progress_rows(states, {**index, "MV-123": record_kind, "MV-37": record_kind}, covered)
             self.assertNotIn("MV-123", sum(groups.values(), []))
             self.assertNotIn("MV-37", sum(groups.values(), []))
+        # The BM rows are looked at from BM-06 on (the review of PR #1693): an open one is named like
+        # the others, and it moves by parsing alone when it is frozen, gets its results or is ticked.
+        groups = build_dev_log.in_progress_rows({**states, "BM-01": False, "BM-05": False}, {**index, "BM-05": "freeze"}, covered)
+        self.assertEqual([item for item in sum(groups.values(), []) if item.startswith("BM-")], ["BM-08"])
+        for record_kind, ticked, group in (("freeze", False, "frozen"), ("results", False, "uncovered"), ("results", True, "uncovered"), ("", True, "")):
+            groups = build_dev_log.in_progress_rows({**states, "BM-08": ticked}, {**index, "BM-08": record_kind}, covered)
+            self.assertEqual([name for name, rows in groups.items() if "BM-08" in rows], [group] if group else [], (record_kind, ticked))
+        self.assertEqual(
+            next_line({**states, "BM-08": True}, {**index, "BM-08": "results"}),
+            gates + " Frozen, Step 2 not yet recorded: OOD-07. No record yet: MV-124, MV-129, OOD-08. Merged, not yet on this page: BM-08.",
+        )
 
         # 8) The line is bounded however many rows are open: the groups of open rows share one
         #    budget of names, and with no budget the line only counts.
         many_states = {**states, **{f"MV-{n}": False for n in range(140, 160)}}
         many_index = {**index, **{f"MV-{n}": "freeze" for n in range(140, 150)}, **{f"OOD-{n}": "results" for n in range(16, 22)}}
         many = build_dev_log.in_progress_rows(many_states, many_index, covered)
-        self.assertEqual((len(many["frozen"]), len(many["open"]), len(many["uncovered"])), (11, 13, 6))
+        self.assertEqual((len(many["frozen"]), len(many["open"]), len(many["uncovered"])), (11, 14, 6))
         self.assertEqual(
             build_dev_log.progress_line(many),
             " Frozen, Step 2 not yet recorded: MV-140, MV-141, MV-142, MV-143, MV-144, MV-145; +5 more."
-            " No record yet: 13 rows."
+            " No record yet: 14 rows."
             " Merged, not yet on this page: OOD-16, OOD-17, OOD-18; +3 more.",
         )
         self.assertEqual(
             build_dev_log.progress_line(many, 2),
             " Frozen, Step 2 not yet recorded: MV-140, MV-141; +9 more."
-            " No record yet: 13 rows."
+            " No record yet: 14 rows."
             " Merged, not yet on this page: OOD-16, OOD-17; +4 more.",
         )
-        self.assertEqual(build_dev_log.progress_line(many, 0), " Not named here: 24 rows in progress, 6 merged results.")
+        self.assertEqual(build_dev_log.progress_line(many, 0), " Not named here: 25 rows in progress, 6 merged results.")
         self.assertEqual(
-            build_dev_log.progress_line({**many, "uncovered": []}, 0), " Not named here: 24 rows in progress."
+            build_dev_log.progress_line({**many, "uncovered": []}, 0), " Not named here: 25 rows in progress."
         )
         self.assertEqual(build_dev_log.progress_line({k: [] for k in many}, 0), "")
         one = {**{k: [] for k in many}, "frozen": ["MV-140"], "open": ["MV-141"], "uncovered": ["OOD-16"]}
@@ -6396,7 +6421,7 @@ class TestBuildDevLog(unittest.TestCase):
             " Frozen, Step 2 not yet recorded: MV-140. No record yet: 1 row. Merged, not yet on this page: OOD-16.",
         )
         many_page = render(many_states, many_index)
-        self.assertIn("; 24 rows in progress</h1>", many_page)
+        self.assertIn("; 25 rows in progress</h1>", many_page)
         self.assertEqual(build_dev_log.over_caps(many_page), [])
 
     def test_page_follows_a_moving_main_only_where_expected(self) -> None:
@@ -6434,11 +6459,11 @@ class TestBuildDevLog(unittest.TestCase):
             # (provenance).
             expected_b = page_a
             for old, new in (
-                ("; 4 rows in progress</h1>", "; 3 rows in progress</h1>"),
-                ("audited; 4 rows in progress, no figures;", "audited; 3 rows in progress, no figures;"),
+                ("; 5 rows in progress</h1>", "; 4 rows in progress</h1>"),
+                ("audited; 5 rows in progress, no figures;", "audited; 4 rows in progress, no figures;"),
                 (
-                    " Frozen, Step 2 not yet recorded: OOD-07. No record yet: MV-124, MV-129, OOD-08.",
-                    " No record yet: MV-124, MV-129, OOD-08. Merged, not yet on this page: OOD-07.",
+                    " Frozen, Step 2 not yet recorded: OOD-07. No record yet: BM-08, MV-124, MV-129, OOD-08.",
+                    " No record yet: BM-08, MV-124, MV-129, OOD-08. Merged, not yet on this page: OOD-07.",
                 ),
                 ("(D-111–D-123;", "(D-111–D-124;"),
             ):
@@ -6590,7 +6615,7 @@ class TestBuildDevLog(unittest.TestCase):
         moved_page = page_of(todo_data, history(25, 300), states, moved_index)
         self.assertEqual(
             self._paragraph(moved_page, "Next"),
-            " 0/12 gates read passed. The label scheme is not frozen yet. Page record, no Step 2 run: MV-124. No record yet: MV-129, OOD-08."
+            " 0/12 gates read passed. The label scheme is not frozen yet. Page record, no Step 2 run: MV-124. No record yet: BM-08, MV-129, OOD-08."
             " Merged, not yet on this page: OOD-07.",
         )
         moved = _page_counts(moved_page)
@@ -6712,7 +6737,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(seg_m is not None, bool(progress[group]) and not shortest, label)
             if seg_m is None:
                 continue
-            items = re.findall(r"(?:MV|OOD)-\d+", seg_m.group(1))
+            items = re.findall(r"(?:BM|MV|OOD)-\d+", seg_m.group(1))
             rest = re.search(r"\+(\d+) more$|^(\d+) rows?$", seg_m.group(1))
             self.assertEqual(len(items) + int(rest.group(1) or rest.group(2) if rest else 0), len(progress[group]), label)
             self.assertTrue(set(items) <= set(progress[group]), label)
@@ -6752,11 +6777,11 @@ class TestBuildDevLog(unittest.TestCase):
 
             (discovery / "fixture-mv129-advice-r313.md").write_text("# MV-129 · Fixture advice\n", encoding="utf-8")
             (discovery / "fixture-mv124-page-r313.md").write_text("# MV-124 · Fixture page\n", encoding="utf-8")
-            rows = ["OOD-07", "MV-124", "MV-129", "OOD-08"]
+            rows = ["OOD-07", "MV-124", "MV-129", "BM-08", "OOD-08"]
             line, in_order = check(named, "before-named")
             self.assertIn(" Record of another kind: MV-129.", line)
             self.assertEqual(in_order, rows)
-            self.assertEqual(check(shortest, "before-shortest"), (" 0/12 gates read passed. The label scheme is not frozen yet. Not named here: 4 rows in progress.", rows))
+            self.assertEqual(check(shortest, "before-shortest"), (" 0/12 gates read passed. The label scheme is not frozen yet. Not named here: 5 rows in progress.", rows))
 
             (discovery / "fixture-mv129-results-r313.md").write_text("# MV-129 · Fixture run: Step 2 Results\n", encoding="utf-8")
             rows.remove("MV-129")
@@ -6765,7 +6790,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(in_order, rows)
             self.assertEqual(
                 check(shortest, "after-shortest"),
-                (" 0/12 gates read passed. The label scheme is not frozen yet. Not named here: 3 rows in progress, 1 merged result.", rows),
+                (" 0/12 gates read passed. The label scheme is not frozen yet. Not named here: 4 rows in progress, 1 merged result.", rows),
             )
 
             # A builder that loses a row is caught in both forms: a line that leaves one out (each
