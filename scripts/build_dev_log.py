@@ -1223,6 +1223,7 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
                 "id": dec_id,
                 "date": date_str,
                 "title": _strip_md(title_clean),
+                "heading": sanitize_text(raw_title),
                 "summary": summary,
                 "body": sanitize_text("\n".join(body_lines)),
             }
@@ -1251,7 +1252,8 @@ _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 # holds up to four sentences since the table lost its typed rows of MV-69 to MV-77 (base-size runs,
 # overtaken by MV-76 to MV-84) and of MV-83 to MV-116 and OOD-02 (rescue runs in codes). The
 # records of those rows stay where the provenance pointer says. So do those of MV-79 (calibration)
-# and the parts of MV-71, MV-73, MV-80 and MV-81 that stood there as figures without a word.
+# and the rows of MV-67/71/73 and MV-76/80/81, figures without a word that MV-78 and MV-84 overtook,
+# and of MV-82, whose external figure is on the tile of the best student. Figure 1 draws those runs.
 _TLDR_NEWEST = 4
 _TLDR_CHARS = 1300
 # The results that are no longer in the paragraph share one table row. It names at most this many,
@@ -1449,9 +1451,18 @@ def over_caps(html_text: str) -> list[str]:
     return [f"{what} {counts[what]} > {cap}" for what, cap in PAGE_CAPS.items() if counts[what] > cap]
 
 
-def _tldr_sentence(reading: dict[str, str]) -> str:
-    """One newest result in plain words: what was tested, the figure with its basis, the outcome."""
-    return f'{reading["lead"]} ({reading["item"]}): {reading["tldr"]}; {reading["outcome"]}.'
+# The outcome of a result that changed nothing. When every result of the paragraph has it, the head of
+# the paragraph says it once for all of them.
+_NOTHING_CHANGED = "no default, flag or gate changed"
+
+
+def _tldr_sentence(reading: dict[str, str], said_once: str = "") -> str:
+    """One newest result in plain words: what was tested, the figure with its basis, the outcome.
+
+    The outcome is left out when it is `said_once`, for all results, in the head of the paragraph.
+    """
+    outcome = "" if reading["outcome"] == said_once else f'; {reading["outcome"]}'
+    return f'{reading["lead"]} ({reading["item"]}): {reading["tldr"]}{outcome}.'
 
 
 def newest_shown(newest: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -1619,6 +1630,69 @@ class _Record:
                 )
             rows.append(figures)
         return rows
+
+
+# The label scheme. The page says that it is frozen, what is in it and what that does not mean, as the
+# newest decision with this heading says it (D-161). The line leaves the page by parsing alone when a
+# later decision says that the scheme is open again. Until a decision freezes it, the open row
+# `_SCHEME_ROW` makes the page say that it is not frozen yet.
+_SCHEME_ROW = "MV-127"
+_SCHEME_FROZEN_HEADING = "The label scheme is frozen"
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+_SCHEME_OPEN_RE = (
+    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|re-?opened|unfrozen|not frozen|no longer frozen)\b"
+    r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\b(?:the freeze of )?%s is (?:lifted|overturned|withdrawn|revoked)\b"
+)
+# Directly before such words these make the sentence a condition or a denial, not a statement.
+_NOT_STATED_RE = re.compile(r"\b(?:if|unless|until|when|once|whether|before|while|nobody|nothing|never|not)(?: the)?\s*$", re.IGNORECASE)
+
+
+def frozen_scheme(decisions: list[dict[str, str]]) -> dict[str, str] | None:
+    """The newest decision that freezes the label scheme, by its heading, or None."""
+    freezes = [d for d in decisions if d["heading"].startswith(_SCHEME_FROZEN_HEADING)]
+    return max(freezes, key=lambda d: int(d["id"][2:]), default=None)
+
+
+def scheme_reopened(decisions: list[dict[str, str]], frozen: dict[str, str]) -> bool:
+    """Whether a decision after `frozen` states that the scheme is open again."""
+    said = re.compile(_SCHEME_OPEN_RE % re.escape(frozen["id"]), re.IGNORECASE)
+    for decision in decisions:
+        if int(decision["id"][2:]) <= int(frozen["id"][2:]):
+            continue
+        for line in (decision["heading"], *decision["body"].splitlines()):
+            plain = _strip_md(line)
+            if any(not _NOT_STATED_RE.search(plain[: m.start()]) for m in said.finditer(plain)):
+                return True
+    return False
+
+
+def scheme_sentence(frozen: dict[str, str]) -> str:
+    """What is in the frozen scheme and what that does not mean, read strictly from its decision.
+
+    The page says it in plain words: the author's own conclusion is the eighth mark to train
+    (`states_own_conclusion`), certainty the mark of the word list (`epistemic_certainty`).
+    """
+    rec = _Record("docs/decisions.md", f"## {frozen['id']} — {frozen['heading']}\n{frozen['body']}")
+    rec.fig(r"(?m)^(## D-\d+ — %s[^\n]*\boperator ruling\b)" % _SCHEME_FROZEN_HEADING)
+    in_force = rec.fig(r"\*\*In force from this decision:\*\* the scheme is frozen: ([^\n]*)")
+    roles = rec.fig(r"the ([a-z]+) roles in wording M;", within=in_force)
+    listed = r"the ([a-z]+) trained marks in their present wording \(([^)]*)\);"
+    marks, names = rec.fig(listed, within=in_force), re.findall(r"`[a-z_]+`", rec.fig(listed, 2, within=in_force))
+    if marks not in _NUMBER_WORDS[:-1] or _NUMBER_WORDS.index(marks) != len(set(names)):
+        raise rec.misfit(f"of one count of trained marks ({marks})", f"{len(set(names))} names")
+    rec.fig(r"(`states_own_conclusion` in MV-128's wording;)", within=in_force)
+    rec.fig(r"(`epistemic_certainty` found by the fixed word list of D-\d+ and not trained;)", within=in_force)
+    rec.fig(r"(no `scope_or_limitation`\.)", within=in_force)
+    rec.fig(r"(A later change of any wording needs the operator)", within=in_force)
+    rec.fig(r"(one person accepted definitions with examples\.)")
+    rec.fig(r"(No person has checked a label on a sentence\.)")
+    weak = rec.fig(r"The agreement figures stay as reported, with \"weak\" beside the ([a-z]+) roles")
+    to_train = _NUMBER_WORDS[_NUMBER_WORDS.index(marks) + 1]
+    return (
+        f"frozen by the operator ({frozen['id']}): {roles} roles, {to_train} marks to train and one, certainty, found by a word list; "
+        "scope or limitation is left out. That fixes the wording, not its quality: one person accepted definitions with examples, no "
+        f"person has checked its labels on a sentence, and agreement on {weak} roles is weak."
+    )
 
 
 # How a record's rule reads on the page, and the two outcomes of a bar axis. "Missed" holds for
@@ -5336,7 +5410,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "lead": entry["lead"],
             "docs": "",
             "docs_said": "public",
-            "outcome": "no default, flag or gate changed",
+            "outcome": _NOTHING_CHANGED,
         }
         bars_said = f"better needs {bar} and an interval above 0, no better is under {under}"
 
@@ -6284,53 +6358,27 @@ def render_html(
     judges_meta = f"<div><dt>Outside judges, counted apart</dt><dd>{judges} USD</dd></div>" if judges else ""
 
     readings_by_item = {r["item"]: r for r in readings}
-    mv67_r = readings_by_item.get("MV-67", {}).get("reading", "")
-    mv71_r = readings_by_item.get("MV-71", {}).get("reading", "")
-    mv73_r = readings_by_item.get("MV-73", {}).get("reading", "")
     mv76_r = readings_by_item.get("MV-76", {}).get("reading", "")
     mv78_r = readings_by_item.get("MV-78", {}).get("reading", "")
-    mv80_r = readings_by_item.get("MV-80", {}).get("reading", "")
-    mv81_r = readings_by_item.get("MV-81", {}).get("reading", "")
     mv82_r = readings_by_item.get("MV-82", {}).get("reading", "")
     mv84_r = readings_by_item.get("MV-84", {}).get("reading", "")
     ood01_r = readings_by_item.get("OOD-01", {}).get("reading", "")
 
-    mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
-    mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
-    mv71_rolled = _extract_metric(mv71_r, r"rolled-up role kappa ([0-9.]+)", "0.5910")
-    mv71_outside = _extract_metric(mv71_r, r"outside ([0-9.]+)", "4.45")
-    mv73_rolled = _extract_metric(mv73_r, r"rolled-up role kappa ([0-9.]+)", "0.6159")
-    mv73_outside = _extract_metric(mv73_r, r"outside ([0-9.]+)%", "3.12")
-    mv73_quant = _extract_metric(mv73_r, r"quantified ([0-9.]+)", "0.8674")
-    mv76_role = _extract_metric(mv76_r, r"role shared ([0-9.]+)", "0.6911")
     mv76_only = _extract_metric(mv76_r, r"only:role ([0-9.]+)", "0.7037")
-    mv76_d = _extract_metric(mv76_r, r"D = ([+-]?[0-9.]+)", "-0.0125")
-    mv76_heads_pass = _extract_metric(mv76_r, r"(\d+/\d+) heads >= 0\.60", "8/10")
-    mv76_d75_role = _extract_metric(mv76_r, r"([+-][0-9.]+) shared", "+0.0472")
-    mv76_quant = _extract_metric(mv76_r, r"quantified ([0-9.]+)", "0.8863")
     mv78_kappa = _extract_metric(mv78_r, r"overall role kappa ([0-9.]+)", "0.6525")
     mv78_outside = _extract_metric(mv78_r, r"outside ([0-9.]+)%", "2.31")
     mv78_roles = _extract_metric(mv78_r, r"(\d+/\d+) roles", "6/8")
     mv78_marks = _extract_metric(mv78_r, r"(\d+/\d+) marks >= 0\.60", "5/9")
     mv78_quant = _extract_metric(mv78_r, r"quantified ([0-9.]+)", "0.8679")
-    mv80_role = _extract_metric(mv80_r, r"role shared ([0-9.]+)", "0.6914")
-    mv80_quant = _extract_metric(mv80_r, r"quantified ([0-9.]+)", "0.8588")
-    mv81_role = _extract_metric(mv81_r, r"role shared ([0-9.]+)", "0.6942")
-    mv81_quant = _extract_metric(mv81_r, r"quantified ([0-9.]+)", "0.8939")
-    mv82_verdict = _extract_metric(mv82_r, r": ([a-z_]+) —", "holds_externally")
     mv82_76_role = _extract_metric(mv82_r, r"shared__role ([0-9.]+)", "0.7191")
-    mv82_scale_d = _extract_metric(mv82_r, r"large_beats_base_externally \(([+-][0-9.]+)", "+0.0658")
-    mv82_quant_cal = _extract_metric(mv82_r, r"MV-76 cites_source[^,]+, quantified ([0-9.]+)", "0.9254")
     mv84_role = _extract_metric(mv84_r, r"role shared ([0-9.]+)", "0.7257")
     mv84_d76 = _extract_metric(mv84_r, r"([+-][0-9.]+) vs MV-76", "+0.0225")
     mv84_d81 = _extract_metric(mv84_r, r"([+-][0-9.]+) vs MV-81", "+0.0195")
     mv84_quant = _extract_metric(mv84_r, r"quantified ([0-9.]+)", "0.9328")
-    mv84_boost = _extract_metric(mv84_r, r"boosted ([0-9.]+) \(PR-AUC", "0.4589")
     ood01_role_k = _extract_metric(ood01_r, r"MV-84 role κ ([0-9.]+)", "0.7337")
     ood01_marks_rng = _extract_metric(ood01_r, r"7/7 passing marks ([0-9.]+\.\.[0-9.]+)", "0.7756..0.8951")
     ood01_stem = _extract_metric(ood01_r, r"STEM ([0-9.]+) vs prose", "0.7517")
     ood01_prose = _extract_metric(ood01_r, r"vs prose ([0-9.]+),", "0.6509")
-    ood01_auroc = _extract_metric(ood01_r, r"triage AUROC ([0-9.]+)", "0.8134")
 
     # Newest results: every reading that was parsed strictly from its record (catalog order).
     newest = [r for r in readings if "tldr" in r]
@@ -6340,7 +6388,8 @@ def render_html(
     docs_n = {r["docs"] for r in shown if "docs_said" not in r}
     docs_each = "each" if all("docs_said" not in r for r in shown) else "unless said"
     same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 and docs_n != {""} else ""
-    newest_tldr = "".join(f"<p>{html.escape(_tldr_sentence(r))}</p>" for r in reversed(shown))
+    said_once = _NOTHING_CHANGED if shown and all(r["outcome"] == _NOTHING_CHANGED for r in shown) else ""
+    newest_tldr = "".join(f"<p>{html.escape(_tldr_sentence(r, said_once))}</p>" for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
     # Of those at most `_OLDER_NAMED`, the newest: the oldest leaves the page first.
     older = newest[: -len(shown)][-_OLDER_NAMED:] if shown else []
@@ -6374,7 +6423,18 @@ def render_html(
     progress = in_progress_rows(row_states, record_index, {r["item"] for r in readings})
     in_progress = html.escape(progress_line(progress, rows_named))
     # Said here and not in a result's sentence, which leaves the page as newer results join it.
-    scheme = " The label scheme is not frozen yet." if (row_states or {}).get("MV-127") is False else ""
+    frozen = frozen_scheme(decisions)
+    reopened = frozen is not None and scheme_reopened(decisions, frozen)
+    scheme_row = (row_states or {}).get(_SCHEME_ROW)
+    if frozen is None and scheme_row:
+        raise SystemExit(
+            f"dev-log: docs/decisions.md: wanted a decision headed '{_SCHEME_FROZEN_HEADING}', because the row of {_SCHEME_ROW} is "
+            "ticked, found none. The build stops."
+        )
+    scheme_said = f"<p><strong>Label scheme:</strong> {html.escape(scheme_sentence(frozen))}</p>\n" if frozen and not reopened else ""
+    # What no person has done is said once: beside the frozen scheme, or else in the head of the results.
+    unchecked = "" if scheme_said else "; no person of this project has checked a label on a sentence"
+    scheme = " The label scheme is not frozen yet." if not scheme_said and scheme_row is False else ""
     n_in_progress = sum(len(progress[group]) for group, _label in _PROGRESS_GROUPS)
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
@@ -6405,7 +6465,7 @@ def render_html(
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Newest results</strong> (LLM-built unless said, provisional; no person of this project has checked a label on a sentence{same_docs}; no gate pass).</p>{newest_tldr}
+{scheme_said}<p><strong>Newest results</strong> (provisional{unchecked}{same_docs}; {said_once or "no gate pass"}).</p>{newest_tldr}
 <p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{scheme}{in_progress}</p>
 </section>
 <div class="kpis">
@@ -6419,9 +6479,9 @@ def render_html(
 <p><a href="#fig-north-star">Fig. 1</a>, <a href="#tab-trajectory"></a>.</p>
 <figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM vs ModernBERT κ.</figcaption></figure>
 <div class="tw"><table id="tab-trajectory">
-<caption>Audited (LLM-built unless said).</caption>
+<caption>Audited.</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr>{newest_rows}</tbody></table></div>
+<tbody><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)}</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}</td></tr>{newest_rows}</tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
