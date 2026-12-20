@@ -1,6 +1,6 @@
 # MV-136 Step 1: one candidate mark, `states_a_limitation`, frozen before any reading
 
-- **Status:** frozen, waiting for its D-034 review. No request reached a model, also not from a test; `$0.00`; no GPU. Nobody has read the sampled sentences.
+- **Status:** frozen, reviewed and merged (PR #1706). Step 2 has run: [its record](mv136-limitation-mark-results-r313.md). In Step 1 no request reached a model, also not from a test; `$0.00`; no GPU.
 - **Basis:** LLM-built and provisional. No expert and no operator judged a sentence.
 - **Rulings:** D-162 decides; D-161, D-114, D-034, D-140, D-142, D-143. **Code:** `experiments/d162_limitation_mark.py` (caller: its own command line; unwired by design, MV-135 reads the label files if the mark is added). **Tests:** `tests/test_d162_limitation_mark.py`. **Record:** `experiments/preregistration/d162_limitation_mark.json`, sha256 `bdea88200d7543d22a7f9c19566102242c0ad1c05942695d9c5dae0fded3456e`.
 - `test_half` was not opened. The guard compares document ids before any private text is read: 29 locked documents checked, 0 among our 104.

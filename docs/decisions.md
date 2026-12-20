@@ -2413,3 +2413,21 @@ Scheme-Frozen: wording-M+states_own_conclusion
 - **Not taken:** a wider band, a new prompt with a third answer, a refit cut-off. Each would be chosen after the figures above were seen.
 - **Order on the cards:** after MV-136; a run of minutes, never ahead of MV-135's fits.
 - **Overturn:** the loop-manager any item (D-031), before any answer exists.
+
+## D-165 — The candidate mark `states_a_limitation` is dropped: two readers do not agree on it, and it mostly repeats the role (ends MV-136) (2026-12-20, planner, supervised round 15; by the rule of D-162, which the operator authorized; under D-161, D-023)
+
+- **What was found** (MV-136 step 2, PR #1714, D-023 audit `issuecomment-7888087480`; LLM-built, two local readers, `3,360` sentences of `40` public documents, no person judged a sentence). D-162 asks for all four; three fail:
+  - agreement: kappa `0.4179`, bar `0.60`;
+  - agreed yes with the limitation role from neither reader: `21` of `84`, `0.25`, bar `0.35`;
+  - those of all sentences: `0.0063`, bar `0.01`;
+  - the documents they stand in: `10`, bar `10`, holds.
+- **How often each reader says yes,** as the operator asked: Gemma `8.6 %`, Qwen `2.7 %`.
+- **Decided by the rule, with no choice of the planner's:** the mark is dropped for good, with no second wording. Limits that span several sentences belong to MV-131. The scheme of D-161 stands unchanged: eight roles, the seven trained marks, `states_own_conclusion`, and `epistemic_certainty` as a word list.
+- **The line the frozen code of MV-135 looks for:**
+
+```text
+Mark-Dropped: states_a_limitation
+```
+
+- **What it opens:** MV-135's fits, with `9` heads. They go before MV-130's readings where the queue allows it (D-163); a lease that already waits is not moved.
+- **Overturn:** the operator only (D-162's conditions are the operator's).

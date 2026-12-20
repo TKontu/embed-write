@@ -2,12 +2,12 @@
 
 - **Row and lane:** MV-136 step 2, lane `R313/A634`, Claude Code CLI, Claude Opus 5.5, pinned base `52b44db145426755891ff67901e8a30d00adf092`.
 - **Frozen by:** [the freeze record](mv136-limitation-mark-r313.md) and `experiments/preregistration/d162_limitation_mark.json`, sha256 `bdea88200d7543d22a7f9c19566102242c0ad1c05942695d9c5dae0fded3456e`, reviewed and merged in PR #1706. No code, wording, bar or data was changed.
-- **Basis:** LLM-built and provisional. Two local readers, public text only, `$0.00`. No person judged a sentence. The D-023 audit has not happened yet.
+- **Basis:** LLM-built and provisional. Two local readers, public text only, `$0.00`. No person judged a sentence, and two models can agree and both be wrong. D-023 audit: `issuecomment-7888087480` on PR #1714, `ready-with-nits`, every figure confirmed.
 - **Stored result:** `output/moves/mv136-r313/results.json` (private folder).
 
 ## 1. The outcome
 
-**Not added.** By the rule of D-162 all four conditions must hold. One holds and three fail:
+**Not added, and by D-162 dropped for good: no second wording, no second attempt.** By the rule of D-162 all four conditions must hold. One holds and three fail:
 
 <!-- conditions -->
 | Condition | Figure | Bar | Counted on | Holds |
@@ -107,7 +107,7 @@ Twenty invented sentences, 8 that should be yes and 12 that should be no. Both r
 - The mark is dropped for good. There is no second wording and no second attempt, and this record proposes none.
 - Limits that span several sentences belong to MV-131.
 - Step 3 is not run: no label file of this mark is made, and MV-135 trains without it.
-- The planner writes the line `Mark-Dropped: states_a_limitation` in a decision after the audit. Until then MV-135's fits refuse to start.
+- The line `Mark-Dropped: states_a_limitation`, for which MV-135's fits waited, stands in D-165, written by the planner after the audit.
 
 ## 7. What this does and does not show
 

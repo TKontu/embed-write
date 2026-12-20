@@ -1,8 +1,8 @@
 # MV-135 step 1: the retraining on MV-134's labels, frozen before those labels exist
 
-- **Status:** frozen, waiting for its D-034 review. No new label was read, nothing was fitted, no card and no language model was used, `$0.00`.
+- **Status:** frozen, reviewed and merged (PR #1707). When it was written, no new label was read, nothing was fitted, no card and no language model was used, `$0.00`.
 - **What it is:** everything step 2 needs to fit, score and read without a further choice. LLM-built and provisional: no expert and no operator judged a sentence, and it is no gate pass.
-- **Step 2 cannot start yet.** `fit` refuses until MV-134's results record and a decision on how MV-136 ended are on `origin/main` (section 3). The record is there since 2026-12-20 (PR #1711); the decision is not.
+- **Step 2 can start since 2026-12-20.** `fit` refuses until MV-134's results record and a decision on how MV-136 ended are on `origin/main` (section 3). Both are there: the record (PR #1711), and D-165, which drops the mark, so there are `9` heads.
 - **Row, rulings:** MV-135 with the rules the planner fixed on 2026-12-20; D-159, D-161, D-162, D-119, D-123, D-034. **Lane:** `R313/A630`, Claude Opus 5.5, base `72b0bf32d4756979daeb8972f98ddbaa375fcaae`.
 - **Code:** `experiments/d159_mv135_retrain.py` (caller: its own command line; unwired by design, the production checkpoint's freeze reads its result). **Tests:** `tests/test_d159_mv135_retrain.py`.
 - `test_half` was not opened. `fit`, `score` and `evaluate` compare document ids with its 29 documents before any text is read.
