@@ -12,6 +12,16 @@ quoted. The page is private and linked nowhere.
 before any count of it was printed. Until then this lane had looked at the fields of the stored files, the hashes and the
 number of rows. Sections 5 and later come after the freeze.
 
+**Amendment 1 (the planner's, 2026-12-20), before any answer.** The first page was audited (D-023) and is superseded; nobody is
+asked to answer it. The executor, the reviewer and the planner had read it for damage to the text: 5 of its 30 highlighted
+sentences had lost a formula, symbol or number. Hence a new rule, **clean section** (section 1), and with it a new draw. The
+decision was made for the damage alone, without a look at which sentences would leave or come. The reviewer had tried the rule
+in a scratch folder and knew its counts and the highlights of that draw; so this draw is not blind as the first one was. No
+sentence is chosen, dropped or exchanged by hand, and whatever the rule draws, stands. The mark for rough text, the words on the
+time and one name in the report change too (sections 3 and 4). Seeds, sizes, limits and the question stay. This
+paragraph and the changes in sections 1 to 4 were committed and pushed with the code before the new freeze, which is made once, in a
+new folder and under the page id `limitation-public-r313-b`.
+
 ## 1. Which sentences qualify
 
 From MV-136's `3,360` public sentences and the first reading of the mark by each of its two readers. By code only:
@@ -22,6 +32,9 @@ From MV-136's `3,360` public sentences and the first reading of the mark by each
   same function and is kept with it.
 - **Length:** `8` to `45` words, in a paragraph of at most `180` words, both counted as the page shows them, and the sentence
   stands in its paragraph letter for letter.
+- **Clean section (Amendment 1):** no sentence of the section, whether read by the two readers or not, shows a gap that the
+  conversion left, such as a space before a comma or an empty bracket. This is the project's own rule for a public page
+  (`clean_section` of `service/scheme_inputs.py`, MV-124, Amendment 2).
 - **Document:** title, an http or https address and a licence in MV-136's manifest.
 - **Groups:** the readers differ (one yes, one no), both yes, both no. A sentence without a yes or no from one of them is in no
   group.
@@ -48,7 +61,8 @@ From MV-136's `3,360` public sentences and the first reading of the mark by each
 - The shared template, pinned by sha256 `12e7cfe807387e91fe999e41ecd9fb817f9f59e0f6b3ffdfe7725035291fad8e` and copied to the
   private folder; the page is built from the copy.
 - Heading, paragraph, the sentence highlighted, the question in the right margin, title, address and licence in the left margin.
-  Where a paragraph shows a trace of something the conversion lost, the note on the left says that the text is rough.
+  Where a paragraph or its heading (Amendment 1) shows a trace of something the conversion lost, the note on the left says that
+  the text is rough.
 - **Question:** "Does this sentence state a limitation?" Yes, No, Not sure, an optional note. Nothing is preselected. **At the
   end, once:** "Does criticism of other people's work count as a limitation?" with the same answers. No definition is given,
   and the first lines say why: the answer is to be the operator's own.
@@ -58,7 +72,7 @@ From MV-136's `3,360` public sentences and the first reading of the mark by each
   The key stays outside the folder that the page server reads.
 - **Time:** 200 words a minute for the highlighted sentences and the questions, 8 seconds an answer. The lines at the top and the
   end are counted too, which the packet does not ask for; this makes the estimate a little longer. `build` refuses above 10
-  minutes.
+  minutes. The page says that the time is the one for the highlighted sentences (Amendment 1).
 
 ## 4. What will be reported, fixed before any answer
 
@@ -67,7 +81,8 @@ From MV-136's `3,360` public sentences and the first reading of the mark by each
 - For each reader: of the sentences shown that the operator answered with yes or no, on how many its answer is the same, with the
   four counts (both yes, only the operator yes, only the reader yes, both no). The same for each of the three groups.
 - "Not sure" and unanswered, counted apart, in all and for each group.
-- The criticism cases by answer, beside the answer to the general question.
+- The sentences that the word rule for criticism finds, by answer, beside the answer to the general question. The name of this
+  count says so (`found_by_the_word_rule_for_criticism`, Amendment 1), because the rule proves no case.
 - The number of notes; the notes themselves stay private.
 - With the words "one person, a chosen sample". No kappa, no rate for all text and no figure for the scheme.
 

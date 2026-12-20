@@ -34,7 +34,7 @@ from service.review_moves import sentence_spans
 from service.review_pages import _register
 from service.review_scheme import _ADDRESS
 
-PAGE = 'limitation-public-r313'
+PAGE = 'limitation-public-r313-b'
 TEMPLATE = rp.TEMPLATE
 TEMPLATE_SHA = '12e7cfe807387e91fe999e41ecd9fb817f9f59e0f6b3ffdfe7725035291fad8e'  # the repaired one (LP-27)
 TEMPLATE_COPY = 'doc-review-template.html'  # in OUT; the repair is not committed in the template's own repository
@@ -60,7 +60,7 @@ SUBTITLE = ('Say for each highlighted sentence whether it states a limitation. O
 QUESTION = 'Does this sentence state a limitation?'
 GENERAL = 'Does criticism of other people’s work count as a limitation?'
 ANSWERS = {'Yes': 'yes', 'No': 'no', 'Not sure': 'not_sure'}
-TIME = 'about {minutes} minutes; one click answers, a note is optional'
+TIME = 'about {minutes} minutes for the highlighted sentences; one click answers, a note is optional'
 TEXT = 'single paragraphs from {documents} research papers and books, rough in places where the conversion lost something'
 LAST_HEADING, LAST_LINE = 'One general question', 'This one asks for your view in general, not about one sentence.'
 NO_HEADING = 'Section without a heading'
@@ -135,7 +135,7 @@ def pool(rows, answers, manifest) -> tuple[list, dict]:
         said = {i: {who: answers[who][at + i - first] for who in READERS} for i in range(first, last)}
         at += last - first
         entry = documents.get(row['doc'])
-        if entry is None:
+        if entry is None or not si.clean_section(row):
             continue
         frame, i = [s for p in row['paragraphs'] for s in p['frame']], 0
         for k, paragraph in enumerate(row['paragraphs']):
@@ -153,7 +153,8 @@ def pool(rows, answers, manifest) -> tuple[list, dict]:
                     continue
                 items.append({'doc': row['doc'], 'source': row['source'], 'place': [n, k, j],
                               'heading': rp.show(row.get('heading') or '') or NO_HEADING, 'paragraph': text, 'start': start,
-                              'end': end, 'sentence': sentence, **entry, 'rough': is_rough(text), 'group': group,
+                              'end': end, 'sentence': sentence, **entry, 'group': group,
+                              'rough': is_rough(text) or is_rough(row.get('heading') or ''),
                               'criticism': is_criticism(sentence), 'answers': said[j]})
     count = lambda key, its, names: {name: sum(x[key] == name for x in its) for name in names}
     return items, {'sentences': at, 'qualify': len(items), 'documents': len({x['doc'] for x in items}),
@@ -432,8 +433,8 @@ def _tally(given) -> dict:
 
 def report(out, answers, page=PAGE) -> dict:
     """What was fixed before any answer: for each reader on how many of the sentences that the operator answered with yes or no
-    it gave the same answer, in all and in each group; "not sure" and unanswered apart; the criticism cases beside the
-    general answer. Counts only."""
+    it gave the same answer, in all and in each group; "not sure" and unanswered apart; the cases that the word rule
+    for criticism finds beside the general answer. Counts only."""
     _, raw = _frozen(out)
     key, answer, _ = rp.saved_answer(out, answers, page)
     if key['freeze_sha256'] != _sha(raw):
@@ -458,7 +459,8 @@ def report(out, answers, page=PAGE) -> dict:
                      for who, r in readers.items()],
             'sentences': len(items), 'operator': _tally(given[i] for i in items), 'readers': readers,
             'groups': {g: _tally(given[i] for i in parts[g]) for g in GROUPS},
-            'criticism_cases': _tally(given[i] for i in items if items[i]['criticism']), 'general_question': given['general'],
+            'found_by_the_word_rule_for_criticism': _tally(given[i] for i in items if items[i]['criticism']),
+            'general_question': given['general'],
             'notes': sum(bool((note or '').strip()) for _, note in entries.values())}
 
 
