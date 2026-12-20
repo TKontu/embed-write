@@ -1038,7 +1038,12 @@ class FullPass(Offline):
         self.wobble = False
         with self.assertRaises(KeyboardInterrupt):
             self.ask('repair', say, ('gemma',), stop_after=7)
-        self.ask('repair', say, ('gemma',))
+        n = len(exp.build_jobs('section', d132.load_rows(self.at.out / 'section.jsonl')))
+        with self.assertRaises(KeyboardInterrupt):  # the section's repair is whole, the paragraph's is not
+            self.ask('repair', say, ('gemma',), stop_after=n - 7 + 5)
+        self.refuses('paragraph-repair.*not finished', exp.score, self.at)
+        self.ask('repair', say, ('gemma',))  # the same command goes on with the paragraph
+        self.assertEqual(len(self.client.calls), len(exp.build_jobs('paragraph', d132.load_rows(self.at.out / 'paragraph.jsonl'))) - 5)
         with self.assertRaises(KeyboardInterrupt):
             self.ask('remove', say, ('gemma',), stop_after=5)
         self.refuses('not finished', exp.score, self.at)
