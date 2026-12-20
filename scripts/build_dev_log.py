@@ -1681,12 +1681,12 @@ _SCHEME_FROZEN_HEADING = "The label scheme is frozen"
 _NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 # "Was not frozen" is left out: it tells what was so before the freeze.
 _SCHEME_OPEN_RE = (
-    r"\b(?:label )?scheme (?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
-    r"|\b(?:label )?scheme (?:was|has been) (?:now )?(?:re-?opened|opened again|unfrozen)\b"
+    r"\b(?:label )?scheme (?:of %(id)s )?(?:is|stands) (?:now )?(?:open again|open(?=\s*(?:[.,;:(]|$))|re-?opened|unfrozen|not frozen|no longer frozen)\b"
+    r"|\b(?:label )?scheme (?:of %(id)s )?(?:was|has been) (?:now )?(?:re-?opened|opened again|unfrozen)\b"
     r"|\bre-?open(?:s|ed) the (?:label )?scheme\b|\bopen(?:s|ed) the (?:label )?scheme again\b"
-    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme) (?:is|was|has been) (?:now )?(?:lifted|overturned|withdrawn|revoked|superseded)\b"
-    r"|\b(?:overturn(?:s|ed)|supersede[sd]|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) (?:the freeze of )?%(id)s\b"
-    r"|\b(?:overturn(?:s|ed)|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) the freeze of the (?:label )?scheme\b|\b%(id)s no longer holds\b"
+    r"|\b(?:the freeze of )?(?:%(id)s|the (?:label )?scheme)(?:['’]s freeze)? (?:is|was|has been) (?:now )?(?:lifted|overturned|withdrawn|revoked|rescinded|replaced|superseded)\b"
+    r"|\b(?:overturn(?:s|ed)|supersede[sd]|replace[sd]|rescind(?:s|ed)|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) (?:the freeze of )?%(id)s\b"
+    r"|\b(?:overturn(?:s|ed)|revoke[sd]|withdr(?:aws|ew)|lift(?:s|ed)) the freeze of the (?:label )?scheme\b|\b%(id)s (?:no longer (?:holds|applies)|is no longer in force)\b"
 )
 # Directly before such words these make the sentence a condition or a denial, not a statement.
 _NOT_STATED_RE = re.compile(r"\b(?:if|unless|until|when|once|whether|before|while|nobody|nothing|never|not)(?: the)?\s*$", re.IGNORECASE)
@@ -5158,8 +5158,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "tldr": (
                 f"the unchanged score cut-off holds, {entry['limit']}: it catches {hits} of {asked} (recall {_fmt_fig(recall, 3)}, bar ≥ {bar}; "
                 f"{_fmt_fig(diff, 3, True)} against Qwen’s for the same public sentences, interval {_fmt_fig(low, 3, True)} to "
-                f"{_fmt_fig(high, 3, True)}); Granite’s recall is clearly lower, {_fmt_fig(other, 3)} ({_fmt_fig(other_diff, 3, True)}, interval "
-                f"{_fmt_fig(other_low, 3, True)} to {_fmt_fig(other_high, 3, True)}, wholly under zero), with no reading of its own; "
+                f"{_fmt_fig(high, 3, True)}); Granite’s recall is clearly lower than Qwen’s, {_fmt_fig(other, 3)} ({_fmt_fig(other_diff, 3, True)}, interval "
+                f"{_fmt_fig(other_low, 3, True)} to {_fmt_fig(other_high, 3, True)}, wholly under zero), and gets no reading; "
                 "machine-made: models wrote the paraphrases, no person judged a pair; repetition by real writers is not measured"
             ),
             "docs": "",
