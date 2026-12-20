@@ -776,6 +776,17 @@ class EvaluateTests(World):
     def test_too_few_against_the_reference(self):
         self.against_the_reference(0, 41, TOO_FEW)
 
+    def test_the_reading_is_taken_over_all_documents_and_not_over_arxiv_alone(self):
+        books = [self.number[it['item_id']] for it in self.data['planted']
+                 if self.data['stratum'][it['doc']] == 'gutenberg_prose']
+        self.assertEqual(len(books), 60)
+        self.new = {n: (-1.0, 8.0) for n in books[:55]}
+        result = self.all_of_it()
+        figures = result['families']['gemma']['figures']
+        self.assertEqual(figures['stem_arxiv']['recall']['point'], 1.0)
+        self.assertEqual(figures['all']['recall']['numerator'], 185)
+        self.assertEqual(result['reading'], FAILS)
+
     def test_two_hundred_accepted_are_enough(self):
         self.against_the_reference(0, 40, HOLDS)
 
@@ -896,6 +907,41 @@ class EvaluateTests(World):
         for q in (0, 5, 25, 50, 75, 95, 100):
             self.assertAlmostEqual(gemma['score']['qwen'][str(q)], percentile(low, q), delta=1e-12)
         self.assertEqual(set(gemma['word_overlap']), {'new', 'qwen'})
+
+    def test_the_figures_beside_are_of_the_accepted_sentences_of_their_own_family(self):
+        """Word overlap with the source and the score of Qwen, against values computed here."""
+        planted = self.data['planted']
+        low = {}
+        for key, pair in zip(self.data['keys'], self.data['pairs']):
+            low.setdefault(key.split('::')[0], []).append(min(self.data['scores'][pair]))
+        # each family loses other sentences, and those Gemma loses hold the highest stored scores
+        ranked = sorted(planted, key=lambda it: -max(low[it['item_id']]))
+        out = {'gemma': {it['item_id'] for it in ranked[:30]}, 'granite': {it['item_id'] for it in ranked[-12:]}}
+        mod.freeze(self.at)
+        for family, model in (('gemma', GEMMA), ('granite', GRANITE)):
+            self.answers = {self.number[i]: (lambda n, k: json.dumps({'paraphrase': 'Two words'})) for i in out[family]}
+            self.generate(model)
+        self.score()
+        families = self.evaluate()['families']
+
+        def words(text):  # the invented texts hold no other mark than the full stop
+            return set(text.lower().replace('.', ' ').split())
+
+        def shared(a, b):
+            return len(words(a) & words(b)) / len(words(a) | words(b))
+        for family in ('gemma', 'granite'):
+            kept = [it for it in planted if it['item_id'] not in out[family]]
+            want = {('word_overlap', 'new'): [shared(it['first_text'], paraphrase(self.number[it['item_id']]))
+                                              for it in kept],
+                    ('word_overlap', 'qwen'): [shared(it['first_text'], made[it['item_id']])
+                                               for it in kept for made in self.data['made'].values()],
+                    ('score', 'qwen'): [x for it in kept for x in low[it['item_id']]]}
+            self.assertEqual(families[family]['figures']['all']['recall']['denominator'], len(kept))
+            for (figure, side), values in want.items():
+                self.assertGreater(len(set(values)), 5)
+                for q in (0, 5, 25, 50, 75, 95, 100):
+                    with self.subTest(family=family, figure=figure, side=side, q=q):
+                        self.assertAlmostEqual(families[family][figure][side][str(q)], percentile(values, q), delta=1e-12)
 
     def test_word_overlap(self):
         self.assertEqual(mod.word_overlap('The cat, the DOG.', 'the dog (and) a cat'), 3 / 5)

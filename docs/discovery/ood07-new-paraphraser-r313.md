@@ -55,6 +55,7 @@ Read in this order, unrounded, on the accepted paraphrases of `c2.gemma-26b`:
 - **Why all of them:** it costs seconds, and only the full order gives the same batches and so the same padding.
 - **Why `0.25`:** it is eight steps of the number format at the usual size of these logits, and it cannot matter for the reading. Only `2` stored Qwen scores lie up to `0.25` under the cut-off and `2` up to `0.25` above it. A shift of that size would move the stored recall by at most `2` of `480`, or `0.4` points, against a margin of `10`.
 - The largest gap on the `348` other pairs is reported and refuses nothing.
+- **If it refuses** (added before step 2, finding 5): `scores.json` then exists, so `score` refuses a second run and `evaluate` refuses each time. Then there is no reading. The file stays, nothing is scored again, and the planner decides.
 
 ## Beside the reading, deciding nothing
 
@@ -106,6 +107,8 @@ Freeze: `bd086ddaa13c3f0a213e7ae22c8d7ae509a3e5139edafc095a9ce7ce5e0ba785`. A ch
 - With stored recall at `0.956`, a recall only just over `0.80` will not read "holds"; the difference decides there.
 - Nothing is measured on recap or topical pairs by a new model. Those pairs hold no paraphrase.
 - The client does not keep the model name that a reply carries. That Gemma answered rests on the lease and the requested id.
+- Added before step 2 (finding 4): a paraphraser that nearly copies its source passes the checks and scores high. If Gemma's word overlap is clearly above Qwen's, "holds" says little about real rewording, and the results record must say so beside the reading.
+- Added before step 2 (finding 6): if the gateway refuses the JSON schema, the client goes on without it. OOD-04's journal recorded that; this one does not, so a run without the schema would not show.
 
 ## Step 2
 
@@ -122,6 +125,7 @@ After the independent review and the merge, and after `git fetch origin main`, f
 - **Requests:** `242` for each family if every first attempt is usable, at most `726` in an uninterrupted run.
 - **Memory of the scorer:** OOD-04 stored a peak of `896` MB, but for one pair at a time. The queue's samples of its card show at most `3.8` GB in the minute that lease ran, with the larger FactCG model included. So `5` GB is enough.
 - **Why a 3090 and not a smaller card:** the stored scores were made on one, and the check compares with them. `score` refuses another card. The claim is a share, so others can use the rest.
+- **A card with room (added before step 2, review of PR #1705, finding 1):** a share is booked against other leases only, and the queue does not look at the memory an idle model still holds. Before `score`, `gq status` must show a 3090 with at least 5 GB free. Directly after step 5 that is GPU 0, if the unload did not say "left loaded"; then the claim is `gpu.3090#0:5GB`, and nothing else in the command changes. A start that runs out of memory writes nothing; the same command is run again once a card is free.
 
 ```sh
 # 1. verify-freeze
@@ -157,5 +161,5 @@ After the independent review and the merge, and after `git fetch origin main`, f
 - **Tests first:** `ff3a06a8` and `8beea04f` hold tests alone. The module did not exist, so the import failed and none of the `44` tests could run (counted as `1` error each time).
 - **Nothing reached a model:** the test file blocks sockets and sets a dead gateway address and a dead key. In one test every refusal is switched off and the real client gets the live gateway's address; its three attempts all end at the blocked socket.
 - **The whole path on invented data of full size:** OOD-04's client and scorer run over a fake gateway and a fake torch. Every reading occurs, and figures and intervals equal a reference written from the row with plain loops.
-- **Mutations:** `84` single changes to the module, each run against the test file in its own copy; none survives. In the first run `8` did: six showed a missing test, two a redundant line that is now gone. The two tests that compare the module with its record and this page were left out, because they fail at any change.
+- **Mutations:** `84` single changes to the module, each run against the test file in its own copy; none of this lane's own list survives. The review of PR #1705 made `80` of its own and `9` survived; the tests for its findings 2 and 3 were added before step 2. In the first run `8` did: six showed a missing test, two a redundant line that is now gone. The two tests that compare the module with its record and this page were left out, because they fail at any change.
 - **The freeze:** a second freeze is byte-identical, and it verifies under both interpreters of step 2. A changed byte in any pinned file refuses.
