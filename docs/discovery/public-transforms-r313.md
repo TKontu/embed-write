@@ -45,7 +45,7 @@ CSAbstruct exactly as BM-07 uses it. No sentence of it is in this repository.
 | **T** | all-but-the-top: the mean and the first `2` principal directions removed from C |
 | **D512, D256, D128** | the first `512`, `256`, `128` principal components of C |
 
-One mean and one covariance (`n - 1`) of the `11,333` centred train vectors serve every arm. Every vector is scaled to length 1 again for task 2.
+One mean and one covariance (`n - 1`) of the `11,333` centred train vectors serve every arm. That mean is zero but for rounding, because the centred vectors of each abstract add up to zero. So T differs from C only by the `2` directions. Every vector is scaled to length 1 again for task 2.
 
 ## Rules of the row (unchanged)
 
@@ -120,14 +120,35 @@ It waits for the independent review and merge of this PR, and for BM-07's audit 
 
 | Command | Claim | Lease | Basis |
 | --- | --- | --- | --- |
-| `verify-freeze` | `cpu:2` | 2 min | @VERIFY@ |
+| `verify-freeze` | `cpu:2` | 2 min | 1.5 s here |
 | `evaluate` | `cpu:4` | 10 min | 28 s and 0.88 GB on random vectors of full size, without reading the files; the real fits may take more iterations |
 
 ```sh
 # run from a checkout that holds the merged freeze (D-123 item 1), after: git fetch origin main
-@COMMANDS@
+/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n "embed-write BM-08 step 2 verify-freeze (thread cap 2)" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.public_transforms verify-freeze --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm08 --vectors /work/embed-write/output/public/csabstruct/bm07 --record experiments/preregistration/public_transforms.json
+/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n "embed-write BM-08 step 2 evaluate (thread cap 4)" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.public_transforms evaluate --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm08 --vectors /work/embed-write/output/public/csabstruct/bm07 --record experiments/preregistration/public_transforms.json
 ```
 
 `evaluate` runs once. `--allow-step2-outputs` lets `verify-freeze` pass once the results exist. Remote sockets are denied in `evaluate`. No model is loaded, so there is nothing to unload.
 
-@CHECKS@
+## Checks made in Step 1
+
+- **Tests first:** `31ee6bc9` holds tests alone: the import fails, so none of its `47` tests could run (unittest counts this as `1` error). The test file now has `50`. Once the module existed, two test helpers were repaired, the invented examples were chosen so that every reading occurs, and a second invented world was added.
+- **The transforms against their definition:** W and T equal `fit_whitening` and `fit_abtt` on invented data, also where `eps` decides. The components equal those of a singular value decomposition.
+- **The figures against a reference written from the row:** `evaluate` runs on two invented worlds with weak, unequal vectors, abstracts of one sentence, abstracts repeated in `train`, and abstracts that centre to rounding noise. Every figure, interval, neighbour and reading equals the reference, which has its own fit and takes only the wording of the consequences from the module. All readings occur there but the one for a fit that does not converge, which has its own test.
+- **Blindness:** a test replaces the scaling, centring, eigendecomposition and fit by functions that fail, and `count`, `freeze` and `verify-freeze` still run.
+- **Mutations of the rules:** `152` tried, `149` caught (lease `56a03a61e8`). The three left change no result:
+  - the smallest D chosen by name instead of by size: the three names sort the same way;
+  - the mean not removed before a transform, and the read vectors' own mean removed instead of the fitted one: all these means are zero, as said above.
+- **Time, memory and thread caps on random vectors of full size:** lease `2bf1ade509`. The four arms that BM-07's loader reads (about 240 MB) were not part of it.
+- **Freeze:** lease `2ea77e149a`. **On the real files** (lease `0573be77f8`): `verify-freeze` gives ok; one byte added to any of the `9` code files or to the run record makes it refuse; `evaluate` refuses before the merge and writes nothing; no file beside `bm08/` changed. For the data and vector files the refusal is tested on invented stand-ins.
+- Checks at the final head are in the PR.
+
+## Pinned hashes (sha256)
+
+- `output/public/csabstruct/bm08/freeze.json`: `ecb345243ebd4fa9eb5352e3a763b6d14fbfc3ac4649813b6923f20bb996d08e`
+- `experiments/preregistration/public_transforms.json`: `27e96e9f3fb2d1bdcf2a88d76e8f44a2651d7cef300f7c6e824e2c74e4cec6f1`
+- `experiments/public_transforms.py`: `c705f9d737a6c6961cad4480a6f8db464e1d85e5531a841e3f762a062d43ea4c`
+- `output/public/csabstruct/bm07/encode/done.json`: `932d1363aff588a260a571ac65822ac04fb69668900146f2abe8aa636c01f41a`
+- `output/public/csabstruct/bm07/results.json`: `7dd22c02bf886ab93c342e077c6d07eda4b2fd4cab0c2308e8217875aae685bc`
+- The record also pins the three data files, BM-07's freeze, the `16` files of arm S and `9` code files. A test traces `evaluate` and finds no repository file with a running function outside that list. Files that are only imported are not pinned.
