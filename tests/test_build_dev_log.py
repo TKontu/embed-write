@@ -5097,8 +5097,8 @@ class TestBuildDevLog(unittest.TestCase):
             ood07 = (
                 " Spotting repeated sentences reworded by new models (OOD-07): the unchanged score cut-off holds, for Gemma’s"
                 " paraphrases only: it catches 225 of 240 (recall 0.938, bar ≥ 0.80; -0.019 against Qwen’s for the same public"
-                " sentences, interval -0.050 to +0.013); Granite’s recall is clearly lower, 0.908 (-0.048, interval -0.082 to"
-                " -0.013, wholly under zero), with no reading of its own; machine-made: models wrote the paraphrases,"
+                " sentences, interval -0.050 to +0.013); Granite’s recall is clearly lower than Qwen’s, 0.908 (-0.048, interval -0.082 to"
+                " -0.013, wholly under zero), and gets no reading; machine-made: models wrote the paraphrases,"
                 " no person judged a pair; repetition by real writers is not measured; the cut-off stays a candidate."
             )
             bm09 = (
@@ -7096,6 +7096,14 @@ class TestBuildDevLog(unittest.TestCase):
                 ruling(170, "A new mark", "The scheme was opened again."),
                 ruling(170, "A new mark", "This supersedes D-161."),
                 ruling(170, "A new mark", "The operator withdrew the freeze of D-161."),
+                # Finding 2 of the review of PR #1713: replaced, rescinded, no longer in force, and the scheme "of D-161".
+                ruling(170, "A new mark", "This decision replaces D-161."),
+                ruling(170, "A new mark", "D-161 is rescinded."),
+                ruling(170, "A new mark", "The scheme's freeze is lifted."),
+                ruling(170, "A new mark", "The label scheme of D-161 is open again."),
+                ruling(170, "A new mark", "The label scheme of D-161 was reopened."),
+                ruling(170, "A new mark", "D-161 is no longer in force."),
+                ruling(170, "A new mark", "D-161 no longer applies."),
             ):
                 with self.subTest(open_again=later):
                     page = page_with(later=later)
