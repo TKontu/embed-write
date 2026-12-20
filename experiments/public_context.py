@@ -108,8 +108,8 @@ CHOICES = {
     'special_tokens': 'the first token is the start token the tokenizer adds; start, end and padding tokens cover no '
                       'characters and take part in no mean',
     'tokens_of_a_sentence': 'a token counts for a sentence when their characters overlap, each such token once with '
-                            'the same weight; one that crosses a boundary counts for both sentences; one that lies only '
-                            'in the joining space counts for none; two tokens with the same characters (a lone symbol '
+                            'the same weight; one that crosses a boundary counts for both sentences; one that lies '
+                            'only in the joining space counts for none; two tokens with the same characters (a lone symbol '
                             'gets two) both count, where late_chunk as it stands refuses its input; M is L for an '
                             'abstract that is the sentence alone',
     'task1': "BM-04's 45 columns of position and length (cut points from train), then the centred vectors, each column "
