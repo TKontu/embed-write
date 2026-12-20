@@ -2,10 +2,10 @@
 
 - **Outcome, from the stored result:** `status: done`. Both labels are **measured** in both parts. No repair was due, so each `read` and the `score` ran once.
 - **The roles hardly change where both readings have one role:** of the 3,736 private sentences with an agreed role before and after, 45 have another role now (1.2 %). On arXiv it is 6 of 1,584, on Gutenberg 0 of 467.
-- **What moves is which sentences have one label:** 429 private sentences gain an agreed role and 366 lose theirs. The private table now has 4,165 sentences with one role, 1,815 with a split target and 57 with none; before it was 4,102, 1,838 and 97.
-- **The main weakness is the mark's width.** On private text Gemma says yes on 36 % of the sentences, Qwen on 26 %. Of the 868 private sentences where they differ, 748 are a yes from Gemma alone. They enter training as split targets.
+- **What moves is which sentences have one label:** 429 private sentences gain an agreed role and 366 lose theirs. The private table now has 4,165 sentences with one role, 1,815 with a split target and 57 with none; before it was 4,102, 1,838 and 97. In all, the role target of 1,061 of the 6,037 private sentences changed (17.6 %), and of 469 of the 3,360 public ones (14.0 %).
+- **The main weakness is the mark's width.** On private text Gemma says yes on 36 % of the sentences, Qwen on 26 %. Of the 868 private sentences where they differ, 748 are a yes from Gemma alone. All 868 enter training as half yes, half no, and count in no evaluation. So MV-135's figures for this mark on private text will come only from the 5,131 sentences on which the two agree.
 - **Who judged what:** LLM-built and provisional, two local readers. No person judged a label. Agreement is not correctness. Not a gate pass. It decides nothing about a wording.
-- **What follows:** the planner's D-023 audit; then MV-135 trains on `table-discovery.jsonl`. `table-public.jsonl` is for evaluation only, never training.
+- **What follows:** the planner's D-023 audit; then, once a decision says how MV-136 ended (D-162), MV-135 trains on `table-discovery.jsonl`. `table-public.jsonl` is for evaluation only, never training.
 - **Run:** lane R313/A628, 2026-12-20, base `2771fd715c30a564069b402866c62021bc88c416`, `$0.00` USD, `test_half` not opened.
 - **Frozen by:** `docs/discovery/mv134-relabel-r313.md` and `experiments/preregistration/d159_relabel.json`, sha256 `7eb5d402ecfe87c5762384932754fa9ca30c2d261e7016cb9d9675901b5a60b5`. No frozen file or command was changed. The freeze document says that two marks are open with the operator; D-161 has closed both since: `epistemic_certainty` stays as a fixed word list, `scope_or_limitation` stays out.
 
@@ -133,7 +133,7 @@ The mark has no line before: it was never read on these sentences as a whole.
 | gutenberg | split | 36 | 295 | 0 |
 | gutenberg | none | 4 | 2 | 4 |
 
-- **The small net gain hides a larger exchange:** 401 private sentences go from split to one label, 365 from one label to split.
+- **The small net gain hides a larger exchange:** 401 private sentences go from split to one label, 365 from one label to split. Of the 1,435 that are split before and after, 204 are now split between another pair of roles (public: 96 of 937).
 
 ## 4. Stored roles against new ones
 
