@@ -1,0 +1,283 @@
+{
+ "status": "frozen",
+ "freeze_sha256": "8b5cba33a641d04f442d3fb7b0bb51f4a0c946774b0d6705e85f15be6a035a12",
+ "row": "BM-06",
+ "gate": "public_encoders",
+ "decision": "D-156",
+ "version": "public-encoders-v1",
+ "component_check": "no gate, no flag, no default, nothing about our own reports",
+ "dataset_texts_encoded": 0,
+ "gpu_runs": 0,
+ "replaces": {
+  "file": "freeze-replaced-before-any-use.json",
+  "sha256": "de37ea9c045d15c4258aa423f6d9ee467b3328c07533eaad7b769ee95b81b3d1",
+  "why": "The first freeze was replaced after its independent review, before any text of the dataset went through a candidate: it did not pin service/normalize.py, which runs when BGE-M3 encodes. No rule, model or command changed."
+ },
+ "data": {
+  "licence": "Apache-2.0 (repository licence)",
+  "sha256": {
+   "train": "0d184597fc87640e0a51d439ed3e3ccff68a28125da6151a3e86005b202829b1",
+   "dev": "37d8fc9a932516b290afacd4d294111141ce31c503260de8be145bd4b28d62f5",
+   "test": "de6dfac6e8efed842b45764b1b1c551d72d14da849022544bba95a8a1dcc09cc"
+  },
+  "counts": {
+   "train": {
+    "abstracts": 1668,
+    "sentences": 11333,
+    "labels": {
+     "background": 3615,
+     "objective": 1325,
+     "method": 3621,
+     "result": 2422,
+     "other": 350
+    }
+   },
+   "dev": {
+    "abstracts": 295,
+    "sentences": 2026,
+    "labels": {
+     "background": 681,
+     "objective": 244,
+     "method": 624,
+     "result": 410,
+     "other": 67
+    }
+   },
+   "test": {
+    "abstracts": 226,
+    "sentences": 1349,
+    "labels": {
+     "background": 493,
+     "objective": 155,
+     "method": 421,
+     "result": 219,
+     "other": 61
+    }
+   }
+  },
+  "inputs": {
+   "sentences": 14708,
+   "words": 321316,
+   "read_sentences": 3375,
+   "read_abstracts": 521,
+   "left_out_of_the_pool": 234,
+   "pool": 11099,
+   "read_abstracts_also_in_train": 26,
+   "longest_sentence_bytes": 1785
+  }
+ },
+ "baseline": "bge-m3",
+ "candidates": {
+  "qwen3-embedding-0.6b": {
+   "repo": "Qwen/Qwen3-Embedding-0.6B",
+   "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+   "licence": "apache-2.0",
+   "dims": 1024,
+   "max_tokens": 8192,
+   "pooling": "last_token",
+   "padding_side": "left",
+   "prefix": "",
+   "card_git_blob": "00a82ea60dfb1d8aed899c16e2b4f12673cd2f79",
+   "card_says": [
+    "def last_token_pool(last_hidden_states: Tensor, attention_mask: Tensor)",
+    "AutoTokenizer.from_pretrained('Qwen/Qwen3-Embedding-0.6B', padding_side='left')",
+    "# No need to add instruction for retrieval documents",
+    "max_length = 8192"
+   ],
+   "files": {
+    "config.json": {
+     "bytes": 727,
+     "sha256": "b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9",
+     "git_blob": "cef2749ee93607b8f9a58ec72f4f6bfaf874e71d"
+    },
+    "model.safetensors": {
+     "bytes": 1191586416,
+     "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
+     "git_blob": null
+    },
+    "tokenizer.json": {
+     "bytes": 11423705,
+     "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a",
+     "git_blob": null
+    },
+    "tokenizer_config.json": {
+     "bytes": 9706,
+     "sha256": "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0",
+     "git_blob": "7345216a0785dc7086e8c245b2a9d3896ce2b756"
+    }
+   }
+  },
+  "modernbert-embed-base": {
+   "repo": "nomic-ai/modernbert-embed-base",
+   "revision": "d556a88e332558790b210f7bdbe87da2fa94a8d8",
+   "licence": "apache-2.0",
+   "dims": 768,
+   "max_tokens": 8192,
+   "pooling": "mean",
+   "padding_side": "right",
+   "prefix": "search_document: ",
+   "card_git_blob": "6ba47dd940854a93aa1b078ab14dfa14e1931b49",
+   "card_says": [
+    "def mean_pooling(model_output, attention_mask)",
+    "**REQUIRES** prefixes to be added to the input",
+    "adding `search_query: ` to the query and `search_document: ` to the documents will be sufficient",
+    "the card names no padding side; its tokenizer pads on the right, and a mean over the attended tokens does not depend on the side"
+   ],
+   "files": {
+    "config.json": {
+     "bytes": 1261,
+     "sha256": "dea4708ed1a6df7306b483037750464a96e77ccb0c7e88f4f61a0116944a71dd",
+     "git_blob": "cacbb2f407c5d781e94c9c14ac9c38b8224f0ff7"
+    },
+    "model.safetensors": {
+     "bytes": 596070136,
+     "sha256": "69f22ccd1ee0971b6173678c4fcadd29a49a3f5b6b8a6927002418abe4bd5b9c",
+     "git_blob": null
+    },
+    "special_tokens_map.json": {
+     "bytes": 694,
+     "sha256": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+     "git_blob": "6bf65ea14185a88eef7e24b41c86a953a58dcbad"
+    },
+    "tokenizer.json": {
+     "bytes": 3583228,
+     "sha256": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+     "git_blob": "2f4d8583e507b7466d2490e2d6c045647a822698"
+    },
+    "tokenizer_config.json": {
+     "bytes": 20840,
+     "sha256": "2966a59b9e9cf122279aec1249e22e5bc7ad8430c754e95031b13fd128d4e560",
+     "git_blob": "708dcd477ee11392ab611bcd98e298b5bccdcfd7"
+    }
+   }
+  }
+ },
+ "hosts": [
+  "huggingface.co",
+  "us.aws.cdn.hf.co"
+ ],
+ "bars": {
+  "better": 0.03,
+  "no_better": 0.01
+ },
+ "rules": {
+  "better than BGE-M3": "difference >= 0.03 and the lower end of its interval > 0",
+  "no better than BGE-M3": "difference < 0.01",
+  "not decided": "otherwise",
+  "not decided: the fit did not converge": "task 1 only, read first: the fit of the candidate or of BGE-M3",
+  "difference": "candidate minus BGE-M3, unrounded; a difference or interval end that is not a finite number refuses",
+  "consequence": [
+   "better on both tasks: the candidate is measured first on our own roles once the scheme is frozen, and is named to the operator with G-03",
+   "no better on both: it leaves the list of G-03.1 unless a decision gives a new reason",
+   "it stays on the list of G-03.1 undecided; no second dataset, no other size or prefix without a new row"
+  ]
+ },
+ "choices": {
+  "seed": "default_rng(91000105).integers(0, n, (2000, n)) over the n read abstracts, dev then test in file order; one set of draws for every arm, both tasks and the figures beside; quantiles 0.025 and 0.975",
+  "same_text": "exact equality of the sentence as the file gives it; such a train sentence leaves the pool for every read sentence and every arm; the fit of task 1 keeps all train sentences, as the row says",
+  "macro_f1": "the plain mean over the five labels of 2TP / (2TP + FP + FN); a role never predicted counts as 0, also in a draw where the role does not occur",
+  "too_long": "cut at the end, the end token kept, and counted; limits 8,192 tokens for all three models",
+  "batch": "32 sentences at most, padded to the longest; sentences of a split in order of length in characters, shortest first, as BM-04 orders them",
+  "number_format": "float32 weights and arithmetic for both candidates, PyTorch scaled-dot-product attention; figures in float64",
+  "seconds": "wall seconds from text to pooled vectors in main memory (tokenizer, model, pooling, copy), summed over all blocks, divided by the whitespace words of the sentences without prefix, times 1,000; loading and the check on invented sentences are outside and warm the card up",
+  "peak_memory": "the most memory PyTorch had allocated on the card at any time, weights included",
+  "check": "every paraphrase nearer by cosine than the unrelated sentence, for all triples; each sentence alone and in one padded batch, scaled to length 1, differs in no entry by more than 0.0001",
+  "zero_vectors": "a centred vector shorter than 1e-05 is rounding noise: it stays zero, its cosines are 0, and it is counted",
+  "ties": "cosines equal after rounding to 12 decimals are a tie, so that the last bit of a sum decides nothing; ties go to the earlier train sentence in file order",
+  "fit": "each column standardised on the train rows as BM-05 does it, then BM-05's minimise; equal scores go to the first label in the order of the dataset table",
+  "share": "P@5 is the mean over all read sentences, so every sentence counts once"
+ },
+ "seed": 91000105,
+ "draws": 2000,
+ "k": 5,
+ "fit": {
+  "l2": 0.01,
+  "gradient": 1e-05,
+  "max_iterations": 20000
+ },
+ "card": "NVIDIA GeForce RTX 3090",
+ "number_format": "float32",
+ "versions": {
+  "gpu": {
+   "torch": "2.15.0",
+   "transformers": "5.27.1",
+   "tokenizers": "0.23.3",
+   "safetensors": "0.8.0",
+   "numpy": "2.5.5"
+  },
+  "cpu": {
+   "onnxruntime": "1.32.0",
+   "tokenizers": "0.23.3",
+   "numpy": "2.5.5"
+  }
+ },
+ "batch": 32,
+ "block": 1024,
+ "batch_tolerance": 0.0001,
+ "invented": [
+  [
+   "The old bridge was closed for repairs in spring.",
+   "Repair work shut the ageing bridge in springtime.",
+   "Bakers prefer flour with a high protein content."
+  ],
+  [
+   "Bees visit the garden mostly in the morning.",
+   "Most visits of bees to the garden happen before noon.",
+   "The printer needs a new ink cartridge."
+  ],
+  [
+   "We measured the height of forty sunflowers every week during a long and unusually dry summer.",
+   "Each week of a long, very dry summer, the height of forty sunflowers was recorded by us.",
+   "The committee postponed its vote on the new parking rules until the treasurer returns from leave."
+  ],
+  [
+   "The ferry was late.",
+   "The boat arrived behind schedule.",
+   "Copper conducts electricity."
+  ],
+  [
+   "Choir members sang better after a short warm-up.",
+   "A brief warm-up improved the singing of the choir.",
+   "The museum sells postcards of its oldest maps."
+  ]
+ ],
+ "step2_commands": {
+  "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write BM-06 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.public_encoders verify-freeze --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm06 --models /home/dev/.cache/embed-write/models --record experiments/preregistration/public_encoders.json",
+  "encode_bge-m3": "/work/gpuqueue/bin/gq run -c cpu:4 -e 60m -n \"embed-write BM-06 step 2 encode bge-m3 (thread cap 4)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.public_encoders encode --model bge-m3 --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm06 --models /home/dev/.cache/embed-write/models --record experiments/preregistration/public_encoders.json",
+  "encode_qwen3-embedding-0.6b": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 8m -n \"embed-write BM-06 step 2 encode qwen3-embedding-0.6b (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 RAYON_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.public_encoders encode --model qwen3-embedding-0.6b --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm06 --models /home/dev/.cache/embed-write/models --record experiments/preregistration/public_encoders.json",
+  "encode_modernbert-embed-base": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 8m -n \"embed-write BM-06 step 2 encode modernbert-embed-base (thread cap 2)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 RAYON_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.public_encoders encode --model modernbert-embed-base --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm06 --models /home/dev/.cache/embed-write/models --record experiments/preregistration/public_encoders.json",
+  "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write BM-06 step 2 evaluate (thread cap 4)\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.public_encoders evaluate --data /work/embed-write/output/public/csabstruct --out /work/embed-write/output/public/csabstruct/bm06 --models /home/dev/.cache/embed-write/models --record experiments/preregistration/public_encoders.json"
+ },
+ "model_sha256": {
+  "bge-m3": {
+   "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
+   "model.onnx.data": "303112e49a08e26e450d7cf90c3fecf2978983433432db4d1bdc5eb2ecd8e1f0",
+   "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08"
+  },
+  "qwen3-embedding-0.6b": {
+   "config.json": "b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9",
+   "model.safetensors": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
+   "tokenizer.json": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a",
+   "tokenizer_config.json": "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0"
+  },
+  "modernbert-embed-base": {
+   "config.json": "dea4708ed1a6df7306b483037750464a96e77ccb0c7e88f4f61a0116944a71dd",
+   "model.safetensors": "69f22ccd1ee0971b6173678c4fcadd29a49a3f5b6b8a6927002418abe4bd5b9c",
+   "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+   "tokenizer.json": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+   "tokenizer_config.json": "2966a59b9e9cf122279aec1249e22e5bc7ad8430c754e95031b13fd128d4e560"
+  }
+ },
+ "code_sha256": {
+  "experiments/epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+  "experiments/moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+  "experiments/public_encoders.py": "b4c0159bc95ccb28c8b6b3c220faeb0bf7b2a34a8193fb2d14aaffa99d8e59a9",
+  "experiments/public_roles.py": "f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a",
+  "experiments/public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307",
+  "service/candidates.py": "35aabf8c696fbf07311278d64212256c1b00f9227856151237dcbb47e16b363b",
+  "service/embedder.py": "6b68ef6e4a6f43928a0d6fde16bdf12c2467f553225b459190f0aac38cefc04a",
+  "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
+  "service/normalize.py": "74ed72c8077727e8b3967a0fa8cf38fe3bbbbba9dc001fa0c073b76fd24c0826",
+  "service/vectors.py": "7bfcc0e8439636d74a4375f216ea0000116b03fe36719ab79e49c084d923fab3"
+ }
+}
