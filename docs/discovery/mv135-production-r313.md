@@ -1,6 +1,6 @@
 # MV-135 step 3, part 1: the production checkpoint, frozen before any of MV-135's fits
 
-- **Status:** frozen, waiting for its D-034 review. Nothing was fitted, no label, prediction or figure of MV-134, MV-135 or MV-136 was opened, no card and no language model was used, `$0.00`.
+- **Status:** frozen, reviewed and merged (PR #1715). When it was written, nothing was fitted, no label, prediction or figure of MV-134, MV-135 or MV-136 was opened, no card and no language model was used, `$0.00`.
 - **What it is:** everything part 2 needs to train, calibrate and bundle one checkpoint without a further choice. LLM-built and provisional: no person judged a sentence, and it is no gate pass.
 - **Part 2 cannot start yet.** It refuses until MV-135's results record is on `origin/main` and its reading leads to a checkpoint (section 2).
 - **Row, rulings:** MV-135; D-119, D-123, D-152, D-159, D-161, D-162, D-034. **Lane:** `R313/A641`, Claude Opus 5.5, base `d919825c30b74e8617eb61c5242db0f6d52b4266`.
@@ -91,11 +91,12 @@ git fetch -q origin main && /work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n "embed-w
 /work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 10m -n "embed-write MV-135 production verify-bundle" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d159_mv135_production verify-bundle
 ```
 
-Then the results record and the D-023 audit.
+Then the results record and the D-023 audit. The results record lists the versions of Python, torch, transformers, tokenizers, numpy and safetensors, because no freeze pins them.
 
 - **Time of `train`:** MV-122 took 1,341 seconds for the same documents and epochs on one RTX 3090, so `35m` with the checks before and after. A replacement seed adds about 23 minutes: use `gq revise`.
 - **Card memory:** 7.8 GB at the peak in MV-122. **Disk:** about 3.2 GB, the checkpoint and its copy in the bundle.
 - **After a crash of `train`:** run it again. If `checkpoint/` exists without `train_summary.json`, the run died while writing; remove that one folder first.
+- **After a crash of `export-bundle`:** if `bundle/` exists without `bundle_manifest.json`, remove that one folder and run it again. A leftover `basis.json.part`, `calibration.json.part` or `results.json.part` is refused as an unexpected file: remove that one file and run the same command again.
 - **After a refusal:** write a blocked result; do not patch a frozen file.
 - `verify-freeze` needs `--allow-step2` once part 2 has begun. No llama-swap model is used, so nothing has to be unloaded.
 
@@ -106,7 +107,7 @@ From MV-122's results record, and still true here:
 - **The calibration is carried over** from fold models, each trained on about 80 % of the documents, to a model trained on all of them. Nothing in this run can test that.
 - **One seed stands against means of three.** The kappas of MV-135 are those of means, on public text of 15 models. They overstate what this one checkpoint can be expected to reach.
 - **No figure here estimates the quality on new text.** In MV-122 the training agreement was 1.0 on every head: the model had learnt its labels by heart. An evaluation on new text is MV-123, and it needs the operator.
-- The cutoff aims at 10 % error among accepted roles. MV-122's nested figure was 10.14 %. No verdict tests it.
+- The cutoff aims at 10 % error among accepted roles, counted only on sentences where both readers agree (4,165 of the 6,037 private ones have an agreed role). On text that also holds the others the error may be higher. MV-122's nested figure was 10.14 %. No verdict tests it.
 - `i9_violations` is a constant 0 in MV-122's training loop, not a measurement.
 
 Also: the reference is two local readers agreeing, and no person checked a label. If `states_own_conclusion` reads "usable", that holds for sentences on which the two agree.
