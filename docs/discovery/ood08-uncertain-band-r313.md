@@ -54,8 +54,8 @@ The difference is B minus F in balanced accuracy on the `720` pairs. Balanced ac
 | Wait for a reply | `600` s; the product waits `30` s | The first request may wait for the model to load |
 | Section types, similarity | OOD-04's normalized types and its BGE-M3 cosine | The section rule that leaves `720` pairs reads the normalized types |
 | Order | Band, band again, the rest, each in the stored order | What decides is complete first |
-| Malformed reply | Final, counted as no answer | The product asks once |
-| No reply | Three attempts, then the run stops and writes no line for that request | A silent gateway is not an answer of the model |
+| Malformed reply | Final, counted as no answer | The product also asks once, but then raises an error and gives no verdict for any pair of the batch. Keeping F's answer is D-164's rule |
+| No reply | Three attempts, then the run stops and writes no line for that request. A reply with HTTP 200 but no text in it, such as an error message, is a malformed reply | A silent gateway is not an answer of the model |
 | Interrupted run | The same command goes on; a half-written last line is dropped | One line for each settled request, in the planned order |
 | Repair | Once, only for Gemma, only if end (a) applies: all requests again into a new file. Only the new reading counts; the old file stays | D-140 item 3 |
 | Too few answers | Also repaired once | D-164 puts the repair after both conditions. D-140 item 2 would end at once, because the same failure is likely; asking again costs minutes and can be chosen blind |
@@ -104,6 +104,9 @@ Computed before any answer, from the number of band pairs in each document. A ri
 - Repetition by real writers and recap outside recap sections stay unmeasured.
 - The gateway switches off thinking for both models. The product's client does not ask for that itself.
 - A reply slower than `30` s would fail in the product and counts here; the seconds are reported.
+- Arm B has a fallback that the product lacks: a pair without an answer keeps F's. If the band earns its place, the product needs that fallback before it is the path measured here.
+- RD-01 brings forward only pairs with a similarity of at least `0.9` by default: `345` of the `720` and `31` of the `55` band pairs. The rest are measured here but would not be asked about.
+- The first passage is OOD-04's source sentence. In `274` of the `480` paraphrase pairs the product would send the two in the other order. Every section type reads `body`.
 - If one request never gets a reply, the run cannot finish and the planner decides.
 
 ## Reuse and pins

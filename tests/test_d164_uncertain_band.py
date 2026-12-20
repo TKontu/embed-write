@@ -951,6 +951,7 @@ class ScoreTests(World):
         result = self.all_of_it(says)
         self.assertEqual(result['band']['kept'], 50)
         self.assertEqual(result['turned']['all']['planted_repetition']['right'], 10)
+        self.assertEqual(result['verdicts']['gemma']['planted_repetition'][REPEATS], 480)
 
     def test_a_verdict_outside_the_band_changes_no_arm(self):
         far = [k for k in self.outside if k not in self.band]
