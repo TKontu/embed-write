@@ -484,6 +484,8 @@ class Freeze(Base):
         self.assertTrue(pc.verify_freeze(self.out, self.record, allow_step2=True)['ok'])
         self.refuses('step 2', pc.freeze, self.out, self.record)
         (self.out / 'results.json').unlink()
+        (self.out / 'tmpabc.tmp').write_text('{')  # left by a run killed while it wrote
+        self.assertTrue(pc.verify_freeze(self.out, self.record, allow_step2=True)['ok'])
         (self.out / 'stray.txt').write_text('x')
         self.refuses('unknown', pc.verify_freeze, self.out, self.record, allow_step2=True)
 
