@@ -30,7 +30,7 @@ The ends in their order, each with the figure that settled it:
 
 The model turned `17` of the `55` band pairs: `9` right and `8` wrong. By the freeze record's table, with `8` wrong turns it takes `20` right turns for the interval to show a gain in at least `80 %` of the trials. Such a gain would be `0.013` to `0.025` in balanced accuracy.
 
-- So the design could see only a model that is seldom wrong in the band. A small gain would have been missed.
+- The band holds only `11` of F's `28` errors (`8` paraphrases, `3` topical pairs; counted after the score). No model could have turned more than `11` pairs right, so `20` was out of reach. By the same simulation, with `11` right turns a gain shows in at least `80 %` of the trials only if at most `2` are wrong. A small gain would have been missed.
 - The interval still allows a gain of up to `1.1` points and a loss of up to `1.5` points.
 
 ## 2. What it leads to
@@ -124,10 +124,10 @@ From this run: one reader decides, on `55` band pairs, and only `9` of them are 
 | 2 `verify-freeze` | `20e8e7f4e8` | `cpu:2` | 12:23:24 to 12:23:34 | `0` |
 | 3 `read`, Gemma | `b49eded779` | `llm=c2.gemma-26b` | 13:04:23 to 13:18:45 | `0` |
 | 4 `read`, Qwen3.8 | `0499f10bfd` | `llm=c0.qwen3.8-27b-hq` | 16:01:45 to 16:49:02 | `0` |
-| 5 unload Qwen3.8 | `bdb6e2b902` | `llm=c0.qwen3.8-27b-hq` | in the pull request | in the pull request |
+| 5 unload Qwen3.8 | `bdb6e2b902` | `llm=c0.qwen3.8-27b-hq` | still queued when this was written | still queued when this was written |
 | 6 `score` | `f4d8f14bf1` | `cpu:2` | 16:53:12 to 16:53:15 | `0` |
 | 7 `repair`, 8 `score` | none | none | not due | none |
-| 9 unload Gemma | `2ec1f9227a` | `llm=c2.gemma-26b` | in the pull request | in the pull request |
+| 9 unload Gemma | `2ec1f9227a` | `llm=c2.gemma-26b` | still queued when this was written | still queued when this was written |
 
 - **Each reading ran once, in one piece.**
 - **Order on the cards:** `gq` lets two leases share a loaded model, so a reading does not queue behind MV-136 (lane R313/A634) by itself. A lane script submitted each reading only after that lane's lease on the model had ended. Until then neither reading was in the queue.
