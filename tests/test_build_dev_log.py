@@ -5412,7 +5412,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 rows["MV-134"],
                 "D-159 | both labels measured, no person judged a label; private: agreed role changed 45/3,736, role target 1,061/6,037;"
-                " weak point, mark’s width: yes 0.3611 Gemma, 0.2570 Qwen, 868 differ",
+                " weak point, mark’s width: yes 36% Gemma, 26% Qwen, 868 differ",
             )
             self.assertEqual(
                 rows["OOD-07"],
@@ -5878,7 +5878,7 @@ class TestBuildDevLog(unittest.TestCase):
             mutated_rows = self._table_rows(mutated_html)
             self.assertEqual(
                 mutated_rows["MV-134"],
-                rows["MV-134"].replace("45/", "46/").replace("1,061", "1,062").replace("0.3611", "0.3711").replace("0.2570", "0.2538").replace("868", "869"),
+                rows["MV-134"].replace("45/", "46/").replace("1,061", "1,062").replace("36%", "37%").replace("26%", "25%").replace("868", "869"),
             )
             self.assertEqual(
                 mutated_rows["MV-117/118"],
