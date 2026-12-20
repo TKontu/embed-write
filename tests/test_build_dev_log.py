@@ -7202,6 +7202,10 @@ class TestBuildDevLog(unittest.TestCase):
                 ("an-estimate", head + " the estimate for the outside judges of MV-1, `2.50` USD (D-1)."),
                 ("a-later-amount", apart + ". The judge's next run may cost `9.00` USD."),
                 ("a-later-amount-without-usd", apart + ". The judge's next run may cost `9.00`."),
+                # Finding 1 of the review of PR #1693: three more edits that showed or dropped an amount unseen.
+                ("a-cap-in-brackets", head + " the outside judges of MV-1, `10.00` USD (the cap, not spent)."),
+                ("heading-on-a-line-of-its-own", "\n\n" + apart.strip() + "."),
+                ("a-judge-amount-before-the-heading", " A third outside judge cost `9.00` USD." + apart + "."),
                 # An amount that is not a judge's, and none that can be read.
                 ("not-a-judge", apart + ", and a rented card, `7.00` USD."),
                 ("no-amount", head + " the outside judges, little."),
