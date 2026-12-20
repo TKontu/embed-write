@@ -753,6 +753,8 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "lead": "Two newer embedding models against BGE-M3",
         # The one reading the page has words for, in both tasks; another one stops the build.
         "ended": "no better than BGE-M3",
+        # How many readings the record says its audit confirmed: the page says "Audited through".
+        "confirmed": "all four readings",
         "limit": "nothing is shown about our own roles",
         "scope": "D-156 two embedding candidates on CSAbstruct, public abstracts with crowd labels",
     },
@@ -761,12 +763,26 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "path": "docs/discovery/public-context-results-r313.md",
         "kind": "bm07_public_context",
         "gate": "D-157",
-        "lead": "Context for the embedding model BGE-M3",
+        "lead": "Context for BGE-M3",
         "ended": "no better than the sentence alone",
         "ended_late_examples": "better than the sentence alone",
+        "confirmed": "all four readings",
         # Said wherever the gain of late chunking is shown (its audit, PR #1696).
         "limit": "a gain that may be position in the abstract",
         "scope": "D-157 two forms of context for BGE-M3 on CSAbstruct, public abstracts with crowd labels",
+    },
+    {
+        "item": "BM-08",
+        "path": "docs/discovery/public-transforms-results-r313.md",
+        "kind": "bm08_public_transforms",
+        "gate": "D-158",
+        "lead": "Whitening and fewer dimensions for the embedding model BGE-M3",
+        # The reading of both transforms and that of the three shorter vectors, in both tasks.
+        "ended": "no better than the plain vector",
+        "ended_fewer": "keeps the role",
+        "confirmed": "all ten readings",
+        "limit": "nothing is shown about our own roles",
+        "scope": "D-158 two transforms and three shorter forms of BGE-M3's vector on CSAbstruct, public abstracts with crowd labels",
     },
     {
         "item": "IR-03",
@@ -1234,7 +1250,8 @@ _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 # more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph. It
 # holds up to four sentences since the table lost its typed rows of MV-69 to MV-77 (base-size runs,
 # overtaken by MV-76 to MV-84) and of MV-83 to MV-116 and OOD-02 (rescue runs in codes). The
-# records of those rows stay where the provenance pointer says.
+# records of those rows stay where the provenance pointer says. So do those of MV-79 (calibration)
+# and the parts of MV-71, MV-73, MV-80 and MV-81 that stood there as figures without a word.
 _TLDR_NEWEST = 4
 _TLDR_CHARS = 1300
 # The results that are no longer in the paragraph share one table row. It names at most this many,
@@ -1568,27 +1585,36 @@ class _Record:
     def misfit(self, wanted: str, found: str) -> SystemExit:
         return SystemExit(f"dev-log: {self.rel_path}: wanted figures {wanted}, found {found}. The build stops.")
 
-    def task(self, heading: str, arms: tuple[tuple[str, str], ...], bar: str, under: str) -> list[tuple[str, ...]]:
+    def task(
+        self, heading: str, arms: tuple[tuple[str, str], ...], bar: str, under: str, floor: str = ""
+    ) -> list[tuple[str, ...]]:
         """The arms of one task against its baseline: `(figure, baseline, difference, low, high)` each.
 
         `arms` pairs the name of a row with the reading the page has words for. Read from the table
         under `heading` alone, because the tables of a record's tasks have the same form. A row whose
         figures do not fit its reading ("better than": the difference reaches `bar` and its interval
-        is above 0; "no better than": the difference is under `under`), or that has another baseline
-        than the row before it, stops the build.
+        is above 0; "no better than": the difference is under `under`; "keeps the role": the
+        interval is wholly above `floor`), whose interval does not hold its difference, or that has
+        another baseline than the row before it, stops the build.
         """
         section = self.fig(r"(?ms)^## %s\n(.*?)(?=^## |\Z)" % heading)
         rows: list[tuple[str, ...]] = []
         for name, reading in arms:
             row = r"\| %s \| `([0-9.]+)` \| `([0-9.]+)` \| `(-?[0-9.]+)` \| `(-?[0-9.]+)` to `(-?[0-9.]+)` \| \*\*%s\*\* \|" % (name, reading)
             figures = tuple(self.fig(row, group, within=section) for group in range(1, 6))
-            value, base, diff, low, _high = (Decimal(figure) for figure in figures)
-            fits = diff < Decimal(under) if reading.startswith("no better") else diff >= Decimal(bar) and low > 0
+            value, base, diff, low, high = (Decimal(figure) for figure in figures)
+            if reading.startswith("no better"):
+                fits = diff < Decimal(under)
+            elif reading.startswith("keeps"):
+                fits = low > Decimal(floor)
+            else:
+                fits = diff >= Decimal(bar) and low > 0
+            fits = fits and low <= diff <= high
             # The record rounds each figure to four decimals by itself.
             if not fits or abs(value - base - diff) > Decimal("0.0002") or (rows and figures[1] != rows[0][1]):
                 raise self.misfit(
                     f'of {name} under "{heading}" that fit "{reading}" and one baseline (better: from {bar}, interval above 0; '
-                    f"no better: under {under})",
+                    f"no better: under {under}{f'; keeps: interval above {floor}' if floor else ''})",
                     ", ".join(figures),
                 )
             rows.append(figures)
@@ -5201,7 +5227,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "verdict": "Claude judge: decides nothing;",
             "gate": entry["gate"],
             "lead": entry["lead"],
-            "row": f"repeat {equal}/{n_votes}; Qwen {qwen}, Gemma {gemma} of {n_hard}",
+            "row": f"repeat {equal}/{n_votes}; sides with Qwen {qwen}, Gemma {gemma} of {n_hard}",
             "tldr": (
                 f"in a repeat check {equal} of {n_votes} votes were the same (bar ≥ {bar}), but {entry['limit']}; where the two local "
                 f"reader models, Qwen and Gemma, differ, it sides with Qwen on {qwen} of {n_hard} public sentences, with Gemma on {gemma}, "
@@ -5264,7 +5290,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": (
-                f"supported claims told apart, AUC {a_1}/{a_2}; evidence sentence {entry['ended_evidence']}, "
+                f"two checkers tell supported claims apart, AUC {a_1}/{a_2}; evidence sentence {entry['ended_evidence']}, "
                 f"{_fmt_fig(b_1, 4, True)}/{_fmt_fig(b_2, 4, True)}"
             ),
             "tldr": (
@@ -5279,22 +5305,25 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": "no flag, gate or threshold changed",
         }
 
-    if kind in ("bm06_public_encoders", "bm07_public_context"):
+    if kind in ("bm06_public_encoders", "bm07_public_context", "bm08_public_transforms"):
         rec = _Record(rel_path, text)
         no_better = entry["ended"]
-        bars_re = (
-            r'"%s" needs (?:a difference of )?at least `([0-9.]+)` and an interval above `0`; "%s" is (?:a difference )?under `([0-9.]+)`'
-            % (no_better.removeprefix("no "), no_better)
-        )
-        bar, under = rec.fig(bars_re), rec.fig(bars_re, 2)
+        better = no_better.removeprefix("no ")
+        if kind == "bm08_public_transforms":  # its bars stand in a table, one reading to a row
+            bar = rec.fig(r"\| W, T \| %s \| a difference of at least `([0-9.]+)` and an interval above `0` \|" % better)
+            under = rec.fig(r"\| W, T \| %s \| a difference under `([0-9.]+)` \|" % no_better)
+        else:
+            bars_re = (
+                r'"%s" needs (?:a difference of )?at least `([0-9.]+)` and an interval above `0`; "%s" is (?:a difference )?under `([0-9.]+)`'
+                % (better, no_better)
+            )
+            bar, under = rec.fig(bars_re), rec.fig(bars_re, 2)
         count_re = r"CSAbstruct `?dev`? and `?test`? together, `([0-9,]+)` sentences in `([0-9,]+)` abstracts"
         n_sent, n_abstracts = rec.fig(count_re), rec.fig(count_re, 2)
         # Whose labels they are, and that the result says nothing about this project's own text.
         rec.fig(r"(The reference is the crowd annotators of CSAbstruct; no expert of this project judged anything)")
         rec.fig(r"(nothing about our own reports)")
-        on_what = (
-            "on public abstracts of papers, not reports, with sentence roles labelled by crowd annotators, people outside this project"
-        )
+        rec.fig(r"([Tt]he independent D-023 audit confirms %s)" % entry["confirmed"])
         common = {
             "item": entry["item"],
             "status_cls": "warn",
@@ -5339,13 +5368,61 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 ),
                 "row": f"{no_better}: roles {'/'.join(role_diffs)}, examples {'/'.join(example_diffs)}",
                 "tldr": (
-                    # The paragraph drops its oldest result first, so BM-07's sentence, which names the
-                    # abstracts and the labels, always stands before this one.
+                    # The paragraph drops its oldest result first, so BM-08's sentence, which names the
+                    # abstracts and the labels, always stands before this one and before BM-07's.
                     f"on the same abstracts and labels, neither {names[0]} nor {names[1]} is better than BGE-M3, for roles (macro-F1 "
                     f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against its {_fmt_fig(roles[0][1], 3)}, {n_sent} sentences; "
                     "neither is shown to be worse) or for examples with the same role (P@5 "
                     f"{' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); both "
                     "leave the list of candidates unless a decision gives a new reason"
+                ),
+            }
+
+        if kind == "bm08_public_transforms":
+            keeps, shorter = entry["ended_fewer"], ("D512", "D256", "D128")
+            floor = rec.fig(r"\| %s \| %s \| the interval lies wholly above `(-[0-9.]+)` \|" % (", ".join(shorter), keeps))
+            arms = (("W", no_better), ("T", no_better), *((name, keeps) for name in shorter))
+            roles = rec.task("Task 1: the role of a sentence", arms, bar, under, floor)
+            examples = rec.task("Task 2: examples with the same role", arms, bar, under, floor)
+            # What "keeps the role" means, and what the record says of a gain of a shorter vector.
+            loss = rec.fig(r'"Keeps the role" means that a loss of `([0-9.]+)` or more is ruled out by the interval\. It does not mean that nothing is lost')
+            if Decimal(loss) != -Decimal(floor):
+                raise rec.misfit(f"of one bar for a loss ({floor})", loss)
+            rec.fig(r"(The row has no reading for a gain of a D, so this decides nothing)")
+            n_top = rec.fig(r"removing the top (two) directions \(T\)")
+            sizes = [name[1:] for name in shorter]
+            rec.fig(r"(the first %s principal components of C)" % ", ".join(f"`{size}`" for size in sizes))
+            rec.fig(r"(\*\*W, no better on both:\*\* it leaves the list of G-03\.2 for BGE-M3 unless a decision gives a new reason)")
+            rec.fig(r"(\*\*T, no better on both:\*\* the same)")
+            rec.fig(r"(\*\*%s, the smallest that keeps the role on both:\*\* it is named with G-03\.5 as a candidate for a smaller index)" % shorter[-1])
+            rec.fig(r"(No flag, gate or default changes)")
+            named = ("whitening", f"removing the top {n_top} directions", *(f"the first {size} principal components" for size in sizes))
+            role_diffs, example_diffs = ([row[2] for row in rows[:2]] for rows in (roles, examples))
+            return {
+                **common,
+                "reading": (
+                    f"{entry['scope']}: "
+                    + "; ".join(
+                        f"{name} macro-F1 {a[0]}, {a[2]} [{a[3]}, {a[4]}], and P@5 {b[0]}, {b[2]} [{b[3]}, {b[4]}], {reading} on both"
+                        for name, (_arm, reading), a, b in zip(named, arms, roles, examples)
+                    )
+                    + f" (the plain vector {roles[0][1]} and {examples[0][1]}; D-023 audited; {bars_said}; keeps the role means that a loss of "
+                    f"{loss} or more is ruled out, not that nothing is lost; a gain of a shorter vector has no reading and decides nothing; both "
+                    f"transforms leave the list of candidates unless a decision gives a new reason; {sizes[-1]} is named as a candidate for a "
+                    f"smaller index; {entry['limit']}; no default, flag or gate changed)."
+                ),
+                "row": (
+                    f"whitening/top {n_top} directions removed, no better: roles {'/'.join(role_diffs)}, examples {'/'.join(example_diffs)}; "
+                    f"first {'/'.join(sizes)} components keep the role (loss under {loss} possible)"
+                ),
+                "tldr": (
+                    "on public abstracts of papers, not reports, with roles labelled by crowd annotators, people outside this project, "
+                    f"whitening and removing the top {n_top} directions are no better than the plain vector for roles (macro-F1 "
+                    f"{' and '.join(_fmt_fig(d, 3, True) for d in role_diffs)} against {_fmt_fig(roles[0][1], 3)}, {n_sent} sentences) or "
+                    "examples (P@5, the share of the five nearest with the same role, "
+                    f"{' and '.join(_fmt_fig(d, 3, True) for d in example_diffs)} against {_fmt_fig(examples[0][1], 3)}; bar ≥ {bar}); the first "
+                    f"{', '.join(sizes[:-1])} and {sizes[-1]} principal components keep the role on both: a loss of {loss} or more is ruled out, "
+                    f"not a smaller one; {sizes[-1]} is only a candidate for a smaller index; {entry['limit']}"
                 ),
             }
 
@@ -5363,25 +5440,25 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         def said(row: tuple[str, ...]) -> str:
             return f"{row[0]}, {row[2]} [{row[3]}, {row[4]}]"
 
-        ours = "nothing is shown about our own roles"
         return {
             **common,
             "reading": (
                 f"{entry['scope']}: the sentence before as a prefix macro-F1 {said(prefix)}, {no_better}, and P@5 {said(prefix_ex)}, "
                 f"{no_better}; late chunking macro-F1 {said(late)}, {no_better}, and P@5 {said(late_ex)}, {late_better}, {entry['limit']} "
                 f"(the sentence alone {prefix[1]} and {prefix_ex[1]}; D-023 audited; {bars_said}; the prefix leaves the list of candidates "
-                f"unless a decision gives a new reason; late chunking stays on it undecided; {ours}; no default, flag or gate changed)."
+                f"unless a decision gives a new reason; late chunking stays on it undecided; nothing is shown about our own roles; "
+                "no default, flag or gate changed)."
             ),
             "row": (
                 f"prefix no better: roles {prefix[2]}, examples {prefix_ex[2]}; late chunking: roles {_fmt_fig(late[2], 4, True)}, no "
                 f"better; examples {_fmt_fig(late_ex[2], 4, True)}, better, may be position"
             ),
             "tldr": (
-                f"{on_what}, the sentence before as a prefix helps neither roles nor examples and lowers the role figure (macro-F1 "
-                f"{_fmt_fig(prefix[2], 3, True)} against {_fmt_fig(prefix[1], 3)} for the sentence alone, {n_sent} sentences); late chunking, "
-                f"which reads the abstract at once, is no better for roles ({_fmt_fig(late[2], 3, True)}) and finds better examples (P@5, the "
-                f"share of the five nearest with the same role, {_fmt_fig(late_ex[2], 3, True)} against {_fmt_fig(late_ex[1], 3)}; bar ≥ {bar}), "
-                f"{entry['limit']}; late chunking stays undecided; {ours}"
+                "on the same abstracts and labels, the sentence before as a prefix helps neither roles nor examples and lowers the role figure (macro-F1 "
+                f"{_fmt_fig(prefix[2], 3, True)} against {_fmt_fig(prefix[1], 3)} for the sentence alone); late chunking, "
+                f"which reads the whole abstract, is no better for roles ({_fmt_fig(late[2], 3, True)}) but finds better examples (P@5 "
+                f"{_fmt_fig(late_ex[2], 3, True)} against {_fmt_fig(late_ex[1], 3)}), "
+                f"{entry['limit']}, and stays undecided"
             ),
         }
 
@@ -6212,7 +6289,6 @@ def render_html(
     mv73_r = readings_by_item.get("MV-73", {}).get("reading", "")
     mv76_r = readings_by_item.get("MV-76", {}).get("reading", "")
     mv78_r = readings_by_item.get("MV-78", {}).get("reading", "")
-    mv79_r = readings_by_item.get("MV-79", {}).get("reading", "")
     mv80_r = readings_by_item.get("MV-80", {}).get("reading", "")
     mv81_r = readings_by_item.get("MV-81", {}).get("reading", "")
     mv82_r = readings_by_item.get("MV-82", {}).get("reading", "")
@@ -6222,10 +6298,8 @@ def render_html(
     mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
     mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
     mv71_rolled = _extract_metric(mv71_r, r"rolled-up role kappa ([0-9.]+)", "0.5910")
-    mv71_atomic = _extract_metric(mv71_r, r"atomic ([0-9.]+)", "0.5755")
     mv71_outside = _extract_metric(mv71_r, r"outside ([0-9.]+)", "4.45")
     mv73_rolled = _extract_metric(mv73_r, r"rolled-up role kappa ([0-9.]+)", "0.6159")
-    mv73_hybrid = _extract_metric(mv73_r, r"hybrid ([0-9.]+)", "0.6151")
     mv73_outside = _extract_metric(mv73_r, r"outside ([0-9.]+)%", "3.12")
     mv73_quant = _extract_metric(mv73_r, r"quantified ([0-9.]+)", "0.8674")
     mv76_role = _extract_metric(mv76_r, r"role shared ([0-9.]+)", "0.6911")
@@ -6239,19 +6313,10 @@ def render_html(
     mv78_roles = _extract_metric(mv78_r, r"(\d+/\d+) roles", "6/8")
     mv78_marks = _extract_metric(mv78_r, r"(\d+/\d+) marks >= 0\.60", "5/9")
     mv78_quant = _extract_metric(mv78_r, r"quantified ([0-9.]+)", "0.8679")
-    mv79_pass = _extract_metric(mv79_r, r"(\d+/\d+) passing marks", "7/7")
-    mv79_quant_oof = _extract_metric(mv79_r, r"quantified [0-9.]+ -> ([0-9.]+)", "0.8886")
-    mv79_cites_oof = _extract_metric(mv79_r, r"cites_source [0-9.]+ -> ([0-9.]+)", "0.7657")
     mv80_role = _extract_metric(mv80_r, r"role shared ([0-9.]+)", "0.6914")
-    mv80_d76 = _extract_metric(mv80_r, r"\(([+-][0-9.]+) vs MV-76\)", "+0.0002")
     mv80_quant = _extract_metric(mv80_r, r"quantified ([0-9.]+)", "0.8588")
-    mv80_d_hedged = _extract_metric(mv80_r, r"hedged ([+-][0-9.]+)", "-0.0532")
-    mv80_d_comp = _extract_metric(mv80_r, r"comparative ([+-][0-9.]+)", "-0.0621")
     mv81_role = _extract_metric(mv81_r, r"role shared ([0-9.]+)", "0.6942")
     mv81_quant = _extract_metric(mv81_r, r"quantified ([0-9.]+)", "0.8939")
-    mv81_boost = _extract_metric(mv81_r, r"boosted 0\.0000 -> ([0-9.]+)", "0.3611")
-    mv81_boost_pr = _extract_metric(mv81_r, r"boosted 0\.0000 -> [0-9.]+ \(PR-AUC [0-9.]+, ([+-][0-9.]+)\)", "+0.2972")
-    mv81_scope_pr = _extract_metric(mv81_r, r"scope_or_limitation PR-AUC [0-9.]+ \(([+-][0-9.]+)\)", "-0.0018")
     mv82_verdict = _extract_metric(mv82_r, r": ([a-z_]+) —", "holds_externally")
     mv82_76_role = _extract_metric(mv82_r, r"shared__role ([0-9.]+)", "0.7191")
     mv82_scale_d = _extract_metric(mv82_r, r"large_beats_base_externally \(([+-][0-9.]+)", "+0.0658")
@@ -6275,7 +6340,7 @@ def render_html(
     docs_n = {r["docs"] for r in shown if "docs_said" not in r}
     docs_each = "each" if all("docs_said" not in r for r in shown) else "unless said"
     same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 and docs_n != {""} else ""
-    newest_tldr = " ".join(html.escape(_tldr_sentence(r)) for r in reversed(shown))
+    newest_tldr = "".join(f"<p>{html.escape(_tldr_sentence(r))}</p>" for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
     # Of those at most `_OLDER_NAMED`, the newest: the oldest leaves the page first.
     older = newest[: -len(shown)][-_OLDER_NAMED:] if shown else []
@@ -6340,7 +6405,7 @@ def render_html(
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Newest results</strong> (LLM-built unless said, provisional; no person of this project has checked a label on a sentence{same_docs}; no gate pass). {newest_tldr}</p>
+<p><strong>Newest results</strong> (LLM-built unless said, provisional; no person of this project has checked a label on a sentence{same_docs}; no gate pass).</p>{newest_tldr}
 <p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{scheme}{in_progress}</p>
 </section>
 <div class="kpis">
@@ -6356,7 +6421,7 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited (LLM-built unless said).</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr>{newest_rows}</tbody></table></div>
+<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr>{newest_rows}</tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
