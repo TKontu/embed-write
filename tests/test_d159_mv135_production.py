@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -72,7 +74,7 @@ class Base(fx.Base):
         """A world in which MV-135 has ended with its small invented labels."""
         key = (decision, *sorted(kw.items()))
         if key not in FINISHED:
-            w = fx.World(Path(fx.TEMPLATES.name) / f'finished-{len(FINISHED)}', **kw)
+            w = fx.World(Path(tempfile.mkdtemp(dir=fx.TEMPLATES.name, prefix='finished-')), **kw)
             w.write()
             mv135.freeze(w.at)
             w.merge(decision=decision)
@@ -771,6 +773,25 @@ class Step1(Base):
             self.assertIn(text, doc)
         self.assertEqual(held['step2_commands'], exp.step2_commands())
         self.assertEqual((exp.RESULT_RECORD, tuple(exp.RESULT_FILES)), (RECORD, FILES))
+
+
+class Discovery(unittest.TestCase):
+    def test_single_process_dual_import_with_d166_has_no_finished_dir_collision(self):
+        code = (
+            'import io, sys, unittest; '
+            'sys.path.insert(0, "tests"); '
+            'import test_d159_mv135_production as a, test_d166_role_cutoff_public as b; '
+            'from tests import test_d159_mv135_production as c; '
+            'assert a is not c and a.fx is c.fx; '
+            'suite = unittest.TestSuite(['
+            'a.MayRun("test_the_conditions_in_ready"), '
+            'b.MayRun("test_ready")'
+            ']); '
+            'res = unittest.TextTestRunner(stream=io.StringIO()).run(suite); '
+            'assert res.wasSuccessful(), (res.errors, res.failures)'
+        )
+        proc = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
 
 if __name__ == '__main__':
