@@ -2486,3 +2486,17 @@ Mark-Dropped: states_a_limitation
   2. Multi-model LLM consensus is the primary reference for distillation training and retraining regression gates (rather than gating adoption on held-out expert correction counts such as `min_expert_samples` in `DS-03`).
   3. The planner reconciles `docs/todo-04-analysis.md` (`DS-03` / `DS-04`) and any affected retraining-gate code/tests (`analysis/retrain_gate.py`) to match this ruling; provenance rules (labelling multi-model consensus as LLM-built, never "expert") remain unchanged.
 - **Overturn:** the operator only.
+
+## D-171 — Public OOD-01 collapse check of the MV-135 production serve bundle before rebuilding MV-123 (MV-141) (2026-12-21, planner, supervised round 21; delegated, D-031; under D-034, D-050, D-102, D-159, D-161, D-166)
+
+- **Found:** `MV-135` step 3 part 2 (`PR #1731`, `R313/A650`, audited `ready`) produced the single all-discovery production serve bundle (`output/moves/mv135p-r313/bundle/`, `bundle_sha256: 0ac18493…`, `9/9` heads `shown: true`), trained on all `24` discovery documents with no held-out check. In `MV-135` step 2 (`PR #1726`) and `MV-138` step 2 (`PR #1729`), `2` of `17` fold models collapsed on unseen text (`E = 0.6402` and `0.3772` on public text) while passing training-text checks, whereas the other `13` normal fold models sat at `E = 0.0703`–`0.0854`. Rebuilding `MV-123`'s one-shot `test_half` freeze (`PR #1655`) on an unchecked single-seed checkpoint risks preparing the one-shot shot on a collapsed model.
+- **Decided, before any inference of the production bundle on public text:**
+  1. New row **`MV-141`** scores the frozen `MV-135` production serve bundle (`output/moves/mv135p-r313/bundle/`, pinned by `bundle_sha256` from `docs/discovery/mv135-production-results-r313.md`) once on `MV-134`'s public OOD-01 table (`output/moves/mv134-r313/table-public.jsonl`, `40` public documents, `3,360` sentences, `2,283` agreed roles, never seen during training). Public text only, `$0.00` USD, `test_half` completely untouched.
+  2. **Step 1 (CPU, blind, review-gated, D-034):** module `experiments/d171_mv141_prod_ood_check.py`, preregistration record `docs/discovery/mv141-prod-ood-check-r313.md`, tests on synthetic data only, and private `output/moves/mv141-r313/freeze.json`. No real public text is scored in Step 1.
+  3. **Step 2 (one RTX 3090, minutes, after Step 1's independent D-034 review merges):** single inference pass + evaluation + results record + independent D-023 clean-room audit.
+  4. **Exhaustive frozen verdict (fixed before any inference):**
+     - `collapsed_on_public`: role kappa on agreed public sentences `< 0.55`, OR any of the `8` mark heads has F1 `< 0.25`, OR calibrated accepted role error `E >= 0.20` (at frozen `tau = 0.7301686230853879`, `T = 1.7188`). Leads to: do not rebuild `PR #1655` (`MV-123`) on this checkpoint; retrain with a new seed/recipe.
+     - `no_collapse_detected`: role kappa `>= 0.65`, `states_own_conclusion` F1 `>= 0.75`, every mark head F1 `>= 0.25`, and calibrated accepted role error `E <= 0.13`. Leads to: checkpoint is cleared for rebuilding `MV-123` (`PR #1655`) step 1 freeze (still never running `test_half` without operator authorization).
+     - `borderline_public_check`: otherwise. Leads to: report exact per-head figures before rebuilding `PR #1655`.
+  5. No flag, gate, or default changes; LLM-built and provisional, no person judged a sentence, not a gate pass.
+- **Overturn:** the loop-manager any item (D-031), before Step 2 runs.
