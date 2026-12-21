@@ -270,6 +270,7 @@ class Recipe(Base):
         self.assertEqual((exp.OWN, exp.LIMITS), (OWN, LIMITS))
         self.assertEqual(exp.HEADS, {'dropped': ('role', *KEPT, OWN), 'added': ('role', *KEPT, OWN, LIMITS)})
         self.assertEqual(len(t126.FOLDS) * len(t126.SEEDS), 15)
+        self.assertEqual((exp.DRAWS, exp.SEED, exp.MARGIN), (2000, 135001, 0.02))
 
 
 class Labels(Base):
