@@ -32,9 +32,9 @@ watch = ["claude-haiku-5-5", "claude-sonnet-5-5"]
 consult = "claude-fable-5-2"
 
 [supervisor.models.agy]
-planner = "claude-opus-5-5-high"
-increment = ["claude-opus-5-5-medium", "claude-sonnet-5-5-medium"]
-watch = "claude-sonnet-5-5-low"
+planner = ["gemini-4-neon-medium", "gemini-4-neon-high"]
+increment = ["gemini-4-neon-medium", "gemini-4-neon-low"]
+watch = ["gemini-4-neon-low", "gemini-helium-low"]
 consult = "gemini-4-carbon-high"
 
 # Codex has no watch model yet: name one here before using it for that role.
@@ -48,12 +48,8 @@ increment = "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1017"
 [supervisor]
 # Herdr names are global across repos; keeps the planner at round-planner-embed-write
 name = "embed-write"
-# D-120: back on Claude Code; D-108's agy period ended 2026-12-18.
-runner = "claude"
-# D-127: rounds and lanes name their model, so nothing inherits the user's own default.
-default_model = "claude-opus-5-5"
-# D-128: used only for one round after a default-model diagnosis failed, and for critical design
-# questions; never scheduled, never for reviews. Opus stands in while the Fable limit is out:
-# remove this line after the reset (2026-12-25 14:00 UTC), once a stuck round no longer waits out
-# a usage limit (D-128), to use claude-fable-5-2 there.
-strong_model = "claude-opus-5-5"
+# D-169: operator moved loop management and the supervised loop to agy on Gemini Neon, consulting
+# Gemini Carbon High only for keystone escalations / stuck rounds (D-128).
+runner = "agy"
+default_model = "gemini-4-neon-medium"
+strong_model = "gemini-4-carbon-high"

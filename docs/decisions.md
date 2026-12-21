@@ -2468,3 +2468,12 @@ Mark-Dropped: states_a_limitation
 - **Why not drop it now:** the page is built and takes ten minutes, and its answers serve the role too. **Why not run it now:** it would fix the wording before the answers that are to settle it (D-167).
 - **Not a reading of these rows:** that claims lack grounds, or that writers state no limits. No person judged a sentence in either.
 - **Overturn:** the loop-manager any item (D-031), before any answer on the page exists.
+
+## D-169 — Loop management and the supervised loop switch to `agy` on Gemini Neon; Carbon High only for keystone/stuck escalations (2026-12-21, operator ruling via loop-manager; supersedes D-120's runner setting under D-127 and D-128)
+
+- **Decided:**
+  1. Stop running Claude processes in this project, close completed Claude panes, and run a fully `agy` supervised loop autonomously (`[supervisor] runner = "agy"`).
+  2. `[supervisor.models.agy]` pins `planner = ["gemini-4-neon-medium", "gemini-4-neon-high"]`, `increment = ["gemini-4-neon-medium", "gemini-4-neon-low"]`, `watch = ["gemini-4-neon-low", "gemini-helium-low"]`, and `consult = "gemini-4-carbon-high"`. `[supervisor]` sets `default_model = "gemini-4-neon-medium"` and `strong_model = "gemini-4-carbon-high"`.
+  3. Subagents and lanes run mainly on Neon or lighter models; Carbon High is advisory/stuck-round escalation only per D-128 and the operator's aligned practice.
+  4. Respect reactive wake-on-completion rules without setting a fixed recurring timer in the loop-manager session.
+- **Overturn:** the operator only.

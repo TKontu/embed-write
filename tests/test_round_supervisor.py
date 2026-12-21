@@ -2676,7 +2676,7 @@ class RoleModelTests(unittest.TestCase):
 
     def test_the_committed_table_is_valid_and_lists_the_configured_models(self):
         cfg, _ = rs.pinned_models(rs.config_from(rs.CONFIG), ())
-        self.assertEqual(cfg.default_model, "claude-opus-5-5")
+        self.assertEqual(cfg.default_model, "gemini-4-neon-medium")
         self.assertEqual(cfg.strong_model, rs.config_from(rs.CONFIG).strong_model)
 
     def test_planner_flags_keep_subagents_off_the_consult_model(self):
