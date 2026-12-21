@@ -2477,3 +2477,12 @@ Mark-Dropped: states_a_limitation
   3. Subagents and lanes run mainly on Neon or lighter models; Carbon High is advisory/stuck-round escalation only per D-128 and the operator's aligned practice.
   4. Respect reactive wake-on-completion rules without setting a fixed recurring timer in the loop-manager session.
 - **Overturn:** the operator only.
+
+## D-170 — Distillation and retraining do not wait for expert corrections; multi-model LLM consensus is the reference (2026-12-21, operator ruling via loop-manager; refines DS-03 and distillation rows under D-026 and D-039)
+
+- **Operator's words:** "We shall not wait for 'expert corrections' expert will be less precise than the multi model llm concensus"
+- **Decided:**
+  1. Offline and scheduled distillation/retraining (`MV-135`, `DS-03`, `DS-04`, and related distillation rows) do **not** wait for expert corrections.
+  2. Multi-model LLM consensus is the primary reference for distillation training and retraining regression gates (rather than gating adoption on held-out expert correction counts such as `min_expert_samples` in `DS-03`).
+  3. The planner reconciles `docs/todo-04-analysis.md` (`DS-03` / `DS-04`) and any affected retraining-gate code/tests (`analysis/retrain_gate.py`) to match this ruling; provenance rules (labelling multi-model consensus as LLM-built, never "expert") remain unchanged.
+- **Overturn:** the operator only.
