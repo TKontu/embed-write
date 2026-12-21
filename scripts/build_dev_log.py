@@ -867,6 +867,29 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-164 a local model's verdict near the cut-off of the fast repetition score, on the public pairs of OOD-04",
     },
     {
+        "item": "MV-138",
+        "path": "docs/discovery/mv138-role-cutoff-public-results-r313.md",
+        "kind": "mv138_role_cutoff_public",
+        "gate": "D-166",
+        "lead": "Role cut-off, public text",
+        "ended": "the promise does not carry over",
+        "limit": "no person judged a label",
+        "scope": "D-166 role cut-off fitted on private reports, read on public text across MV-135's fold models",
+    },
+    {
+        "item": "MV-135",
+        "path": "docs/discovery/mv135-production-results-r313.md",
+        "beside": "docs/discovery/mv135-retrain-results-r313.md",
+        "kind": "mv135_retrain_and_production",
+        "gate": "D-159",
+        "lead": "Retrained 9-head model and bundle",
+        "ended_role": "no clear difference",
+        "ended_marks": "uncertain",
+        "ended_head": "usable",
+        "limit": "no person judged a sentence",
+        "scope": "D-159 retraining on MV-134's labels (15 fold models, 9 heads) and single all-discovery production serve bundle",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -900,6 +923,7 @@ _VERDICT_SETS: dict[str, str] = {
     "isolation_verdict": "isolated isolation_violated",
     "training_verdict": "trained_ok training_failed",
     "calibration_verdict": "calibration_improves calibration_neutral_or_mixed calibration_invalid",
+    "role_cutoff_verdict": "role_cutoff_set role_cutoff_null",
     "serve_verdict": "serve_ready serve_not_ready",
     "ood_fast_vs_slow_verdict": "fast_matches_or_beats_slow_ood slow_beats_fast_ood",
     "ood_stem_vs_prose_gap_verdict": "holds_across_stem_and_prose stem_prose_gap_detected",
@@ -5680,6 +5704,170 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "public",
             "outcome": "the fast score alone is the candidate",
+        }
+
+    if kind == "mv138_role_cutoff_public":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        temp = rec.fig(r"\| Role temperature \| `([0-9.]+)` \(unrounded `[0-9.]+`\) \|")
+        tau = rec.fig(r"\| Role cut-off \(`role_accept_tau`\) \| `([0-9.]+)` \(unrounded `[0-9.]+`\) \|")
+        e_re = r"\| \*\*Figure E\*\* \(mean over (\d+) models\) \| \*\*`([0-9.]+)`\*\*"
+        n_models, e_val = rec.fig(e_re, 1), rec.fig(e_re, 2)
+        ci_re = r"\| \*\*95 % interval of E\*\*[^|]*\| \*\*`([0-9.]+)` to `([0-9.]+)`\*\*"
+        e_lo, e_hi = rec.fig(ci_re, 1), rec.fig(ci_re, 2)
+        pop_re = r"\| Mean agreed sentences shown per model \| `([0-9.,]+)` of `([0-9,]+)` across `(\d+)` documents"
+        _shown_mean, agreed, docs = (rec.fig(pop_re, g) for g in (1, 2, 3))
+        rec.fig(r"(\| \*\*Reading\*\* \| \*\*%s\*\* \|)" % ended)
+        fold_rows = re.findall(r"\| Fold \d+ \| `([0-9.]+)` \| `([0-9.]+)` \| `([0-9.]+)` \|", text)
+        model_vals = [Decimal(v) for r_vals in fold_rows for v in r_vals]
+        if len(model_vals) != int(n_models) or abs(sum(model_vals) / len(model_vals) - Decimal(e_val)) > Decimal("0.0002"):
+            raise rec.misfit(f"of {n_models} fold models whose mean is {e_val}", f"{len(model_vals)} values, mean {sum(model_vals) / len(model_vals) if model_vals else 'none'}")
+        if not (Decimal(e_lo) <= Decimal(e_val) <= Decimal(e_hi) and Decimal(e_lo) > Decimal("0.10") and Decimal(e_hi) >= Decimal("0.13")):
+            raise rec.misfit(f'that fit "{ended}" (lower end > 0.10, upper end >= 0.13)', f"{e_val}, {e_lo} to {e_hi}")
+        bad_re = (
+            r"Two of the %s models — fold 0 seed 1 \(`([0-9.]+)`\) and fold 2 seed 3 \(`([0-9.]+)`\) — "
+            r"have far higher error above the cut-off than the other (\d+) models, each of which lies between `([0-9.]+)` and `([0-9.]+)`\." % n_models
+        )
+        bad1, bad2, n_ok, ok_lo, ok_hi = (rec.fig(bad_re, g) for g in range(1, 6))
+        others = sorted(v for v in model_vals if v not in (Decimal(bad1), Decimal(bad2)))
+        if int(n_ok) + 2 != int(n_models) or len(others) != int(n_ok) or others[0] != Decimal(ok_lo) or others[-1] != Decimal(ok_hi):
+            raise rec.misfit(f"of 2 collapsed models ({bad1}, {bad2}) and {n_ok} others in {ok_lo}–{ok_hi}", f"{len(others)} others")
+        rec.fig(r"(candidate for being shown only after the slow layer confirms it, and this is named to the operator with G-04\.)")
+        rec.fig(r"(no person checked a label, it is no gate pass)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*%s\*\*)" % ended)
+        row.fig(r"(LLM-built, no person judged a label, not a G-04 pass)")
+        row_re = (
+            r"`E = ([0-9.]+)`, 95% CI `([0-9.]+)` to `([0-9.]+)`, role temperature `([0-9.]+)`, "
+            r"`role_accept_tau = ([0-9.]+)`, `([0-9,]+)` agreed sentences across `(\d+)` public documents"
+        )
+        wanted = (e_val, e_lo, e_hi, temp, tau, agreed, docs)
+        if (said := tuple(row.fig(row_re, g) for g in range(1, 8))) != wanted:
+            raise row.misfit(f"of {entry['item']} as its record has them ({', '.join(wanted)})", ", ".join(said))
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended}; E {e_val} [{e_lo}, {e_hi}] (tau {tau}, T {temp}), driven by 2 collapsed fold models "
+                f"({bad1}, {bad2}) while the other {n_ok} sit at {ok_lo}–{ok_hi}; candidate for being shown only after the slow layer "
+                f"confirms it, named to the operator with G-04 (D-023 audited; {entry['limit']}; not a G-04 pass)."
+            ),
+            "population": f"{agreed} agreed sentences of {docs} public documents ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two local models agreeing; no expert judgment)",
+            "source": rel_path,
+            "verdict": "promise does not carry over;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"E {e_val} [{e_lo}, {e_hi}], tau {tau}",
+            "tldr": (
+                f"{ended}: E {e_val} ({e_lo}–{e_hi}; {agreed} agreed sentences, {docs} public docs; tau {tau}, T {temp}), "
+                f"driven by 2 collapsed fold models ({bad1}, {bad2}; other {n_ok}: {ok_lo}–{ok_hi}); LLM-built, {entry['limit']}"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "slow-layer confirmation candidate on unseen text kinds (G-04)",
+        }
+
+    if kind == "mv135_retrain_and_production":
+        rec = _Record(rel_path, text)
+        beside_path = repo_root / entry["beside"]
+        if not beside_path.is_file():
+            raise SystemExit(
+                f"dev-log: {entry['beside']}: wanted the step 2 results record of {entry['item']}, found no such file. "
+                "The page claims to cover this row, so the build stops."
+            )
+        step2 = _Record(entry["beside"], sanitize_text(beside_path.read_text(encoding="utf-8")))
+        role_end, marks_end, head_end = entry["ended_role"], entry["ended_marks"], entry["ended_head"]
+        step2.fig(r"(\| Role \| \*\*%s\*\* \|)" % role_end)
+        step2.fig(r"(\| Seven kept marks \| \*\*%s\*\* \|)" % marks_end)
+        step2.fig(r"(\| New head `states_own_conclusion` \| \*\*%s\*\* \|)" % head_end)
+        step2.fig(r"(\| What they lead to \| \*\*production checkpoint\*\* \|)")
+        n_models = step2.fig(r"\*\*N\*\* is the new model, (\d+) models")
+        n_heads = step2.fig(r"so there are (\d+) heads\.")
+        n_total = step2.fig(r"Two of the (\d+) models failed on unseen text, and the readings use both")
+        role_re = r"\| %s \| ([0-9,]+) \| (\d+) \| ([0-9.]+) \| ([0-9.]+) \| ([+-][0-9.]+) \| ([+-][0-9.]+) to ([+-][0-9.]+) \|"
+        priv_n, priv_docs, priv_o, priv_nk, priv_diff, priv_lo, priv_hi = (step2.fig(role_re % r"\(a\) private", g) for g in range(1, 8))
+        pub_n, pub_docs, pub_o, pub_nk, pub_diff, pub_lo, pub_hi = (step2.fig(role_re % r"\(b\) public", g) for g in range(1, 8))
+        for ok, nk, diff, lo, hi in ((priv_o, priv_nk, priv_diff, priv_lo, priv_hi), (pub_o, pub_nk, pub_diff, pub_lo, pub_hi)):
+            if abs(Decimal(nk) - Decimal(ok) - Decimal(diff)) > Decimal("0.0002") or not Decimal(lo) <= Decimal(diff) <= Decimal(hi):
+                raise step2.misfit(f"of role difference {diff} fitting {nk} - {ok} in [{lo}, {hi}]", f"{diff} ({nk} - {ok})")
+        if Decimal(priv_hi) < 0 or Decimal(pub_hi) < 0 or Decimal(priv_lo) > 0:
+            raise step2.misfit(f'of role fitting "{role_end}"', f"{priv_lo}..{priv_hi}, {pub_lo}..{pub_hi}")
+        step2.fig(r"(no upper end is under -0\.02)")
+        head_re = r"\| %s \| ([0-9,]+) \| (\d+) \| ([0-9,]+) \| ([0-9.]+) \| ([0-9.]+) to ([0-9.]+) \|"
+        head_priv_k, head_priv_lo, head_priv_hi = (step2.fig(head_re % r"\(a\) private", g) for g in (4, 5, 6))
+        head_pub_k = step2.fig(head_re % r"\(b\) public", 4)
+        if Decimal(head_priv_k) < Decimal("0.60") or Decimal(head_priv_lo) < Decimal("0.50") or not Decimal(head_priv_lo) <= Decimal(head_priv_k) <= Decimal(head_priv_hi):
+            raise step2.misfit(f'of states_own_conclusion fitting "{head_end}" (>= 0.60, lower >= 0.50)', f"{head_priv_k} ({head_priv_lo} to {head_priv_hi})")
+        step2.fig(r"(No person judged a label, and it is no gate pass\.)")
+        # Step 3: production serve bundle.
+        for axis in ("isolation_verdict", "training_verdict", "calibration_verdict", "role_cutoff_verdict", "serve_verdict"):
+            rec.verdict(axis)
+        mv122_entry = next(e for e in _READING_CATALOG if e["item"] == "MV-122")
+        _v_bundle, bundle_ok = rec.bar("production_bundle_verdict", mv122_entry)
+        if not bundle_ok:
+            raise rec.misfit("of a ready production bundle", _v_bundle)
+        shown_heads = rec.fig(r"All (\d+) trained heads are marked `shown: true`\.")
+        if shown_heads != n_heads:
+            raise rec.misfit(f"of {n_heads} shown heads", shown_heads)
+        tau_raw = rec.fig(r"- `role_accept_tau` = `([0-9.]+)`")
+        tau_4dp = _fmt_fig(tau_raw, 4)
+        err_pct, err_raw = (rec.fig(r"Nested `error_accepted` is `([0-9.]+)%` \(`([0-9.]+)`\)", g) for g in (1, 2))
+        if _fmt_fig(str(Decimal(err_raw) * 100), 2) != err_pct:
+            raise rec.misfit(f"of nested error percentage matching {err_raw}", f"{err_pct}%")
+        err_4dp = _fmt_fig(err_raw, 4)
+        rec.fig(r"(No figure here estimates quality on new text)")
+        rec.fig(r"(No person judged a sentence)")
+        rec.fig(r"(not a gate pass)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        # Both audits (step 2 and step 3) stand in the row of MV-135.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        audits = re.findall(r"D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking", row_text)
+        if len(audits) < 2:
+            raise SystemExit(
+                f"dev-log: {row_path}: wanted a line matching 'D-023' for both step 2 and step 3 audits of {entry['item']}, "
+                f"found {len(audits)}. The page claims to cover this record, so the build stops."
+            )
+        row.fig(r"(\*\*role reads `%s`\*\*)" % role_end)
+        row.fig(r"(\*\*seven kept marks read `%s`\*\*)" % marks_end)
+        row.fig(r"(\*\*`states_own_conclusion` reads `%s`\*\*)" % head_end)
+        row.fig(r"(checked on public text in `MV-141` / D-171)")
+        row_tau, row_err = (row.fig(r"`role_accept_tau = ([0-9.]+)`, nested `error_accepted = ([0-9.]+)`", g) for g in (1, 2))
+        if (row_tau, row_err) != (tau_4dp, err_4dp):
+            raise row.misfit(f"of {entry['item']} as its record has them ({tau_4dp}, {err_4dp})", f"{row_tau}, {row_err}")
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {n_models} fold models, {n_heads} heads on MV-134's labels; role {role_end} ({priv_diff} private, "
+                f"{pub_diff} public), seven kept marks {marks_end} (no harm shown), states_own_conclusion {head_end} ({head_priv_k} private, "
+                f"{head_pub_k} public); 2 of {n_total} models collapsed on unseen text while passing training-text checks; "
+                f"single all-discovery production serve bundle ready ({shown_heads}/{n_heads} heads shown, role_accept_tau {tau_4dp}, "
+                f"nested error_accepted {err_pct}%), no figure estimates unseen-text quality yet (MV-141 / D-171 checks it on public text next) "
+                f"(D-023 audited; {entry['limit']}; not a gate pass)."
+            ),
+            "population": f"{priv_n} private agreed roles in {priv_docs} documents, {pub_n} public in {pub_docs} ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; trained and read on two local models agreeing; no expert judgment)",
+            "source": rel_path,
+            "verdict": "bundle ready;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"role {priv_diff}/{pub_diff}, conclusion {head_priv_k}/{head_pub_k}, tau {tau_4dp}",
+            "tldr": (
+                f"{n_models} fold models (MV-134 labels): role {role_end} ({priv_diff} private, {pub_diff} public), 7 marks {marks_end} "
+                f"(no harm shown), own-conclusion {head_end} ({head_priv_k}/{head_pub_k}); 2/{n_total} collapsed on unseen text "
+                f"despite passing training checks. All-discovery serve bundle ready ({shown_heads}/{n_heads} heads, tau {tau_4dp}, "
+                f"nested error {err_pct}%), no unseen-text estimate yet; LLM-built, {entry['limit']}"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
+            "outcome": "MV-141 checks public text next",
         }
 
     if kind == "mv126_topup_effect":
