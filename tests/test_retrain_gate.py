@@ -1,16 +1,19 @@
-"""Unit tests for DS-03 retraining regression gate and DS-04 drift report.
+"""Unit tests for DS-03 retraining regression gate (D-170) and DS-04 drift report.
 
 Offline, stdlib-only tests using synthetic LLM-built records and signals.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import unittest
 from dataclasses import FrozenInstanceError
 
 from analysis.disagreement_monitor import DisagreementMonitor, KindStats
 from analysis.retrain_gate import (
+    DEFAULT_REFERENCE_SOURCES,
+    REFERENCE_PRECEDENCE_SOURCES,
     AdoptionDecision,
     DriftEntry,
     DriftReport,
@@ -71,21 +74,25 @@ class ComputeMacroF1Tests(unittest.TestCase):
         )
         self.assertEqual(list(metrics.per_class_f1.keys()), ["claim", "evidence", "method"])
         self.assertEqual(metrics.evaluated_count, 3)
-        self.assertEqual(metrics.expert_count, 3)
+        self.assertEqual(metrics.consensus_count, 0)
+        self.assertEqual(metrics.expert_count, 0)
+        self.assertEqual(metrics.reference_provenance, "unspecified")
 
-    def test_partial_predictions_exact_macro_f1(self) -> None:
+    def test_partial_predictions_exact_macro_f1_with_explicit_provenance(self) -> None:
         # claim: tp=1, fp=1, fn=1 -> f1 = 2 / 4 = 0.5
         # evidence: tp=1, fp=1, fn=1 -> f1 = 2 / 4 = 0.5
         # macro_f1 = 0.5
         truth = {"n1": "claim", "n2": "claim", "n3": "evidence", "n4": "evidence"}
         preds = {"n1": "claim", "n2": "evidence", "n3": "evidence", "n4": "claim"}
 
-        metrics = compute_macro_f1(truth, preds)
+        metrics = compute_macro_f1(truth, preds, consensus_count=4, expert_count=0)
         self.assertAlmostEqual(metrics.per_class_f1["claim"], 0.5)
         self.assertAlmostEqual(metrics.per_class_f1["evidence"], 0.5)
         self.assertAlmostEqual(metrics.macro_f1, 0.5)
         self.assertEqual(metrics.evaluated_count, 4)
-        self.assertEqual(metrics.expert_count, 4)
+        self.assertEqual(metrics.consensus_count, 4)
+        self.assertEqual(metrics.expert_count, 0)
+        self.assertEqual(metrics.reference_provenance, "llm_built")
 
     def test_zero_recall_and_zero_support_classes_handled_without_division_error(self) -> None:
         # truth has "claim" and "evidence"; preds only predicts "claim" and "method" (0-support)
@@ -112,12 +119,130 @@ class ComputeMacroF1Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compute_macro_f1({}, {"n1": "claim"})
 
+    def test_provenance_count_validation(self) -> None:
+        truth = {"n1": "claim"}
+        preds = {"n1": "claim"}
+        with self.assertRaises(ValueError):
+            compute_macro_f1(truth, preds, consensus_count=2)
+        with self.assertRaises(ValueError):
+            compute_macro_f1(truth, preds, expert_count=-1)
+        with self.assertRaises(TypeError):
+            compute_macro_f1(truth, preds, consensus_count=True)  # type: ignore[arg-type]
+
 
 class EvaluateRetrainTests(unittest.TestCase):
-    def test_expert_precedence_excludes_slow_layer_only_and_overrides_slow_layer(self) -> None:
-        # n1: slow_layer says "method" (newer ts), expert says "claim" -> expert wins ("claim")
-        # n2: slow_layer only -> excluded from expert regression gate
-        # n3: two expert records -> latest timestamp wins ("evidence")
+    def test_default_constants(self) -> None:
+        self.assertEqual(
+            REFERENCE_PRECEDENCE_SOURCES,
+            ("expert", "llm_consensus", "slow_layer"),
+        )
+        self.assertEqual(DEFAULT_REFERENCE_SOURCES, ("llm_consensus", "expert"))
+
+    def test_adopts_on_pure_llm_consensus_without_expert_labels(self) -> None:
+        records = [
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "consensus-qwen-gemma-v1",
+                "timestamp": 10.0,
+            },
+            {
+                "node_id": "n2",
+                "label": "evidence",
+                "source": "llm_consensus",
+                "model_version": "consensus-qwen-gemma-v1",
+                "timestamp": 20.0,
+            },
+        ]
+        snapshot = copy.deepcopy(records)
+        baseline = {"n1": "claim", "n2": "claim"}
+        candidate = {"n1": "claim", "n2": "evidence"}
+
+        decision = evaluate_retrain(records, baseline, candidate, min_reference_samples=2)
+        self.assertEqual(records, snapshot)
+        self.assertIsInstance(decision, AdoptionDecision)
+        self.assertTrue(decision.adopted)
+        self.assertEqual(decision.reference_provenance, "llm_built")
+        self.assertEqual(decision.evaluated_count, 2)
+        self.assertEqual(decision.consensus_count, 2)
+        self.assertEqual(decision.expert_count, 0)
+        self.assertEqual(decision.baseline.reference_provenance, "llm_built")
+        self.assertEqual(decision.baseline.evaluated_count, 2)
+        self.assertEqual(decision.baseline.consensus_count, 2)
+        self.assertEqual(decision.baseline.expert_count, 0)
+        self.assertEqual(decision.candidate.reference_provenance, "llm_built")
+        self.assertEqual(decision.candidate.consensus_count, 2)
+        self.assertEqual(decision.candidate.expert_count, 0)
+        self.assertAlmostEqual(decision.baseline.macro_f1, 1.0 / 3.0)
+        self.assertAlmostEqual(decision.candidate.macro_f1, 1.0)
+        self.assertAlmostEqual(decision.f1_delta, 2.0 / 3.0)
+        self.assertEqual(decision.min_reference_samples, 2)
+        self.assertIn("provenance=llm_built", decision.reason)
+        self.assertIn("llm_consensus=2", decision.reason)
+        self.assertIn("expert=0", decision.reason)
+
+    def test_rejects_on_f1_drop_with_pure_llm_consensus(self) -> None:
+        records = [
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 1.0,
+            },
+            {
+                "node_id": "n2",
+                "label": "evidence",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 2.0,
+            },
+        ]
+        baseline = {"n1": "claim", "n2": "evidence"}
+        candidate = {"n1": "claim", "n2": "claim"}
+
+        decision = evaluate_retrain(records, baseline, candidate, min_reference_samples=2)
+        self.assertFalse(decision.adopted)
+        self.assertLess(decision.f1_delta, 0.0)
+        self.assertAlmostEqual(decision.baseline.macro_f1, 1.0)
+        self.assertAlmostEqual(decision.candidate.macro_f1, 1.0 / 3.0)
+        self.assertEqual(decision.reference_provenance, "llm_built")
+        self.assertEqual(decision.consensus_count, 2)
+        self.assertEqual(decision.expert_count, 0)
+        self.assertIn("rejected", decision.reason.lower())
+        self.assertIn("provenance=llm_built", decision.reason)
+
+    def test_adopts_on_equal_f1_with_pure_llm_consensus(self) -> None:
+        records = [
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 1.0,
+            },
+            {
+                "node_id": "n2",
+                "label": "evidence",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 2.0,
+            },
+        ]
+        preds = {"n1": "claim", "n2": "claim"}
+
+        decision = evaluate_retrain(records, preds, preds, min_reference_samples=2)
+        self.assertTrue(decision.adopted)
+        self.assertAlmostEqual(decision.f1_delta, 0.0)
+        self.assertEqual(decision.reference_provenance, "llm_built")
+        self.assertEqual(decision.expert_count, 0)
+
+    def test_mixed_precedence_expert_over_consensus_over_slow_layer_streamed(self) -> None:
+        # n1: slow_layer (ts=300), llm_consensus (ts=200), expert (ts=100) -> expert wins ("claim")
+        # n2: slow_layer (ts=300), llm_consensus (ts=50) -> llm_consensus wins ("evidence")
+        # n3: slow_layer only -> excluded by default reference_sources
+        # n4: two llm_consensus records with same ts -> later position wins ("method")
         records = (
             r
             for r in [
@@ -125,7 +250,14 @@ class EvaluateRetrainTests(unittest.TestCase):
                     "node_id": "n1",
                     "label": "method",
                     "source": "slow_layer",
-                    "model_version": "v1",
+                    "model_version": "slow-v1",
+                    "timestamp": 300.0,
+                },
+                {
+                    "node_id": "n1",
+                    "label": "evidence",
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v1",
                     "timestamp": 200.0,
                 },
                 {
@@ -136,108 +268,188 @@ class EvaluateRetrainTests(unittest.TestCase):
                 },
                 {
                     "node_id": "n2",
-                    "label": "method",
+                    "label": "claim",
                     "source": "slow_layer",
-                    "model_version": "v1",
+                    "model_version": "slow-v1",
                     "timestamp": 300.0,
                 },
                 {
-                    "node_id": "n3",
-                    "label": "claim",
-                    "source": "expert",
+                    "node_id": "n2",
+                    "label": "evidence",
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v1",
                     "timestamp": 50.0,
                 },
                 {
                     "node_id": "n3",
-                    "label": "evidence",
-                    "source": "expert",
+                    "label": "method",
+                    "source": "slow_layer",
+                    "model_version": "slow-v1",
+                    "timestamp": 400.0,
+                },
+                {
+                    "node_id": "n4",
+                    "label": "claim",
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v1",
+                    "timestamp": 150.0,
+                },
+                {
+                    "node_id": "n4",
+                    "label": "method",
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v2",
                     "timestamp": 150.0,
                 },
             ]
         )
-        # Note: n2 is intentionally omitted from predictions to prove it is excluded.
-        baseline = {"n1": "claim", "n3": "claim"}
-        candidate = {"n1": "claim", "n3": "evidence"}
+        # Note: n3 is intentionally omitted from predictions to prove slow_layer-only is excluded.
+        baseline = {"n1": "claim", "n2": "claim", "n4": "claim"}
+        candidate = {"n1": "claim", "n2": "evidence", "n4": "method"}
 
-        decision = evaluate_retrain(records, baseline, candidate, min_expert_samples=2)
-        self.assertIsInstance(decision, AdoptionDecision)
+        decision = evaluate_retrain(records, baseline, candidate, min_reference_samples=3)
         self.assertTrue(decision.adopted)
-        self.assertEqual(decision.baseline.expert_count, 2)
-        self.assertEqual(decision.baseline.evaluated_count, 2)
-        self.assertEqual(decision.candidate.expert_count, 2)
-        self.assertEqual(decision.candidate.evaluated_count, 2)
-        self.assertAlmostEqual(decision.baseline.macro_f1, 1.0 / 3.0)
+        self.assertEqual(decision.reference_provenance, "mixed_llm_built")
+        self.assertEqual(decision.evaluated_count, 3)
+        self.assertEqual(decision.consensus_count, 2)
+        self.assertEqual(decision.expert_count, 1)
+        self.assertEqual(decision.candidate.reference_provenance, "mixed_llm_built")
+        self.assertEqual(decision.candidate.consensus_count, 2)
+        self.assertEqual(decision.candidate.expert_count, 1)
         self.assertAlmostEqual(decision.candidate.macro_f1, 1.0)
-        self.assertAlmostEqual(decision.f1_delta, 2.0 / 3.0)
-        self.assertEqual(decision.min_expert_samples, 2)
+        self.assertGreater(decision.f1_delta, 0.0)
+        self.assertIn("provenance=mixed_llm_built", decision.reason)
+        self.assertIn("llm_consensus=2", decision.reason)
+        self.assertIn("expert=1", decision.reason)
 
-    def test_adopts_on_equal_f1(self) -> None:
+    def test_pure_expert_held_out_sets_expert_provenance(self) -> None:
         records = [
             {"node_id": "n1", "label": "claim", "source": "expert", "timestamp": 1.0},
             {"node_id": "n2", "label": "evidence", "source": "expert", "timestamp": 2.0},
         ]
-        preds = {"n1": "claim", "n2": "claim"}
+        preds = {"n1": "claim", "n2": "evidence"}
 
-        decision = evaluate_retrain(records, preds, preds, min_expert_samples=2)
+        decision = evaluate_retrain(records, preds, preds, min_reference_samples=2)
         self.assertTrue(decision.adopted)
-        self.assertAlmostEqual(decision.f1_delta, 0.0)
-        self.assertAlmostEqual(decision.candidate.macro_f1, decision.baseline.macro_f1)
+        self.assertEqual(decision.reference_provenance, "expert")
+        self.assertEqual(decision.evaluated_count, 2)
+        self.assertEqual(decision.consensus_count, 0)
+        self.assertEqual(decision.expert_count, 2)
+        self.assertIn("provenance=expert", decision.reason)
 
-    def test_rejects_on_f1_drop(self) -> None:
-        records = [
-            {"node_id": "n1", "label": "claim", "source": "expert", "timestamp": 1.0},
-            {"node_id": "n2", "label": "evidence", "source": "expert", "timestamp": 2.0},
+    def test_rejects_llm_consensus_missing_or_blank_model_version(self) -> None:
+        bad_records = [
+            {"node_id": "n1", "label": "claim", "source": "llm_consensus", "timestamp": 1.0},
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": None,
+                "timestamp": 1.0,
+            },
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "",
+                "timestamp": 1.0,
+            },
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "   ",
+                "timestamp": 1.0,
+            },
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": 42,
+                "timestamp": 1.0,
+            },
         ]
-        baseline = {"n1": "claim", "n2": "evidence"}
-        candidate = {"n1": "claim", "n2": "claim"}
+        for bad in bad_records:
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "model_version"):
+                    evaluate_retrain([bad], {"n1": "claim"}, {"n1": "claim"})
 
-        decision = evaluate_retrain(records, baseline, candidate, min_expert_samples=2)
-        self.assertFalse(decision.adopted)
-        self.assertLess(decision.f1_delta, 0.0)
-        self.assertAlmostEqual(decision.baseline.macro_f1, 1.0)
-        self.assertAlmostEqual(decision.candidate.macro_f1, 1.0 / 3.0)
-        self.assertIn("rejected", decision.reason.lower())
-
-    def test_rejects_when_expert_count_below_min_expert_samples(self) -> None:
-        # Case 1: zero expert records (only slow_layer)
+    def test_excludes_slow_layer_by_default_and_rejects_insufficient_reference_samples(self) -> None:
+        # Case 1: slow_layer only -> 0 eligible reference records
         slow_only = [
             {
                 "node_id": "n1",
                 "label": "claim",
                 "source": "slow_layer",
-                "model_version": "v1",
+                "model_version": "slow-v1",
                 "timestamp": 1.0,
             }
         ]
-        d0 = evaluate_retrain(slow_only, {"n1": "claim"}, {"n1": "claim"}, min_expert_samples=1)
+        d0 = evaluate_retrain(
+            slow_only,
+            {"n1": "claim"},
+            {"n1": "claim"},
+            min_reference_samples=1,
+        )
         self.assertFalse(d0.adopted)
-        self.assertEqual(d0.baseline.expert_count, 0)
-        self.assertEqual(d0.baseline.evaluated_count, 0)
+        self.assertEqual(d0.evaluated_count, 0)
+        self.assertEqual(d0.consensus_count, 0)
+        self.assertEqual(d0.expert_count, 0)
+        self.assertEqual(d0.reference_provenance, "none")
         self.assertEqual(d0.f1_delta, 0.0)
-        self.assertEqual(d0.min_expert_samples, 1)
+        self.assertEqual(d0.min_reference_samples, 1)
+        self.assertIn("insufficient reference labels", d0.reason)
 
-        # Case 2: 1 expert record when min_expert_samples=3
-        one_expert = [
-            {"node_id": "n1", "label": "claim", "source": "expert", "timestamp": 1.0}
+        # Case 2: 1 llm_consensus record when min_reference_samples=3
+        one_consensus = [
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 1.0,
+            }
         ]
-        d1 = evaluate_retrain(one_expert, {"n1": "claim"}, {"n1": "claim"}, min_expert_samples=3)
+        d1 = evaluate_retrain(
+            one_consensus,
+            {"n1": "claim"},
+            {"n1": "claim"},
+            min_reference_samples=3,
+        )
         self.assertFalse(d1.adopted)
-        self.assertEqual(d1.baseline.expert_count, 1)
-        self.assertEqual(d1.baseline.evaluated_count, 0)
+        self.assertEqual(d1.evaluated_count, 0)
+        self.assertEqual(d1.consensus_count, 1)
+        self.assertEqual(d1.expert_count, 0)
+        self.assertEqual(d1.reference_provenance, "llm_built")
         self.assertEqual(d1.f1_delta, 0.0)
-        self.assertEqual(d1.min_expert_samples, 3)
+        self.assertEqual(d1.min_reference_samples, 3)
 
-    def test_min_expert_samples_validation(self) -> None:
-        records = [{"node_id": "n1", "label": "claim", "source": "expert", "timestamp": 1.0}]
+    def test_min_reference_samples_and_reference_sources_validation(self) -> None:
+        records = [
+            {
+                "node_id": "n1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 1.0,
+            }
+        ]
         preds = {"n1": "claim"}
 
         for bad_value in (0, -1, -10):
             with self.assertRaises(ValueError):
-                evaluate_retrain(records, preds, preds, min_expert_samples=bad_value)
+                evaluate_retrain(records, preds, preds, min_reference_samples=bad_value)
 
         for bad_type in (True, False, 1.5, "1", None):
             with self.assertRaises(TypeError):
-                evaluate_retrain(records, preds, preds, min_expert_samples=bad_type)  # type: ignore[arg-type]
+                evaluate_retrain(records, preds, preds, min_reference_samples=bad_type)  # type: ignore[arg-type]
+
+        with self.assertRaises(TypeError):
+            evaluate_retrain(records, preds, preds, reference_sources="llm_consensus")
+        with self.assertRaises(ValueError):
+            evaluate_retrain(records, preds, preds, reference_sources=())
+        with self.assertRaises(ValueError):
+            evaluate_retrain(records, preds, preds, reference_sources=("crowd",))
 
 
 class DriftReportTests(unittest.TestCase):
@@ -334,7 +546,15 @@ class DriftReportTests(unittest.TestCase):
     def test_dataclasses_are_frozen(self) -> None:
         metrics = compute_macro_f1({"n1": "claim"}, {"n1": "claim"})
         decision = evaluate_retrain(
-            [{"node_id": "n1", "label": "claim", "source": "expert", "timestamp": 1.0}],
+            [
+                {
+                    "node_id": "n1",
+                    "label": "claim",
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v1",
+                    "timestamp": 1.0,
+                }
+            ],
             {"n1": "claim"},
             {"n1": "claim"},
         )
@@ -364,19 +584,40 @@ class DriftReportTests(unittest.TestCase):
         monitor.observe(_signal("provisional", node_id="s4", value="claim"), _signal("confirmed", node_id="s4", value="method"), "h4")
         before_snap = monitor.snapshot()
 
-        # Retraining gate evaluates candidate against expert labels
+        # Retraining gate evaluates candidate against multi-model LLM consensus labels (D-170)
         held_out = [
-            {"node_id": "s1", "label": "claim", "source": "expert", "timestamp": 10.0},
-            {"node_id": "s2", "label": "evidence", "source": "expert", "timestamp": 11.0},
-            {"node_id": "s3", "label": "method", "source": "expert", "timestamp": 12.0},
+            {
+                "node_id": "s1",
+                "label": "claim",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 10.0,
+            },
+            {
+                "node_id": "s2",
+                "label": "evidence",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 11.0,
+            },
+            {
+                "node_id": "s3",
+                "label": "method",
+                "source": "llm_consensus",
+                "model_version": "consensus-v1",
+                "timestamp": 12.0,
+            },
         ]
         decision = evaluate_retrain(
             held_out,
             baseline_predictions={"s1": "claim", "s2": "claim", "s3": "method"},
             candidate_predictions={"s1": "claim", "s2": "evidence", "s3": "method"},
-            min_expert_samples=3,
+            min_reference_samples=3,
         )
         self.assertTrue(decision.adopted)
+        self.assertEqual(decision.reference_provenance, "llm_built")
+        self.assertEqual(decision.consensus_count, 3)
+        self.assertEqual(decision.expert_count, 0)
 
         # After retraining: reset monitor and record post-retrain observations (1/4 -> 0.25)
         monitor.reset()
