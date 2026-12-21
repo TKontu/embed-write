@@ -201,6 +201,9 @@ class MayRun(Base):
         self.assertTrue(all(x is True for x in got.values()), got)
         w, at = self.stand(own=False)
         self.assertIn('own record', exp.ready(at)['own_record'])
+        w, at = self.stand()
+        w.merge(decision=w.decision, record=False)
+        self.assertIn('own record', exp.ready(at)['own_record'])
         for folder, name in ((at.out, 'freeze'), (w.at.out, 'mv135_freeze')):
             (folder / 'stray').write_text('x')
             self.assertIn('stray', exp.ready(at)[name])
@@ -542,6 +545,7 @@ class Bundle(Noisy):
         w, at, _ = self.made()
         m = exp.load_bundle(at.out / 'bundle').manifest
         self.assertEqual((m['row'], m['schema'], m['seed']), ('MV-135', 'mv135-production-bundle/1', SEEDS[0]))
+        self.assertIs(m['topup_used'], False)
         self.assertIn('word list', m['no_head']['epistemic_certainty'])
         self.assertIn('scope_or_limitation', m['no_head'])
         self.assertIn(LIMITS, m['no_head'])
@@ -551,6 +555,26 @@ class Bundle(Noisy):
             self.assertTrue(any(words in x for x in m['limits']), words)
         _, at, _ = self.made(decision=ADDED)
         self.assertNotIn(LIMITS, exp.load_bundle(at.out / 'bundle').manifest['no_head'])
+
+    def test_the_manifest_names_the_seed_that_was_kept(self):
+        _, at = self.stand()
+        self.train(at, stall_seeds=SEEDS[:1])
+        exp.calibrate(at)
+        exp.export_bundle(at)
+        self.assertEqual(exp.load_bundle(at.out / 'bundle').manifest['seed'], SEEDS[1])
+
+    def test_a_real_encoder_brings_its_files_and_no_path(self):
+        _, at = self.stand()
+        self.train(at)
+        exp.calibrate(at)
+        path = at.out / 'inputs/config.json'
+        config = json.loads(path.read_text())
+        config['encoder'].update(kind='hf', model_dir='/private/model', files_sha256={})
+        path.write_text(json.dumps(config))
+        exp.export_bundle(at)
+        m = exp.load_bundle(at.out / 'bundle').manifest
+        self.assertLessEqual(set(mv122.BUNDLE_MODEL_FILES), set(m['files']))
+        self.assertNotIn('/private/model', json.dumps(m))
 
     def test_a_changed_bundle_is_refused(self):
         _, at, _ = self.made(results=weak)
