@@ -310,6 +310,12 @@ class Evaluate(Base):
         self.refuses('exists', self.evaluate, at)
         self.assertTrue(exp.verify_freeze(at, allow_step2=True)['ok'])
 
+    def test_the_reading_takes_the_interval_and_not_the_value(self):
+        _, at = self.world138()
+        with mock.patch.object(exp, 'reading', return_value=OPEN) as read:
+            got = self.evaluate(at)
+        read.assert_called_once_with(got['calibration']['role_accept_tau'], got['E']['interval'])
+
     def test_each_reading_can_be_reached(self):
         for kw, want in (({'public': {'strength': 14.0}}, YES), ({'public': {'strength': 14.0, 'astray': .5}}, NO),
                          ({'wrong': True}, NONE), ({'public': {'strength': 14.0, 'flat': [(2, 1)]}}, OPEN)):

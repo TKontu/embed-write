@@ -26,7 +26,7 @@ The interval is 95 %, from 2,000 draws of whole documents, all 15 models on the 
 ## 3. The two numbers
 
 - They are the temperature and the cut-off the production checkpoint gets: the same function (`_calibrate_head` of MV-122, in the production module's private copy) on the same private out-of-fold predictions. Its `calibrate` is not called and nothing is written into its folder.
-- If the production checkpoint's `calibration.json` exists when `evaluate` runs, the numbers must be equal to the last digit, or it refuses. The result says whether there was one to compare with.
+- If the production checkpoint's `calibration.json` exists when `evaluate` runs, the numbers must be equal to the last digit, or it refuses. The result says whether there was one to compare with. `equal_to_the_production_checkpoint: false` means that there was no file yet, not that the numbers differ; then the comparison is made by hand once the file exists.
 - Nothing is fitted on public text.
 
 ## 4. When `evaluate` runs
