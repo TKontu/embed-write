@@ -981,6 +981,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-181 Stage-1 two-layer MV-145 fast-propose + local-LLM slow-verify cross-paragraph misplacement flagging and clean-section false-flag check on Public OOD-01",
     },
     {
+        "item": "MV-148",
+        "path": "docs/discovery/mv148-local-coherence-proposer-results-r313.md",
+        "kind": "mv148_local_coherence_proposer",
+        "gate": "D-182",
+        "lead": "Stage-1 local-coherence proposer on discovery and public text",
+        "ended_gain": "partial_local_coherence_gain",
+        "ended_bar": "proposer_still_insufficient",
+        "limit": "no person judged a sentence, unwired, test_half untouched",
+        "scope": "D-182 Stage-1 fast-layer local-neighbor coherence + paragraph-centroid cross-paragraph misplacement flagging and two-layer proposer ceiling on Discovery CV and Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -7462,6 +7473,213 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": "",
             "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv148_local_coherence_proposer":
+        rec = _Record(rel_path, text)
+        ended_gain = entry["ended_gain"]
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`local_coherence_over_mv145_verdict`:\*\* \*\*`%s`\*\*)" % ended_gain)
+        rec.fig(r"(- \*\*`proposer_operational_bar_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(No flag, gate, or default changes under any verdict\.)")
+        spend = rec.fig(r"pure CPU only, `\$([0-9.]+)` USD")
+        rec.fig(r"(zero GPU/LLM/network calls)")
+        rec.fig(r"(zero neural retraining)")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`discovery_public_overlap = 0`)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+        rec.fig(r"(`mv33_docs_checked = \d+` \(`mv33_overlap = 0`\))")
+
+        disc_docs, disc_sec = (
+            rec.fig(
+                r"Discovery CV \(`discovery_cv`\): `(\d+)` private discovery documents, `\d+` total sections "
+                r"\(`[0-9,]+` evaluated sentences; `100\.0%` `BGE-M3` alignment\), `(\d+)` `MV-142` Part B teacher-agreed eligible multi-paragraph sections",
+                g,
+            )
+            for g in (1, 2)
+        )
+        pub_docs, pub_sec = (
+            rec.fig(
+                r"Public OOD-01 \(`public_ood`\): `(\d+)` public OOD-01 documents, `\d+` total sections "
+                r"\(`[0-9,]+` evaluated sentences; `100\.0%` `BGE-M3` alignment\), `(\d+)` exact `MV-146` perturbed multi-paragraph sections",
+                g,
+            )
+            for g in (1, 2)
+        )
+
+        sec_disc = rec.fig(r"(## 2\. Discovery 5-fold CV[\s\S]*?)(?=## 3\. Public OOD-01)")
+        sec_pub = rec.fig(r"(## 3\. Public OOD-01[\s\S]*?)(?=## 4\. Selected)")
+
+        def _op_metric(sec: str, arm: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| [^|]+ \| `%s` \| [^|]+ \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % (
+                re.escape(arm),
+                re.escape(metric),
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec) for g in (1, 2, 3))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        def _delta(sec: str, contrast: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| [^|]+ \| `([+-][0-9.]+)` \| `\[([+-][0-9.]+), ([+-][0-9.]+)\]` \|" % (
+                re.escape(contrast),
+                re.escape(metric),
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec) for g in (1, 2, 3))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {contrast} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        def _ceil(sec: str, arm: str, metric: str) -> tuple[str, str, str, str, str]:
+            pat = r"\| `%s` \| `%s` \| `(\d+) / (\d+)` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % (
+                re.escape(arm),
+                re.escape(metric),
+            )
+            num, den, est, lo, hi = (rec.fig(pat, g, within=sec) for g in (1, 2, 3, 4, 5))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return num, den, est, lo, hi
+
+        contrast = "fast_local_coherence_logistic - mv145_fast_oof_logistic"
+        disc_mv145_pr, _, _ = _op_metric(sec_disc, "mv145_fast_oof_logistic", "PR-AUC")
+        disc_loc_pr, _, _ = _op_metric(sec_disc, "fast_local_coherence_logistic", "PR-AUC")
+        disc_p50, _, _ = _op_metric(sec_disc, "fast_local_coherence_logistic", "P@R50")
+        disc_ff50, _, _ = _op_metric(sec_disc, "fast_local_coherence_logistic", "FF/doc@R50")
+        _disc_f20, disc_f20_lo, _ = _op_metric(sec_disc, "fast_local_coherence_logistic", "funnel_recall_at_20pct")
+        disc_dpr, disc_dpr_lo, disc_dpr_hi = _delta(sec_disc, contrast, "Δ_pr_auc")
+        _disc_df20, _disc_df20_lo, disc_df20_hi = _delta(sec_disc, contrast, "Δ_funnel_recall_at_20pct")
+
+        pub_mv145_pr, _, _ = _op_metric(sec_pub, "mv145_fast_oof_logistic", "PR-AUC")
+        pub_loc_pr, _, _ = _op_metric(sec_pub, "fast_local_coherence_logistic", "PR-AUC")
+        pub_p50, _, _ = _op_metric(sec_pub, "fast_local_coherence_logistic", "P@R50")
+        pub_ff50, _, _ = _op_metric(sec_pub, "fast_local_coherence_logistic", "FF/doc@R50")
+        _pub_f20, pub_f20_lo, _ = _op_metric(sec_pub, "fast_local_coherence_logistic", "funnel_recall_at_20pct")
+        pub_dpr, pub_dpr_lo, pub_dpr_hi = _delta(sec_pub, contrast, "Δ_pr_auc")
+        _pub_df20, _pub_df20_lo, pub_df20_hi = _delta(sec_pub, contrast, "Δ_funnel_recall_at_20pct")
+        pub_dt2, pub_dt2_lo, pub_dt2_hi = _delta(sec_pub, contrast, "Δ_top2_recall_ceiling")
+
+        pub_mv145_t2_num, pub_mv145_t2_den, _pub_mv145_t2, _, _ = _ceil(sec_pub, "mv145_fast_oof_logistic", "top2_recall_ceiling")
+        pub_loc_t2_num, pub_loc_t2_den, pub_loc_t2, pub_loc_t2_lo, pub_loc_t2_hi = _ceil(sec_pub, "fast_local_coherence_logistic", "top2_recall_ceiling")
+        pub_loc_t3_num, pub_loc_t3_den, pub_loc_t3, pub_loc_t3_lo, pub_loc_t3_hi = _ceil(sec_pub, "fast_local_coherence_logistic", "top3_recall_ceiling")
+        pub_loc_t4_num, pub_loc_t4_den, pub_loc_t4, pub_loc_t4_lo, pub_loc_t4_hi = _ceil(sec_pub, "fast_local_coherence_logistic", "top4_recall_ceiling")
+
+        if Decimal(disc_dpr_lo) <= 0:
+            raise rec.misfit(f'of Discovery CV Δ_pr_auc CI lo > 0 for "{ended_gain}"', f"{disc_dpr} [{disc_dpr_lo}, {disc_dpr_hi}]")
+        if Decimal(pub_dpr_lo) > 0 and Decimal(pub_dt2_lo) > 0:
+            raise rec.misfit(f'of not all three primary deltas > 0 for "{ended_gain}"', f"{pub_dpr_lo}, {pub_dt2_lo}")
+        if any(Decimal(hi) < 0 for hi in (disc_dpr_hi, pub_dpr_hi, pub_dt2_hi, disc_df20_hi, pub_df20_hi)):
+            raise rec.misfit(f'of no primary metric ci_hi < 0 for "{ended_gain}"', f"{disc_dpr_hi}/{pub_dpr_hi}/{pub_dt2_hi}/{disc_df20_hi}/{pub_df20_hi}")
+        if Decimal(pub_loc_t2_lo) >= Decimal("0.70"):
+            raise rec.misfit(f'of top2_recall_ceiling CI lo < 0.70 for "{ended_bar}"', f"{pub_loc_t2} [{pub_loc_t2_lo}, {pub_loc_t2_hi}]")
+        if Decimal(disc_f20_lo) >= Decimal("0.70") and Decimal(pub_f20_lo) >= Decimal("0.70"):
+            raise rec.misfit(f'of funnel@20% CI lo < 0.70 for "{ended_bar}"', f"{disc_f20_lo}/{pub_f20_lo}")
+        if (Decimal(disc_p50) >= Decimal("0.70") and Decimal(disc_ff50) <= Decimal("1.0")) or (
+            Decimal(pub_p50) >= Decimal("0.70") and Decimal(pub_ff50) <= Decimal("1.0")
+        ):
+            raise rec.misfit(f'of standalone G-05 bar not cleared for "{ended_bar}"', f"{disc_p50}/{disc_ff50}, {pub_p50}/{pub_ff50}")
+
+        pub_loc_t2_pct = f"{(Decimal(pub_loc_t2) * Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}"
+
+        # The D-023 clean-room audit stands in the row of MV-148.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`local_coherence_over_mv145_verdict = %s`\*\*)" % ended_gain)
+        row.fig(r"(\*\*`proposer_operational_bar_verdict = %s`\*\*)" % ended_bar)
+        r_gain = tuple(
+            row.fig(
+                r"\*\*`local_coherence_over_mv145_verdict = %s`\*\* \(Discovery CV `Δ_pr_auc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`([0-9.]+) -> ([0-9.]+)`; Public OOD-01 `Δ_pr_auc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_top2_recall_ceiling = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]` `(\d+)/(\d+) -> (\d+)/(\d+) = ([0-9.]+)%%`, no primary metric `ci_hi < 0\.0`\)"
+                % ended_gain,
+                g,
+            )
+            for g in range(1, 17)
+        )
+        r_bar = tuple(
+            row.fig(
+                r"\*\*`proposer_operational_bar_verdict = %s`\*\* \(Discovery CV `P@R50 = ([0-9.]+)`, `FF/doc@R50 = ([0-9.]+)`; "
+                r"Public OOD-01 `P@R50 = ([0-9.]+)`, `FF/doc@R50 = ([0-9.]+)`, `top2_recall_ceiling = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`; "
+                r"descriptive `top3_recall_ceiling = (\d+)/(\d+) = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, "
+                r"`top4_recall_ceiling = (\d+)/(\d+) = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`\)"
+                % ended_bar,
+                g,
+            )
+            for g in range(1, 18)
+        )
+        expected_gain = (
+            disc_dpr, disc_dpr_lo, disc_dpr_hi,
+            disc_mv145_pr, disc_loc_pr,
+            pub_dpr, pub_dpr_lo, pub_dpr_hi,
+            pub_dt2, pub_dt2_lo, pub_dt2_hi,
+            pub_mv145_t2_num, pub_mv145_t2_den,
+            pub_loc_t2_num, pub_loc_t2_den, pub_loc_t2_pct,
+        )
+        expected_bar = (
+            disc_p50, disc_ff50,
+            pub_p50, pub_ff50,
+            pub_loc_t2, pub_loc_t2_lo, pub_loc_t2_hi,
+            pub_loc_t3_num, pub_loc_t3_den, pub_loc_t3, pub_loc_t3_lo, pub_loc_t3_hi,
+            pub_loc_t4_num, pub_loc_t4_den, pub_loc_t4, pub_loc_t4_lo, pub_loc_t4_hi,
+        )
+        if (r_gain, r_bar) != (expected_gain, expected_bar):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({disc_dpr}/{pub_dpr}/{pub_dt2})",
+                f"{r_gain[0]}/{r_gain[5]}/{r_gain[8]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_gain}, {ended_bar} on {disc_docs} private discovery docs ({disc_sec} sections) "
+                f"and {pub_docs} public OOD-01 docs ({pub_sec} perturbed sections, pure CPU (${spend} USD), zero GPU/LLM/network calls, zero retraining): "
+                f"Discovery CV Δ_pr_auc {disc_dpr} [{disc_dpr_lo}, {disc_dpr_hi}] ({disc_mv145_pr} -> {disc_loc_pr}), "
+                f"Public OOD-01 Δ_pr_auc {pub_dpr} [{pub_dpr_lo}, {pub_dpr_hi}] ({pub_mv145_pr} -> {pub_loc_pr}), "
+                f"Δ_top2_recall_ceiling {pub_dt2} [{pub_dt2_lo}, {pub_dt2_hi}] ({pub_mv145_t2_num}/{pub_mv145_t2_den} -> {pub_loc_t2_num}/{pub_loc_t2_den} = {pub_loc_t2_pct}%), "
+                f"no primary metric ci_hi < 0.0; "
+                f"standalone G-05 bar not cleared (P@R50 {disc_p50} CV / {pub_p50} OOD, FF/doc@R50 {disc_ff50} CV / {pub_ff50} OOD) "
+                f"and top2_recall_ceiling CI lo {pub_loc_t2_lo} < 0.70; "
+                f"descriptive top3_recall_ceiling {pub_loc_t3_num}/{pub_loc_t3_den} = {pub_loc_t3} [{pub_loc_t3_lo}, {pub_loc_t3_hi}] "
+                f"and top4_recall_ceiling {pub_loc_t4_num}/{pub_loc_t4_den} = {pub_loc_t4} [{pub_loc_t4_lo}, {pub_loc_t4_hi}] (motivating MV-149 / D-183); "
+                f"strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, unwired by design, test_half untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} private discovery docs ({disc_sec} sections) and {pub_docs} public OOD-01 docs "
+                f"({pub_sec} perturbed sections; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; pure CPU on pinned MV-134/MV-135/BGE-M3 caches; zero retraining; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_gain}; {ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{disc_docs}d/{disc_sec}s CV, {pub_docs}d/{pub_sec}s OOD (${spend}, CPU); "
+                f"CV Δ_pr {disc_dpr} [{disc_dpr_lo}, {disc_dpr_hi}] ({disc_mv145_pr}→{disc_loc_pr}), "
+                f"OOD Δ_pr {pub_dpr} [{pub_dpr_lo}, {pub_dpr_hi}], Δ_top2 {pub_dt2} [{pub_dt2_lo}, {pub_dt2_hi}] ({pub_loc_t2_num}/{pub_loc_t2_den}={pub_loc_t2}); "
+                f"P@R50 {disc_p50}/{pub_p50}, FF {disc_ff50}/{pub_ff50}; "
+                f"desc top3 {pub_loc_t3}, top4 {pub_loc_t4}"
+            ),
+            "tldr": (
+                f"partial local-coherence gain, proposer still insufficient "
+                f"(D-182, {disc_docs} priv/{disc_sec}s, {pub_docs} pub/{pub_sec}s, pure CPU, ${spend} USD, zero retraining): "
+                f"Disc ΔPR-AUC {disc_dpr} [{disc_dpr_lo}, {disc_dpr_hi}] ({disc_mv145_pr}→{disc_loc_pr}), "
+                f"OOD ΔPR-AUC {pub_dpr} [{pub_dpr_lo}, {pub_dpr_hi}] ({pub_mv145_pr}→{pub_loc_pr}), "
+                f"Δtop-2 {pub_dt2} [{pub_dt2_lo}, {pub_dt2_hi}] ({pub_mv145_t2_num}/{pub_mv145_t2_den}→{pub_loc_t2_num}/{pub_loc_t2_den}={pub_loc_t2_pct}%), no harm; "
+                f"misses G-05 (P@R50 {disc_p50}/{pub_p50}, FF/doc {disc_ff50}/{pub_ff50}) "
+                f"and top-2 bar (CI lo {pub_loc_t2_lo} below 0.70); "
+                f"desc. top3 {pub_loc_t3_num}/{pub_loc_t3_den}={pub_loc_t3} [{pub_loc_t3_lo}, {pub_loc_t3_hi}], "
+                f"top4 {pub_loc_t4_num}/{pub_loc_t4_den}={pub_loc_t4} [{pub_loc_t4_lo}, {pub_loc_t4_hi}] (motivating MV-149/D-183); "
+                f"strictly LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, private test half untouched"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
             "outcome": _NOTHING_CHANGED,
         }
 
