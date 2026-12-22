@@ -935,6 +935,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-177 Stage-1 hybrid BGE-M3 + frozen D-161 9-head role-and-mark paragraph placement on Discovery CV and Public OOD-01",
     },
     {
+        "item": "MV-144",
+        "path": "docs/discovery/mv144-centered-pca-placement-results-r313.md",
+        "kind": "mv144_centered_pca_placement",
+        "gate": "D-178",
+        "lead": "Stage-1 centered BGE-M3, PCA-128 and hybrid placement",
+        "ended_centered": "centering_improves_placement",
+        "ended_pca128": "pca128_inconclusive",
+        "ended_hybrid": "partial_hybrid_gain",
+        "limit": "no person judged a sentence, unwired, test_half untouched",
+        "scope": "D-178 Stage-1 document-centered BGE-M3, MV-137 128-dim PCA preservation, and centered hybrid placement on Discovery CV and Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -6617,6 +6629,209 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"({disc_hb_home} [{disc_hb_home_lo}, {disc_hb_home_hi}]), gaining {pub_hb_home} [{pub_hb_home_lo}, {pub_hb_home_hi}] on Public OOD-01; "
                 f"raw BGE-M3 clears 0.55 CI lo on both splits ({disc_bge_home}/{disc_bge_intr} Disc, {pub_bge_home}/{pub_bge_intr} Pub); "
                 f"descriptive centered BGE-M3 {disc_ctr_home}/{disc_ctr_intr}, {pub_ctr_home}/{pub_ctr_intr}; "
+                f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, private test half untouched"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv144_centered_pca_placement":
+        rec = _Record(rel_path, text)
+        ended_centered = entry["ended_centered"]
+        ended_pca128 = entry["ended_pca128"]
+        ended_hybrid = entry["ended_hybrid"]
+        rec.fig(r"(- \*\*`centered_over_raw_verdict`:\*\* \*\*`%s`\*\*)" % ended_centered)
+        rec.fig(r"(- \*\*`pca128_preservation_verdict`:\*\* \*\*`%s`\*\*)" % ended_pca128)
+        rec.fig(r"(- \*\*`hybrid_over_centered_verdict`:\*\* \*\*`%s`\*\*)" % ended_hybrid)
+        rec.fig(r"(- \*\*No flag, gate, or default changes under any verdict\.\*\*)")
+        spend = rec.fig(r"pure CPU \(`\$([0-9.]+)` USD")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+
+        sec_disc = rec.fig(r"(## 2\. Discovery 5-fold CV[\s\S]*?)(?=## 3\. Public OOD-01)")
+        sec_pub = rec.fig(r"(## 3\. Public OOD-01[\s\S]*?)(?=## 4\. Training-fold-only)")
+
+        pop_re = r"Eligible `MV-142` Part B teacher-agreed multi-paragraph population: `docs = (\d+)`, `eligible_sections = (\d+)`"
+        disc_docs, disc_secs = (rec.fig(pop_re, g, within=sec_disc) for g in (1, 2))
+        pub_docs, pub_secs = (rec.fig(pop_re, g, within=sec_pub) for g in (1, 2))
+
+        def _arm(arm: str, metric: str, section: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| (?:Primary \(Arm [A-D]\)|Descriptive) \| `%s` \| Primary \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % (arm, metric)
+            return tuple(rec.fig(pat, g, within=section) for g in (1, 2, 3))
+
+        def _delta(contrast: str, metric: str, section: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| Primary \| `([+-][0-9.]+)` \| `\[([+-][0-9.]+), ([+-][0-9.]+)\]` \|" % (contrast, metric)
+            return tuple(rec.fig(pat, g, within=section) for g in (1, 2, 3))
+
+        disc_cb_home, disc_cb_home_lo, disc_cb_home_hi = _delta("bge_centered - bge_only", "home_pair_acc", sec_disc)
+        disc_cb_intr, disc_cb_intr_lo, disc_cb_intr_hi = _delta("bge_centered - bge_only", "intruder_auc", sec_disc)
+        pub_cb_home, pub_cb_home_lo, pub_cb_home_hi = _delta("bge_centered - bge_only", "home_pair_acc", sec_pub)
+        pub_cb_intr, pub_cb_intr_lo, pub_cb_intr_hi = _delta("bge_centered - bge_only", "intruder_auc", sec_pub)
+
+        disc_pca_home, disc_pca_home_lo, disc_pca_home_hi = _delta("bge_centered_pca128 - bge_centered", "home_pair_acc", sec_disc)
+        disc_pca_intr, disc_pca_intr_lo, disc_pca_intr_hi = _delta("bge_centered_pca128 - bge_centered", "intruder_auc", sec_disc)
+        pub_pca_home, pub_pca_home_lo, pub_pca_home_hi = _delta("bge_centered_pca128 - bge_centered", "home_pair_acc", sec_pub)
+        pub_pca_intr, pub_pca_intr_lo, pub_pca_intr_hi = _delta("bge_centered_pca128 - bge_centered", "intruder_auc", sec_pub)
+
+        disc_p256_home, disc_p256_home_lo, disc_p256_home_hi = _arm("bge_centered_pca256", "home_pair_acc", sec_disc)
+        pub_p256_home, pub_p256_home_lo, pub_p256_home_hi = _arm("bge_centered_pca256", "home_pair_acc", sec_pub)
+        full_dim = rec.fig(r"Relative to full `([0-9,]+)`-dim `bge_centered`")
+
+        disc_hc_home, disc_hc_home_lo, disc_hc_home_hi = _delta("hybrid_centered_plus_d161 - bge_centered", "home_pair_acc", sec_disc)
+        disc_hc_intr, disc_hc_intr_lo, disc_hc_intr_hi = _delta("hybrid_centered_plus_d161 - bge_centered", "intruder_auc", sec_disc)
+        pub_hc_home, pub_hc_home_lo, pub_hc_home_hi = _delta("hybrid_centered_plus_d161 - bge_centered", "home_pair_acc", sec_pub)
+        pub_hc_intr, pub_hc_intr_lo, pub_hc_intr_hi = _delta("hybrid_centered_plus_d161 - bge_centered", "intruder_auc", sec_pub)
+
+        # D-178 frozen verdict checks: centered_over_raw_verdict = centering_improves_placement
+        for name, est, lo, hi in (
+            ("Discovery centered-over-raw home_pair_acc", disc_cb_home, disc_cb_home_lo, disc_cb_home_hi),
+            ("Public centered-over-raw home_pair_acc", pub_cb_home, pub_cb_home_lo, pub_cb_home_hi),
+            ("Public centered-over-raw intruder_auc", pub_cb_intr, pub_cb_intr_lo, pub_cb_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) > 0):
+                raise rec.misfit(f'of {name} strictly positive for "{ended_centered}"', f"{est} [{lo}, {hi}]")
+        if not (Decimal(disc_cb_intr_lo) <= Decimal(disc_cb_intr) <= Decimal(disc_cb_intr_hi) and Decimal(disc_cb_intr_hi) >= 0):
+            raise rec.misfit(
+                f'of Discovery centered-over-raw intruder_auc non-harmful for "{ended_centered}"',
+                f"{disc_cb_intr} [{disc_cb_intr_lo}, {disc_cb_intr_hi}]",
+            )
+
+        # D-178 frozen verdict checks: pca128_preservation_verdict = pca128_inconclusive (margin -0.015)
+        margin = Decimal("-0.015")
+        for name, est, lo, hi in (
+            ("Discovery pca128-over-centered home_pair_acc", disc_pca_home, disc_pca_home_lo, disc_pca_home_hi),
+            ("Discovery pca128-over-centered intruder_auc", disc_pca_intr, disc_pca_intr_lo, disc_pca_intr_hi),
+            ("Public pca128-over-centered home_pair_acc", pub_pca_home, pub_pca_home_lo, pub_pca_home_hi),
+            ("Public pca128-over-centered intruder_auc", pub_pca_intr, pub_pca_intr_lo, pub_pca_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) < margin <= Decimal(hi)):
+                raise rec.misfit(f'of {name} fitting "{ended_pca128}" (lo < -0.015 <= hi)', f"{est} [{lo}, {hi}]")
+
+        for name, est, lo, hi in (
+            ("Discovery bge_centered_pca256 home_pair_acc", disc_p256_home, disc_p256_home_lo, disc_p256_home_hi),
+            ("Public bge_centered_pca256 home_pair_acc", pub_p256_home, pub_p256_home_lo, pub_p256_home_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {name} within its 95% CI", f"{est} [{lo}, {hi}]")
+
+        # D-178 frozen verdict checks: hybrid_over_centered_verdict = partial_hybrid_gain
+        if not (Decimal(disc_hc_intr_lo) <= Decimal(disc_hc_intr) <= Decimal(disc_hc_intr_hi) and Decimal(disc_hc_intr_lo) > 0):
+            raise rec.misfit(
+                f'of Discovery hybrid-over-centered intruder_auc strictly positive for "{ended_hybrid}"',
+                f"{disc_hc_intr} [{disc_hc_intr_lo}, {disc_hc_intr_hi}]",
+            )
+        for name, est, lo, hi in (
+            ("Discovery hybrid-over-centered home_pair_acc", disc_hc_home, disc_hc_home_lo, disc_hc_home_hi),
+            ("Public hybrid-over-centered home_pair_acc", pub_hc_home, pub_hc_home_lo, pub_hc_home_hi),
+            ("Public hybrid-over-centered intruder_auc", pub_hc_intr, pub_hc_intr_lo, pub_hc_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) <= 0 <= Decimal(hi)):
+                raise rec.misfit(f'of {name} crossing zero (no harm) for "{ended_hybrid}"', f"{est} [{lo}, {hi}]")
+
+        # The D-023 clean-room audit stands in the row of MV-144.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`centered_over_raw_verdict = %s`\*\*)" % ended_centered)
+        row.fig(r"(\*\*`pca128_preservation_verdict = %s`\*\*)" % ended_pca128)
+        row.fig(r"(\*\*`hybrid_over_centered_verdict = %s`\*\*)" % ended_hybrid)
+        r_cb = tuple(
+            row.fig(
+                r"\*\*`centered_over_raw_verdict = %s`\*\* \(`bge_centered - bge_only`: Discovery CV `Δ_home_pair_acc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_intruder_auc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\)" % ended_centered,
+                g,
+            )
+            for g in range(1, 13)
+        )
+        r_pca = tuple(
+            row.fig(
+                r"\*\*`pca128_preservation_verdict = %s`\*\* \(Discovery CV `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]` / `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]` / `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"descriptive `pca256` `([0-9.]+)` / `([0-9.]+)`\)" % ended_pca128,
+                g,
+            )
+            for g in range(1, 15)
+        )
+        r_hc = tuple(
+            row.fig(
+                r"\*\*`hybrid_over_centered_verdict = %s`\*\* \(Discovery CV `Δ_intruder_auc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_home_pair_acc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]` / `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\)" % ended_hybrid,
+                g,
+            )
+            for g in range(1, 13)
+        )
+        expected_cb = (
+            disc_cb_home, disc_cb_home_lo, disc_cb_home_hi,
+            disc_cb_intr, disc_cb_intr_lo, disc_cb_intr_hi,
+            pub_cb_home, pub_cb_home_lo, pub_cb_home_hi,
+            pub_cb_intr, pub_cb_intr_lo, pub_cb_intr_hi,
+        )
+        expected_pca = (
+            disc_pca_home, disc_pca_home_lo, disc_pca_home_hi,
+            disc_pca_intr, disc_pca_intr_lo, disc_pca_intr_hi,
+            pub_pca_home, pub_pca_home_lo, pub_pca_home_hi,
+            pub_pca_intr, pub_pca_intr_lo, pub_pca_intr_hi,
+            disc_p256_home, pub_p256_home,
+        )
+        expected_hc = (
+            disc_hc_intr, disc_hc_intr_lo, disc_hc_intr_hi,
+            disc_hc_home, disc_hc_home_lo, disc_hc_home_hi,
+            pub_hc_home, pub_hc_home_lo, pub_hc_home_hi,
+            pub_hc_intr, pub_hc_intr_lo, pub_hc_intr_hi,
+        )
+        if (r_cb, r_pca, r_hc) != (expected_cb, expected_pca, expected_hc):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({disc_cb_home}/{disc_cb_intr}, {pub_cb_home}/{pub_cb_intr})",
+                f"{r_cb[0]}/{r_cb[3]}, {r_cb[6]}/{r_cb[9]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_centered}, {ended_pca128}, {ended_hybrid} on the MV-142 Part B benchmark "
+                f"({disc_docs} private discovery docs, {disc_secs} sections; {pub_docs} public OOD-01 docs, {pub_secs} sections): "
+                f"document-mean centering beats raw BGE-M3 on both Discovery CV "
+                f"(Δ_home_pair_acc {disc_cb_home} [{disc_cb_home_lo}, {disc_cb_home_hi}], Δ_intruder_auc {disc_cb_intr} [{disc_cb_intr_lo}, {disc_cb_intr_hi}]) "
+                f"and Public OOD-01 ({pub_cb_home} [{pub_cb_home_lo}, {pub_cb_home_hi}], {pub_cb_intr} [{pub_cb_intr_lo}, {pub_cb_intr_hi}]); "
+                f"128-dim centered PCA drops slightly vs {full_dim}-dim bge_centered "
+                f"({disc_pca_home} [{disc_pca_home_lo}, {disc_pca_home_hi}] Discovery / {pub_pca_home} [{pub_pca_home_lo}, {pub_pca_home_hi}] OOD; "
+                f"descriptive pca256 recovers {disc_p256_home} / {pub_p256_home}); "
+                f"centered BGE-M3 + D-161 roles_plus_marks improves Discovery CV intruder_auc ({disc_hc_intr} [{disc_hc_intr_lo}, {disc_hc_intr_hi}]) "
+                f"with no primary metric harmed on either split; "
+                f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, unwired by design, test_half untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} private discovery docs ({disc_secs} eligible sections) and {pub_docs} public OOD-01 docs "
+                f"({pub_secs} eligible sections; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two local models agreeing + MV-141-cleared MV-135 student + stored BGE-M3; pure CPU; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_centered}; {ended_pca128}; {ended_hybrid};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"centered-raw {disc_cb_home} [{disc_cb_home_lo}, {disc_cb_home_hi}]/{disc_cb_intr} Disc, "
+                f"{pub_cb_home} [{pub_cb_home_lo}, {pub_cb_home_hi}]/{pub_cb_intr} Pub; "
+                f"pca128 {disc_pca_home}/{pub_pca_home} (pca256 {disc_p256_home}/{pub_p256_home}); "
+                f"hybrid intr {disc_hc_intr} [{disc_hc_intr_lo}, {disc_hc_intr_hi}] Disc, no harm (${spend})"
+            ),
+            "tldr": (
+                f"centering improves placement, 128-dim PCA inconclusive, partial hybrid gain "
+                f"(D-178, {disc_docs} private/{disc_secs} sec, {pub_docs} public/{pub_secs} sec): "
+                f"document-mean centering beats raw BGE-M3 on Discovery CV "
+                f"(home-pair {disc_cb_home} [{disc_cb_home_lo}, {disc_cb_home_hi}], intruder {disc_cb_intr} [{disc_cb_intr_lo}, {disc_cb_intr_hi}]) "
+                f"and Public OOD-01 ({pub_cb_home} [{pub_cb_home_lo}, {pub_cb_home_hi}], {pub_cb_intr} [{pub_cb_intr_lo}, {pub_cb_intr_hi}]); "
+                f"128-dim PCA drops slightly vs {full_dim}-dim centered ({disc_pca_home} Disc, {pub_pca_home} Pub; descriptive pca256 recovers {disc_p256_home}/{pub_p256_home}); "
+                f"centered BGE-M3+D-161 improves Discovery intruder AUC ({disc_hc_intr} [{disc_hc_intr_lo}, {disc_hc_intr_hi}]) with no primary metric harmed; "
                 f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired by design, private test half untouched"
             ),
