@@ -901,16 +901,14 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
     },
     {
         "item": "MV-131",
-        "covers": "MV-131 Part 2",
-        "path": "docs/discovery/mv131-part2-hierarchy-results-r313.md",
-        "beside": "docs/discovery/mv131-paragraph-presence-results-r313.md",
-        "kind": "mv131_part2_hierarchy",
-        "gate": "D-174",
-        "lead": "Hierarchy and forced-finds, Part 2",
-        "ended_part1": "candidates_for_part2",
+        "covers": "MV-131 Part 2b",
+        "path": "docs/discovery/mv131-part2b-judge-results-r313.md",
+        "kind": "mv131_part2b_judge",
+        "gate": "D-175",
+        "lead": "Hierarchy and forced-finds, Part 2b",
         "ended": "judge_not_admitted",
         "limit": "public text only, no person judged a sentence or paragraph",
-        "scope": "D-174 Part 2 paragraph→sentence→2–4 sentence sliding-window hierarchy & false-announcement forced-finds test on 9 admitted D-173 labels across public OOD-01",
+        "scope": "D-175 Part 2b repaired 3-read Sonnet judge admission on unmodified D-174 local outputs across public OOD-01",
     },
     {
         "item": "IR-03",
@@ -1130,7 +1128,7 @@ _JUDGES_FORM = (
 )
 _JUDGE_ITEM = (
     r"the (?:outside judges of [A-Z]+-\d+(?:(?:, | and )[A-Z]+-\d+)*|[A-Z]\w+ judge's key), "
-    r"`(\d+\.\d{2})`(?: of `\d+(?:\.\d+)?`)? USD(?: \((?:D|MV)-\d+(?: Part \d+[a-z]?)?(?:(?:, | \+ )(?:D|MV)-\d+(?: Part \d+[a-z]?)?)*\))?"
+    r"`(\d+\.\d{2})`(?: of `\d+(?:\.\d+)?`)? USD(?: \((?:D|MV)-\d+(?: Part \d+[a-z]?)?(?:(?:, | \+ )(?:(?:D|MV)-\d+(?: Part \d+[a-z]?)?|Part \d+[a-z]?))*\))?"
 )
 _JUDGES_RE = re.compile(rf" {_JUDGE_ITEM}(?:,? and {_JUDGE_ITEM})*\.(?P<after>.*)")
 # What may not follow that sentence on the line: an amount that nothing here has read.
@@ -6000,59 +5998,107 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": "clears MV-135 bundle for MV-123 Step 1 freeze (private test half closed without authorization)",
         }
 
-    if kind == "mv131_part2_hierarchy":
+    if kind == "mv131_part2b_judge":
         rec = _Record(rel_path, text)
-        beside_path = repo_root / entry["beside"]
-        if not beside_path.is_file():
-            raise SystemExit(
-                f"dev-log: {entry['beside']}: wanted the Part 1 results record of {entry['item']}, found no such file. "
-                "The page claims to cover this row, so the build stops."
-            )
-        part1 = _Record(entry["beside"], sanitize_text(beside_path.read_text(encoding="utf-8")))
-        part1.fig(r"(- \*\*Frozen verdict \(`outcome`\):\*\* `%s`)" % entry["ended_part1"])
-        p1_adm_total, p1_total = (
-            part1.fig(r"- \*\*Admitted labels \(`(\d+)` of `(\d+)`: `\d+` roles \+ `\d+` marks\):\*\*", g) for g in (1, 2)
-        )
         ended = entry["ended"]
         rec.fig(r"(- \*\*Frozen verdict \(`outcome`\):\*\* `%s`)" % ended)
-        judge_model, judge_calls, slice_a_judged_calls = (
-            rec.fig(r"- Judge model: `([^`]+)` \(`(\d+)` settled admission calls; `(\d+)` Slice A judging calls\)", g)
-            for g in (1, 2, 3)
+        rec.fig(r"(Per the `D-175` \*\*terminal one-attempt rule\*\*, `read-judge` was \*\*not\*\* run on Slice A)")
+        rec.fig(r"(`MV-131` Part 2b closes cleanly as `%s`\.)" % ended)
+        judge_model, judge_calls, slice_a_judged_calls, judge_retries = (
+            rec.fig(
+                r"- Judge model: `([^`]+)` \(`(\d+)` settled admission calls; `(\d+)` Slice A judging calls; `(\d+)` retries\)",
+                g,
+            )
+            for g in (1, 2, 3, 4)
         )
-        spend_exact = rec.fig(r"- Exact USD spent in this run: \*\*`\$([0-9.]+)` USD\*\*")
+        spend_exact = rec.fig(r"- Exact USD spent in this run \(`MV-131-PART2B`\): \*\*`\$([0-9.]+)` USD\*\*")
         d147_total_exact, d147_cap = (
-            rec.fig(r"- Updated shared D-147 key total: \*\*`\$([0-9.]+)` USD\*\* spent of `\$([0-9.]+)` USD", g)
+            rec.fig(r"- Updated shared `D-147` key total: \*\*`\$([0-9.]+)` USD\*\* spent of `\$([0-9.]+)` USD", g)
             for g in (1, 2)
         )
         spend_2dp = _fmt_fig(spend_exact, 2)
         d147_total_2dp = _fmt_fig(d147_total_exact, 2)
+        rec.fig(r"(Zero GPUs were leased and zero `llama-swap` calls were made)")
         pop_re = (
-            r"Two local readers \(`([^`]+)` and `([^`]+)`\) and one held-back cloud judge \(`([^`]+)`, D-147\) "
-            r"on public OOD-01 text only \(`(\d+)` documents, `(\d+)` admitted `D-173` labels, "
-            r"`(\d+)` Slice A hard-case pairs, `(\d+)` Slice B false-announcement pairs\)\."
+            r"Reuses unmodified `D-174` local reader outputs \(`([^`]+)`, `([^`]+)`\) with one repaired held-back cloud judge "
+            r"\(`([^`]+)`, `D-147`\) on public OOD-01 text only \(`(\d+)` public documents, `(\d+)` admitted `D-173` labels, "
+            r"`(\d+)` Slice A hard-case pairs, `(\d+)` Slice B false-announcement pairs from `D-174`\)\."
         )
         reader_a, reader_b, judge_prov, docs, admitted_labels, slice_a_n, slice_b_n = (
             rec.fig(pop_re, g) for g in range(1, 8)
         )
-        if judge_prov != judge_model or admitted_labels != p1_adm_total or slice_a_judged_calls != "0":
+        if judge_prov != judge_model or slice_a_judged_calls != "0" or judge_retries != "0":
             raise rec.misfit(
-                f"of judge {judge_model}, {p1_adm_total} admitted labels, 0 Slice A calls",
-                f"{judge_prov}, {admitted_labels} labels, {slice_a_judged_calls} Slice A calls",
+                f"of judge {judge_model}, 0 Slice A calls, 0 retries",
+                f"{judge_prov}, {slice_a_judged_calls} Slice A calls, {judge_retries} retries",
             )
         rec.fig(r"(No person \(neither expert nor operator\) judged any sentence or paragraph\.)")
         rec.fig(r"(Not a gate pass\.)")
         rec.fig(r"(locked `test_half` \(`\d+` documents\) were never opened or touched \(`0` doc-ID overlap)")
-        # Section 1 local validity bars: both local readers passed all 4 bars on first pass with 0 repairs.
+        # Section 1 held-back judge admission gate (3-read majority vote).
+        j_re = (
+            r"\| `([^`]+)` \| `(\d+)/(\d+)` \(`[0-9.]+`\) \| `(\d+)/(\d+)` \(`([0-9.]+)`\) "
+            r"\| `(\d+)/(\d+)` \(`([0-9.]+)`\) \| `(\d+)/(\d+)` \(`([0-9.]+)`\) \| `\d+/\d+` \(`[0-9.]+`\) "
+            r"\| `([^`]+)` \| \*\*(pass|fail)\*\* \(`(true|false)`\) \| `(\d+)/(\d+)` \(`[0-9.]+`, not run\) \|"
+        )
+        (
+            j_model,
+            j_tr_ok,
+            j_tr_n,
+            j_synth_ok,
+            j_synth_n,
+            j_synth_rate,
+            j_rep_twice,
+            j_rep_n,
+            j_rep_twice_rate,
+            j_rep_match,
+            j_rep_match_den,
+            j_rep_match_rate,
+            j_failed_bar,
+            j_adm,
+            j_adm_bool,
+            j_slice_a_ans,
+            j_slice_a_tot,
+        ) = (rec.fig(j_re, g) for g in range(1, 18))
+        if (
+            j_model != judge_model
+            or j_rep_match_den != j_rep_twice
+            or j_adm != "fail"
+            or j_adm_bool != "false"
+            or j_failed_bar != "synthetic_below_0.85"
+            or j_slice_a_ans != "0"
+            or j_slice_a_tot != slice_a_n
+            or Decimal(j_tr_ok) / Decimal(j_tr_n) < Decimal("15") / Decimal("16")
+            or Decimal(j_rep_twice_rate) < Decimal("0.95")
+            or Decimal(j_rep_match_rate) < Decimal("0.85")
+            or Decimal(j_synth_rate) >= Decimal("0.85")
+        ):
+            raise rec.misfit(
+                f"of {judge_model} passing trial/repeat and failing synthetic (< 0.85, 0/{slice_a_n} judged)",
+                f"trial={j_tr_ok}/{j_tr_n}, synth={j_synth_rate}, rep_twice={j_rep_twice_rate}, rep_match={j_rep_match_rate}, adm={j_adm}, judged={j_slice_a_ans}/{j_slice_a_tot}",
+            )
+        calls_ok, calls_tot = (
+            rec.fig(r"All `(\d+)/(\d+)` individual calls returned `status: ok` on the first attempt \(`0` parse retries", g)
+            for g in (1, 2)
+        )
+        if calls_ok != judge_calls or calls_tot != judge_calls:
+            raise rec.misfit(f"of {judge_calls}/{judge_calls} ok calls", f"{calls_ok}/{calls_tot}")
+        j_synth_pct = _fmt_fig(str(Decimal(j_synth_rate) * 100), 2)
+        j_rep_twice_pct = _fmt_fig(str(Decimal(j_rep_twice_rate) * 100), 1)
+        j_rep_match_pct = _fmt_fig(str(Decimal(j_rep_match_rate) * 100), 1)
+        # Section 2 Slice A primary comparison: not evaluated.
+        rec.fig(r"(\| Overall \(`%s` Slice A pairs\) \| [^|]+ \(`%s`\) \|.*\| \*\*not evaluated\*\* \|)" % (slice_a_n, ended))
+        # Section 3.1 unmodified D-174 local reader validity.
         val_rows = re.findall(
-            r"\| `(gemma|qwen)` \| `([^`]+)` \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (no|yes) \| \*\*(pass|fail)\*\* \|",
+            r"\| `(gemma|qwen)` \| `([^`]+)` \| `(\d+)/(\d+)` \(`([0-9.]+)`\) \| `(\d+)/(\d+)` \(`([0-9.]+)`\) \| `(\d+)/(\d+)` \(`([0-9.]+)`\) \| `(\d+)/(\d+)` \(`([0-9.]+)`\) \| `(false|true)` \| \*\*(pass|fail)\*\* \(`valid: (true|false)`\) \|",
             text,
         )
         if len(val_rows) != 2:
             raise rec.misfit("of 2 local validity rows", f"{len(val_rows)} rows")
-        n_repairs = sum(1 for row in val_rows if row[14] != "no")
-        if n_repairs != 0 or any(row[15] != "pass" for row in val_rows):
+        n_repairs = sum(1 for row in val_rows if row[14] != "false")
+        if n_repairs != 0 or any(row[15] != "pass" or row[16] != "true" for row in val_rows):
             raise rec.misfit("of both local readers passing all 4 validity bars with 0 repairs", f"{n_repairs} repairs")
-        for rname, _model, _m1, _m2, m_rate, _r1, _r2, rt_rate, _rm1, _rm2, rm_rate, _s1, _s2, s_rate, _rep, _v in val_rows:
+        for rname, _model, _m1, _m2, m_rate, _r1, _r2, rt_rate, _rm1, _rm2, rm_rate, _s1, _s2, s_rate, _rep, _v, _vb in val_rows:
             if not (
                 Decimal(m_rate) >= Decimal("0.95")
                 and Decimal(rt_rate) >= Decimal("0.95")
@@ -6060,18 +6106,24 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 and Decimal(s_rate) >= Decimal("0.85")
             ):
                 raise rec.misfit(f"of {rname} meeting all 4 local validity bars", f"{m_rate}/{rt_rate}/{rm_rate}/{s_rate}")
-        # Section 2 Slice B false-announcement forced-finds safety.
+        # Section 3.2 unmodified D-174 Slice B forced-finds safety.
         rec.fig(r"(forced-find rate `<= 0\.15`)")
         rec.fig(r"(Overall `forced_finds_safe`: \*\*`true`\*\*\.)")
         ff_rows = re.findall(
-            r"\| `(gemma|qwen)` \| `([^`]+)` \| (\d+)/(\d+) \| (\d+) \| ([0-9.]+) \| \[([0-9.]+), ([0-9.]+)\] \| (\d+)/(\d+) \(([0-9.]+)\) \| \*\*(pass|fail)\*\* \|",
+            r"\| `(gemma|qwen)` \| `([^`]+)` \| `(\d+)/(\d+)` \| `(\d+)` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \| \*\*(pass|fail)\*\* \(`passes_safety: (true|false)`\) \|",
             text,
         )
         if len(ff_rows) != 2:
             raise rec.misfit("of 2 Slice B forced-finds rows", f"{len(ff_rows)} rows")
         ff_by_reader: dict[str, tuple[str, str, str, str, str]] = {}
-        for rname, _model, ans, tot, ff_n, ff_rate, _ci_lo, ci_hi, _nl, _nl_tot, _nl_rate, v_cell in ff_rows:
-            if v_cell != "pass" or tot != slice_b_n or Decimal(ff_rate) > Decimal("0.15") or Decimal(ci_hi) > Decimal("0.25"):
+        for rname, _model, ans, tot, ff_n, ff_rate, _ci_lo, ci_hi, v_cell, ps_bool in ff_rows:
+            if (
+                v_cell != "pass"
+                or ps_bool != "true"
+                or tot != slice_b_n
+                or Decimal(ff_rate) > Decimal("0.15")
+                or Decimal(ci_hi) > Decimal("0.25")
+            ):
                 raise rec.misfit(
                     f"of {rname} passing Slice B forced-finds safety (<= 0.15, upper CI <= 0.25)",
                     f"forced={ff_n}/{tot} ({ff_rate}, hi={ci_hi}, {v_cell})",
@@ -6079,88 +6131,62 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ff_by_reader[rname] = (ans, tot, ff_n, ff_rate, _fmt_fig(str(Decimal(ff_rate) * 100), 1))
         gemma_ff, gemma_ff_pct = ff_by_reader["gemma"][2], ff_by_reader["gemma"][4]
         qwen_ff, qwen_ff_pct = ff_by_reader["qwen"][2], ff_by_reader["qwen"][4]
-        # Section 3 held-back judge admission gate.
-        j_re = (
-            r"\| `([^`]+)` \| (\d+)/(\d+) \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \| (\d+)/(\d+) \(([0-9.]+)\) "
-            r"\| `([^`]+)` \| \*\*(pass|fail)\*\* \| (\d+)/(\d+) \(not run\) \|"
-        )
-        j_model, _j_tr_ok, _j_tr_n, j_synth_ok, j_synth_n, j_synth_rate, j_rep_twice, j_rep_n, j_rep_match, j_rep_n2, j_rep_rate, j_failed_bar, j_adm, j_slice_a_ans, j_slice_a_tot = (
-            rec.fig(j_re, g) for g in range(1, 16)
-        )
-        if (
-            j_model != judge_model
-            or j_rep_n != j_rep_n2
-            or j_adm != "fail"
-            or j_failed_bar != "repeat_below_0.85"
-            or j_slice_a_ans != "0"
-            or j_slice_a_tot != slice_a_n
-            or Decimal(j_synth_rate) < Decimal("0.85")
-            or Decimal(j_rep_rate) >= Decimal("0.85")
-        ):
-            raise rec.misfit(
-                f"of {judge_model} passing synthetic (>= 0.85) and failing repeat (< 0.85, 0/{slice_a_n} judged)",
-                f"synth={j_synth_rate}, repeat={j_rep_rate}, adm={j_adm}, judged={j_slice_a_ans}/{j_slice_a_tot}",
-            )
-        j_synth_pct = _fmt_fig(str(Decimal(j_synth_rate) * 100), 1)
-        j_rep_pct = _fmt_fig(str(Decimal(j_rep_rate) * 100), 1)
-        # Section 4 Slice A primary comparison: not evaluated.
-        rec.fig(r"(\| Overall \(`%s` Slice A pairs\) \| [^|]+ \(`%s`\) \|.*\| \*\*not evaluated\*\* \|)" % (slice_a_n, ended))
-        # Both D-023 clean-room audits (Part 1 Step 2 and Part 2 Step 2) and D-175 stand in the row of MV-131.
+        # All three D-023 clean-room audits (Part 1, Part 2, Part 2b) and terminal stop stand in the row of MV-131.
         row_path, row_text = parse_row_text(repo_root, entry["item"])
         row = _Record(row_path, row_text)
         audits = re.findall(r"D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking", row_text)
-        if len(audits) < 2:
+        if len(audits) < 3:
             raise SystemExit(
-                f"dev-log: {row_path}: wanted a line matching 'D-023' for both Part 1 and Part 2 audits of {entry['item']}, "
+                f"dev-log: {row_path}: wanted a line matching 'D-023' for Part 1, Part 2, and Part 2b audits of {entry['item']}, "
                 f"found {len(audits)}. The page claims to cover this record, so the build stops."
             )
-        row.fig(r"(\*\*verdict `%s`\.\*\*)" % ended)
+        row.fig(r"(\*\*verdict `%s` \(closes `MV-131` per D-175 terminal one-attempt rule, no further judge retries\)\.\*\*)" % ended)
+        row.fig(r"(`synthetic_below_0\.85`)")
         row.fig(r"(forced_finds_safe: true)")
-        row.fig(r"(D-175)")
         return {
             "item": entry["item"],
             "covers": entry["covers"],
             "status_cls": "warn",
             "status_label": "Provisional",
             "reading": (
-                f"{entry['scope']}: {ended} (D-174, {docs} public OOD-01 documents, {admitted_labels} admitted D-173 labels "
-                f"of {p1_total}, {slice_a_n} Slice A hard-case pairs + {slice_b_n} Slice B false-announcement pairs): "
-                f"both local readers ({reader_a} and {reader_b}) passed all 4 validity bars on the first pass ({n_repairs} repairs) "
-                f"and passed the Slice B false-announcement forced-finds safety bar (forced_finds_safe: true; Gemma "
-                f"{gemma_ff}/{slice_b_n} ({gemma_ff_pct}%), Qwen {qwen_ff}/{slice_b_n} ({qwen_ff_pct}%), bar <= 15%). "
-                f"Held-back {judge_model} passed synthetic accuracy ({j_synth_ok}/{j_synth_n} ({j_synth_pct}%)) but failed "
-                f"repeat admission ({j_rep_twice}/{j_rep_n} answered twice, {j_rep_match}/{j_rep_n} ({j_rep_pct}%) match vs "
-                f">= 85% bar; ${spend_2dp} USD spent across {judge_calls} calls, D-147 total ${d147_total_2dp} / ${d147_cap}), "
-                f"so Slice A hard-case gain was not evaluated ({j_slice_a_ans}/{slice_a_n}). Leads to: D-175 (one and only "
-                f"repaired Sonnet judge attempt with JSON-only system prompt + 3-read majority vote reusing the frozen D-174 "
-                f"local outputs, zero GPU re-runs) (D-023 audited; {entry['limit']}; not a gate pass; test_half untouched)."
+                f"{entry['scope']}: {ended} (closes MV-131 under D-175 terminal one-attempt rule, no further judge retries; "
+                f"{docs} public OOD-01 documents, {admitted_labels} admitted D-173 labels, {slice_a_n} Slice A hard-case + "
+                f"{slice_b_n} Slice B false-announcement pairs): repaired held-back {judge_model} (JSON-only system prompt + "
+                f"single-block JSON extraction + attempts=2 + 3-read majority vote, {calls_ok}/{calls_tot} calls ok on attempt 1, "
+                f"${spend_2dp} USD, D-147 total ${d147_total_2dp} / ${d147_cap}) passed trial_parsed ({j_tr_ok}/{j_tr_n}), "
+                f"repeat_answered_twice ({j_rep_twice}/{j_rep_n} ({j_rep_twice_pct}%)), and repeat_match "
+                f"({j_rep_match}/{j_rep_twice} ({j_rep_match_pct}%)), but failed synthetic_below_0.85 "
+                f"({j_synth_ok}/{j_synth_n} ({j_synth_pct}%) vs >= 85%), so Slice A hard-case gain was not evaluated "
+                f"({j_slice_a_ans}/{slice_a_n}). Unmodified D-174 local readers ({reader_a} and {reader_b}) remain valid "
+                f"(4/4 bars, {n_repairs} repairs) and forced-finds safe (forced_finds_safe: true; Gemma {gemma_ff}/{slice_b_n} "
+                f"({gemma_ff_pct}%), Qwen {qwen_ff}/{slice_b_n} ({qwen_ff_pct}%), bar <= 15%; zero GPU re-runs) "
+                f"(D-023 audited; {entry['limit']}; not a gate pass; test_half untouched)."
             ),
-            "population": f"{slice_a_n} Slice A hard-case + {slice_b_n} Slice B false-announcement pairs in {docs} public OOD-01 documents ({spend_2dp} USD cloud spend)",
-            "basis": "LLM-built (D-023 audited; two local models + held-back Sonnet judge on public OOD-01; no expert judgment)",
+            "population": f"{docs} public OOD-01 documents ({slice_a_n} Slice A + {slice_b_n} Slice B pairs; {spend_2dp} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; unmodified D-174 local readers + repaired held-back Sonnet judge on public OOD-01; no expert judgment)",
             "source": rel_path,
             "verdict": f"{ended};",
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": (
-                f"4/4 local bars ({n_repairs} repairs), forced-finds safe ({gemma_ff_pct}%/{qwen_ff_pct}%), "
-                f"Sonnet repeat {j_rep_match}/{j_rep_n} ({j_rep_pct}%), {j_slice_a_ans}/{slice_a_n} judged (${spend_2dp})"
+                f"closes MV-131; D-174 local 4/4, safe ({gemma_ff_pct}%/{qwen_ff_pct}%), "
+                f"Sonnet synthetic {j_synth_ok}/{j_synth_n} ({j_synth_pct}%) fail, "
+                f"repeat {j_rep_match}/{j_rep_twice} ({j_rep_match_pct}%), {j_slice_a_ans}/{slice_a_n} (${spend_2dp})"
             ),
             "tldr": (
-                f"judge not admitted (D-174, {docs} public OOD-01 docs, {admitted_labels} D-173 labels, {slice_a_n} Slice A hard + "
-                f"{slice_b_n} Slice B false-announcement): {reader_a} and {reader_b} cleared all 4 validity bars first pass "
-                f"({n_repairs} repairs) and forced-finds safety (Gemma {gemma_ff}/{slice_b_n} = {gemma_ff_pct}%, Qwen "
-                f"{qwen_ff}/{slice_b_n} = {qwen_ff_pct}%, bar ≤ 15%); held-back {judge_model} cleared synthetic "
-                f"({j_synth_ok}/{j_synth_n} = {j_synth_pct}%) but failed repeat ({j_rep_twice}/{j_rep_n} twice, "
-                f"{j_rep_match}/{j_rep_n} = {j_rep_pct}% vs ≥ 85%; ${spend_2dp}, D-147 ${d147_total_2dp}/${d147_cap}), "
-                f"Slice A not evaluated ({j_slice_a_ans}/{slice_a_n}); LLM-built, provisional, public OOD-01 only, "
+                f"judge not admitted (D-175, {docs} public OOD-01 docs, {admitted_labels} D-173 labels): "
+                f"repaired {judge_model} (JSON-only system prompt, single-block JSON, attempts=2, 3-read majority vote; "
+                f"{calls_ok}/{calls_tot} ok attempt 1, ${spend_2dp}, D-147 ${d147_total_2dp}/${d147_cap}) cleared trial "
+                f"({j_tr_ok}/{j_tr_n}), repeat ({j_rep_twice}/{j_rep_n} = {j_rep_twice_pct}% twice, "
+                f"{j_rep_match}/{j_rep_twice} = {j_rep_match_pct}% match), failed synthetic ({j_synth_ok}/{j_synth_n} = "
+                f"{j_synth_pct}% vs ≥ 85%), Slice A not evaluated ({j_slice_a_ans}/{slice_a_n}); "
+                f"unmodified D-174 {reader_a}/{reader_b} stay valid (4/4 bars) and forced-finds safe "
+                f"({gemma_ff_pct}%/{qwen_ff_pct}% ≤ 15%, 0 GPU re-runs); LLM-built, provisional, public OOD-01 only, "
                 f"no person judged a sentence or paragraph, not a gate pass, private test half untouched"
             ),
             "docs": "",
             "docs_said": "public",
-            "outcome": (
-                "leads to D-175 (one and only repaired Sonnet attempt: JSON-only system prompt + 3-read majority vote "
-                "reusing frozen D-174 local outputs, zero GPU re-runs)"
-            ),
+            "outcome": "closes MV-131 under D-175 terminal one-attempt rule (no further judge retries)",
         }
 
     if kind == "mv126_topup_effect":

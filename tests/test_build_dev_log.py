@@ -44,7 +44,7 @@ BUILDER_SRC = REPO_ROOT / "scripts" / "build_dev_log.py"
 DOCS = pathlib.Path("/nonexistent/dev-log-fixture-not-built")
 _FIXTURE_TMP: tempfile.TemporaryDirectory[str] | None = None
 
-FIXTURE_COVERS = "MV-131 Part 2"
+FIXTURE_COVERS = "MV-131 Part 2b"
 FIXTURE_IN_PROGRESS = 5
 FIXTURE_POINTER = (
     f"BM-02/06/07/08/09 &amp; OOD-01/02/04/05/06/07/08 &amp; MV-42–MV-122/125/126/127/128/130/131/132/133/134/135/136/137/138/141 audited; {FIXTURE_IN_PROGRESS} rows in progress, no figures; OOD-03 deferred"
@@ -270,6 +270,14 @@ _FIXTURE_MV131_AUDIT = (
     "Held-back `claude-sonnet-5-5` passed synthetic accuracy (`14/16 = 0.8750`) but failed `repeat_below_0.85` (`19/30` answered twice, `16/30 = 0.5333` match; `$0.225506` USD across `76` calls; D-147 total `$23.165252 / $100.00`), so `read-judge` was not run (`0/207`). "
     "**Part 2b Step 1 launching next (`D-175`, CPU-only blind freeze):** one and only repaired `claude-sonnet-5-5` judge attempt (JSON-only `system` prompt + 3-read majority vote) reusing unmodified `D-174` local outputs (zero GPU re-runs). "
     "LLM-built and provisional, public OOD-01 only, no person judged a sentence or paragraph, not a gate pass, `test_half` untouched.\n"
+    "  - partial (**Part 2b Step 1 merged — D-175**: independent D-034 blind-freeze audit on `gemini-4-neon-medium` `ready` `issuecomment-23`, `0` blocking, `0` material, `0` nit): fixture.\n"
+    "  - **done** (**Part 2b Step 2 audited & merged — D-175 terminal stop**: fixture lane; independent D-023 clean-room audit on `gemini-4-neon-medium` `ready-with-nits` `issuecomment-24`, `0` blocking, `0` material, `1` minor nit; fixture): "
+    "**verdict `judge_not_admitted` (closes `MV-131` per D-175 terminal one-attempt rule, no further judge retries).** "
+    "Repaired held-back `claude-sonnet-5-5` (JSON-only `system` prompt + single-block JSON extraction + `attempts=2` + 3-read majority vote, `228/228` calls `ok` on attempt `1`, `$0.261008` USD, cumulative D-147 key total `$23.426260 / $100.00`) "
+    "passed `trial_parsed` (`16/16 = 1.0`), `repeat_answered_twice` (`29/30 = 0.9667`), and `repeat_match` (`28/29 = 0.9655`; `28/30 = 0.9333` over total), "
+    "but failed `synthetic_below_0.85` (`13/16 = 0.8125`). Per D-175, `read-judge` was skipped (`0/207` Slice A pairs judged; `run/judge-main.jsonl` absent). "
+    "Unmodified `D-174` `local_valid: true` and `forced_finds_safe: true` (`gemma` `8/135 = 0.0593`, `qwen` `4/135 = 0.0296`) carry verbatim with zero GPU leases and zero local LLM calls. "
+    "LLM-built and provisional, public OOD-01 only, no person judged a sentence or paragraph, not a gate pass, no flag/gate/default changed, `test_half` untouched.\n"
 )
 # Rows with their checkboxes: MV-37 is an old open row with a freeze record, below the rows the
 # in-progress line looks at, and BM-05 is another; MV-123 is open but held; the others mirror a
@@ -299,7 +307,7 @@ _FIXTURE_ROWS = {
         "- [x] **MV-137** `[A]` **Do `128` dimensions of BGE-M3 carry our own roles as well as all `1,024`?** Row.\n" + _FIXTURE_MV137_AUDIT +
         "- [x] **MV-138** `[A]` Row.\n" + _FIXTURE_MV138_AUDIT +
         "- [x] **MV-141** `[A]` Row.\n" + _FIXTURE_MV141_AUDIT +
-        "- [ ] **MV-131** `[A]` Row.\n" + _FIXTURE_MV131_AUDIT
+        "- [x] **MV-131** `[A]` Row.\n" + _FIXTURE_MV131_AUDIT
     ),
     "docs/todo-01-experiments.md": (
         "# Experiment rows (fixture)\n\n"
@@ -4642,8 +4650,7 @@ class TestBuildDevLog(unittest.TestCase):
     _MV138_REL = "docs/discovery/mv138-role-cutoff-public-results-r313.md"
     _MV135_REL = "docs/discovery/mv135-production-results-r313.md"
     _MV141_REL = "docs/discovery/mv141-prod-ood-check-results-r313.md"
-    _MV131_REL = "docs/discovery/mv131-part2-hierarchy-results-r313.md"
-    _MV131_PART1_REL = "docs/discovery/mv131-paragraph-presence-results-r313.md"
+    _MV131_REL = "docs/discovery/mv131-part2b-judge-results-r313.md"
     _MV135_STEP2_REL = "docs/discovery/mv135-retrain-results-r313.md"
     _STAMP = "2026-12-18T23:00:00Z"
 
@@ -5147,33 +5154,36 @@ class TestBuildDevLog(unittest.TestCase):
                 self._MV131_REL,
                 (
                     "judge_not_admitted",
-                    "D-174",
+                    "D-175",
+                    "terminal one-attempt rule",
+                    "closes MV-131",
+                    "claude-sonnet-5-5",
+                    "JSON-only system prompt",
+                    "single-block JSON extraction",
+                    "attempts=2",
+                    "3-read majority vote",
+                    "228/228 calls ok on attempt 1",
+                    "$0.26 USD",
+                    "$23.43 / $100.00",
+                    "16/16",
+                    "29/30 (96.7%)",
+                    "28/29 (96.6%)",
+                    "synthetic_below_0.85",
+                    "13/16 (81.25%)",
+                    "0/207",
                     "c2.gemma-26b",
                     "c0.qwen3.8-27b-hq",
-                    "40 public OOD-01 documents",
-                    "9 admitted D-173 labels",
-                    "207 Slice A hard-case pairs",
-                    "135 Slice B false-announcement pairs",
-                    "all 4 validity bars on the first pass (0 repairs)",
+                    "4/4",
                     "forced_finds_safe: true",
                     "8/135 (5.9%)",
                     "4/135 (3.0%)",
-                    "claude-sonnet-5-5",
-                    "14/16 (87.5%)",
-                    "19/30 answered twice",
-                    "16/30 (53.3%)",
-                    "$0.23 USD",
-                    "$23.17 / $100.00",
-                    "0/207",
-                    "D-175",
-                    "JSON-only system prompt",
-                    "3-read majority vote",
                     "zero GPU re-runs",
+                    "40 public OOD-01 documents",
                     "public text only, no person judged a sentence or paragraph",
                     "not a gate pass",
                     "test_half untouched",
                 ),
-                ("207 Slice A hard-case + 135 Slice B false-announcement pairs in 40 public OOD-01 documents", "0.23 USD"),
+                ("40 public OOD-01 documents", "0.26 USD"),
             ),
         }
         for item, (rel, reading_toks, pop_toks) in expected_readings.items():
@@ -5427,14 +5437,13 @@ class TestBuildDevLog(unittest.TestCase):
             head = " (provisional; no gate pass)."
             head_wide = " (provisional, 24 documents unless said; no gate pass)."
             mv131 = (
-                " Hierarchy and forced-finds, Part 2 (MV-131): judge not admitted (D-174, 40 public OOD-01 docs, 9 D-173 labels,"
-                " 207 Slice A hard + 135 Slice B false-announcement): c2.gemma-26b and c0.qwen3.8-27b-hq cleared all 4 validity"
-                " bars first pass (0 repairs) and forced-finds safety (Gemma 8/135 = 5.9%, Qwen 4/135 = 3.0%, bar ≤ 15%);"
-                " held-back claude-sonnet-5-5 cleared synthetic (14/16 = 87.5%) but failed repeat (19/30 twice, 16/30 = 53.3%"
-                " vs ≥ 85%; $0.23, D-147 $23.17/$100.00), Slice A not evaluated (0/207); LLM-built, provisional, public"
-                " OOD-01 only, no person judged a sentence or paragraph, not a gate pass, private test half untouched; leads to D-175"
-                " (one and only repaired Sonnet attempt: JSON-only system prompt + 3-read majority vote reusing frozen D-174"
-                " local outputs, zero GPU re-runs)."
+                " Hierarchy and forced-finds, Part 2b (MV-131): judge not admitted (D-175, 40 public OOD-01 docs, 9 D-173 labels):"
+                " repaired claude-sonnet-5-5 (JSON-only system prompt, single-block JSON, attempts=2, 3-read majority vote;"
+                " 228/228 ok attempt 1, $0.26, D-147 $23.43/$100.00) cleared trial (16/16), repeat (29/30 = 96.7% twice,"
+                " 28/29 = 96.6% match), failed synthetic (13/16 = 81.25% vs ≥ 85%), Slice A not evaluated (0/207);"
+                " unmodified D-174 c2.gemma-26b/c0.qwen3.8-27b-hq stay valid (4/4 bars) and forced-finds safe (5.9%/3.0% ≤ 15%,"
+                " 0 GPU re-runs); LLM-built, provisional, public OOD-01 only, no person judged a sentence or paragraph,"
+                " not a gate pass, private test half untouched; closes MV-131 under D-175 terminal one-attempt rule (no further judge retries)."
             )
             mv141 = (
                 " Production bundle on public OOD-01 (MV-141): no collapse detected on 40 public docs (3,360 sentences, 2,283 agreed roles,"
@@ -5697,22 +5706,25 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn("1.7188", where)
                 self.assertIn("public text only", where)
                 self.assertIn("no person judged a sentence", where)
-            # MV-131 Part 2 (its audit, PR #1741): judge_not_admitted, local readers + forced-finds pass, Sonnet repeat fails, leads to D-175.
+            # MV-131 Part 2b (its audit, PR #1744): judge_not_admitted, closes MV-131 under D-175 terminal rule;
+            # repaired Sonnet passes trial/repeat but fails synthetic (13/16 = 81.25%); unmodified D-174 local readers stay valid & safe.
             for where in (mv131, readings["MV-131"]["reading"]):
+                self.assertIn("D-175", where)
                 self.assertIn("D-174", where)
-                self.assertIn("207", where)
-                self.assertIn("135", where)
-                self.assertIn("0 repairs", where)
+                self.assertIn("228/228", where)
+                self.assertIn("16/16", where)
+                self.assertIn("29/30", where)
+                self.assertIn("96.7%", where)
+                self.assertIn("28/29", where)
+                self.assertIn("96.6%", where)
+                self.assertIn("13/16", where)
+                self.assertIn("81.25%", where)
+                self.assertIn("0/207", where)
                 self.assertIn("5.9%", where)
                 self.assertIn("3.0%", where)
-                self.assertIn("14/16", where)
-                self.assertIn("19/30", where)
-                self.assertIn("16/30", where)
-                self.assertIn("53.3%", where)
-                self.assertIn("0/207", where)
-                self.assertIn("$0.23", where)
-                self.assertIn("23.17", where)
-                self.assertIn("D-175", where)
+                self.assertIn("$0.26", where)
+                self.assertIn("23.43", where)
+                self.assertIn("closes MV-131", where)
                 self.assertIn("no person judged a sentence or paragraph", where)
             self.assertIn("judge not admitted", mv131)
             self.assertIn("private test half untouched", mv131)
@@ -5856,7 +5868,7 @@ class TestBuildDevLog(unittest.TestCase):
             for item, cells in (
                 ("MV-135", "D-159 | bundle ready; role -0.0000/+0.0020, conclusion 0.8162/0.8339, tau 0.7302"),
                 ("MV-141", "D-171 | no_collapse_detected; kappa 0.7233, concl 0.8817, 8M 0.8077–0.9263, E 0.0781 [0.0619, 0.0952]"),
-                ("MV-131", "D-174 | judge_not_admitted; 4/4 local bars (0 repairs), forced-finds safe (5.9%/3.0%), Sonnet repeat 16/30 (53.3%), 0/207 judged ($0.23)"),
+                ("MV-131", "D-175 | judge_not_admitted; closes MV-131; D-174 local 4/4, safe (5.9%/3.0%), Sonnet synthetic 13/16 (81.25%) fail, repeat 28/29 (96.6%), 0/207 ($0.26)"),
             ):
                 self.assertEqual(rows[item], cells)
                 self.assertEqual(wide_rows[item], cells)
@@ -6491,7 +6503,7 @@ class TestBuildDevLog(unittest.TestCase):
                 _res_docs, docs_html = self._build(mutated_repo, tmp_path / "docs-out")
             self.assertTrue(
                 self._paragraph(docs_html, "Newest results").startswith(
-                    " (provisional; no gate pass). Hierarchy and forced-finds, Part 2 (MV-131)"
+                    " (provisional; no gate pass). Hierarchy and forced-finds, Part 2b (MV-131)"
                 )
             )
             # It is "each" while no shown result names documents of its own, and "unless said"
@@ -7090,14 +7102,14 @@ class TestBuildDevLog(unittest.TestCase):
                 ("mv141-public-only", self._MV141_REL, ("Public text only", "Private text included"), "Public text only"),
                 ("mv141-no-audit", "docs/todo-09-corpus.md", ("D-023 clean-room audit on `gemini-4-neon-medium` `ready` `issuecomment-18`", "a D-023 audit follows"), "D-023"),
                 ("mv141-row-verdict", "docs/todo-09-corpus.md", ("verdict **`no_collapse_detected`**", "verdict **`collapsed_on_public`**"), "no_collapse_detected"),
-                # MV-131 Part 2: verdict, disclaimers, forced-finds, audit, and D-175 in its row.
+                # MV-131 Part 2b: verdict, disclaimers, forced-finds, audit, and terminal stop in its row.
                 ("mv131-verdict", self._MV131_REL, ("- **Frozen verdict (`outcome`):** `judge_not_admitted`", "- **Frozen verdict (`outcome`):** `hierarchy_gains`"), "judge_not_admitted"),
                 ("mv131-no-person", self._MV131_REL, ("No person (neither expert nor operator) judged any sentence or paragraph.", "A person judged every paragraph."), "judged any sentence or paragraph"),
                 ("mv131-not-gate", self._MV131_REL, ("Not a gate pass.", "This passes G-05."), "Not a gate pass"),
                 ("mv131-ff-safe", self._MV131_REL, ("Overall `forced_finds_safe`: **`true`**.", "Overall `forced_finds_safe`: **`false`**."), "forced_finds_safe"),
-                ("mv131-no-audit", "docs/todo-09-corpus.md", ("D-023 clean-room audit on `gemini-4-neon-medium` `ready` `issuecomment-22`", "a D-023 audit follows"), "D-023"),
-                ("mv131-row-verdict", "docs/todo-09-corpus.md", ("**verdict `judge_not_admitted`.**", "**verdict `hierarchy_gains`.**"), "judge_not_admitted"),
-                ("mv131-row-d175", "docs/todo-09-corpus.md", ("D-175", "D-999"), "D-175"),
+                ("mv131-no-audit", "docs/todo-09-corpus.md", ("D-023 clean-room audit on `gemini-4-neon-medium` `ready-with-nits` `issuecomment-24`", "a D-023 audit follows"), "D-023"),
+                ("mv131-row-verdict", "docs/todo-09-corpus.md", ("**verdict `judge_not_admitted` (closes `MV-131` per D-175 terminal one-attempt rule, no further judge retries).**", "**verdict `hierarchy_gains`.**"), "judge_not_admitted"),
+                ("mv131-row-synth", "docs/todo-09-corpus.md", ("`synthetic_below_0.85`", "`repeat_below_0.85`"), "synthetic_below_0"),
                 ("place-flag", self._BM09_REL, ("No flag, gate or default changes", "One default changes"), "No flag, gate or default changes"),
             ):
                 with self.subTest(missing_figure=label):
@@ -7277,10 +7289,10 @@ class TestBuildDevLog(unittest.TestCase):
                 ("mv141-e-high", self._MV141_REL, ("| Calibrated accepted role error (`E`) | `0.0781` | `0.07805724197745013` | `[0.0619, 0.0952]` |", "| Calibrated accepted role error (`E`) | `0.1481` | `0.07805724197745013` | `[0.1219, 0.1652]` |"), "0.1481"),
                 ("mv141-marks-range", self._MV141_REL, ("| `0.8077`–`0.9263` |", "| `0.7077`–`0.9263` |"), "0.7077"),
                 ("mv141-row-kappa", corpus, ("`role_kappa = 0.7233`", "`role_kappa = 0.7933`"), "0.7933"),
-                # MV-131 Part 2: validity repair/fail, forced-finds fail, judge admitted contradiction.
-                ("mv131-val-fail", self._MV131_REL, ("| `gemma` | `c2.gemma-26b` | 537/549 (0.9781) | 56/56 (1.0000) | 53/56 (0.9464) | 15/16 (0.9375) | no | **pass** |", "| `gemma` | `c2.gemma-26b` | 537/549 (0.9781) | 56/56 (1.0000) | 53/56 (0.9464) | 15/16 (0.9375) | yes | **pass** |"), "repair"),
-                ("mv131-ff-fail", self._MV131_REL, ("| `gemma` | `c2.gemma-26b` | 135/135 | 8 | 0.0593 | [0.0278, 0.0977] | 127/135 (0.9407) | **pass** |", "| `gemma` | `c2.gemma-26b` | 135/135 | 25 | 0.1852 | [0.1200, 0.2600] | 110/135 (0.8148) | **fail** |"), "forced"),
-                ("mv131-judge-admitted", self._MV131_REL, ("| `claude-sonnet-5-5` | 15/16 | 14/16 (0.8750) | 19/30 | 16/30 (0.5333) | `repeat_below_0.85` | **fail** | 0/207 (not run) |", "| `claude-sonnet-5-5` | 15/16 | 14/16 (0.8750) | 30/30 | 28/30 (0.9333) | `repeat_below_0.85` | **fail** | 0/207 (not run) |"), "0.9333"),
+                # MV-131 Part 2b: validity repair/fail, forced-finds fail, judge synthetic contradiction.
+                ("mv131-val-fail", self._MV131_REL, ("| `gemma` | `c2.gemma-26b` | `537/549` (`0.9781420765027322`) | `56/56` (`1.0`) | `53/56` (`0.9464285714285714`) | `15/16` (`0.9375`) | `false` | **pass** (`valid: true`) |", "| `gemma` | `c2.gemma-26b` | `537/549` (`0.9781420765027322`) | `56/56` (`1.0`) | `53/56` (`0.9464285714285714`) | `15/16` (`0.9375`) | `true` | **pass** (`valid: true`) |"), "repair"),
+                ("mv131-ff-fail", self._MV131_REL, ("| `gemma` | `c2.gemma-26b` | `135/135` | `8` | `0.05925925925925926` | `[0.027777777777777776, 0.09774830432725166]` | **pass** (`passes_safety: true`) |", "| `gemma` | `c2.gemma-26b` | `135/135` | `25` | `0.18518518518518517` | `[0.1200, 0.2600]` | **fail** (`passes_safety: false`) |"), "forced"),
+                ("mv131-judge-synth-pass", self._MV131_REL, ("| `claude-sonnet-5-5` | `16/16` (`1.0`) | `13/16` (`0.8125`) | `29/30` (`0.9666666666666667`) | `28/29` (`0.9655172413793104`) | `28/30` (`0.9333333333333333`) | `synthetic_below_0.85` | **fail** (`false`) | `0/207` (`0.0`, not run) |", "| `claude-sonnet-5-5` | `16/16` (`1.0`) | `15/16` (`0.9375`) | `29/30` (`0.9666666666666667`) | `28/29` (`0.9655172413793104`) | `28/30` (`0.9333333333333333`) | `synthetic_below_0.85` | **fail** (`false`) | `0/207` (`0.0`, not run) |"), "0.9375"),
                 ("mark-row-yes", corpus, ("`2.7 %`", "`7.2 %`"), "8.6, 7.2"),
             ):
                 with self.subTest(contradiction=label):
@@ -7446,8 +7458,8 @@ class TestBuildDevLog(unittest.TestCase):
             "OOD-02",
         )
         self.assertEqual(
-            build_dev_log.covers_through([{"item": "MV-141"}, {"item": "MV-131", "covers": "MV-131 Part 2"}, {"item": "IR-03"}]),
-            "MV-131 Part 2",
+            build_dev_log.covers_through([{"item": "MV-141"}, {"item": "MV-131", "covers": "MV-131 Part 2b"}, {"item": "IR-03"}]),
+            "MV-131 Part 2b",
         )
 
     def test_in_progress_rows_follow_checkboxes_and_tracked_records(self) -> None:
@@ -7487,7 +7499,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-137": True,
                 "MV-138": True,
                 "MV-141": True,
-                "MV-131": False,
+                "MV-131": True,
                 "OOD-02": True,
                 "OOD-04": True,
                 "OOD-05": True,
@@ -8478,7 +8490,7 @@ class TestBuildDevLog(unittest.TestCase):
 
         # The build line is well-formed and agrees with build.json and the page.
         line_m = re.fullmatch(
-            r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD)-\d+)(?: Part \d+)?)",
+            r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD)-\d+)(?: Part \d+[a-z]?)?)",
             build_dev_log.build_line(res),
         )
         self.assertIsNotNone(line_m)
@@ -8856,6 +8868,10 @@ class TestBuildDevLog(unittest.TestCase):
                 judges(apart + ", and the Claude judge's key, `23.17` of `100` USD (D-147, MV-133 + MV-131 Part 2)."),
                 ["2.50", "23.17"],
             )
+            self.assertEqual(
+                judges(apart + ", and the Claude judge's key, `23.43` of `100` USD (D-147, MV-133 + MV-131 Part 2 + Part 2b)."),
+                ["2.50", "23.43"],
+            )
             # No such sentence: nothing is claimed, and the title block has no field for it.
             self.assertEqual(judges(""), [])
             page = build_dev_log.render_html(build_dev_log.parse_todo_md(todo_path), [], [])
@@ -9044,7 +9060,7 @@ class TestBuildDevLog(unittest.TestCase):
             # The last line of the build states when the log was built and what it covers last.
             last_line = proc.stdout.strip().splitlines()[-1]
             line_m = re.fullmatch(
-                r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD)-\d+)(?: Part \d+)?)",
+                r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD)-\d+)(?: Part \d+[a-z]?)?)",
                 last_line,
             )
             self.assertIsNotNone(line_m, f"Unexpected last line of the build: {last_line!r}")
