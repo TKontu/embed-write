@@ -923,6 +923,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-176 Stage-1 move structure, sequence, and role-only paragraph placement on the frozen D-161 scheme and MV-141-cleared MV-135 production bundle",
     },
     {
+        "item": "MV-143",
+        "path": "docs/discovery/mv143-hybrid-placement-results-r313.md",
+        "kind": "mv143_hybrid_placement",
+        "gate": "D-177",
+        "lead": "Stage-1 hybrid BGE-M3 and D-161 placement",
+        "ended_marks": "no_clear_mark_gain",
+        "ended_hybrid": "no_gain_over_bge",
+        "ended_bge": "bge_holds_and_transfers",
+        "limit": "no person judged a sentence, unwired, test_half untouched",
+        "scope": "D-177 Stage-1 hybrid BGE-M3 + frozen D-161 9-head role-and-mark paragraph placement on Discovery CV and Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -6400,6 +6412,213 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"within-paragraph transitions, while within-section positional lift 95% CIs cross zero on both splits); "
                 f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, "
                 f"unwired by design, private test half untouched"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv143_hybrid_placement":
+        rec = _Record(rel_path, text)
+        ended_marks = entry["ended_marks"]
+        ended_hybrid = entry["ended_hybrid"]
+        ended_bge = entry["ended_bge"]
+        rec.fig(r"(- \*\*`marks_over_roles_verdict`:\*\* \*\*`%s`\*\*)" % ended_marks)
+        rec.fig(r"(- \*\*`hybrid_over_bge_verdict`:\*\* \*\*`%s`\*\*)" % ended_hybrid)
+        rec.fig(r"(- \*\*`bge_baseline_verdict`:\*\* \*\*`%s`\*\*)" % ended_bge)
+        rec.fig(r"(- \*\*No flag, gate, or default changes under any verdict\.\*\*)")
+        spend = rec.fig(r"pure CPU \(`\$([0-9.]+)` USD")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+
+        sec_disc = rec.fig(r"(## 2\. Discovery 5-fold CV[\s\S]*?)(?=## 3\. Public OOD-01)")
+        sec_pub = rec.fig(r"(## 3\. Public OOD-01[\s\S]*?)(?=## 4\. Training-fold-only)")
+
+        pop_re = r"Eligible `MV-142` Part B teacher-agreed multi-paragraph population: `docs = (\d+)`, `eligible_sections = (\d+)`"
+        disc_docs, disc_secs = (rec.fig(pop_re, g, within=sec_disc) for g in (1, 2))
+        pub_docs, pub_secs = (rec.fig(pop_re, g, within=sec_pub) for g in (1, 2))
+
+        def _arm(arm: str, metric: str, section: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| (?:Primary \(Arm [A-D]\)|Descriptive) \| `%s` \| Primary \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % (arm, metric)
+            return tuple(rec.fig(pat, g, within=section) for g in (1, 2, 3))
+
+        def _delta(contrast: str, metric: str, section: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| Primary \| `([+-][0-9.]+)` \| `\[([+-][0-9.]+), ([+-][0-9.]+)\]` \|" % (contrast, metric)
+            return tuple(rec.fig(pat, g, within=section) for g in (1, 2, 3))
+
+        disc_bge_home, disc_bge_home_lo, disc_bge_home_hi = _arm("bge_only", "home_pair_acc", sec_disc)
+        disc_bge_intr, disc_bge_intr_lo, disc_bge_intr_hi = _arm("bge_only", "intruder_auc", sec_disc)
+        pub_bge_home, pub_bge_home_lo, pub_bge_home_hi = _arm("bge_only", "home_pair_acc", sec_pub)
+        pub_bge_intr, pub_bge_intr_lo, pub_bge_intr_hi = _arm("bge_only", "intruder_auc", sec_pub)
+
+        disc_ctr_home, disc_ctr_home_lo, disc_ctr_home_hi = _arm("bge_centered", "home_pair_acc", sec_disc)
+        disc_ctr_intr, disc_ctr_intr_lo, disc_ctr_intr_hi = _arm("bge_centered", "intruder_auc", sec_disc)
+        pub_ctr_home, pub_ctr_home_lo, pub_ctr_home_hi = _arm("bge_centered", "home_pair_acc", sec_pub)
+        pub_ctr_intr, pub_ctr_intr_lo, pub_ctr_intr_hi = _arm("bge_centered", "intruder_auc", sec_pub)
+
+        disc_mr_home, disc_mr_home_lo, disc_mr_home_hi = _delta("roles_plus_marks - roles_only", "home_pair_acc", sec_disc)
+        disc_mr_intr, disc_mr_intr_lo, disc_mr_intr_hi = _delta("roles_plus_marks - roles_only", "intruder_auc", sec_disc)
+        pub_mr_home, pub_mr_home_lo, pub_mr_home_hi = _delta("roles_plus_marks - roles_only", "home_pair_acc", sec_pub)
+        pub_mr_intr, pub_mr_intr_lo, pub_mr_intr_hi = _delta("roles_plus_marks - roles_only", "intruder_auc", sec_pub)
+
+        disc_hb_home, disc_hb_home_lo, disc_hb_home_hi = _delta("hybrid_bge_plus_d161 - bge_only", "home_pair_acc", sec_disc)
+        disc_hb_intr, disc_hb_intr_lo, disc_hb_intr_hi = _delta("hybrid_bge_plus_d161 - bge_only", "intruder_auc", sec_disc)
+        pub_hb_home, pub_hb_home_lo, pub_hb_home_hi = _delta("hybrid_bge_plus_d161 - bge_only", "home_pair_acc", sec_pub)
+        pub_hb_intr, pub_hb_intr_lo, pub_hb_intr_hi = _delta("hybrid_bge_plus_d161 - bge_only", "intruder_auc", sec_pub)
+
+        for name, est, lo, hi in (
+            ("Discovery marks-over-roles home_pair_acc", disc_mr_home, disc_mr_home_lo, disc_mr_home_hi),
+            ("Discovery marks-over-roles intruder_auc", disc_mr_intr, disc_mr_intr_lo, disc_mr_intr_hi),
+            ("Public marks-over-roles home_pair_acc", pub_mr_home, pub_mr_home_lo, pub_mr_home_hi),
+            ("Public marks-over-roles intruder_auc", pub_mr_intr, pub_mr_intr_lo, pub_mr_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) <= 0 <= Decimal(hi)):
+                raise rec.misfit(f'of {name} crossing zero for "{ended_marks}"', f"{est} [{lo}, {hi}]")
+
+        for name, est, lo, hi in (
+            ("Discovery hybrid-over-bge home_pair_acc", disc_hb_home, disc_hb_home_lo, disc_hb_home_hi),
+            ("Discovery hybrid-over-bge intruder_auc", disc_hb_intr, disc_hb_intr_lo, disc_hb_intr_hi),
+            ("Public hybrid-over-bge intruder_auc", pub_hb_intr, pub_hb_intr_lo, pub_hb_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) <= 0 <= Decimal(hi)):
+                raise rec.misfit(f'of {name} crossing zero for "{ended_hybrid}"', f"{est} [{lo}, {hi}]")
+        if not (Decimal(pub_hb_home_lo) <= Decimal(pub_hb_home) <= Decimal(pub_hb_home_hi) and Decimal(pub_hb_home_lo) > 0):
+            raise rec.misfit(
+                f'of Public hybrid-over-bge home_pair_acc strictly positive for "{ended_hybrid}"',
+                f"{pub_hb_home} [{pub_hb_home_lo}, {pub_hb_home_hi}]",
+            )
+        disc_hb_miss = f"{abs(Decimal(disc_hb_home_lo)):.4f}"
+
+        bge_los = []
+        for name, est, lo, hi in (
+            ("Discovery bge_only home_pair_acc", disc_bge_home, disc_bge_home_lo, disc_bge_home_hi),
+            ("Discovery bge_only intruder_auc", disc_bge_intr, disc_bge_intr_lo, disc_bge_intr_hi),
+            ("Public bge_only home_pair_acc", pub_bge_home, pub_bge_home_lo, pub_bge_home_hi),
+            ("Public bge_only intruder_auc", pub_bge_intr, pub_bge_intr_lo, pub_bge_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) > Decimal("0.55")):
+                raise rec.misfit(f'of {name} fitting "{ended_bge}" (lower 95% CI > 0.55)', f"{est} [{lo}, {hi}]")
+            bge_los.append(Decimal(lo))
+        if all(lo > Decimal("0.70") for lo in bge_los):
+            raise rec.misfit(f'of bge_only CIs fitting "{ended_bge}" (not all > 0.70)', str([str(x) for x in bge_los]))
+
+        for name, est, lo, hi in (
+            ("Discovery bge_centered home_pair_acc", disc_ctr_home, disc_ctr_home_lo, disc_ctr_home_hi),
+            ("Discovery bge_centered intruder_auc", disc_ctr_intr, disc_ctr_intr_lo, disc_ctr_intr_hi),
+            ("Public bge_centered home_pair_acc", pub_ctr_home, pub_ctr_home_lo, pub_ctr_home_hi),
+            ("Public bge_centered intruder_auc", pub_ctr_intr, pub_ctr_intr_lo, pub_ctr_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {name} within its 95% CI", f"{est} [{lo}, {hi}]")
+
+        # The D-023 clean-room audit stands in the row of MV-143.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`marks_over_roles_verdict = %s`\*\*)" % ended_marks)
+        row.fig(r"(\*\*`hybrid_over_bge_verdict = %s`\*\*)" % ended_hybrid)
+        row.fig(r"(\*\*`bge_baseline_verdict = %s`\*\*)" % ended_bge)
+        r_mr = tuple(
+            row.fig(
+                r"\*\*`marks_over_roles_verdict = %s`\*\* \(Discovery CV `Δ_home_pair_acc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_intruder_auc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\)" % ended_marks,
+                g,
+            )
+            for g in range(1, 13)
+        )
+        r_hb = tuple(
+            row.fig(
+                r"\*\*`hybrid_over_bge_verdict = %s`\*\* \(Discovery CV `Δ_home_pair_acc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_intruder_auc = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\)" % ended_hybrid,
+                g,
+            )
+            for g in range(1, 13)
+        )
+        r_bge = tuple(
+            row.fig(
+                r"\*\*`bge_baseline_verdict = %s`\*\* \(`bge_only` Discovery CV `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` / `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`; "
+                r"Public OOD-01 `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` / `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`; "
+                r"descriptive `bge_centered` reached `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` / `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` on Discovery CV "
+                r"and `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` / `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` on Public OOD-01\)" % ended_bge,
+                g,
+            )
+            for g in range(1, 25)
+        )
+        expected_mr = (
+            disc_mr_home, disc_mr_home_lo, disc_mr_home_hi,
+            disc_mr_intr, disc_mr_intr_lo, disc_mr_intr_hi,
+            pub_mr_home, pub_mr_home_lo, pub_mr_home_hi,
+            pub_mr_intr, pub_mr_intr_lo, pub_mr_intr_hi,
+        )
+        expected_hb = (
+            disc_hb_home, disc_hb_home_lo, disc_hb_home_hi,
+            disc_hb_intr, disc_hb_intr_lo, disc_hb_intr_hi,
+            pub_hb_home, pub_hb_home_lo, pub_hb_home_hi,
+            pub_hb_intr, pub_hb_intr_lo, pub_hb_intr_hi,
+        )
+        expected_bge = (
+            disc_bge_home, disc_bge_home_lo, disc_bge_home_hi,
+            disc_bge_intr, disc_bge_intr_lo, disc_bge_intr_hi,
+            pub_bge_home, pub_bge_home_lo, pub_bge_home_hi,
+            pub_bge_intr, pub_bge_intr_lo, pub_bge_intr_hi,
+            disc_ctr_home, disc_ctr_home_lo, disc_ctr_home_hi,
+            disc_ctr_intr, disc_ctr_intr_lo, disc_ctr_intr_hi,
+            pub_ctr_home, pub_ctr_home_lo, pub_ctr_home_hi,
+            pub_ctr_intr, pub_ctr_intr_lo, pub_ctr_intr_hi,
+        )
+        if (r_mr, r_hb, r_bge) != (expected_mr, expected_hb, expected_bge):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({disc_bge_home}/{disc_bge_intr}, {pub_bge_home}/{pub_bge_intr})",
+                f"{r_bge[0]}/{r_bge[3]}, {r_bge[6]}/{r_bge[9]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_marks}, {ended_hybrid}, {ended_bge} on the MV-142 Part B benchmark "
+                f"({disc_docs} private discovery docs, {disc_secs} sections; {pub_docs} public OOD-01 docs, {pub_secs} sections): "
+                f"adding the 8 frozen D-161 mark heads to roles gives no clear gain on either split (all paired 95% CIs cross zero: "
+                f"Discovery CV Δ_home_pair_acc {disc_mr_home} [{disc_mr_home_lo}, {disc_mr_home_hi}], Δ_intruder_auc {disc_mr_intr} [{disc_mr_intr_lo}, {disc_mr_intr_hi}]; "
+                f"Public OOD-01 {pub_mr_home} [{pub_mr_home_lo}, {pub_mr_home_hi}], {pub_mr_intr} [{pub_mr_intr_lo}, {pub_mr_intr_hi}]); "
+                f"raw BGE-M3 + D-161 hybrid misses Discovery CV Δ_home_pair_acc CI lo by {disc_hb_miss} ({disc_hb_home} [{disc_hb_home_lo}, {disc_hb_home_hi}]; "
+                f"Δ_intruder_auc {disc_hb_intr} [{disc_hb_intr_lo}, {disc_hb_intr_hi}]), though it gains {pub_hb_home} [{pub_hb_home_lo}, {pub_hb_home_hi}] "
+                f"on Public OOD-01 home_pair_acc (Δ_intruder_auc {pub_hb_intr} [{pub_hb_intr_lo}, {pub_hb_intr_hi}]); "
+                f"raw bge_only clears 0.55 CI lo on both splits ({disc_bge_home}/{disc_bge_intr} Discovery CV; {pub_bge_home}/{pub_bge_intr} Public OOD-01), "
+                f"while descriptive document-centered bge_centered reaches {disc_ctr_home}/{disc_ctr_intr} (Discovery CV) and {pub_ctr_home}/{pub_ctr_intr} (Public OOD-01); "
+                f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, unwired by design, test_half untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} private discovery docs ({disc_secs} eligible sections) and {pub_docs} public OOD-01 docs "
+                f"({pub_secs} eligible sections; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two local models agreeing + MV-141-cleared MV-135 student + stored BGE-M3; pure CPU; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_marks}; {ended_hybrid}; {ended_bge};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"marks Δ CIs cross 0; hybrid {disc_hb_home} [{disc_hb_home_lo}, {disc_hb_home_hi}] Disc, "
+                f"{pub_hb_home} [{pub_hb_home_lo}, {pub_hb_home_hi}] Pub; "
+                f"BGE {disc_bge_home}/{disc_bge_intr} Disc, {pub_bge_home}/{pub_bge_intr} Pub "
+                f"(centered {disc_ctr_home}/{disc_ctr_intr}, {pub_ctr_home}/{pub_ctr_intr}; ${spend})"
+            ),
+            "tldr": (
+                f"no clear mark gain, no gain over BGE-M3, BGE-M3 holds and transfers "
+                f"(D-177, {disc_docs} private/{disc_secs} sec, {pub_docs} public/{pub_secs} sec): "
+                f"8 frozen D-161 mark heads give no clear gain (all paired 95% CIs cross zero); "
+                f"raw BGE-M3+D-161 hybrid misses Discovery home-pair CI lo by {disc_hb_miss} "
+                f"({disc_hb_home} [{disc_hb_home_lo}, {disc_hb_home_hi}]), gaining {pub_hb_home} [{pub_hb_home_lo}, {pub_hb_home_hi}] on Public OOD-01; "
+                f"raw BGE-M3 clears 0.55 CI lo on both splits ({disc_bge_home}/{disc_bge_intr} Disc, {pub_bge_home}/{pub_bge_intr} Pub); "
+                f"descriptive centered BGE-M3 {disc_ctr_home}/{disc_ctr_intr}, {pub_ctr_home}/{pub_ctr_intr}; "
+                f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, private test half untouched"
             ),
             "docs": "",
             "docs_said": "private and public",
