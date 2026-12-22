@@ -959,6 +959,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-179 Stage-1 operational G-05 cross-paragraph misplacement flagging and two-layer funnel recall on Discovery CV and Public OOD-01",
     },
     {
+        "item": "MV-146",
+        "path": "docs/discovery/mv146-slow-placement-flagging-results-r313.md",
+        "kind": "mv146_slow_placement_flagging",
+        "gate": "D-180",
+        "lead": "Stage-1 slow-layer local-LLM placement flagging on public text",
+        "ended_validity": "neither_reader_valid",
+        "ended_bar": "not_measured",
+        "limit": "no person judged a sentence, unwired, test_half and discovery untouched",
+        "scope": "D-180 Stage-1 slow-layer local-LLM cross-paragraph misplacement flagging and clean-section false-flag check on Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -7079,6 +7090,177 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": "",
             "docs_said": "private and public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv146_slow_placement_flagging":
+        rec = _Record(rel_path, text)
+        ended_validity = entry["ended_validity"]
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`reader_validity_verdict`:\*\* \*\*`%s`\*\*)" % ended_validity)
+        rec.fig(r"(- \*\*`slow_operational_bar_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"Public OOD-01 text only, `\$([0-9.]+)` USD cloud spend")
+        qwen_model = rec.fig(r"local `([^`]+)` and `[^`]+` via `gq`")
+        gemma_model = rec.fig(r"local `[^`]+` and `([^`]+)` via `gq`")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+        rec.fig(r"(`discovery_docs_checked = \d+` \(`discovery_overlap = 0`\))")
+        rec.fig(r"(`mv40_discovery_docs_checked = \d+` \(`mv40_discovery_overlap = 0`\))")
+
+        pub_docs = rec.fig(r"Public OOD-01 \(`arxiv` \+ `gutenberg`\): `(\d+)` documents")
+        n_pert, n_clean, _n_blind, n_calls = (
+            rec.fig(
+                r"Main benchmark: `(\d+)` perturbed \+ `(\d+)` clean = `(\d+)` blind items[^\n]*\(`(\d+)` total calls per reader\)",
+                g,
+            )
+            for g in (1, 2, 3, 4)
+        )
+
+        sec_val = rec.fig(r"(## 1\. Per-reader validity checks[\s\S]*?)(?=## 2\. Primary operational arms)")
+        sec_arms = rec.fig(r"(## 2\. Primary operational arms[\s\S]*?)(?=## 3\. Descriptive diagnostics)")
+
+        qwen_syn_re = r"\| `qwen` \(`%s`\) \| `synthetic_accuracy` \| `>= 0\.85` \| `(\d+) / (\d+)` \| `([0-9.]+)` \|" % re.escape(qwen_model)
+        gemma_syn_re = r"\| `gemma` \(`%s`\) \| `synthetic_accuracy` \| `>= 0\.85` \| `(\d+) / (\d+)` \| `([0-9.]+)` \|" % re.escape(gemma_model)
+        qwen_syn_num, qwen_syn_den, qwen_syn_acc = (rec.fig(qwen_syn_re, g, within=sec_val) for g in (1, 2, 3))
+        gemma_syn_num, gemma_syn_den, gemma_syn_acc = (rec.fig(gemma_syn_re, g, within=sec_val) for g in (1, 2, 3))
+
+        qwen_bars_re = r"\| `qwen` \(`%s`\) \| \*\*Overall reader validity\*\* \| All `5` bars pass \| `(\d+) / (\d+)` \| — \| `valid: false` \| \*\*Invalid\*\* \|" % re.escape(qwen_model)
+        gemma_bars_re = r"\| `gemma` \(`%s`\) \| \*\*Overall reader validity\*\* \| All `5` bars pass \| `(\d+) / (\d+)` \| — \| `valid: false` \| \*\*Invalid\*\* \|" % re.escape(gemma_model)
+        qwen_bars_pass, qwen_bars_tot = (rec.fig(qwen_bars_re, g, within=sec_val) for g in (1, 2))
+        gemma_bars_pass, gemma_bars_tot = (rec.fig(gemma_bars_re, g, within=sec_val) for g in (1, 2))
+
+        for name, num, den, acc in (
+            ("qwen synthetic_accuracy", qwen_syn_num, qwen_syn_den, qwen_syn_acc),
+            ("gemma synthetic_accuracy", gemma_syn_num, gemma_syn_den, gemma_syn_acc),
+        ):
+            ratio = Decimal(num) / Decimal(den)
+            if ratio != Decimal(acc) or Decimal(acc) >= Decimal("0.85"):
+                raise rec.misfit(f'of {name} < 0.85 for "{ended_validity}"', f"{num}/{den}={acc}")
+
+        def _counts(arm: str) -> tuple[str, str, str, str]:
+            pat = r"\| `%s` \| Invalid \([^|]+\) \| `%s` \| `%s` \| `%s` \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \|" % (
+                arm,
+                pub_docs,
+                n_pert,
+                n_clean,
+            )
+            tp, fpc, fpw, tot = (rec.fig(pat, g, within=sec_arms) for g in (1, 2, 3, 4))
+            if int(tp) + int(fpc) + int(fpw) != int(tot):
+                raise rec.misfit(f"of {arm} counts summing to total_flagged", f"{tp}+{fpc}+{fpw}!={tot}")
+            return tp, fpc, fpw, tot
+
+        def _metric(arm: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % (arm, metric)
+            est, lo, hi = (rec.fig(pat, g, within=sec_arms) for g in (1, 2, 3))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        q_tp, q_fpc, q_fpw, _q_tot = _counts("qwen_slow")
+        g_tp, g_fpc, g_fpw, _g_tot = _counts("gemma_slow")
+        c_tp, c_fpc, c_fpw, _c_tot = _counts("two_reader_consensus")
+        q_fp_tot = str(int(q_fpc) + int(q_fpw))
+        c_fp_tot = str(int(c_fpc) + int(c_fpw))
+
+        q_rex, q_rex_lo, q_rex_hi = _metric("qwen_slow", "R_exact")
+        q_pop, q_pop_lo, q_pop_hi = _metric("qwen_slow", "P_op")
+        q_ffc, _q_ffc_lo, _q_ffc_hi = _metric("qwen_slow", "FF_clean_per_doc")
+
+        g_rex, g_rex_lo, g_rex_hi = _metric("gemma_slow", "R_exact")
+        g_pop, g_pop_lo, g_pop_hi = _metric("gemma_slow", "P_op")
+        g_ffc, _g_ffc_lo, _g_ffc_hi = _metric("gemma_slow", "FF_clean_per_doc")
+
+        c_rex, c_rex_lo, c_rex_hi = _metric("two_reader_consensus", "R_exact")
+        c_pop, _c_pop_lo, _c_pop_hi = _metric("two_reader_consensus", "P_op")
+        c_ffc, _c_ffc_lo, _c_ffc_hi = _metric("two_reader_consensus", "FF_clean_per_doc")
+
+        # The D-023 clean-room audit stands in the row of MV-146.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`reader_validity_verdict = %s`\*\*)" % ended_validity)
+        row.fig(r"(\*\*`slow_operational_bar_verdict = %s`\*\*)" % ended_bar)
+        r_val = tuple(
+            row.fig(
+                r"\*\*`reader_validity_verdict = %s`\*\* \(`qwen` passed `(\d+)/(\d+)` bars, `synthetic_accuracy = (\d+)/(\d+) = ([0-9.]+) < 0\.85`; "
+                r"`gemma` passed `(\d+)/(\d+)` bars, `synthetic_accuracy = (\d+)/(\d+) = ([0-9.]+) < 0\.85`\)" % ended_validity,
+                g,
+            )
+            for g in range(1, 11)
+        )
+        r_bar = tuple(
+            row.fig(
+                r"\*\*`slow_operational_bar_verdict = %s`\*\* \(observed primary arms invalid under `D-180`: "
+                r"`qwen_slow` `TP=(\d+) / FP=(\d+)`, `P_op=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `R_exact=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `FF_clean=([0-9.]+)`; "
+                r"`gemma_slow` `TP=(\d+) / FP_clean=(\d+) / FP_wrong=(\d+)`, `P_op=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `R_exact=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `FF_clean=([0-9.]+)`; "
+                r"`two_reader_consensus` `TP=(\d+) / FP=(\d+)`, `P_op=([0-9.]+)`, `R_exact=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `FF_clean=([0-9.]+)`\)" % ended_bar,
+                g,
+            )
+            for g in range(1, 27)
+        )
+        expected_val = (
+            qwen_bars_pass, qwen_bars_tot, qwen_syn_num, qwen_syn_den, qwen_syn_acc,
+            gemma_bars_pass, gemma_bars_tot, gemma_syn_num, gemma_syn_den, gemma_syn_acc,
+        )
+        expected_bar = (
+            q_tp, q_fp_tot, q_pop, q_pop_lo, q_pop_hi, q_rex, q_rex_lo, q_rex_hi, q_ffc,
+            g_tp, g_fpc, g_fpw, g_pop, g_pop_lo, g_pop_hi, g_rex, g_rex_lo, g_rex_hi, g_ffc,
+            c_tp, c_fp_tot, c_pop, c_rex, c_rex_lo, c_rex_hi, c_ffc,
+        )
+        if (r_val, r_bar) != (expected_val, expected_bar):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({qwen_syn_acc}/{gemma_syn_acc}, {q_rex}/{g_rex}/{c_rex})",
+                f"{r_val[4]}/{r_val[9]}, {r_bar[5]}/{r_bar[15]}/{r_bar[22]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_validity}, {ended_bar} on {pub_docs} public OOD-01 docs "
+                f"({n_pert} perturbed + {n_clean} clean multi-paragraph sections, {n_calls} calls/reader on local {qwen_model} and {gemma_model}, ${spend} USD): "
+                f"both readers passed {qwen_bars_pass}/{qwen_bars_tot} bars but failed synthetic_accuracy >= 0.85 "
+                f"(qwen {qwen_syn_num}/{qwen_syn_den} = {qwen_syn_acc}, gemma {gemma_syn_num}/{gemma_syn_den} = {gemma_syn_acc}); "
+                f"zero valid primary arms under D-180 (observed invalid arms: "
+                f"qwen_slow TP={q_tp} / FP={q_fp_tot}, P_op {q_pop}, R_exact {q_rex} [{q_rex_lo}, {q_rex_hi}], FF_clean {q_ffc}; "
+                f"gemma_slow TP={g_tp} / FP_clean={g_fpc} / FP_wrong={g_fpw}, P_op {g_pop}, R_exact {g_rex} [{g_rex_lo}, {g_rex_hi}], FF_clean {g_ffc}; "
+                f"two_reader_consensus TP={c_tp} / FP={c_fp_tot}, P_op {c_pop}, R_exact {c_rex}); "
+                f"local GPUs (${spend} USD), strictly LLM-built and provisional, Public OOD-01 only, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, test_half & discovery untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{pub_docs} public OOD-01 docs ({n_pert} perturbed + {n_clean} clean sections, {n_calls} calls/reader; {spend} USD cloud spend)"
+            ),
+            "basis": f"LLM-built (D-023 audited; local {qwen_model} & {gemma_model} via gq; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_validity}; {ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{pub_docs} pub ({n_pert}+{n_clean}s, {n_calls}/reader, ${spend}); "
+                f"{qwen_bars_pass}/{qwen_bars_tot}, syn {qwen_syn_num}/{qwen_syn_den}={qwen_syn_acc}/{gemma_syn_num}/{gemma_syn_den}={gemma_syn_acc}; "
+                f"invalid: qwen TP={q_tp}/FP={q_fp_tot} P {q_pop} R {q_rex} [{q_rex_lo}, {q_rex_hi}] FF {q_ffc}; "
+                f"gemma TP={g_tp}/FP={g_fpc}+{g_fpw} P {g_pop} R {g_rex} [{g_rex_lo}, {g_rex_hi}] FF {g_ffc}; "
+                f"cons TP={c_tp}/FP={c_fp_tot} P {c_pop} R {c_rex}"
+            ),
+            "tldr": (
+                f"neither reader valid, bar not measured "
+                f"(D-180, {pub_docs} pub docs, {n_pert} perturbed+{n_clean} clean sec, {n_calls} calls/reader, local {qwen_model}/{gemma_model}, ${spend} USD): "
+                f"both met {qwen_bars_pass}/{qwen_bars_tot} bars, missed synthetic accuracy ≥0.85 "
+                f"(qwen {qwen_syn_num}/{qwen_syn_den}={qwen_syn_acc}, gemma {gemma_syn_num}/{gemma_syn_den}={gemma_syn_acc}); "
+                f"invalid arms: Qwen TP={q_tp}/FP={q_fp_tot} (P {q_pop}, R {q_rex} [{q_rex_lo}, {q_rex_hi}], FF {q_ffc}), "
+                f"Gemma TP={g_tp}/FP={g_fpc}+{g_fpw} (P {g_pop}, R {g_rex} [{g_rex_lo}, {g_rex_hi}], FF {g_ffc}), "
+                f"consensus TP={c_tp}/FP={c_fp_tot} (P {c_pop}, R {c_rex}); "
+                f"strictly LLM-built and provisional, Public OOD-01 only, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, test half and discovery untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
             "outcome": _NOTHING_CHANGED,
         }
 
