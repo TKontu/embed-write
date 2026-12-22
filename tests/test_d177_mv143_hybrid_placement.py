@@ -504,6 +504,19 @@ class TestMv143NoLeakageAndEndToEnd(unittest.TestCase):
             )
             self.assertEqual(params_tie['w'], 0.0)
 
+    def test_aligned_eligible_excludes_teacher_disagreed_sentences(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            at, _ = _build_synthetic_workspace(Path(td))
+            mv143.freeze(at)
+            disc_recs, pub_recs = mv143._load_all_records(at)
+            _, disc_elig_keys = mv143._build_aligned_eligible(disc_recs)
+            _, pub_elig_keys = mv143._build_aligned_eligible(pub_recs)
+            # Planted teacher-disagreed sentence: d_idx=0, s_idx=0, p_idx=1, j=2 -> sentence index 6
+            self.assertEqual(len(disc_elig_keys), 239)
+            self.assertNotIn(('disc_doc_00', 'sec_0', 6), disc_elig_keys)
+            self.assertEqual(len(pub_elig_keys), 239)
+            self.assertNotIn(('pub_doc_00', 'sec_0', 6), pub_elig_keys)
+
     def test_synthetic_end_to_end_run_all_arms_paired_deltas_and_verdicts(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             at, _ = _build_synthetic_workspace(Path(td), role_signal=True, mark_signal=True, bge_signal=True)
@@ -519,6 +532,7 @@ class TestMv143NoLeakageAndEndToEnd(unittest.TestCase):
             self.assertEqual(res['cloud_spend_usd'], 0.0)
             for split_name in ('discovery_cv', 'public_ood'):
                 sp = res['splits'][split_name]
+                self.assertEqual(sp['counts']['eligible_sentences'], 239)
                 for arm in (
                     'roles_only', 'roles_plus_marks', 'marks_only',
                     'bge_only', 'bge_centered',

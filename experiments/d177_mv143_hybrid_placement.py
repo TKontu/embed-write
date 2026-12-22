@@ -724,7 +724,8 @@ def _build_aligned_eligible(
     records: list[dict],
 ) -> tuple[list[tuple[tuple[str, str], dict[int, list[dict]]]], set[tuple[str, str, int]]]:
     """Build exact MV-142 Part B teacher-agreed eligible multi-paragraph sections."""
-    return pd._build_eligible_sections(records, allowed_keys=None)
+    teacher_agreed = [r for r in records if r['role'] is not None]
+    return pd._build_eligible_sections(teacher_agreed, allowed_keys=None)
 
 
 def _sample_intruders(

@@ -4,7 +4,7 @@
 
 - **Row, rulings, and lane:** `MV-143` (`docs/todo-09-corpus.md`), `D-177` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-171`, `D-176`; lane `R313/A671`, pinned base `ca827aa1681b667b33083cec9646168ba10a2a0b`, frozen on 2026-12-22 (UTC).
 - **Code and tests:** `experiments/d177_mv143_hybrid_placement.py` (caller: its own CLI; unwired by design in product code), `tests/test_d177_mv143_hybrid_placement.py` (synthetic fixtures only, sockets blocked, `LLAMASWAP_URL` blocked).
-- **Private freeze:** `/work/embed-write/output/moves/mv143-r313/freeze.json`, SHA-256 `f3871642df73a4e3434361fd4a2a479e952eec2041f8b2dce5b40045b1b978fb` (strictly `1` file in `output/moves/mv143-r313/`, lease `8dbc2a842a`).
+- **Private freeze:** `/work/embed-write/output/moves/mv143-r313/freeze.json`, SHA-256 `d15310fdec73af7f2f89a1707920939eb9bfcc6cc5a45ccfc41252129fe8cb3b` (strictly `1` file in `output/moves/mv143-r313/`, lease `d66918b836`).
 
 ## 1. Motivation and scope
 
@@ -48,7 +48,7 @@ Discovery 5-fold CV verbatim `MV-135` (`MV-84`) document folds: fold `0` (`5` do
 
 ## 3. Frozen evaluation design (four arms + descriptive contrasts)
 
-- **Role vocabulary (`9` classes, frozen D-161):** `provide_background_or_context`, `define_or_classify`, `describe_method_or_procedure`, `report_finding_or_observation`, `explain_mechanism_or_cause`, `compare_or_contrast`, `state_limitation_or_caveat`, `propose_or_recommend`, `other`.
+- **Role vocabulary (`9` classes, frozen D-161):** `propose_or_recommend`, `state_limitation_or_caveat`, `compare_or_contrast`, `define_or_classify`, `describe_method_or_procedure`, `report_finding_or_observation`, `explain_mechanism_or_cause`, `provide_background_or_context`, `other`.
 - **Mark heads (`8` frozen D-161 trained binary marks, positive probability `[:, 1]`):** `hedged`, `cites_source`, `quantified`, `evaluative`, `comparative_or_contrastive`, `causal_or_explanatory`, `signposting_or_metadiscourse`, `states_own_conclusion`.
 - **Bootstrap & seeds:** `2,000`-draw whole-document cluster bootstrap (linear 2.5%–97.5% quantiles), deterministic seeds (`143100`–`143102` Discovery CV; `143200`–`143202` Public OOD-01). All arms share the exact same planted cross-paragraph intruder per section and the exact same document bootstrap draws for paired deltas.
 - **Four primary arms:**
@@ -85,7 +85,7 @@ No GPU or llama-swap model is loaded (`D-089` unload N/A). An independent D-023 
 
 ## 6. Frozen SHA-256 pins
 
-- **Private freeze (`output/moves/mv143-r313/freeze.json`):** `f3871642df73a4e3434361fd4a2a479e952eec2041f8b2dce5b40045b1b978fb`
+- **Private freeze (`output/moves/mv143-r313/freeze.json`):** `d15310fdec73af7f2f89a1707920939eb9bfcc6cc5a45ccfc41252129fe8cb3b`
 
 - **Code closure (`7` files):**
 
@@ -95,7 +95,7 @@ No GPU or llama-swap model is loaded (`D-089` unload N/A). An independent D-023 
 73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a  experiments/d119_mv122_production_checkpoint.py
 58d231ca5be036cf42a61655037430306d595a4d769e44624f0fd7a909ac9e22  experiments/d171_mv141_prod_ood_check.py
 cabc48213ea739802afed36213e7afa25ee9b51172d1977d466496be99f6c283  experiments/d176_mv142_d161_structure_placement.py
-ecff2c3bca554b64dd663861f56726be59f2cfbc9aa8918b098bb1e17ae8bc73  experiments/d177_mv143_hybrid_placement.py
+0054adf9b4f282b4670db49d6d13a0c5d4b71ef237c7b83995f4f2628a85acbb  experiments/d177_mv143_hybrid_placement.py
 8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d  experiments/move_tagger_multi.py
 ```
 
