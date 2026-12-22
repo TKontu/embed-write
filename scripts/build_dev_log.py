@@ -1013,6 +1013,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-183 Stage-1 two-layer MV-148 top-4 fast-propose + graded 0–10 local-LLM slow-verify cross-paragraph misplacement flagging and clean-section false-flag check on Public OOD-01",
     },
     {
+        "item": "MV-150",
+        "path": "docs/discovery/mv150-listwise-two-layer-verify-results-r313.md",
+        "kind": "mv150_listwise_two_layer_verify",
+        "gate": "D-184",
+        "lead": "Stage-1 listwise two-layer verification",
+        "ended_validity": "neither_verifier_valid",
+        "ended_bar": "not_measured",
+        "limit": "no person judged a sentence, unwired, test_half and discovery untouched",
+        "scope": "D-184 Stage-1 two-layer MV-148 top-4 fast-propose + listwise comparative local-LLM slow-verify cross-paragraph misplacement flagging and clean-section false-flag check on Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -7974,6 +7985,187 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"desc. Qwen bimodal (0/7–10, {q_zero_intr} true intruders at 0) despite top-4 ceiling {t4_num}/{t4_den}={t4_pct}% (motivating MV-150/D-184); "
                 f"strictly LLM-built and provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired by design, test half and discovery untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv150_listwise_two_layer_verify":
+        rec = _Record(rel_path, text)
+        ended_validity = entry["ended_validity"]
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`verifier_validity_verdict`:\*\* \*\*`%s`\*\*)" % ended_validity)
+        rec.fig(r"(- \*\*`listwise_two_layer_operational_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"\*\*Cloud spend:\*\* `\$([0-9.]+)` USD")
+        rec.fig(r"(zero retraining)")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(Public OOD-01 text only)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+        rec.fig(r"(`discovery_docs_checked = \d+` \(`discovery_overlap = 0`\))")
+
+        pop_re = (
+            r"Public OOD-01 \(`arxiv` \+ `gutenberg`\): `(\d+)` documents [^\n]*?, "
+            r"`(\d+)` perturbed \+ `(\d+)` clean sections \(`(\d+)` blind main section items,[^\n]*?"
+            r"\(`(\d+)` total calls per verifier\)\."
+        )
+        pub_docs, n_pert, n_clean, n_main, n_calls = (rec.fig(pop_re, g) for g in range(1, 6))
+
+        sec_val = rec.fig(r"(## 1\. Per-verifier validity checks[\s\S]*?)(?=## 2\. Primary operational arms)")
+        q_parse_re = (
+            r"\| `qwen` \(`c0\.qwen3\.8-27b-hq`\) \| `main_parse_rate / \d+` \| `>= 0\.98` \(`>= \d+/\d+`\) \| "
+            r"`(\d+) / (\d+)` \| `([0-9.]+)` \|"
+        )
+        g_parse_re = (
+            r"\| `gemma` \(`c2\.gemma-26b`\) \| `main_parse_rate / \d+` \| `>= 0\.98` \(`>= \d+/\d+`\) \| "
+            r"`(\d+) / (\d+)` \| `([0-9.]+)` \|"
+        )
+        q_parse_n, q_parse_d, q_parse_r = (rec.fig(q_parse_re, g, within=sec_val) for g in range(1, 4))
+        g_parse_n, g_parse_d, g_parse_r = (rec.fig(g_parse_re, g, within=sec_val) for g in range(1, 4))
+        q_val = rec.fig(
+            r"\| `qwen` \(`c0\.qwen3\.8-27b-hq`\) \| \*\*Overall verifier validity\*\* \| All `5` bars pass \| `(\d+ / 5)` \| — \| `valid: false` \| \*\*Invalid\*\* \(`main_parse_rate_below_0\.98`\) \|",
+            within=sec_val,
+        )
+        g_val = rec.fig(
+            r"\| `gemma` \(`c2\.gemma-26b`\) \| \*\*Overall verifier validity\*\* \| All `5` bars pass \| `(\d+ / 5)` \| — \| `valid: false` \| \*\*Invalid\*\* \(`main_parse_rate_below_0\.98`\) \|",
+            within=sec_val,
+        )
+        if q_val != "4 / 5" or g_val != "4 / 5":
+            raise rec.misfit(f'of 4 / 5 bars for both verifiers for "{ended_validity}"', f"{q_val}, {g_val}")
+        if Decimal(q_parse_r) >= Decimal("0.98") or Decimal(g_parse_r) >= Decimal("0.98"):
+            raise rec.misfit(
+                f'of both parse rates < 0.98 for "{ended_validity}"',
+                f"{q_parse_r}, {g_parse_r}",
+            )
+
+        sec_pri = rec.fig(r"(## 2\. Primary operational arms[\s\S]*?)(?=## 3\. Descriptive diagnostics)")
+
+        def _counts150(arm: str) -> tuple[str, str, str, str]:
+            pat = r"\| `%s` \| [^|]+ \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \|" % re.escape(arm)
+            tp, fp_c, fp_w, tot = (rec.fig(pat, g, within=sec_pri) for g in range(1, 5))
+            if int(tp) + int(fp_c) + int(fp_w) != int(tot):
+                raise rec.misfit(f"of {arm} counts summing to total ({tp}+{fp_c}+{fp_w})", tot)
+            return tp, fp_c, fp_w, tot
+
+        def _metric150(arm: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|" % (
+                re.escape(arm),
+                re.escape(metric),
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec_pri) for g in range(1, 4))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        q_tp, q_fpc, q_fpw, _q_tot = _counts150("qwen_listwise_top4")
+        _g_tp, _g_fpc, _g_fpw, _g_tot = _counts150("gemma_listwise_top4")
+        _c_tp, _c_fpc, _c_fpw, _c_tot = _counts150("consensus_listwise_top4")
+
+        q_r, q_r_lo, q_r_hi = _metric150("qwen_listwise_top4", "R_exact")
+        q_p, _, _ = _metric150("qwen_listwise_top4", "P_op")
+        q_ff, _, _ = _metric150("qwen_listwise_top4", "FF_clean_per_doc")
+        q_dr, q_dr_lo, q_dr_hi = _metric150("qwen_listwise_top4", "Δ_R_exact vs MV-149 qwen_top4_argmax_fixed_ge6")
+
+        g_r, _, _ = _metric150("gemma_listwise_top4", "R_exact")
+        g_p, _, _ = _metric150("gemma_listwise_top4", "P_op")
+        g_ff, _, _ = _metric150("gemma_listwise_top4", "FF_clean_per_doc")
+
+        c_r, _, _ = _metric150("consensus_listwise_top4", "R_exact")
+        c_p, _, _ = _metric150("consensus_listwise_top4", "P_op")
+
+        # The D-023 clean-room audit stands in the row of MV-150.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`verifier_validity_verdict = %s`\*\*)" % ended_validity)
+        row.fig(r"(\*\*`listwise_two_layer_operational_verdict = %s`\*\*)" % ended_bar)
+        row.fig(r"(Closes the zero-shot `26B–27B` local-LLM verifier line on Public OOD-01 per `D-184`\.)")
+        row_parse = tuple(
+            row.fig(
+                r"\*\*`verifier_validity_verdict = %s`\*\* \(`qwen` `main_parse_rate = (\d+)/(\d+) = ([0-9.]+)`, "
+                r"`gemma` `(\d+)/(\d+) = ([0-9.]+)`"
+                % ended_validity,
+                g,
+            )
+            for g in range(1, 7)
+        )
+        if row_parse != (q_parse_n, q_parse_d, q_parse_r, g_parse_n, g_parse_d, g_parse_r):
+            raise row.misfit(
+                f"of {entry['item']} parse rates as its record has them ({q_parse_r}/{g_parse_r})",
+                f"{row_parse[2]}/{row_parse[5]}",
+            )
+        row_vals = tuple(
+            row.fig(
+                r"\*\*`listwise_two_layer_operational_verdict = %s`\*\* \(descriptively worse than `MV-149`: "
+                r"`qwen_listwise_top4` `TP=(\d+)`, `FP_clean=(\d+)`, `FP_wrong=(\d+)`, "
+                r"`R_exact=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `P_op=([0-9.]+)`, `FF_clean/doc=([0-9.]+)`, "
+                r"`Δ_R_exact vs MV-149=([+-]?[0-9.]+) \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]`; "
+                r"`gemma_listwise_top4` `R_exact=([0-9.]+)`, `P_op=([0-9.]+)`, `FF_clean/doc=([0-9.]+)`; "
+                r"`consensus_listwise_top4` `R_exact=([0-9.]+)`, `P_op=([0-9.]+)`\)"
+                % ended_bar,
+                g,
+            )
+            for g in range(1, 17)
+        )
+        expected_row = (
+            q_tp, q_fpc, q_fpw, q_r, q_r_lo, q_r_hi, q_p, q_ff, q_dr, q_dr_lo, q_dr_hi,
+            g_r, g_p, g_ff, c_r, c_p,
+        )
+        if row_vals != expected_row:
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({q_r}/{q_p}/{q_ff})",
+                f"{row_vals[3]}/{row_vals[6]}/{row_vals[7]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_validity}, {ended_bar} on {pub_docs} public OOD-01 docs "
+                f"({n_pert} perturbed + {n_clean} clean sections, {n_main} main listwise calls, {n_calls} calls/reader, "
+                f"local c0.qwen3.8-27b-hq and c2.gemma-26b, ${spend} USD, zero retraining): "
+                f"both readers cleared 4/5 validity bars and failed main_parse_rate >= 0.98 "
+                f"(qwen {q_parse_n}/{q_parse_d} = {q_parse_r}, gemma {g_parse_n}/{g_parse_d} = {g_parse_r}); "
+                f"descriptively worse than MV-149: "
+                f"qwen_listwise_top4 R_exact {q_r} [{q_r_lo}, {q_r_hi}], P_op {q_p}, FF_clean/doc {q_ff}, "
+                f"Δ_R_exact vs MV-149 {q_dr} [{q_dr_lo}, {q_dr_hi}]; "
+                f"gemma_listwise_top4 R_exact {g_r}, P_op {g_p}, FF_clean/doc {g_ff}; "
+                f"consensus_listwise_top4 R_exact {c_r}, P_op {c_p}; "
+                f"closes zero-shot 26B–27B local-LLM verifier line on Public OOD-01 per D-184 "
+                f"(next: MV-151 / D-185 self-supervised fine-tuned ModernBERT-large cross-encoder); "
+                f"strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, unwired by design, "
+                f"test_half & discovery untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{pub_docs} public OOD-01 docs ({n_pert} perturbed + {n_clean} clean sections, "
+                f"{n_calls} calls/reader; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; local c0.qwen3.8-27b-hq & c2.gemma-26b listwise over MV-148 top-4 candidates; zero retraining; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_validity}; {ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{pub_docs} pub ({n_pert}+{n_clean}s, {n_calls}/reader, ${spend}); "
+                f"4/5, parse qwen {q_parse_n}/{q_parse_d}={q_parse_r}, gemma {g_parse_n}/{g_parse_d}={g_parse_r}; "
+                f"desc qwen R {q_r} [{q_r_lo}, {q_r_hi}] P {q_p} FF {q_ff} ΔR {q_dr} [{q_dr_lo}, {q_dr_hi}]; "
+                f"gemma R {g_r} P {g_p} FF {g_ff}; cons R {c_r} P {c_p}; "
+                f"closes 26B–27B line (next: MV-151/D-185)"
+            ),
+            "tldr": (
+                f"neither verifier valid, not measured "
+                f"(D-184, {pub_docs} pub/{n_pert}+{n_clean}s, {n_calls}/reader, c0.qwen3.8-27b-hq/c2.gemma-26b, ${spend} USD, zero retraining): "
+                f"4/5 bars (missed ≥0.98: Qwen {q_parse_n}/{q_parse_d}={q_parse_r}, Gemma {g_parse_n}/{g_parse_d}={g_parse_r}); "
+                f"desc. below MV-149: Qwen R {q_r} [{q_r_lo}, {q_r_hi}]/P {q_p}/FF {q_ff}, ΔR {q_dr} [{q_dr_lo}, {q_dr_hi}]; "
+                f"Gemma R {g_r}/P {g_p}/FF {g_ff}; cons. R {c_r}/P {c_p}; "
+                f"closes zero-shot 26B–27B LLM line (next: MV-151/D-185 ModernBERT-large); "
+                f"LLM-built/provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired, test half/discovery untouched"
             ),
             "docs": "",
             "docs_said": "public",
