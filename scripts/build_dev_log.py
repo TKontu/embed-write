@@ -890,6 +890,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-159 retraining on MV-134's labels (15 fold models, 9 heads) and single all-discovery production serve bundle",
     },
     {
+        "item": "MV-141",
+        "path": "docs/discovery/mv141-prod-ood-check-results-r313.md",
+        "kind": "mv141_prod_ood_check",
+        "gate": "D-171",
+        "lead": "Production bundle on public OOD-01",
+        "ended": "no_collapse_detected",
+        "limit": "public text only, no person judged a sentence",
+        "scope": "D-171 public OOD-01 collapse check of the MV-135 production serve bundle",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -5849,7 +5859,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"{pub_diff} public), seven kept marks {marks_end} (no harm shown), states_own_conclusion {head_end} ({head_priv_k} private, "
                 f"{head_pub_k} public); 2 of {n_total} models collapsed on unseen text while passing training-text checks; "
                 f"single all-discovery production serve bundle ready ({shown_heads}/{n_heads} heads shown, role_accept_tau {tau_4dp}, "
-                f"nested error_accepted {err_pct}%), no figure estimates unseen-text quality yet (MV-141 / D-171 checks it on public text next) "
+                f"nested error_accepted {err_pct}%), step 3 itself had no unseen-text estimate (checked on public text in MV-141 / D-171) "
                 f"(D-023 audited; {entry['limit']}; not a gate pass)."
             ),
             "population": f"{priv_n} private agreed roles in {priv_docs} documents, {pub_n} public in {pub_docs} ({spend} USD cloud spend)",
@@ -5862,12 +5872,119 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "tldr": (
                 f"{n_models} fold models (MV-134 labels): role {role_end} ({priv_diff} private, {pub_diff} public), 7 marks {marks_end} "
                 f"(no harm shown), own-conclusion {head_end} ({head_priv_k}/{head_pub_k}); 2/{n_total} collapsed on unseen text "
-                f"despite passing training checks. All-discovery serve bundle ready ({shown_heads}/{n_heads} heads, tau {tau_4dp}, "
-                f"nested error {err_pct}%), no unseen-text estimate yet; LLM-built, {entry['limit']}"
+                f"despite passing training checks. All-discovery bundle ready ({shown_heads}/{n_heads} heads, tau {tau_4dp}, "
+                f"nested error {err_pct}%); LLM-built, {entry['limit']}"
             ),
             "docs": "",
             "docs_said": "private and public",
-            "outcome": "MV-141 checks public text next",
+            "outcome": "public unseen-text check in MV-141",
+        }
+
+    if kind == "mv141_prod_ood_check":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        rec.fig(r"(- \*\*Observed verdict:\*\* \*\*`%s`\*\*)" % ended)
+        rec.fig(r"(checkpoint is cleared for rebuilding MV-123 \(PR #1655\) step 1 freeze \(still never running test_half without operator authorization\))")
+        pop_re = (
+            r"\*\*Population and isolation[^*]*\*\* `(\d+)` public OOD-01 documents "
+            r"\(`(\d+)` arXiv papers, `(\d+)` Gutenberg books\), `([0-9,]+)` sentences, "
+            r"`([0-9,]+)` agreed public roles; `test_half_docs_checked: (\d+)` \(`test_half_overlap: 0`\)"
+        )
+        docs, n_arxiv, n_guten, sents, agreed, _th_docs = (rec.fig(pop_re, g) for g in range(1, 7))
+        if int(n_arxiv) + int(n_guten) != int(docs):
+            raise rec.misfit(f"of {n_arxiv} + {n_guten} matching {docs} documents", f"{n_arxiv} + {n_guten} != {docs}")
+        cal_re = r"Frozen role calibration: `role_accept_tau = ([0-9.]+)`, `T = ([0-9.]+)` \(`([0-9.]+)`\)\."
+        tau_raw, t_raw, t_4dp = (rec.fig(cal_re, g) for g in (1, 2, 3))
+        tau_4dp = _fmt_fig(tau_raw, 4)
+        if _fmt_fig(t_raw, 4) != t_4dp:
+            raise rec.misfit(f"of role temperature {t_4dp} matching {t_raw}", t_4dp)
+        kappa_re = r"\| Role Cohen's kappa \| `([0-9.]+)` \| `[0-9.]+` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+        kappa, kappa_lo, kappa_hi = (rec.fig(kappa_re, g) for g in (1, 2, 3))
+        e_re = r"\| Calibrated accepted role error \(`E`\) \| `([0-9.]+)` \| `[0-9.]+` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+        e_val, e_lo, e_hi = (rec.fig(e_re, g) for g in (1, 2, 3))
+        marks_re = r"\| Clear rule: all `(\d+)` mark heads F1 `>= 0\.25` \| min F1 `>= 0\.25` \| `([0-9.]+)`–`([0-9.]+)` \|"
+        n_marks, marks_lo, marks_hi = (rec.fig(marks_re, g) for g in (1, 2, 3))
+        mark_rows = re.findall(
+            r"\| (?:\*\*)?`([a-z_]+)`(?:\*\*)? \| (?:\*\*)?`[0-9,]+`(?:\*\*)? \| (?:\*\*)?`[0-9,]+`(?:\*\*)? \| "
+            r"(?:\*\*)?`[0-9,]+`(?:\*\*)? \| (?:\*\*)?`[0-9.]+`(?:\*\*)? \| (?:\*\*)?`[0-9.]+`(?:\*\*)? \| "
+            r"(?:\*\*)?`([0-9.]+)`(?:\*\*)? \| (?:\*\*)?`\[([0-9.]+), ([0-9.]+)\]`(?:\*\*)? \|",
+            text,
+        )
+        if len(mark_rows) != int(n_marks):
+            raise rec.misfit(f"of {n_marks} mark head rows", f"{len(mark_rows)} rows")
+        conc_rows = [r for r in mark_rows if r[0] == "states_own_conclusion"]
+        if len(conc_rows) != 1:
+            raise rec.misfit("of one states_own_conclusion mark row", f"{len(conc_rows)} rows")
+        _cname, conc_f1, conc_lo, conc_hi = conc_rows[0]
+        mark_f1s = [Decimal(r[1]) for r in mark_rows]
+        if min(mark_f1s) != Decimal(marks_lo) or max(mark_f1s) != Decimal(marks_hi):
+            raise rec.misfit(f"of mark F1 range {min(mark_f1s)}–{max(mark_f1s)}", f"{marks_lo}–{marks_hi}")
+        if not (Decimal(kappa_lo) <= Decimal(kappa) <= Decimal(kappa_hi) and Decimal(kappa) >= Decimal("0.65")):
+            raise rec.misfit(f'of role kappa fitting "{ended}" (>= 0.65)', f"{kappa} [{kappa_lo}, {kappa_hi}]")
+        if not (Decimal(conc_lo) <= Decimal(conc_f1) <= Decimal(conc_hi) and Decimal(conc_f1) >= Decimal("0.75")):
+            raise rec.misfit(f'of states_own_conclusion F1 fitting "{ended}" (>= 0.75)', f"{conc_f1} [{conc_lo}, {conc_hi}]")
+        if min(mark_f1s) < Decimal("0.25"):
+            raise rec.misfit(f'of all {n_marks} mark heads F1 >= 0.25', f"min {min(mark_f1s)}")
+        if not (Decimal(e_lo) <= Decimal(e_val) <= Decimal(e_hi) and Decimal(e_val) <= Decimal("0.13")):
+            raise rec.misfit(f'of calibrated error E fitting "{ended}" (<= 0.13)', f"{e_val} [{e_lo}, {e_hi}]")
+        rec.fig(r"(No person judged a sentence)")
+        rec.fig(r"(not a gate pass)")
+        rec.fig(r"(Public text only)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        # The D-023 clean-room audit stands in the row of MV-141.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(verdict \*\*`%s`\*\*)" % ended)
+        row_k, row_k_lo, row_k_hi = (row.fig(r"`role_kappa = ([0-9.]+)` `\[([0-9.]+), ([0-9.]+)\]`", g) for g in (1, 2, 3))
+        row_cf1, row_clo, row_chi = (row.fig(r"`states_own_conclusion` F1 `= ([0-9.]+)` `\[([0-9.]+), ([0-9.]+)\]`", g) for g in (1, 2, 3))
+        row_e, row_e_lo, row_e_hi = (row.fig(r"`calibrated_error_accepted E = ([0-9.]+)` `\[([0-9.]+), ([0-9.]+)\]`", g) for g in (1, 2, 3))
+        row_tau, row_t = (row.fig(r"at frozen `tau = ([0-9.]+)`, `T = ([0-9.]+)`", g) for g in (1, 2))
+        if (row_k, row_k_lo, row_k_hi, row_cf1, row_clo, row_chi, row_e, row_e_lo, row_e_hi, row_tau, row_t) != (
+            kappa,
+            kappa_lo,
+            kappa_hi,
+            conc_f1,
+            conc_lo,
+            conc_hi,
+            e_val,
+            e_lo,
+            e_hi,
+            tau_4dp,
+            t_4dp,
+        ):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({kappa}, {conc_f1}, {e_val}, {tau_4dp}, {t_4dp})",
+                f"{row_k}, {row_cf1}, {row_e}, {row_tau}, {row_t}",
+            )
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended} on {docs} public OOD-01 documents ({sents} sentences, {agreed} agreed roles, "
+                f"unseen in training): role_kappa {kappa} [{kappa_lo}, {kappa_hi}], states_own_conclusion F1 {conc_f1} "
+                f"[{conc_lo}, {conc_hi}], all {n_marks} mark heads F1 {marks_lo}–{marks_hi}, calibrated accepted role error "
+                f"E {e_val} [{e_lo}, {e_hi}] at frozen tau {tau_4dp}, T {t_4dp} (${spend} USD); clears the MV-135 production "
+                f"serve bundle for rebuilding MV-123 step 1 freeze (test_half remains closed without operator authorization) "
+                f"(D-023 audited; {entry['limit']}; not a gate pass)."
+            ),
+            "population": f"{agreed} agreed public roles in {sents} sentences of {docs} public documents ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two local models agreeing on public OOD-01; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"kappa {kappa}, concl {conc_f1}, {n_marks}M {marks_lo}–{marks_hi}, E {e_val} [{e_lo}, {e_hi}]",
+            "tldr": (
+                f"no collapse detected on {docs} public docs ({sents} sentences, {agreed} agreed roles, unseen in training): "
+                f"role kappa {kappa} ({kappa_lo}–{kappa_hi}), own-conclusion F1 {conc_f1} ({conc_lo}–{conc_hi}), all {n_marks} marks "
+                f"F1 {marks_lo}–{marks_hi}, accepted error E {e_val} ({e_lo}–{e_hi}; tau {tau_4dp}, T {t_4dp}, ${spend} USD); "
+                f"LLM-built, {entry['limit']}"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": "clears MV-135 bundle for MV-123 Step 1 freeze (private test half closed without authorization)",
         }
 
     if kind == "mv126_topup_effect":
