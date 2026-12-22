@@ -947,6 +947,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-178 Stage-1 document-centered BGE-M3, MV-137 128-dim PCA preservation, and centered hybrid placement on Discovery CV and Public OOD-01",
     },
     {
+        "item": "MV-145",
+        "path": "docs/discovery/mv145-operational-placement-flagging-results-r313.md",
+        "kind": "mv145_operational_placement_flagging",
+        "gate": "D-179",
+        "lead": "Stage-1 operational G-05 placement flagging and funnel recall",
+        "ended_centered": "centering_improves_flagging",
+        "ended_fast": "fast_oof_improves_flagging",
+        "ended_bar": "fast_insufficient_for_funnel",
+        "limit": "no person judged a sentence, unwired, test_half untouched",
+        "scope": "D-179 Stage-1 operational G-05 cross-paragraph misplacement flagging and two-layer funnel recall on Discovery CV and Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -6834,6 +6846,236 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"centered BGE-M3+D-161 improves Discovery intruder AUC ({disc_hc_intr} [{disc_hc_intr_lo}, {disc_hc_intr_hi}]) with no primary metric harmed; "
                 f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired by design, private test half untouched"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv145_operational_placement_flagging":
+        rec = _Record(rel_path, text)
+        ended_centered = entry["ended_centered"]
+        ended_fast = entry["ended_fast"]
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`centered_margin_verdict`:\*\* \*\*`%s`\*\*)" % ended_centered)
+        rec.fig(r"(- \*\*`fast_oof_over_centered_verdict`:\*\* \*\*`%s`\*\*)" % ended_fast)
+        rec.fig(r"(- \*\*`fast_operational_bar_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(- \*\*No flag, gate, or default changes under any verdict\.\*\*)")
+        spend = rec.fig(r"pure CPU \(`\$([0-9.]+)` USD")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+        rec.fig(r"(heavily dominated by `bge_centered_margin_sec_z` \(within-section z-scored centered margin\))")
+
+        sec_disc = rec.fig(r"(## 2\. Discovery 5-fold CV[\s\S]*?)(?=## 3\. Public OOD-01)")
+        sec_pub = rec.fig(r"(## 3\. Public OOD-01[\s\S]*?)(?=## 4\. `fast_oof_logistic` fits)")
+
+        pop_re = (
+            r"Eligible `MV-142` Part B teacher-agreed multi-paragraph population: "
+            r"`docs = (\d+)`, `eligible_sections = (\d+)`, `eligible_paragraphs = (\d+)`, "
+            r"`eligible_sentences = ([0-9,]+)`, `n_positives = (\d+)`, `n_negatives = ([0-9,]+)`"
+        )
+        disc_docs, _disc_secs, _disc_paras, _disc_sents, disc_pos, disc_neg = (
+            rec.fig(pop_re, g, within=sec_disc) for g in range(1, 7)
+        )
+        pub_docs, _pub_secs, _pub_paras, _pub_sents, pub_pos, pub_neg = (
+            rec.fig(pop_re, g, within=sec_pub) for g in range(1, 7)
+        )
+
+        def _arm(arm: str, metric: str, tier: str, section: str) -> tuple[str, str, str]:
+            pat = (
+                r"\| `%s` \| (?:Primary \(Arm [A-D]\)|Descriptive) \| `%s` \| %s \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+                % (arm, metric, tier)
+            )
+            return tuple(rec.fig(pat, g, within=section) for g in (1, 2, 3))
+
+        def _delta(contrast: str, metric: str, section: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| Primary \| `([+-][0-9.]+)` \| `\[([+-][0-9.]+), ([+-][0-9.]+)\]` \|" % (contrast, metric)
+            return tuple(rec.fig(pat, g, within=section) for g in (1, 2, 3))
+
+        disc_cb_pr, disc_cb_pr_lo, disc_cb_pr_hi = _delta("bge_centered_margin - bge_only_margin", "pr_auc", sec_disc)
+        disc_cb_f20, disc_cb_f20_lo, disc_cb_f20_hi = _delta("bge_centered_margin - bge_only_margin", "funnel_recall_at_20pct", sec_disc)
+        pub_cb_pr, pub_cb_pr_lo, pub_cb_pr_hi = _delta("bge_centered_margin - bge_only_margin", "pr_auc", sec_pub)
+        pub_cb_f20, pub_cb_f20_lo, pub_cb_f20_hi = _delta("bge_centered_margin - bge_only_margin", "funnel_recall_at_20pct", sec_pub)
+
+        disc_fc_pr, disc_fc_pr_lo, disc_fc_pr_hi = _delta("fast_oof_logistic - bge_centered_margin", "pr_auc", sec_disc)
+        disc_fc_f20, disc_fc_f20_lo, disc_fc_f20_hi = _delta("fast_oof_logistic - bge_centered_margin", "funnel_recall_at_20pct", sec_disc)
+        pub_fc_pr, pub_fc_pr_lo, pub_fc_pr_hi = _delta("fast_oof_logistic - bge_centered_margin", "pr_auc", sec_pub)
+        pub_fc_f20, pub_fc_f20_lo, pub_fc_f20_hi = _delta("fast_oof_logistic - bge_centered_margin", "funnel_recall_at_20pct", sec_pub)
+
+        disc_fast_pr, disc_fast_pr_lo, disc_fast_pr_hi = _arm("fast_oof_logistic", "PR-AUC", "Primary", sec_disc)
+        disc_fast_p50, disc_fast_p50_lo, disc_fast_p50_hi = _arm("fast_oof_logistic", "P@R50", "OOF-calibrated", sec_disc)
+        disc_fast_ff50, disc_fast_ff50_lo, disc_fast_ff50_hi = _arm("fast_oof_logistic", "FF/doc@R50", "OOF-calibrated", sec_disc)
+        disc_fast_f20, disc_fast_f20_lo, disc_fast_f20_hi = _arm("fast_oof_logistic", "funnel_recall_at_20pct", "Primary", sec_disc)
+
+        pub_fast_pr, pub_fast_pr_lo, pub_fast_pr_hi = _arm("fast_oof_logistic", "PR-AUC", "Primary", sec_pub)
+        pub_fast_p50, pub_fast_p50_lo, pub_fast_p50_hi = _arm("fast_oof_logistic", "P@R50", "OOF-calibrated", sec_pub)
+        pub_fast_ff50, pub_fast_ff50_lo, pub_fast_ff50_hi = _arm("fast_oof_logistic", "FF/doc@R50", "OOF-calibrated", sec_pub)
+        pub_fast_f20, pub_fast_f20_lo, pub_fast_f20_hi = _arm("fast_oof_logistic", "funnel_recall_at_20pct", "Primary", sec_pub)
+
+        # D-179 frozen verdict checks: centered_margin_verdict = centering_improves_flagging
+        for name, est, lo, hi in (
+            ("Discovery centered-over-raw PR-AUC", disc_cb_pr, disc_cb_pr_lo, disc_cb_pr_hi),
+            ("Public centered-over-raw PR-AUC", pub_cb_pr, pub_cb_pr_lo, pub_cb_pr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) > 0):
+                raise rec.misfit(f'of {name} strictly positive for "{ended_centered}"', f"{est} [{lo}, {hi}]")
+        for name, est, lo, hi in (
+            ("Discovery centered-over-raw funnel@20%", disc_cb_f20, disc_cb_f20_lo, disc_cb_f20_hi),
+            ("Public centered-over-raw funnel@20%", pub_cb_f20, pub_cb_f20_lo, pub_cb_f20_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(hi) >= 0):
+                raise rec.misfit(f'of {name} non-harmful for "{ended_centered}"', f"{est} [{lo}, {hi}]")
+
+        # D-179 frozen verdict checks: fast_oof_over_centered_verdict = fast_oof_improves_flagging
+        for name, est, lo, hi in (
+            ("Discovery fast-over-centered PR-AUC", disc_fc_pr, disc_fc_pr_lo, disc_fc_pr_hi),
+            ("Public fast-over-centered PR-AUC", pub_fc_pr, pub_fc_pr_lo, pub_fc_pr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) > 0):
+                raise rec.misfit(f'of {name} strictly positive for "{ended_fast}"', f"{est} [{lo}, {hi}]")
+        for name, est, lo, hi in (
+            ("Discovery fast-over-centered funnel@20%", disc_fc_f20, disc_fc_f20_lo, disc_fc_f20_hi),
+            ("Public fast-over-centered funnel@20%", pub_fc_f20, pub_fc_f20_lo, pub_fc_f20_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(hi) >= 0):
+                raise rec.misfit(f'of {name} non-harmful for "{ended_fast}"', f"{est} [{lo}, {hi}]")
+
+        # D-179 frozen verdict checks: fast_operational_bar_verdict = fast_insufficient_for_funnel
+        for name, est, lo, hi in (
+            ("Discovery fast_oof_logistic PR-AUC", disc_fast_pr, disc_fast_pr_lo, disc_fast_pr_hi),
+            ("Discovery fast_oof_logistic P@R50", disc_fast_p50, disc_fast_p50_lo, disc_fast_p50_hi),
+            ("Discovery fast_oof_logistic FF/doc@R50", disc_fast_ff50, disc_fast_ff50_lo, disc_fast_ff50_hi),
+            ("Discovery fast_oof_logistic funnel@20%", disc_fast_f20, disc_fast_f20_lo, disc_fast_f20_hi),
+            ("Public fast_oof_logistic PR-AUC", pub_fast_pr, pub_fast_pr_lo, pub_fast_pr_hi),
+            ("Public fast_oof_logistic P@R50", pub_fast_p50, pub_fast_p50_lo, pub_fast_p50_hi),
+            ("Public fast_oof_logistic FF/doc@R50", pub_fast_ff50, pub_fast_ff50_lo, pub_fast_ff50_hi),
+            ("Public fast_oof_logistic funnel@20%", pub_fast_f20, pub_fast_f20_lo, pub_fast_f20_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {name} within its 95% CI", f"{est} [{lo}, {hi}]")
+        bar_p = Decimal("0.70")
+        bar_ff = Decimal("1.0")
+        for name, p50, ff50 in (
+            ("Discovery fast_oof_logistic", disc_fast_p50, disc_fast_ff50),
+            ("Public fast_oof_logistic", pub_fast_p50, pub_fast_ff50),
+        ):
+            if not (Decimal(p50) < bar_p and Decimal(ff50) > bar_ff):
+                raise rec.misfit(f'of {name} below G-05 bar for "{ended_bar}"', f"P@R50={p50}, FF/doc={ff50}")
+        for name, f20, f20_lo in (
+            ("Discovery fast_oof_logistic funnel@20%", disc_fast_f20, disc_fast_f20_lo),
+            ("Public fast_oof_logistic funnel@20%", pub_fast_f20, pub_fast_f20_lo),
+        ):
+            if not (Decimal(f20_lo) < bar_p):
+                raise rec.misfit(f'of {name} CI lo < 0.70 for "{ended_bar}"', f"{f20} [lo {f20_lo}]")
+
+        # The D-023 clean-room audit stands in the row of MV-145.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`centered_margin_verdict = %s`\*\*)" % ended_centered)
+        row.fig(r"(\*\*`fast_oof_over_centered_verdict = %s`\*\*)" % ended_fast)
+        row.fig(r"(\*\*`fast_operational_bar_verdict = %s`\*\*)" % ended_bar)
+        r_cb = tuple(
+            row.fig(
+                r"\*\*`centered_margin_verdict = %s`\*\* \(`bge_centered_margin - bge_only_margin`: Discovery CV `Δ_PR_AUC = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_funnel@20%% = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\)" % ended_centered,
+                g,
+            )
+            for g in range(1, 13)
+        )
+        r_fc = tuple(
+            row.fig(
+                r"\*\*`fast_oof_over_centered_verdict = %s`\*\* \(`fast_oof_logistic - bge_centered_margin`: Discovery CV `Δ_PR_AUC = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`Δ_funnel@20%% = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`; "
+                r"Public OOD-01 `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\)" % ended_fast,
+                g,
+            )
+            for g in range(1, 13)
+        )
+        r_bar = tuple(
+            row.fig(
+                r"\*\*`fast_operational_bar_verdict = %s`\*\* \(`fast_oof_logistic`: Discovery CV `PR-AUC ([0-9.]+)`, `P@R50 ([0-9.]+)`, `FF/doc@R50 ([0-9.]+)`, `funnel@20%% ([0-9.]+)` \[CI lo `([0-9.]+) < 0\.70`\]; "
+                r"Public OOD-01 `PR-AUC ([0-9.]+)`, `P@R50 ([0-9.]+)`, `FF/doc@R50 ([0-9.]+)`, `funnel@20%% ([0-9.]+)` \[CI lo `([0-9.]+) < 0\.70`\]\)" % ended_bar,
+                g,
+            )
+            for g in range(1, 11)
+        )
+        expected_cb = (
+            disc_cb_pr, disc_cb_pr_lo, disc_cb_pr_hi,
+            disc_cb_f20, disc_cb_f20_lo, disc_cb_f20_hi,
+            pub_cb_pr, pub_cb_pr_lo, pub_cb_pr_hi,
+            pub_cb_f20, pub_cb_f20_lo, pub_cb_f20_hi,
+        )
+        expected_fc = (
+            disc_fc_pr, disc_fc_pr_lo, disc_fc_pr_hi,
+            disc_fc_f20, disc_fc_f20_lo, disc_fc_f20_hi,
+            pub_fc_pr, pub_fc_pr_lo, pub_fc_pr_hi,
+            pub_fc_f20, pub_fc_f20_lo, pub_fc_f20_hi,
+        )
+        expected_bar = (
+            disc_fast_pr, disc_fast_p50, disc_fast_ff50, disc_fast_f20, disc_fast_f20_lo,
+            pub_fast_pr, pub_fast_p50, pub_fast_ff50, pub_fast_f20, pub_fast_f20_lo,
+        )
+        if (r_cb, r_fc, r_bar) != (expected_cb, expected_fc, expected_bar):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({disc_cb_pr}/{disc_cb_f20}, {pub_cb_pr}/{pub_cb_f20})",
+                f"{r_cb[0]}/{r_cb[3]}, {r_cb[6]}/{r_cb[9]}",
+            )
+
+        disc_fast_ff50_2 = _fmt_fig(disc_fast_ff50, 2)
+        pub_fast_ff50_2 = _fmt_fig(pub_fast_ff50, 2)
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_centered}, {ended_fast}, {ended_bar} on the MV-142–MV-144 Part B operational benchmark "
+                f"({disc_docs} private discovery docs, {disc_pos} pos + {disc_neg} neg; {pub_docs} public OOD-01 docs, {pub_pos} pos + {pub_neg} neg): "
+                f"document-mean centering beats raw BGE-M3 on both Discovery CV "
+                f"(Δ_PR_AUC {disc_cb_pr} [{disc_cb_pr_lo}, {disc_cb_pr_hi}], Δ_funnel@20% {disc_cb_f20} [{disc_cb_f20_lo}, {disc_cb_f20_hi}]) "
+                f"and Public OOD-01 ({pub_cb_pr} [{pub_cb_pr_lo}, {pub_cb_pr_hi}], {pub_cb_f20} [{pub_cb_f20_lo}, {pub_cb_f20_hi}]); "
+                f"strictly OOF 5-feature fast logistic combiner (dominated by within-section z-scored centered margin) beats centered margin on PR-AUC on both splits "
+                f"(Discovery CV {disc_fc_pr} [{disc_fc_pr_lo}, {disc_fc_pr_hi}], Δ_funnel@20% {disc_fc_f20} [{disc_fc_f20_lo}, {disc_fc_f20_hi}]; "
+                f"Public OOD-01 {pub_fc_pr} [{pub_fc_pr_lo}, {pub_fc_pr_hi}], {pub_fc_f20} [{pub_fc_f20_lo}, {pub_fc_f20_hi}]); "
+                f"even fast_oof_logistic misses G-05 (P@R50 {disc_fast_p50} Discovery / {pub_fast_p50} OOD, FF/doc@R50 {disc_fast_ff50_2} / {pub_fast_ff50_2}) "
+                f"and the top-20% funnel bar (funnel@20% {disc_fast_f20} [CI lo {disc_fast_f20_lo}] / {pub_fast_f20} [CI lo {pub_fast_f20_lo} below 0.70]), "
+                f"motivating G-05's slow-layer fallback; "
+                f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, unwired by design, test_half untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} private discovery docs ({disc_pos} pos + {disc_neg} neg) and {pub_docs} public OOD-01 docs "
+                f"({pub_pos} pos + {pub_neg} neg; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two local models agreeing + MV-141-cleared MV-135 student + stored BGE-M3; pure CPU; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_centered}; {ended_fast}; {ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"centered-raw PR {disc_cb_pr} [{disc_cb_pr_lo}, {disc_cb_pr_hi}]/{pub_cb_pr} [{pub_cb_pr_lo}, {pub_cb_pr_hi}], "
+                f"f@20% {disc_cb_f20}/{pub_cb_f20}; "
+                f"fast OOF PR {disc_fc_pr}/{pub_fc_pr}, f@20% {disc_fc_f20}/{pub_fc_f20}; "
+                f"misses G-05 (P@R50 {disc_fast_p50}/{pub_fast_p50}, FF/doc {disc_fast_ff50_2}/{pub_fast_ff50_2}, "
+                f"f@20% {disc_fast_f20}/{pub_fast_f20}; ${spend})"
+            ),
+            "tldr": (
+                f"centering and fast OOF improve flagging, fast insufficient for funnel "
+                f"(D-179, {disc_docs} priv/{disc_pos}+{disc_neg}, {pub_docs} pub/{pub_pos}+{pub_neg}): "
+                f"centering beats raw BGE-M3 on Disc "
+                f"(PR-AUC {disc_cb_pr} [{disc_cb_pr_lo}, {disc_cb_pr_hi}], f@20% {disc_cb_f20} [{disc_cb_f20_lo}, {disc_cb_f20_hi}]) "
+                f"and OOD ({pub_cb_pr} [{pub_cb_pr_lo}, {pub_cb_pr_hi}], {pub_cb_f20} [{pub_cb_f20_lo}, {pub_cb_f20_hi}]); "
+                f"5-feature fast OOF logistic (section-z centered margin dominant) beats centered PR-AUC "
+                f"({disc_fc_pr} [{disc_fc_pr_lo}, {disc_fc_pr_hi}]/{pub_fc_pr} [{pub_fc_pr_lo}, {pub_fc_pr_hi}], "
+                f"f@20% {disc_fc_f20}/{pub_fc_f20}) "
+                f"but misses G-05 (P@R50 {disc_fast_p50}/{pub_fast_p50}, FF/doc {disc_fast_ff50_2}/{pub_fast_ff50_2}) "
+                f"and funnel ({disc_fast_f20} [lo {disc_fast_f20_lo}]/{pub_fast_f20} [lo {pub_fast_f20_lo} below 0.70]), "
+                f"motivating slow-layer fallback; pure CPU (${spend} USD), strictly LLM-built and provisional, "
+                f"no person judged a sentence, not a G-05 pass, unwired by design, private test half untouched"
             ),
             "docs": "",
             "docs_said": "private and public",
