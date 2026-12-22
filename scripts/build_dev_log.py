@@ -900,6 +900,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-171 public OOD-01 collapse check of the MV-135 production serve bundle",
     },
     {
+        "item": "MV-131",
+        "covers": "MV-131 Part 1",
+        "path": "docs/discovery/mv131-paragraph-presence-results-r313.md",
+        "kind": "mv131_paragraph_presence",
+        "gate": "D-173",
+        "lead": "Paragraph-presence gate, Part 1",
+        "ended": "candidates_for_part2",
+        "limit": "public text only, no person judged a sentence or paragraph",
+        "scope": "D-173 paragraph-presence agreement and base-rate gate on the 16 frozen D-161 labels across public OOD-01 paragraphs",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1652,8 +1663,8 @@ def _audited_mv(numbers: list[int]) -> str:
 
 
 def covers_through(readings: list[dict[str, str]]) -> str:
-    """Row id of the newest audited result among the parsed readings (catalog order)."""
-    rows = [r["item"] for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
+    """Row id (or part label) of the newest audited result among the parsed readings (catalog order)."""
+    rows = [r.get("covers") or r["item"] for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
     return rows[-1] if rows else ""
 
 
@@ -5985,6 +5996,144 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "public",
             "outcome": "clears MV-135 bundle for MV-123 Step 1 freeze (private test half closed without authorization)",
+        }
+
+    if kind == "mv131_paragraph_presence":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        rec.fig(r"(- \*\*Frozen verdict \(`outcome`\):\*\* `%s`)" % ended)
+        adm_re = r"- \*\*Admitted labels \(`(\d+)` of `(\d+)`: `(\d+)` roles \+ `(\d+)` marks\):\*\*"
+        admitted_total, total_labels, admitted_roles, admitted_marks = (rec.fig(adm_re, g) for g in range(1, 5))
+        roles_line_re = r"  - Roles \(`(\d+)` of `(\d+)`\): ([^\n]+)"
+        r_adm, total_roles, roles_raw = (rec.fig(roles_line_re, g) for g in range(1, 4))
+        marks_line_re = r"  - Marks \(`(\d+)` of `(\d+)`\): ([^\n]+)"
+        m_adm, total_marks, marks_raw = (rec.fig(marks_line_re, g) for g in range(1, 4))
+        admitted_role_names = re.findall(r"`([a-z_]+)`", roles_raw)
+        admitted_mark_names = re.findall(r"`([a-z_]+)`", marks_raw)
+        non_adm_re = r"The `(\d+)` non-admitted labels \(`(\d+)` roles, `(\d+)` marks\) do not advance to Part 2\."
+        non_admitted_total, non_admitted_roles, non_admitted_marks = (rec.fig(non_adm_re, g) for g in range(1, 4))
+        if (
+            r_adm != admitted_roles
+            or m_adm != admitted_marks
+            or len(admitted_role_names) != int(admitted_roles)
+            or len(admitted_mark_names) != int(admitted_marks)
+            or int(admitted_roles) + int(admitted_marks) != int(admitted_total)
+            or int(admitted_roles) + int(non_admitted_roles) != int(total_roles)
+            or int(admitted_marks) + int(non_admitted_marks) != int(total_marks)
+            or int(admitted_total) + int(non_admitted_total) != int(total_labels)
+        ):
+            raise rec.misfit(
+                f"of admitted/non-admitted counts ({admitted_total}/{total_labels}: {admitted_roles}+{admitted_marks})",
+                f"{r_adm}/{total_roles} roles, {m_adm}/{total_marks} marks, {non_admitted_total} non-admitted",
+            )
+        pop_re = (
+            r"Two local readers \(`([^`]+)` and `([^`]+)`\) on public OOD-01 text only "
+            r"\(`(\d+)` documents, `([0-9,]+)` multi-sentence paragraphs, `([0-9,]+)` paired sentences\)\."
+        )
+        reader_a, reader_b, docs, paras, sents = (rec.fig(pop_re, g) for g in range(1, 6))
+        rec.fig(r"(No person \(neither expert nor operator\) judged any sentence or paragraph\.)")
+        rec.fig(r"(Not a gate pass\.)")
+        rec.fig(r"(locked `test_half` \(`\d+` documents\) were never opened or touched \(`0` doc-ID overlap)")
+        spend = rec.fig(r"- \*\*Cloud spend:\*\* `\$([0-9.]+)` USD")
+        # Section 1 validity table: all 4 (task, reader) pairs passed on first pass with 0 repairs.
+        val_rows = re.findall(
+            r"\| `(roles|marks)` \| `(gemma|qwen)` \(`([^`]+)`\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (\d+)/(\d+) \(([0-9.]+)\) \| (no|yes) \| (pass|fail) \|",
+            text,
+        )
+        if len(val_rows) != 4:
+            raise rec.misfit("of 4 (reader, task) validity rows", f"{len(val_rows)} rows")
+        n_repairs = sum(1 for row in val_rows if row[15] != "no")
+        if n_repairs != 0 or any(row[16] != "pass" for row in val_rows):
+            raise rec.misfit("of all 4 validity rows passing with 0 repairs", f"{n_repairs} repairs")
+        # Section 2 primary admission table: verify all 16 labels, passing set, and max mark gain.
+        adm_rows = re.findall(
+            r"\| `([a-z_]+)` \| `(roles|marks)` \| ([0-9.]+) \| \[([0-9.]+), ([0-9.]+)\] \| ([0-9.]+) \| ([+-][0-9.]+) \| ([0-9.]+) \| [0-9.]+ \| [0-9.]+ \| [0-9.]+ \| [0-9.]+ \| (\*\*PASS\*\*|FAIL \([^|]+\)) \|",
+            text,
+        )
+        if len(adm_rows) != int(total_labels):
+            raise rec.misfit(f"of {total_labels} admission table rows", f"{len(adm_rows)} rows")
+        pass_roles = [row[0] for row in adm_rows if row[1] == "roles" and row[8] == "**PASS**"]
+        pass_marks = [row[0] for row in adm_rows if row[1] == "marks" and row[8] == "**PASS**"]
+        if pass_roles != admitted_role_names or pass_marks != admitted_mark_names:
+            raise rec.misfit(
+                f"of admission table PASS rows matching header ({admitted_role_names}, {admitted_mark_names})",
+                f"{pass_roles}, {pass_marks}",
+            )
+        for lbl, _task, kp, ci_lo, _ci_hi, ks, delta, mean_y, verdict_cell in adm_rows:
+            if verdict_cell == "**PASS**":
+                if not (
+                    Decimal(kp) >= Decimal("0.60")
+                    and Decimal(ci_lo) >= Decimal("0.50")
+                    and Decimal(kp) > Decimal(ks)
+                    and Decimal(delta) > Decimal("0")
+                    and Decimal("0.05") <= Decimal(mean_y) <= Decimal("0.85")
+                ):
+                    raise rec.misfit(f"of PASS label {lbl} meeting D-173 admission bars", f"kp={kp} ci_lo={ci_lo} ks={ks} y={mean_y}")
+        pass_mark_rows = [row for row in adm_rows if row[1] == "marks" and row[8] == "**PASS**"]
+        best_mark = max(pass_mark_rows, key=lambda r: Decimal(r[6]))
+        max_mark_label, max_mark_delta = best_mark[0], best_mark[6]
+        rec.fig(r"(`%s` \(`%s`\))" % (re.escape(max_mark_label), re.escape(max_mark_delta)))
+        # The D-023 clean-room audit stands in the row of MV-131.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*verdict `%s`\.\*\*)" % ended)
+        row_adm_tot, row_adm_all = (row.fig(r"\*\*`(\d+)` of `(\d+)` frozen D-161 labels advance to Part 2\*\*", g) for g in (1, 2))
+        row_non_tot, row_non_r, row_non_m = (
+            row.fig(r"`(\d+)` labels \(`(\d+)` roles, `(\d+)` marks\) do not advance", g) for g in (1, 2, 3)
+        )
+        if (row_adm_tot, row_adm_all, row_non_tot, row_non_r, row_non_m) != (
+            admitted_total,
+            total_labels,
+            non_admitted_total,
+            non_admitted_roles,
+            non_admitted_marks,
+        ):
+            raise row.misfit(
+                f"of {entry['item']} admitted counts ({admitted_total}/{total_labels}, {non_admitted_total} non-admitted)",
+                f"{row_adm_tot}/{row_adm_all}, {row_non_tot} ({row_non_r}R, {row_non_m}M)",
+            )
+        row.fig(r"(D-174)")
+        n_val = len(val_rows)
+        return {
+            "item": entry["item"],
+            "covers": entry["covers"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended} (D-173, ${spend} USD, local {reader_a} and {reader_b} on {docs} public OOD-01 "
+                f"documents ({paras} multi-sentence paragraphs, {sents} paired sentences); all {n_val} (reader, task) validity "
+                f"bars passed on the first pass ({n_repairs} repairs)): {admitted_total} of {total_labels} frozen D-161 labels "
+                f"advance to Part 2 ({admitted_roles} of {total_roles} roles: {', '.join(admitted_role_names)}; "
+                f"{admitted_marks} of {total_marks} marks: {', '.join(admitted_mark_names)}, largest mark gain {max_mark_delta} "
+                f"on {max_mark_label}); {non_admitted_total} labels ({non_admitted_roles} roles, {non_admitted_marks} marks) "
+                f"do not advance. Leads to: MV-131 Part 2 (D-174: paragraph→sentence→2–4 sentence sliding-window hierarchy, "
+                f"no-window re-read control, false-announcement forced-finds test, held-back claude-sonnet-5-5 judge) is eligible "
+                f"on those {admitted_total} labels only (D-023 audited; {entry['limit']}; not a gate pass; test_half untouched)."
+            ),
+            "population": f"{paras} multi-sentence paragraphs ({sents} paired sentences) in {docs} public OOD-01 documents ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two local models agreeing on public OOD-01; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{admitted_total}/{total_labels} advance ({admitted_roles}R, {admitted_marks}M; "
+                f"{max_mark_delta} {max_mark_label}), {n_val}/{n_val} bars, {n_repairs} repairs"
+            ),
+            "tldr": (
+                f"candidates for Part 2 on {docs} public OOD-01 docs ({paras} paragraphs, {sents} sentences; "
+                f"{n_val}/{n_val} validity bars, {n_repairs} repairs, ${spend}): "
+                f"{admitted_total}/{total_labels} D-161 labels advance ({admitted_roles}/{total_roles} roles, "
+                f"{admitted_marks}/{total_marks} marks, {max_mark_delta} {max_mark_label}; "
+                f"{non_admitted_total} do not); LLM-built, {entry['limit']}, private test half untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": (
+                f"Part 2 (D-174 window hierarchy, re-read/false-announcement controls, Sonnet judge) "
+                f"on those {admitted_total} only"
+            ),
         }
 
     if kind == "mv126_topup_effect":
