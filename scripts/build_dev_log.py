@@ -911,6 +911,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-175 Part 2b repaired 3-read Sonnet judge admission on unmodified D-174 local outputs across public OOD-01",
     },
     {
+        "item": "MV-142",
+        "path": "docs/discovery/mv142-d161-structure-placement-results-r313.md",
+        "kind": "mv142_d161_structure_placement",
+        "gate": "D-176",
+        "lead": "Stage-1 structure and role-only placement",
+        "ended_placement": "placement_holds_and_transfers",
+        "ended_transfer": "student_preserves_structure",
+        "ended_structure": "stickiness_or_position_only",
+        "limit": "no person judged a sentence, unwired, test_half untouched",
+        "scope": "D-176 Stage-1 move structure, sequence, and role-only paragraph placement on the frozen D-161 scheme and MV-141-cleared MV-135 production bundle",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -6187,6 +6199,211 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "public",
             "outcome": "closes MV-131 under D-175 terminal one-attempt rule (no further judge retries)",
+        }
+
+    if kind == "mv142_d161_structure_placement":
+        rec = _Record(rel_path, text)
+        ended_placement = entry["ended_placement"]
+        ended_transfer = entry["ended_transfer"]
+        ended_structure = entry["ended_structure"]
+        rec.fig(r"(- \*\*`placement_verdict`:\*\* \*\*`%s`\*\*)" % ended_placement)
+        rec.fig(r"(- \*\*`student_structure_transfer`:\*\* \*\*`%s`\*\*)" % ended_transfer)
+        rec.fig(r"(- \*\*`structure_verdict`:\*\* \*\*`%s`\*\*)" % ended_structure)
+        rec.fig(r"(- \*\*No flag, gate, or default changes under any verdict\.\*\*)")
+        spend = rec.fig(r"pure CPU \(`\$([0-9.]+)` USD\)")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+        rec.fig(r"(`MV-141`-cleared `MV-135` production serve bundle)")
+
+        part_a_disc = rec.fig(r"(### Discovery 5-fold CV — Part A[\s\S]*?)(?=### Public OOD-01 — Part A)")
+        part_a_pub = rec.fig(r"(### Public OOD-01 — Part A[\s\S]*?)(?=## 3\. Part B)")
+        part_b_disc = rec.fig(r"(### Discovery 5-fold CV — Part B[\s\S]*?)(?=### Public OOD-01 — Part B)")
+        part_b_pub = rec.fig(r"(### Public OOD-01 — Part B[\s\S]*?)(?=## 4\. Private Step 2 artifact digests)")
+
+        cnt_re = r"\| Student soft \(primary\) \| `(\d+)` \| `(\d+)` \| `[0-9,]+` \| `[0-9,]+` \|"
+        disc_docs, disc_secs = (rec.fig(cnt_re, g, within=part_b_disc) for g in (1, 2))
+        pub_docs, pub_secs = (rec.fig(cnt_re, g, within=part_b_pub) for g in (1, 2))
+
+        s_home_re = r"\| Student soft \(primary\) \| `home_pair_acc` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+        s_intr_re = r"\| Student soft \(primary\) \| `intruder_auc` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+        t_home_re = r"\| Teacher \(agreed\) \| `home_pair_acc` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+        t_intr_re = r"\| Teacher \(agreed\) \| `intruder_auc` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|"
+
+        disc_home, disc_home_lo, disc_home_hi = (rec.fig(s_home_re, g, within=part_b_disc) for g in (1, 2, 3))
+        disc_intr, disc_intr_lo, disc_intr_hi = (rec.fig(s_intr_re, g, within=part_b_disc) for g in (1, 2, 3))
+        pub_home, pub_home_lo, pub_home_hi = (rec.fig(s_home_re, g, within=part_b_pub) for g in (1, 2, 3))
+        pub_intr, pub_intr_lo, pub_intr_hi = (rec.fig(s_intr_re, g, within=part_b_pub) for g in (1, 2, 3))
+        t_disc_home, t_disc_home_lo, t_disc_home_hi = (rec.fig(t_home_re, g, within=part_b_disc) for g in (1, 2, 3))
+        t_disc_intr, t_disc_intr_lo, t_disc_intr_hi = (rec.fig(t_intr_re, g, within=part_b_disc) for g in (1, 2, 3))
+        t_pub_home, t_pub_home_lo, t_pub_home_hi = (rec.fig(t_home_re, g, within=part_b_pub) for g in (1, 2, 3))
+        t_pub_intr, t_pub_intr_lo, t_pub_intr_hi = (rec.fig(t_intr_re, g, within=part_b_pub) for g in (1, 2, 3))
+
+        for name, est, lo, hi in (
+            ("Discovery student home_pair_acc", disc_home, disc_home_lo, disc_home_hi),
+            ("Discovery student intruder_auc", disc_intr, disc_intr_lo, disc_intr_hi),
+            ("Public student home_pair_acc", pub_home, pub_home_lo, pub_home_hi),
+            ("Public student intruder_auc", pub_intr, pub_intr_lo, pub_intr_hi),
+            ("Discovery teacher home_pair_acc", t_disc_home, t_disc_home_lo, t_disc_home_hi),
+            ("Discovery teacher intruder_auc", t_disc_intr, t_disc_intr_lo, t_disc_intr_hi),
+            ("Public teacher home_pair_acc", t_pub_home, t_pub_home_lo, t_pub_home_hi),
+            ("Public teacher intruder_auc", t_pub_intr, t_pub_intr_lo, t_pub_intr_hi),
+        ):
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi) and Decimal(lo) > Decimal("0.55")):
+                raise rec.misfit(f'of {name} fitting "{ended_placement}" (lower 95% CI > 0.55)', f"{est} [{lo}, {hi}]")
+
+        tr_re = r"\| Empirical log-lift transition matrix \| `([0-9.]+)` \|"
+        pos_r_re = r"\| Within-section `9×3` positional profile \| `([0-9.]+)` \|"
+        disc_tr_r = rec.fig(tr_re, within=part_a_disc)
+        disc_pos_r = rec.fig(pos_r_re, within=part_a_disc)
+        pub_tr_r = rec.fig(tr_re, within=part_a_pub)
+        pub_pos_r = rec.fig(pos_r_re, within=part_a_pub)
+        if not (
+            Decimal(disc_tr_r) >= Decimal("0.85")
+            and Decimal(pub_tr_r) >= Decimal("0.85")
+            and Decimal(disc_pos_r) >= Decimal("0.90")
+            and Decimal(pub_pos_r) >= Decimal("0.90")
+        ):
+            raise rec.misfit(
+                f'of transfer Pearson r fitting "{ended_transfer}" (>= 0.85 transition, >= 0.90 positional)',
+                f"trans={disc_tr_r}/{pub_tr_r}, pos={disc_pos_r}/{pub_pos_r}",
+            )
+
+        t_lifts_disc = rec.fig(r"(#### Teacher sequence and positional lifts[\s\S]*?)(?=#### Planted)", within=part_a_disc)
+        t_lifts_pub = rec.fig(r"(#### Teacher sequence and positional lifts[\s\S]*?)(?=#### Planted)", within=part_a_pub)
+        ns_re = r"\| `Δ_nonself` \(overall\) \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|"
+        ns_wp_re = r"\| `Δ_nonself` \(within-paragraph\) \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|"
+        dpos_re = r"\| `Δ_pos` \(within-section thirds\) \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|"
+
+        disc_ns, disc_ns_lo, disc_ns_hi = (rec.fig(ns_re, g, within=t_lifts_disc) for g in (1, 2, 3))
+        disc_ns_wp, disc_ns_wp_lo, disc_ns_wp_hi = (rec.fig(ns_wp_re, g, within=t_lifts_disc) for g in (1, 2, 3))
+        disc_pos, disc_pos_lo, disc_pos_hi = (rec.fig(dpos_re, g, within=t_lifts_disc) for g in (1, 2, 3))
+        pub_ns, pub_ns_lo, pub_ns_hi = (rec.fig(ns_re, g, within=t_lifts_pub) for g in (1, 2, 3))
+        pub_ns_wp, pub_ns_wp_lo, pub_ns_wp_hi = (rec.fig(ns_wp_re, g, within=t_lifts_pub) for g in (1, 2, 3))
+        pub_pos, pub_pos_lo, pub_pos_hi = (rec.fig(dpos_re, g, within=t_lifts_pub) for g in (1, 2, 3))
+
+        if not (
+            Decimal(disc_ns_lo) > 0
+            and Decimal(pub_ns_lo) > 0
+            and Decimal(disc_ns_wp_lo) > 0
+            and Decimal(pub_ns_wp_lo) > 0
+            and Decimal(disc_ns_lo) <= Decimal(disc_ns) <= Decimal(disc_ns_hi)
+            and Decimal(pub_ns_lo) <= Decimal(pub_ns) <= Decimal(pub_ns_hi)
+            and Decimal(disc_ns_wp_lo) <= Decimal(disc_ns_wp) <= Decimal(disc_ns_wp_hi)
+            and Decimal(pub_ns_wp_lo) <= Decimal(pub_ns_wp) <= Decimal(pub_ns_wp_hi)
+        ):
+            raise rec.misfit(
+                "of teacher Δ_nonself strictly positive on both splits",
+                f"disc={disc_ns} [{disc_ns_lo}, {disc_ns_hi}], pub={pub_ns} [{pub_ns_lo}, {pub_ns_hi}]",
+            )
+        if not (
+            Decimal(disc_pos_lo) <= 0 <= Decimal(disc_pos_hi)
+            and Decimal(pub_pos_lo) <= 0 <= Decimal(pub_pos_hi)
+            and Decimal(disc_pos_lo) <= Decimal(disc_pos) <= Decimal(disc_pos_hi)
+            and Decimal(pub_pos_lo) <= Decimal(pub_pos) <= Decimal(pub_pos_hi)
+        ):
+            raise rec.misfit(
+                f'of teacher Δ_pos 95% CIs crossing zero on both splits for "{ended_structure}"',
+                f"disc={disc_pos} [{disc_pos_lo}, {disc_pos_hi}], pub={pub_pos} [{pub_pos_lo}, {pub_pos_hi}]",
+            )
+
+        def _plus(v: str) -> str:
+            return v if v.startswith(("+", "-")) else f"+{v}"
+
+        disc_ns_s, disc_ns_lo_s, disc_ns_hi_s = _plus(disc_ns), _plus(disc_ns_lo), _plus(disc_ns_hi)
+        pub_ns_s, pub_ns_lo_s, pub_ns_hi_s = _plus(pub_ns), _plus(pub_ns_lo), _plus(pub_ns_hi)
+
+        # The D-023 clean-room audit stands in the row of MV-142.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`placement_verdict = %s`\*\*)" % ended_placement)
+        row.fig(r"(\*\*`student_structure_transfer = %s`\*\*)" % ended_transfer)
+        row.fig(r"(\*\*`structure_verdict = %s`\*\*)" % ended_structure)
+        r_disc_home, r_disc_home_lo, r_disc_home_hi = (
+            row.fig(r"`home_pair_acc = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`", g) for g in (1, 2, 3)
+        )
+        r_disc_intr, r_disc_intr_lo, r_disc_intr_hi = (
+            row.fig(r"`intruder_auc = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`", g) for g in (1, 2, 3)
+        )
+        r_pub_home, r_pub_home_lo, r_pub_home_hi, r_pub_intr, r_pub_intr_lo, r_pub_intr_hi = (
+            row.fig(r"Public OOD-01 `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`", g)
+            for g in range(1, 7)
+        )
+        r_disc_tr_r, r_pub_tr_r, r_disc_pos_r, r_pub_pos_r = (
+            row.fig(r"transition `r = ([0-9.]+)` / `([0-9.]+)`, positional `r = ([0-9.]+)` / `([0-9.]+)`", g)
+            for g in range(1, 5)
+        )
+        r_disc_ns, r_pub_ns = (
+            row.fig(r"teacher `Δ_nonself` positive on both splits `([+-][0-9.]+) \[[^\]]+\]` and `([+-][0-9.]+) \[[^\]]+\]`", g)
+            for g in (1, 2)
+        )
+        if (
+            r_disc_home, r_disc_home_lo, r_disc_home_hi,
+            r_disc_intr, r_disc_intr_lo, r_disc_intr_hi,
+            r_pub_home, r_pub_home_lo, r_pub_home_hi,
+            r_pub_intr, r_pub_intr_lo, r_pub_intr_hi,
+            r_disc_tr_r, r_pub_tr_r, r_disc_pos_r, r_pub_pos_r,
+            r_disc_ns, r_pub_ns,
+        ) != (
+            disc_home, disc_home_lo, disc_home_hi,
+            disc_intr, disc_intr_lo, disc_intr_hi,
+            pub_home, pub_home_lo, pub_home_hi,
+            pub_intr, pub_intr_lo, pub_intr_hi,
+            disc_tr_r, pub_tr_r, disc_pos_r, pub_pos_r,
+            disc_ns_s, pub_ns_s,
+        ):
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({disc_home}/{disc_intr}, {pub_home}/{pub_intr}, {disc_tr_r}/{pub_tr_r}, {disc_ns_s}/{pub_ns_s})",
+                f"{r_disc_home}/{r_disc_intr}, {r_pub_home}/{r_pub_intr}, {r_disc_tr_r}/{r_pub_tr_r}, {r_disc_ns}/{r_pub_ns}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_placement}, {ended_transfer}, {ended_structure} on the MV-141-cleared MV-135 "
+                f"student: role-only paragraph placement holds on Discovery CV ({disc_docs} private discovery docs, {disc_secs} sections: "
+                f"student soft home_pair_acc {disc_home} [{disc_home_lo}, {disc_home_hi}], intruder_auc {disc_intr} [{disc_intr_lo}, {disc_intr_hi}]) "
+                f"and external Public OOD-01 ({pub_docs} public docs, {pub_secs} sections: home_pair_acc {pub_home} [{pub_home_lo}, {pub_home_hi}], "
+                f"intruder_auc {pub_intr} [{pub_intr_lo}, {pub_intr_hi}]; all lower 95% CIs > 0.55); teacher-vs-student log-lift "
+                f"transition r {disc_tr_r} (Discovery) / {pub_tr_r} (Public OOD-01) and positional r {disc_pos_r} / {pub_pos_r}; "
+                f"teacher non-self transition lift Δ_nonself {disc_ns_s} [{disc_ns_lo_s}, {disc_ns_hi_s}] Discovery / "
+                f"{pub_ns_s} [{pub_ns_lo_s}, {pub_ns_hi_s}] Public OOD-01 (driven by within-paragraph transitions), while within-section "
+                f"Δ_pos 95% CIs cross zero on both splits; pure CPU (${spend} USD), strictly LLM-built and provisional, "
+                f"no person judged a sentence, not a G-05 pass, unwired by design, test_half untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} private discovery docs ({disc_secs} eligible sections) and {pub_docs} public OOD-01 docs "
+                f"({pub_secs} eligible sections; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two local models agreeing + MV-141-cleared MV-135 student; pure CPU; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_placement}; {ended_transfer}; {ended_structure};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"Disc ({disc_docs}d, {disc_secs}s) home {disc_home} / intr {disc_intr}, "
+                f"Pub ({pub_docs}d, {pub_secs}s) {pub_home} / {pub_intr} (all lo CI above 0.55); "
+                f"transfer r {disc_tr_r}/{pub_tr_r} trans, {disc_pos_r}/{pub_pos_r} pos; "
+                f"teacher Δ_nonself {disc_ns_s}/{pub_ns_s}, Δ_pos crosses 0 (${spend})"
+            ),
+            "tldr": (
+                f"placement holds and transfers (D-176, MV-141-cleared MV-135 student): role-only paragraph placement clears lower 95% CI above 0.55 "
+                f"on Discovery CV ({disc_docs} private docs, {disc_secs} sections: student soft home-pair acc {disc_home}, intruder AUC {disc_intr}) "
+                f"and external Public OOD-01 ({pub_docs} public docs, {pub_secs} sections: {pub_home}, {pub_intr}); "
+                f"student preserves structure (log-lift transition r {disc_tr_r}/{pub_tr_r}, positional r {disc_pos_r}/{pub_pos_r}); "
+                f"stickiness or position only (teacher non-self lift {disc_ns_s} Discovery / {pub_ns_s} Public OOD-01, driven by "
+                f"within-paragraph transitions, while within-section positional lift 95% CIs cross zero on both splits); "
+                f"pure CPU (${spend} USD), strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, "
+                f"unwired by design, private test half untouched"
+            ),
+            "docs": "",
+            "docs_said": "private and public",
+            "outcome": _NOTHING_CHANGED,
         }
 
     if kind == "mv126_topup_effect":
