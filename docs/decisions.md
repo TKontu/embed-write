@@ -2467,6 +2467,7 @@ Mark-Dropped: states_a_limitation
   4. **The size of the draw** comes from a simulation that counts every bar of the reading. MV-130's left one out, the bar on the share "given", as its audit found.
 - **Why not drop it now:** the page is built and takes ten minutes, and its answers serve the role too. **Why not run it now:** it would fix the wording before the answers that are to settle it (D-167).
 - **Not a reading of these rows:** that claims lack grounds, or that writers state no limits. No person judged a sentence in either.
+- **Outcome (2026-12-22, supervised round 81, `docs/discovery/mv139-limitation-page-results-r313.md`, lease `61ca5418f5`):** operator answers arrived for `limitation-public-r313-b` (`28` of `30` yes/no, `2` not sure, `0` notes; general question on criticism of other people's work: `no`). Both readers cleared `>= 75%` on the agreed part (`10/11` each), but **neither** cleared `>= 75%` on the `differ` part (Gemma `8/17 = 47.06%`, Qwen `9/17 = 52.94%`, vs `>= 13/17`; overall `18/28` and `19/28`; one person, a chosen sample), and `0` notes were left. By item 2, **MV-140 closes without a run** and `state_limitation_or_caveat` stays the only place where the scheme holds limitations.
 - **Overturn:** the loop-manager any item (D-031), before any answer on the page exists.
 
 ## D-169 — Loop management and the supervised loop switch to `agy` on Gemini Neon; Carbon High only for keystone/stuck escalations (2026-12-21, operator ruling via loop-manager; supersedes D-120's runner setting under D-127 and D-128)
