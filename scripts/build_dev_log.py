@@ -992,6 +992,27 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-182 Stage-1 fast-layer local-neighbor coherence + paragraph-centroid cross-paragraph misplacement flagging and two-layer proposer ceiling on Discovery CV and Public OOD-01",
     },
     {
+        "item": "MV-139",
+        "path": "docs/discovery/mv139-limitation-page-results-r313.md",
+        "kind": "mv139_limitation_page_closure",
+        "gate": "D-167/D-168",
+        "lead": "Operator limitation page and MV-140 closure on public text",
+        "ended": "MV-140 closes without a run",
+        "limit": "one person, a chosen sample, no rate for all text",
+        "scope": "D-167/D-168 operator answers on the MV-139 public limitation page and D-168 closure of MV-140",
+    },
+    {
+        "item": "MV-149",
+        "path": "docs/discovery/mv149-graded-two-layer-verify-results-r313.md",
+        "kind": "mv149_graded_two_layer_verify",
+        "gate": "D-183",
+        "lead": "Stage-1 graded two-layer placement verification on public text",
+        "ended_validity": "both_verifiers_valid",
+        "ended_bar": "graded_two_layer_insufficient_for_g05",
+        "limit": "no person judged a sentence, unwired, test_half and discovery untouched",
+        "scope": "D-183 Stage-1 two-layer MV-148 top-4 fast-propose + graded 0–10 local-LLM slow-verify cross-paragraph misplacement flagging and clean-section false-flag check on Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -7680,6 +7701,282 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": "",
             "docs_said": "private and public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv139_limitation_page_closure":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        rec.fig(r"(\*\*%s\.\*\*)" % ended)
+        rec.fig(r"(one person, a chosen sample)")
+        rec.fig(r"(No kappa, no rate for all text, and no figure for the scheme\.)")
+        rec.fig(r"(No sentence, heading, title, or document ID of the sample is quoted\.)")
+        rec.fig(r"(The role `state_limitation_or_caveat` stays the only place where the scheme holds limitations\.)")
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+
+        ans_re = (
+            r"- \*\*Operator answers on the `(\d+)` sentences:\*\* "
+            r"`(\d+)` yes, `(\d+)` no, `(\d+)` not sure, `(\d+)` unanswered \(`(\d+)` answered with yes or no\)\."
+        )
+        n_total, n_yes, n_no, n_unsure, n_unans, n_ans = (rec.fig(ans_re, g) for g in range(1, 7))
+        if int(n_yes) + int(n_no) != int(n_ans) or int(n_ans) + int(n_unsure) + int(n_unans) != int(n_total):
+            raise rec.misfit(
+                f"of MV-139 answer counts summing to {n_ans}/{n_total}",
+                f"{n_yes}+{n_no}={n_ans}, +{n_unsure}+{n_unans}={n_total}",
+            )
+        if int(n_ans) < 20:
+            raise rec.misfit("of at least 20 answered yes/no sentences", n_ans)
+
+        crit_ans = rec.fig(r'General question \("Does criticism of other people\'s work count as a limitation\?"\): \*\*`([a-z]+)`\*\*\.')
+        n_notes = rec.fig(r"- \*\*Operator notes:\*\* `(\d+)`\.")
+        if int(n_notes) != 0:
+            raise rec.misfit("of 0 operator notes for D-168 closure", n_notes)
+
+        ag_re = (
+            r"\*\*Readers agree \(`both` \+ `neither`, `(\d+)` answered yes/no\):\*\* "
+            r"Gemma `(\d+) / (\d+)` \(`([0-9.]+)`\), Qwen `(\d+) / (\d+)` \(`([0-9.]+)`\)"
+        )
+        ag_d, g_ag_n, g_ag_d, g_ag_r, q_ag_n, q_ag_d, q_ag_r = (rec.fig(ag_re, g) for g in range(1, 8))
+        df_re = (
+            r"\*\*Readers differ \(`differ`, `(\d+)` answered yes/no; bar `>= (\d+) / (\d+)`\):\*\* "
+            r"Gemma \*\*`(\d+) / (\d+)` \(`([0-9.]+)`\)\*\*, Qwen \*\*`(\d+) / (\d+)` \(`([0-9.]+)`\)\*\*"
+        )
+        df_d, df_bar, bar_d, g_df_n, g_df_d, g_df_r, q_df_n, q_df_d, q_df_r = (rec.fig(df_re, g) for g in range(1, 10))
+        if len({ag_d, g_ag_d, q_ag_d}) != 1 or len({df_d, bar_d, g_df_d, q_df_d}) != 1 or int(ag_d) + int(df_d) != int(n_ans):
+            raise rec.misfit(f"of agreed ({ag_d}) + differ ({df_d}) = {n_ans}", f"{g_ag_d}/{q_ag_d}, {g_df_d}/{q_df_d}")
+        for num, den, rate, should_clear in (
+            (g_ag_n, ag_d, g_ag_r, True),
+            (q_ag_n, ag_d, q_ag_r, True),
+            (g_df_n, df_d, g_df_r, False),
+            (q_df_n, df_d, q_df_r, False),
+        ):
+            frac = Decimal(num) / Decimal(den)
+            if _fmt_fig(str(frac), 4) != rate:
+                raise rec.misfit(f"of {num}/{den} rounding to {rate}", _fmt_fig(str(frac), 4))
+            if should_clear and frac < Decimal("0.75"):
+                raise rec.misfit("of agreed part >= 0.75", rate)
+            if not should_clear and frac >= Decimal("0.75"):
+                raise rec.misfit("of differ part < 0.75 for D-168 closure", rate)
+        if (g_ag_n, g_ag_r) != (q_ag_n, q_ag_r):
+            raise rec.misfit("of equal agreed counts for both readers", f"{g_ag_n}/{ag_d} vs {q_ag_n}/{ag_d}")
+
+        row139_path, row139_text = parse_row_text(repo_root, "MV-139")
+        row139 = _Record(row139_path, row139_text)
+        row139.fig(r"(Under D-168, closes `MV-140` without a run\.)")
+        row140_path, row140_text = parse_row_text(repo_root, "MV-140")
+        row140 = _Record(row140_path, row140_text)
+        row140.fig(r"(\*\*done: closed without a run \(D-168\)\*\*)")
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended} (D-167/D-168, ${spend} USD, one person, a chosen sample of {n_total} public sentences, "
+                f"no kappa, no rate for all text): operator answered {n_ans}/{n_total} yes/no "
+                f"({n_yes} yes, {n_no} no, {n_unsure} not sure, {n_notes} notes; criticism of other people's work: {crit_ans}); "
+                f"both local readers cleared >= 75% on the agreed part ({g_ag_n}/{ag_d} = {g_ag_r}), "
+                f"but neither cleared >= 75% on differ (Gemma {g_df_n}/{df_d} = {g_df_r}, Qwen {q_df_n}/{df_d} = {q_df_r} vs >= {df_bar}/{df_d}); "
+                f"state_limitation_or_caveat stays the only place where the scheme holds limitations; no flag, gate, or default changes (D-023 audited page; D-168 frozen report cross-checked, 0 diffs)."
+            ),
+            "population": f"{n_total} public sentences ({n_ans} answered yes/no; one person, a chosen sample; {spend} USD cloud spend)",
+            "basis": "Operator answers on a chosen public sample (one person; no kappa; no rate for all text; D-168 frozen rule; no expert judgment for any gate)",
+            "source": rel_path,
+            "verdict": "MV-140 closed without a run;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{n_ans}/{n_total} yes/no ({n_yes}y/{n_no}n/{n_unsure}u, {n_notes} notes, crit: {crit_ans}; 1 person, chosen sample, ${spend}); "
+                f"agreed {g_ag_n}/{ag_d} ({g_ag_r}); differ Gemma {g_df_n}/{df_d} ({g_df_r}), Qwen {q_df_n}/{df_d} ({q_df_r}) vs ≥{df_bar}/{df_d}; "
+                f"state_limitation_or_caveat stays sole limitation label"
+            ),
+            "tldr": (
+                f"MV-140 closed without a run (D-167/D-168, ${spend} USD, one person, a chosen sample of {n_total} public sentences, no rate for all text): "
+                f"operator answered {n_ans}/{n_total} yes/no ({n_yes} yes, {n_no} no, {n_unsure} not sure, {n_notes} notes; criticism of other work: {crit_ans}); "
+                f"both local readers cleared ≥75% where they agreed ({g_ag_n}/{ag_d}={g_ag_r}) "
+                f"but missed ≥75% on differ (Gemma {g_df_n}/{df_d}={g_df_r}, Qwen {q_df_n}/{df_d}={q_df_r} vs ≥{df_bar}/{df_d}); "
+                f"the limitation role stays the only limitation label"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv149_graded_two_layer_verify":
+        rec = _Record(rel_path, text)
+        ended_validity = entry["ended_validity"]
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`verifier_validity_verdict`:\*\* \*\*`%s`\*\*)" % ended_validity)
+        rec.fig(r"(- \*\*`two_layer_graded_operational_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"\*\*Cloud spend:\*\* `\$([0-9.]+)` USD")
+        rec.fig(r"(zero retraining)")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(Public OOD-01 text only)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(`test_half_docs_checked = \d+` \(`test_half_overlap = 0`\))")
+        rec.fig(r"(`discovery_docs_checked = \d+` \(`discovery_overlap = 0`\))")
+
+        pub_docs = rec.fig(r"Public OOD-01 \(`arxiv` \+ `gutenberg`\): `(\d+)` documents")
+        bench_re = (
+            r"Main benchmark: `(\d+)` perturbed \+ `(\d+)` clean sections, deterministic top-4 fast candidates per section "
+            r"\(`\d+` perturbed \+ `\d+` clean = `([0-9,]+)` blind main candidate items;[^\n]*\(`([0-9,]+)` total calls per verifier\)\."
+        )
+        n_pert, n_clean, n_main, n_calls = (rec.fig(bench_re, g) for g in range(1, 5))
+
+        sec_val = rec.fig(r"(## 1\. Per-verifier validity checks[\s\S]*?)(?=## 2\. Primary operational arms)")
+        q_val = rec.fig(
+            r"\| `qwen` \(`c0\.qwen3\.8-27b-hq`\) \| \*\*Overall verifier validity\*\* \| All `5` bars pass \| `(\d+ / 5)` \| — \| `valid: true` \| \*\*Valid\*\* \|",
+            within=sec_val,
+        )
+        g_val = rec.fig(
+            r"\| `gemma` \(`c2\.gemma-26b`\) \| \*\*Overall verifier validity\*\* \| All `5` bars pass \| `(\d+ / 5)` \| — \| `valid: true` \| \*\*Valid\*\* \|",
+            within=sec_val,
+        )
+        if q_val != "5 / 5" or g_val != "5 / 5":
+            raise rec.misfit(f'of 5 / 5 bars for both verifiers for "{ended_validity}"', f"{q_val}, {g_val}")
+
+        sec_pri = rec.fig(r"(## 2\. Primary operational arms[\s\S]*?)(?=## 3\. Descriptive diagnostics)")
+
+        def _counts(arm: str) -> tuple[str, str, str, str]:
+            pat = r"\| `%s` \| [^|]+ \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \|" % re.escape(arm)
+            tp, fp_c, fp_w, tot = (rec.fig(pat, g, within=sec_pri) for g in range(1, 5))
+            if int(tp) + int(fp_c) + int(fp_w) != int(tot):
+                raise rec.misfit(f"of {arm} counts summing to total ({tp}+{fp_c}+{fp_w})", tot)
+            return tp, fp_c, fp_w, tot
+
+        def _metric(arm: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|" % (
+                re.escape(arm),
+                re.escape(metric),
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec_pri) for g in range(1, 4))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        q_tp, q_fpc, q_fpw, _q_tot = _counts("qwen_top4_argmax_fixed_ge6")
+        _g_tp, _g_fpc, _g_fpw, _g_tot = _counts("gemma_top4_argmax_fixed_ge6")
+        _m_tp, _m_fpc, _m_fpw, _m_tot = _counts("mean_top4_argmax_tau_oof")
+
+        q_r, q_r_lo, q_r_hi = _metric("qwen_top4_argmax_fixed_ge6", "R_exact")
+        q_p, q_p_lo, q_p_hi = _metric("qwen_top4_argmax_fixed_ge6", "P_op")
+        q_ff, q_ff_lo, q_ff_hi = _metric("qwen_top4_argmax_fixed_ge6", "FF_clean_per_doc")
+        q_pr, _, _ = _metric("qwen_top4_argmax_fixed_ge6", "PR-AUC")
+        q_roc, _, _ = _metric("qwen_top4_argmax_fixed_ge6", "ROC-AUC")
+        q_dr, q_dr_lo, q_dr_hi = _metric("qwen_top4_argmax_fixed_ge6", "Δ_R_exact vs MV-147 qwen_top2")
+
+        g_r, _, _ = _metric("gemma_top4_argmax_fixed_ge6", "R_exact")
+        g_p, _, _ = _metric("gemma_top4_argmax_fixed_ge6", "P_op")
+        g_ff, _, _ = _metric("gemma_top4_argmax_fixed_ge6", "FF_clean_per_doc")
+
+        m_r, _, _ = _metric("mean_top4_argmax_tau_oof", "R_exact")
+        m_p, _, _ = _metric("mean_top4_argmax_tau_oof", "P_op")
+        m_ff, _, _ = _metric("mean_top4_argmax_tau_oof", "FF_clean_per_doc")
+        m_pr, _, _ = _metric("mean_top4_argmax_tau_oof", "PR-AUC")
+        m_roc, _, _ = _metric("mean_top4_argmax_tau_oof", "ROC-AUC")
+
+        if Decimal(q_r) >= Decimal("0.35") or Decimal(q_dr_lo) > 0:
+            raise rec.misfit(f'of qwen R_exact < 0.35 and Δ_R_exact CI lo <= 0 for "{ended_bar}"', f"{q_r}, {q_dr_lo}")
+        if Decimal(g_p) >= Decimal("0.70") or Decimal(g_ff) <= Decimal("1.0"):
+            raise rec.misfit(f'of gemma P_op < 0.70 and FF_clean > 1.0 for "{ended_bar}"', f"{g_p}, {g_ff}")
+        if Decimal(m_r) >= Decimal("0.35"):
+            raise rec.misfit(f'of mean_oof R_exact < 0.35 for "{ended_bar}"', m_r)
+
+        sec_desc = rec.fig(r"(## 3\. Descriptive diagnostics[\s\S]*?)(?=## 4\. Artifact provenance)")
+        t4_num, t4_den, t4_est = (
+            rec.fig(r"\| `top4` \| `(\d+) / (\d+)` \| `([0-9.]+)` \|", g, within=sec_desc) for g in (1, 2, 3)
+        )
+        t4_pct = f"{(Decimal(t4_est) * Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}"
+        q_zero_intr = rec.fig(r"\| `qwen` \| True intruders \(perturbed\) \| `(\d+)` \|", within=sec_desc)
+
+        # The D-023 clean-room audit stands in the row of MV-149.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` `issuecomment-\d+`, `0` blocking)")
+        row.fig(r"(\*\*`verifier_validity_verdict = %s`\*\*)" % ended_validity)
+        row.fig(r"(\*\*`two_layer_graded_operational_verdict = %s`\*\*)" % ended_bar)
+        row_vals = tuple(
+            row.fig(
+                r"\*\*`two_layer_graded_operational_verdict = %s`\*\* \(`qwen_top4_argmax_fixed_ge6`: "
+                r"`TP=(\d+)`, `FP_clean=(\d+)`, `FP_wrong=(\d+)`, `R_exact=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, "
+                r"`P_op=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, `FF_clean/doc=([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, "
+                r"`PR-AUC=([0-9.]+)`, `ROC-AUC=([0-9.]+)`, `Δ_R_exact vs MV-147=\+([0-9.]+) \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]`; "
+                r"`gemma_top4_argmax_fixed_ge6`: `R_exact=([0-9.]+)`, `P_op=([0-9.]+)`, `FF_clean/doc=([0-9.]+)`; "
+                r"`mean_top4_argmax_tau_oof`: `PR-AUC=([0-9.]+)`, `ROC-AUC=([0-9.]+)`, `P_op=([0-9.]+)`, `FF_clean/doc=([0-9.]+)`, `R_exact=([0-9.]+)`; "
+                r"descriptive `qwen` stayed bimodal `0`/`7-10` with `(\d+)` true intruders at `0` despite `top4` ceiling `(\d+)/(\d+)=([0-9.]+)%%`\)"
+                % ended_bar,
+                g,
+            )
+            for g in range(1, 30)
+        )
+        expected_row = (
+            q_tp, q_fpc, q_fpw, q_r, q_r_lo, q_r_hi,
+            q_p, q_p_lo, q_p_hi, q_ff, q_ff_lo, q_ff_hi,
+            q_pr, q_roc, q_dr, q_dr_lo, q_dr_hi,
+            g_r, g_p, g_ff,
+            m_pr, m_roc, m_p, m_ff, m_r,
+            q_zero_intr, t4_num, t4_den, t4_pct,
+        )
+        if row_vals != expected_row:
+            raise row.misfit(
+                f"of {entry['item']} as its record has them ({q_r}/{q_p}/{q_ff})",
+                f"{row_vals[3]}/{row_vals[6]}/{row_vals[9]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_validity}, {ended_bar} on {pub_docs} public OOD-01 docs "
+                f"({n_pert} perturbed + {n_clean} clean sections, {n_main} main candidates, {n_calls} calls/reader, "
+                f"local c0.qwen3.8-27b-hq and c2.gemma-26b, ${spend} USD, zero retraining): "
+                f"both readers cleared 5/5 validity bars; "
+                f"qwen_top4_argmax_fixed_ge6 R_exact {q_r} [{q_r_lo}, {q_r_hi}], P_op {q_p} [{q_p_lo}, {q_p_hi}], "
+                f"FF_clean/doc {q_ff} [{q_ff_lo}, {q_ff_hi}], PR-AUC {q_pr}, ROC-AUC {q_roc}, "
+                f"Δ_R_exact vs MV-147 +{q_dr} [{q_dr_lo}, {q_dr_hi}]; "
+                f"gemma_top4_argmax_fixed_ge6 R_exact {g_r} (P_op {g_p}, FF_clean/doc {g_ff}); "
+                f"mean_top4_argmax_tau_oof PR-AUC {m_pr}, ROC-AUC {m_roc}, P_op {m_p}, R_exact {m_r}; "
+                f"descriptively qwen stayed bimodal (0/7–10, {q_zero_intr} true intruders at 0) despite top4 ceiling {t4_num}/{t4_den} = {t4_pct}% "
+                f"(motivating MV-150 / D-184); "
+                f"strictly LLM-built and provisional, no person judged a sentence, not a G-05 pass, unwired by design, "
+                f"test_half & discovery untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{pub_docs} public OOD-01 docs ({n_pert} perturbed + {n_clean} clean sections, "
+                f"{n_calls} calls/reader; {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; local c0.qwen3.8-27b-hq & c2.gemma-26b over MV-148 top-4 candidates; zero retraining; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_validity}; {ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{pub_docs} pub ({n_pert}+{n_clean}s, {n_calls}/reader, ${spend}); 5/5; "
+                f"qwen_ge6 R {q_r} [{q_r_lo}, {q_r_hi}] P {q_p} [{q_p_lo}, {q_p_hi}] FF {q_ff} [{q_ff_lo}, {q_ff_hi}] "
+                f"PR {q_pr} ROC {q_roc} ΔR +{q_dr} [{q_dr_lo}, {q_dr_hi}]; "
+                f"gemma_ge6 R {g_r} P {g_p} FF {g_ff}; "
+                f"mean_oof PR {m_pr} ROC {m_roc} P {m_p} R {m_r}; "
+                f"desc top4 {t4_num}/{t4_den}={t4_pct}%, qwen {q_zero_intr} at 0"
+            ),
+            "tldr": (
+                f"both verifiers valid, graded two-layer insufficient for G-05 "
+                f"(D-183, {pub_docs} pub docs, {n_pert}+{n_clean} sec, {n_calls} calls/reader, local c0.qwen3.8-27b-hq/c2.gemma-26b, ${spend} USD, zero retraining): "
+                f"both cleared 5/5 bars; "
+                f"Qwen top-4 (≥6) R {q_r} [{q_r_lo}, {q_r_hi}], P {q_p} [{q_p_lo}, {q_p_hi}], FF {q_ff} [{q_ff_lo}, {q_ff_hi}], "
+                f"PR-AUC {q_pr}, ROC-AUC {q_roc}, ΔR vs MV-147 +{q_dr} [{q_dr_lo}, {q_dr_hi}]; "
+                f"Gemma (≥6) R {g_r} (P {g_p}, FF {g_ff}); "
+                f"mean (OOF) PR-AUC {m_pr}, ROC-AUC {m_roc}, P {m_p}, R {m_r}; "
+                f"desc. Qwen bimodal (0/7–10, {q_zero_intr} true intruders at 0) despite top-4 ceiling {t4_num}/{t4_den}={t4_pct}% (motivating MV-150/D-184); "
+                f"strictly LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, test half and discovery untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
             "outcome": _NOTHING_CHANGED,
         }
 
