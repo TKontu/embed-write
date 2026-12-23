@@ -1024,6 +1024,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-184 Stage-1 two-layer MV-148 top-4 fast-propose + listwise comparative local-LLM slow-verify cross-paragraph misplacement flagging and clean-section false-flag check on Public OOD-01",
     },
     {
+        "item": "MV-151",
+        "path": "docs/discovery/mv151-xenc-placement-results-r313.md",
+        "kind": "mv151_xenc_placement",
+        "gate": "D-185",
+        "lead": "Stage-1 self-supervised ModernBERT-large cross-encoder",
+        "ended_bar": "xenc_insufficient_for_g05",
+        "limit": "no person judged a sentence, unwired, locked private splits untouched",
+        "scope": "D-185 Stage-1 self-supervised fine-tuned ModernBERT-large cross-encoder for cross-paragraph misplacement flagging and clean-section false-flag check on Discovery 5-fold CV and Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -8166,6 +8176,212 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"closes zero-shot 26B–27B LLM line (next: MV-151/D-185 ModernBERT-large); "
                 f"LLM-built/provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired, test half/discovery untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv151_xenc_placement":
+        rec = _Record(rel_path, text)
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`xenc_operational_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"\*\*Cloud spend:\*\* `\$([0-9.]+)` USD")
+        rec.fig(r"(strictly \*\*self-supervised / LLM-built and provisional\*\*)")
+        rec.fig(r"(zero LLM calls)")
+        rec.fig(r"(offline local `ModernBERT-large`)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(Locked private `test_half` \(`\d+` documents\) and `MV-33` \(`\d+` documents\) were never opened for text \(`0` overlap\))")
+        rec.fig(r"(all `\d+` pairwise overlaps = `0`)")
+
+        disc_re = (
+            r"Discovery \(`(\d+)` docs across `(\d+)` verbatim document-held-out folds; `\d+` total sections; "
+            r"`\d+` multi-paragraph sections → `(\d+)` perturbed \+ `(\d+)` clean evaluation sections, "
+            r"`([0-9,]+)` sentences/arm"
+        )
+        disc_docs, disc_folds, disc_pert, disc_clean, disc_sents = (rec.fig(disc_re, g) for g in range(1, 6))
+        pub_re = (
+            r"Public OOD-01 \(`arxiv` \+ `gutenberg`\): `(\d+)` documents [^\n]*?, "
+            r"`(\d+)` perturbed \+ `(\d+)` clean sections, `([0-9,]+)` sentences/arm"
+        )
+        pub_docs, pub_pert, pub_clean, pub_sents = (rec.fig(pub_re, g) for g in range(1, 5))
+
+        sec_oof = rec.fig(r"(## 1\. Discovery 5-fold OOF calibration[\s\S]*?)(?=## 2\. Public OOD-01 primary operational arms)")
+        cal_re = (
+            r"\| `xenc_all_argmax_tau_oof` \| `([0-9.]+)` \| `(true|false)` \| `xenc_all_discovery_oof` \| "
+            r"`(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `([0-9.]+)` \([^)]+\) \| `([0-9.]+)` \([^)]+\) \| `([0-9.]+)` \([^)]+\) \|"
+        )
+        tau_oof, used_fb, oof_tp, oof_fpc, oof_fpw, oof_n, oof_r, oof_p, oof_ff = (
+            rec.fig(cal_re, g, within=sec_oof) for g in range(1, 10)
+        )
+        if used_fb != "true" or oof_n != disc_pert or Decimal(oof_p) >= Decimal("0.70"):
+            raise rec.misfit(
+                f'of Discovery OOF fallback with P_op < 0.70 for "{ended_bar}"',
+                f"fallback={used_fb}, n={oof_n}, oof_p_op={oof_p}",
+            )
+
+        def _rank151(sec: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % re.escape(metric)
+            est, lo, hi = (rec.fig(pat, g, within=sec) for g in range(1, 4))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        oof_pr, oof_pr_lo, oof_pr_hi = _rank151(sec_oof, "PR-AUC")
+        oof_roc, oof_roc_lo, oof_roc_hi = _rank151(sec_oof, "ROC-AUC")
+
+        sec_pri = rec.fig(r"(## 2\. Public OOD-01 primary operational arms[\s\S]*?)(?=## 3\. Descriptive diagnostics on Public OOD-01)")
+
+        def _counts151(arm: str) -> tuple[str, str, str, str]:
+            pat = r"\| `%s` \| `[^`]+` \(`[^`]+`\) \| `(?:true|false)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \|" % re.escape(arm)
+            tp, fp_c, fp_w, tot = (rec.fig(pat, g, within=sec_pri) for g in range(1, 5))
+            if int(tp) + int(fp_c) + int(fp_w) != int(tot):
+                raise rec.misfit(f"of {arm} counts summing to total ({tp}+{fp_c}+{fp_w})", tot)
+            return tp, fp_c, fp_w, tot
+
+        all_tp, all_fpc, _all_fpw, all_tot = _counts151("xenc_all_argmax_tau_oof")
+        _top4_tp, _top4_fpc, _top4_fpw, top4_tot = _counts151("xenc_top4_argmax_tau_oof")
+        if all_tot != "0" or top4_tot != "0":
+            raise rec.misfit(f'of both primary arms flagging 0 sentences for "{ended_bar}"', f"{all_tot}/{top4_tot}")
+
+        def _metric151(arm: str, metric_re: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| %s \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|" % (
+                re.escape(arm),
+                metric_re,
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec_pri) for g in range(1, 4))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} metric within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        ood_r, _, _ = _metric151("xenc_all_argmax_tau_oof", r"`R_exact`")
+        rec.fig(r"(\| `xenc_all_argmax_tau_oof` \| `P_op` \| `null` \| `\[null, null\]` \|)", within=sec_pri)
+        rec.fig(r"(\| `xenc_top4_argmax_tau_oof` \| `P_op` \| `null` \| `\[null, null\]` \|)", within=sec_pri)
+        ood_dr, ood_dr_lo, ood_dr_hi = _metric151(
+            "xenc_all_argmax_tau_oof", r"`Δ_R_exact` vs `MV-149` `qwen_top4_argmax_fixed_ge6`"
+        )
+        ood_dpr, ood_dpr_lo, ood_dpr_hi = _metric151(
+            "xenc_all_argmax_tau_oof", r"`Δ_PR_AUC` vs `MV-148` `local_coherence_full`"
+        )
+
+        sec_desc = rec.fig(r"(## 3\. Descriptive diagnostics on Public OOD-01[\s\S]*?)(?=## 4\. Artifact provenance)")
+        desc_pr, desc_pr_lo, desc_pr_hi = _rank151(sec_desc, "PR-AUC")
+        desc_roc, desc_roc_lo, desc_roc_hi = _rank151(sec_desc, "ROC-AUC")
+        single_speed = rec.fig(r"\| `single_fold_mean_ms_per_doc` \| `[0-9.]+` \| `([0-9.]+)x` faster \|", within=sec_desc)
+        ens_speed = rec.fig(r"\| `ensemble_5fold_sum_ms_per_doc` \| `[0-9.]+` \| `([0-9.]+)x` faster \|", within=sec_desc)
+        ens_x = _fmt_fig(ens_speed, 1)
+        single_x = _fmt_fig(single_speed, 1)
+
+        # The D-023 clean-room audit stands in the row of MV-151.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(
+            r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` "
+            r"(?:`0/0/0`[^)]*`issuecomment-\d+`|`issuecomment-\d+`, `0` blocking))"
+        )
+        row.fig(r"(\*\*`xenc_operational_verdict = %s`\*\*)" % ended_bar)
+        row.fig(r"(Leads to `MV-152` \(`D-186`\)\.)")
+        row_oof = tuple(
+            row.fig(
+                r"fallback `tau_oof = ([0-9.]+)` \(`oof_tp = (\d+), oof_fp_clean = (\d+), "
+                r"oof_r_exact = ([0-9.]+), oof_p_op = ([0-9.]+)`\); "
+                r"threshold-free OOF `PR-AUC = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, "
+                r"`ROC-AUC = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`",
+                g,
+            )
+            for g in range(1, 12)
+        )
+        expected_oof = (
+            tau_oof, oof_tp, oof_fpc, oof_r, oof_p,
+            oof_pr, oof_pr_lo, oof_pr_hi, oof_roc, oof_roc_lo, oof_roc_hi,
+        )
+        if row_oof != expected_oof:
+            raise row.misfit(
+                f"of {entry['item']} Discovery OOF figures as its record has them ({oof_pr}/{oof_roc})",
+                f"{row_oof[5]}/{row_oof[8]}",
+            )
+        row_ood = tuple(
+            row.fig(
+                r"flagged `(\d+)` sentences \(`TP = (\d+), FP_clean = (\d+), R_exact = ([0-9.]+), P_op = null`, "
+                r"paired `Δ_R_exact = ([+-]?[0-9.]+) \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` vs `MV-149`, "
+                r"paired `Δ_PR_AUC = ([+-]?[0-9.]+) \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` vs `MV-148` "
+                r"on the `([0-9,]+)` Part B subset\); "
+                r"descriptive full-section `PR-AUC = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`, "
+                r"`ROC-AUC = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`",
+                g,
+            )
+            for g in range(1, 18)
+        )
+        part_b_sents = row_ood[10]
+        expected_ood = (
+            all_tot, all_tp, all_fpc, ood_r,
+            ood_dr, ood_dr_lo, ood_dr_hi,
+            ood_dpr, ood_dpr_lo, ood_dpr_hi,
+            part_b_sents,
+            desc_pr, desc_pr_lo, desc_pr_hi,
+            desc_roc, desc_roc_lo, desc_roc_hi,
+        )
+        if row_ood != expected_ood:
+            raise row.misfit(
+                f"of {entry['item']} Public OOD-01 figures as its record has them ({ood_dr}/{ood_dpr}/{desc_pr})",
+                f"{row_ood[4]}/{row_ood[7]}/{row_ood[11]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_bar} on {disc_docs} Discovery docs ({disc_folds}-fold CV) "
+                f"and {pub_docs} public OOD-01 docs ({pub_pert} perturbed + {pub_clean} clean sections, "
+                f"{pub_sents} sentences/arm, offline ModernBERT-large, zero LLM calls, ${spend} USD): "
+                f"Discovery 5-fold OOF ({disc_pert}+{disc_clean} sections, {disc_sents} sentences/arm) "
+                f"had no threshold clearing P_op >= 0.70 with FF_clean/doc <= 1.0, fallback tau_oof = {tau_oof} "
+                f"(oof_tp = {oof_tp}, oof_fp_clean = {oof_fpc}, PR-AUC {oof_pr} [{oof_pr_lo}, {oof_pr_hi}], "
+                f"ROC-AUC {oof_roc} [{oof_roc_lo}, {oof_roc_hi}]); "
+                f"Public OOD-01 zero-shot both primary arms flagged {all_tot} sentences "
+                f"(R_exact {ood_r}, P_op null, Δ_R_exact {ood_dr} [{ood_dr_lo}, {ood_dr_hi}] vs MV-149, "
+                f"Δ_PR_AUC {ood_dpr} [{ood_dpr_lo}, {ood_dpr_hi}] vs MV-148 on {part_b_sents} Part B subset); "
+                f"descriptive full-section PR-AUC {desc_pr} [{desc_pr_lo}, {desc_pr_hi}], "
+                f"ROC-AUC {desc_roc} [{desc_roc_lo}, {desc_roc_hi}], {ens_x}×–{single_x}× faster than MV-149; "
+                f"next: MV-152 (D-186) comparative two-paragraph D-161-initialized cross-encoder "
+                f"(terminal synthetic placement run), then MV-153 missing-move check + G-05 gate-readiness brief; "
+                f"strictly self-supervised / LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, test_half & MV-33 untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} Discovery docs ({disc_folds}-fold) -> {pub_docs} public OOD-01 docs "
+                f"({pub_pert} perturbed + {pub_clean} clean sections, {pub_sents} sentences/arm; "
+                f"{spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; self-supervised offline ModernBERT-large 5-fold CV on Discovery -> zero-shot Public OOD-01; zero LLM calls; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{disc_docs}d/{disc_folds}-fold → {pub_docs} pub ({pub_pert}+{pub_clean}s, {pub_sents}s/arm, 0 LLM, ${spend}); "
+                f"OOF fallback tau {tau_oof} (TP {oof_tp}/FP {oof_fpc}, PR {oof_pr}, ROC {oof_roc}); "
+                f"OOD both arms {all_tot} flagged (R {ood_r}, P null, ΔR {ood_dr} vs MV-149, ΔPR {ood_dpr} vs MV-148 on {part_b_sents} Part B); "
+                f"desc PR {desc_pr}, ROC {desc_roc}, {ens_x}×–{single_x}× faster; "
+                f"next: MV-152/D-186 → MV-153 + G-05 brief"
+            ),
+            "tldr": (
+                f"cross-encoder insufficient for G-05 "
+                f"(D-185, {disc_docs} disc/{disc_folds}-fold → {pub_docs} pub/{pub_pert}+{pub_clean}s, {pub_sents} sent/arm, "
+                f"offline ModernBERT-large, 0 LLM calls, ${spend} USD): "
+                f"OOF ({disc_pert}+{disc_clean}s) missed P≥0.70/FF≤1.0, fallback tau {tau_oof} "
+                f"(TP {oof_tp}/FP {oof_fpc}, PR-AUC {oof_pr}, ROC-AUC {oof_roc}); "
+                f"OOD-01 zero-shot both arms flagged {all_tot} (R {ood_r}, P null, ΔR {ood_dr} vs MV-149, "
+                f"ΔPR-AUC {ood_dpr} vs MV-148 on {part_b_sents} Part B); "
+                f"desc. PR-AUC {desc_pr}, ROC-AUC {desc_roc}, {ens_x}×–{single_x}× faster than MV-149; "
+                f"next: MV-152/D-186 comparative two-paragraph D-161-init cross-encoder (terminal placement run) "
+                f"→ MV-153 missing-move + G-05 brief; "
+                f"self-supervised/LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired, test half/MV-33 untouched"
             ),
             "docs": "",
             "docs_said": "public",
