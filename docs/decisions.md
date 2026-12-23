@@ -2816,3 +2816,12 @@ Mark-Dropped: states_a_limitation
   3. **`[A→H]` operator review page pre-gate (D-079, D-080):** build a fresh `30`-sentence held-out operator review page strictly from `public.jsonl` (`0` overlap with `MV-139`) **ONLY IF** Step 2 returns `definition_agreed_and_adds_beyond_role` or `definition_agreed_largely_covered_by_role`; otherwise close `MV-154` terminally without spending operator time.
   4. **Execution order:** Step 1 (`R313/A708`, pure CPU blind freeze, D-034, `$0.00` USD, blocked sockets, zero real-data text/label peeking, zero LLM calls, synthetic tests only) → independent D-034 blind-freeze audit & merge → Step 2 (parallel `c0` + `c2` local runs with D-089 unloads + CPU `score` + results record) → independent D-023 clean-room audit → conditional `[A→H]` held-out page. No flag, gate, or default changes.
 - **Overturn:** the operator for `D-188` core requirements; the loop-manager for protocol details (D-031) before Step 2 runs.
+
+## D-190 — MV-123 Step 2 may run and G-05 re-scoped to high-precision low-recall advisory flags (2026-12-23, operator ruling via loop-manager; settles [A→H] G-05 Gate-Readiness Brief options B + C1 under D-119, D-172, D-186, D-187)
+
+- MV-123 Step 2 is authorized for freeze 61a22b2c3109825c6e3fd978831f3eb647ab3d14a58220bce5cf2c19a87098b6.
+- **Operator's words:** "As recommended" (in reply to recommended **Option B + Option C1** from `docs/discovery/g05-gate-readiness-brief-r313.md`).
+- **Decided:**
+  1. **Option B (`MV-123` Step 2 authorized):** Run the one-shot locked `test_half` (`29` documents) evaluation of the `MV-135`/`MV-141`-cleared production serve bundle under frozen `v4` (`freeze_sha256: 61a22b2c3109825c6e3fd978831f3eb647ab3d14a58220bce5cf2c19a87098b6`, `PR #1768`) to advance `G-01`/`G-04` independently of `G-05`.
+  2. **Option C1 (`G-05` re-scoped):** Replace `G-05`'s proposed synthetic perturbation bar (`P >= 0.70 @ R >= 0.50, FF/doc <= 1.0`) with **high-precision, low-recall advisory flags** (`P >= 0.80`, `FF_clean/doc <= 0.50`, accepting conservative recall `R ~ 0.14–0.28` matching `MV-149` placement `P = 0.8065, FF = 0.0750, R = 0.2762` and `MV-153` missing-move `P = 0.8966, FF = 0.4500, R = 0.1393`). The planner reconciles `docs/todo-01-experiments.md` (`G-05`), `docs/architecture.md` (if needed), and `docs/todo-09-corpus.md` accordingly.
+- **Overturn:** the operator only (withdrawing `MV-123` Step 2 authorization requires deleting `experiments/preregistration/d119_mv123_operator_authorization.json` on `origin/main`).
