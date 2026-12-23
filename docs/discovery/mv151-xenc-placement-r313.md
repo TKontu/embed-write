@@ -4,7 +4,7 @@
 
 - **Row, rulings, and lane:** `MV-151` (`docs/todo-09-corpus.md`), `D-185` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-176`, `D-179`, `D-180`, `D-181`, `D-182`, `D-183`, `D-184`; lane `R313/A696`, pinned base `8e7fae9533f92268f640c22fa2f930868d18ec4c`, frozen on 2026-12-22 (UTC).
 - **Code and tests:** `experiments/d185_mv151_xenc_placement.py` (caller: its own CLI; unwired by design in product code), `tests/test_d185_mv151_xenc_placement.py` (synthetic fixtures only, zero `ModernBERT-large` loading, blocked `LLAMASWAP_URL`, runs on CPU in `< 2 s`).
-- **Private freeze:** `/work/embed-write/output/moves/mv151-r313/freeze.json`, SHA-256 `b7322a88982eeb09f643a0d295c863ae6bf13a0aa0406f68ffe14925f6fc3856` (strictly `1` file in `output/moves/mv151-r313/`, `gq` lease `8dfb79175d`).
+- **Private freeze:** `/work/embed-write/output/moves/mv151-r313/freeze.json`, SHA-256 `a7fb0df0b4aa1a1e7e244c50b1d5a4ca6a4bde292d9cdac6bfde1d2dab496fcf` (strictly `1` file in `output/moves/mv151-r313/`, `gq` lease `286886cc1e`).
 
 ## 1. Motivation and scope
 
@@ -64,7 +64,8 @@ Prior audited rows established the Stage-1 cross-paragraph misplacement landscap
   - Local offline checkpoint: `/work/embed-write-train/ModernBERT-large/45bb4654a4d5aaff24dd11d4781fa46d39bf8c13` (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `USE_HUB_KERNELS=NO`).
   - Binary sequence classifier (`AutoModelForSequenceClassification`, `num_labels=1`, `BCEWithLogitsLoss`, `max_length=512`, `bf16` autocast, `attn_implementation='sdpa'`, `AdamW`, `lr=2e-5`, `weight_decay=0.01`, linear warmup `0.1` + cosine decay, `epochs=5`, `batch_size=16`, `grad_clip=1.0`, deterministic per-fold seeds `151000..151004`).
 - **Threshold calibration (Discovery 5-fold OOF only, zero Public OOD-01 peeking):**
-  - Compute Discovery 5-fold OOF section-argmax probabilities on the `104` perturbed + `104` clean Discovery evaluation sections (`DISCOVERY_EVAL_SEED = 151020`), and freeze a single operational threshold `tau_oof` per arm maximizing Discovery OOF `R_exact` subject to Discovery OOF `P_op >= 0.70` and `FF_clean/doc <= 1.0` (fallback: highest-`P_op` threshold with `FF_clean/doc <= 1.0` if none clears `P_op >= 0.70`, recorded explicitly with `used_fallback: true`).
+  - Compute Discovery 5-fold OOF section-argmax probabilities on the `104` perturbed + `104` clean Discovery evaluation sections (`DISCOVERY_EVAL_SEED = 151020`), and freeze a single operational threshold `tau_oof` maximizing Discovery OOF `R_exact` subject to Discovery OOF `P_op >= 0.70` and `FF_clean/doc <= 1.0` (fallback: highest-`P_op` threshold with `FF_clean/doc <= 1.0` if none clears `P_op >= 0.70`, recorded explicitly with `used_fallback: true`).
+  - Because Discovery evaluation sections are text-only and do not carry `MV-148` top-4 candidate lists, `xenc_top4_argmax_tau_oof` explicitly shares `cal_all['tau_oof']` from `xenc_all_argmax_tau_oof` (strictly conservative on clean sections, zero Public OOD-01 peeking), recorded as `tau_oof_source: "shared_from_xenc_all_discovery_oof"` in `results.json` (`discovery_oof_calibration` and `arms`). Calling `_section_argmax_from_probs(..., restrict_to_top4=True)` on a section without non-empty `top4_sids` fails closed.
 - **Public OOD-01 zero-shot evaluation (`5`-fold mean probability ensemble, `2,000`-draw whole-document cluster bootstrap over `40` docs, seeds `151100`–`151102`):**
   - `xenc_all_argmax_tau_oof`: score every sentence in the section, take section `argmax`, flag iff `prob >= tau_oof`.
   - `xenc_top4_argmax_tau_oof`: restrict to the pinned `MV-148` top-4 candidates per section from `mv149/freeze.json`, take `argmax`, flag iff `prob >= tau_oof`.
@@ -112,7 +113,7 @@ An independent D-023 clean-room audit follows Step 2.
 
 ## 6. Frozen SHA-256 pins
 
-- **Private freeze (`output/moves/mv151-r313/freeze.json`):** `b7322a88982eeb09f643a0d295c863ae6bf13a0aa0406f68ffe14925f6fc3856`
+- **Private freeze (`output/moves/mv151-r313/freeze.json`):** `a7fb0df0b4aa1a1e7e244c50b1d5a4ca6a4bde292d9cdac6bfde1d2dab496fcf`
 
 - **Code closure (`13` files):**
 
@@ -128,7 +129,7 @@ fa092a2aae10196c9f8689579b5d38498f0331464bce5d6bf2c2d804a9b98562  experiments/d1
 53fcbdc3ee507c3d69828279b0b3eb05af58586b81756a9f829f1f45c9b7ab97  experiments/d181_mv147_two_layer_placement_verify.py
 772c446502aa4c5819ec7dd55d7dd0840c55a76827cac411912687a84e6c63e2  experiments/d182_mv148_local_coherence_proposer.py
 48afd32dcf41b98af85f6c3d4aa454510d71da2e3b219a3c961f184282a8e9ac  experiments/d183_mv149_graded_two_layer_verify.py
-dd44018e3c1a6c6e57abc64425894d8ade0979cb637a1ec245f9282adc5857ed  experiments/d185_mv151_xenc_placement.py
+39bd20390f40820a0d24bd93cdace0f3bb6cfd47ed5b9c477d7d4fd85906fb5d  experiments/d185_mv151_xenc_placement.py
 8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d  experiments/move_tagger_multi.py
 ```
 

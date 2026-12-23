@@ -118,6 +118,9 @@ STEP2_ALLOWED_FOLD_FILES = frozenset({
     'oof_preds.json',
     'ood_preds.json',
 })
+STEP2_ALLOWED_FOLD_ATOMIC_PARTS = frozenset(
+    f'{fname}.part' for fname in STEP2_ALLOWED_FOLD_FILES if fname.endswith('.json')
+)
 
 DEFAULT_EXPECTED_SHA256: dict[str, str] = {
     'modernbert_large/config.json': mv99.DEFAULT_EXPECTED_SHA256['modernbert_large']['config.json'],
@@ -727,13 +730,14 @@ def verify_freeze(at: At = PRODUCTION, *, allow_step2: bool = False) -> dict:
         raise _refuse(f'unexpected entry(ies) in {out}: {unexpected}')
 
     if allow_step2:
+        allowed_fold_files = STEP2_ALLOWED_FOLD_FILES | STEP2_ALLOWED_FOLD_ATOMIC_PARTS
         for k in range(N_FOLDS):
             fdir = out / f'fold-{k}'
             if fdir.exists():
                 if not fdir.is_dir():
                     raise _refuse(f'fold-{k} must be a directory')
                 f_entries = sorted(p.name for p in fdir.iterdir())
-                bad = sorted(set(f_entries) - STEP2_ALLOWED_FOLD_FILES)
+                bad = sorted(set(f_entries) - allowed_fold_files)
                 if bad:
                     raise _refuse(f'unexpected file(s) in {fdir}: {bad}')
 
@@ -1307,8 +1311,13 @@ def _section_argmax_from_probs(
     restrict_to_top4: bool,
 ) -> tuple[str | None, float]:
     """Return (best_display_sid, best_prob) with deterministic tie-breaking by ascending sentence number."""
-    if restrict_to_top4 and sec.get('top4_sids'):
-        allowed = list(sec['top4_sids'])
+    if restrict_to_top4:
+        top4 = sec.get('top4_sids')
+        if not top4:
+            raise _refuse(
+                f"restrict_to_top4=True requires non-empty top4_sids for section {sec.get('section_item_id')!r}"
+            )
+        allowed = list(top4)
     elif sec.get('sentence_ids'):
         allowed = list(sec['sentence_ids'])
     else:
@@ -1707,7 +1716,7 @@ def _reconstruct_mv148_public_scores(at: At, pub_eval_secs: list[dict]) -> dict[
         sc = mv145._predict_fast_logistic(frozen_fit, sf['X'])
         out[sec_item_id] = {
             f'S{int(d_idx) + 1}': float(val)
-            for d_idx, val in zip(sf['sent_indices'].tolist(), sc.tolist(), strict=True)
+            for d_idx, val in zip(sf['sent_indices'], sc.tolist(), strict=True)
         }
     return out
 
@@ -1756,9 +1765,16 @@ def score(
             vals = [float(ood_by_fold[k][sid][disp_sid]) for k in range(N_FOLDS)]
             ens_ood_probs[sid][disp_sid] = float(np.mean(vals))
 
-    # Calibrate tau_oof strictly on Discovery 5-fold OOF (zero Public OOD-01 peeking)
+    # Calibrate tau_oof strictly on Discovery 5-fold OOF (zero Public OOD-01 peeking).
+    # Discovery eval sections are text-only and do not carry MV-148 top-4 lists, so
+    # xenc_top4_argmax_tau_oof explicitly shares cal_all['tau_oof'] (strictly conservative
+    # on clean sections and zero Public OOD-01 peeking).
     cal_all = calibrate_tau_oof(disc_eval_secs, oof_by_section, n_docs=len(disc_docs), restrict_to_top4=False)
-    cal_top4 = calibrate_tau_oof(disc_eval_secs, oof_by_section, n_docs=len(disc_docs), restrict_to_top4=True)
+    cal_all['tau_oof_source'] = 'xenc_all_discovery_oof'
+    cal_top4 = {
+        **cal_all,
+        'tau_oof_source': 'shared_from_xenc_all_discovery_oof',
+    }
 
     mv149_tp_doc, mv149_baseline = _reconstruct_mv149_qwen_baseline_per_doc(at, pub_docs)
     mv148_scores = (
@@ -1778,6 +1794,7 @@ def score(
         mv149_tp_doc=mv149_tp_doc,
         mv148_scores=mv148_scores,
     )
+    arm_all['tau_oof_source'] = cal_all['tau_oof_source']
     arm_top4 = evaluate_ood_arm(
         pub_eval_secs,
         ens_ood_probs,
@@ -1789,6 +1806,7 @@ def score(
         mv149_tp_doc=mv149_tp_doc,
         mv148_scores=mv148_scores,
     )
+    arm_top4['tau_oof_source'] = cal_top4['tau_oof_source']
 
     verdicts = evaluate_verdicts({
         'xenc_all_argmax_tau_oof': {

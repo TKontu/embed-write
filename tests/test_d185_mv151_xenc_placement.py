@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -552,17 +553,113 @@ class TestMV151XencPlacement(unittest.TestCase):
             self.assertEqual(res['verdicts']['xenc_operational_verdict'], 'xenc_clears_g05_bar')
             self.assertIn('xenc_all_argmax_tau_oof', res['arms'])
             self.assertIn('xenc_top4_argmax_tau_oof', res['arms'])
+            self.assertEqual(
+                res['discovery_oof_calibration']['xenc_top4_argmax_tau_oof']['tau_oof_source'],
+                'shared_from_xenc_all_discovery_oof',
+            )
+            self.assertEqual(
+                res['arms']['xenc_top4_argmax_tau_oof']['tau_oof_source'],
+                'shared_from_xenc_all_discovery_oof',
+            )
+            self.assertEqual(
+                res['discovery_oof_calibration']['xenc_top4_argmax_tau_oof']['tau_oof'],
+                res['discovery_oof_calibration']['xenc_all_argmax_tau_oof']['tau_oof'],
+            )
 
             # Step 2 verify-freeze succeeds with allow_step2=True, refuses with allow_step2=False
             self.assertTrue(mv151.verify_freeze(at, allow_step2=True)['ok'])
             with self.assertRaises(SystemExit):
                 mv151.verify_freeze(at, allow_step2=False)
 
+            # In-flight mtm._atomic_json .part temp files inside fold-* are ignored under allow_step2=True
+            for part_name in ('train_meta.json.part', 'oof_preds.json.part', 'ood_preds.json.part'):
+                part_file = at.out / 'fold-0' / part_name
+                part_file.write_text('{', encoding='utf-8')
+                self.assertTrue(mv151.verify_freeze(at, allow_step2=True)['ok'])
+                part_file.unlink()
+
+            # Non-matching .part file inside fold-0 must still fail closed
+            bad_part = at.out / 'fold-0' / 'stray.json.part'
+            bad_part.write_text('{', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                mv151.verify_freeze(at, allow_step2=True)
+            bad_part.unlink()
+
+            # Top-level .part file must still fail closed
+            top_part = at.out / 'results.json.part'
+            top_part.write_text('{', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                mv151.verify_freeze(at, allow_step2=True)
+            top_part.unlink()
+
             # Stray file inside fold-0 must fail closed even with allow_step2=True
             stray = at.out / 'fold-0' / 'extra.bin'
             stray.write_bytes(b'x')
             with self.assertRaises(SystemExit):
                 mv151.verify_freeze(at, allow_step2=True)
+
+    def test_section_argmax_restrict_to_top4_refuses_missing_or_empty_top4(self) -> None:
+        sec_missing = {
+            'section_item_id': 'disc-p-000',
+            'sentence_ids': ['S1', 'S2', 'S3'],
+        }
+        sec_empty = {
+            'section_item_id': 'disc-p-001',
+            'sentence_ids': ['S1', 'S2', 'S3'],
+            'top4_sids': [],
+        }
+        probs = {'S1': 0.2, 'S2': 0.9, 'S3': 0.1}
+        with self.assertRaises(SystemExit):
+            mv151._section_argmax_from_probs(sec_missing, probs, restrict_to_top4=True)
+        with self.assertRaises(SystemExit):
+            mv151._section_argmax_from_probs(sec_empty, probs, restrict_to_top4=True)
+
+    def test_reconstruct_mv148_public_scores_accepts_list_sent_indices(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            at = _build_synthetic_workspace(root)
+            _write_json(at.mv148_results, {
+                'row': 'MV-148',
+                'gate': 'd182_mv148_local_coherence_proposer',
+                'splits': {
+                    'public_ood': {
+                        'frozen_transfer_fits': {
+                            'fast_local_coherence_logistic': {'w': [0.5, -0.25]},
+                        },
+                    },
+                },
+            })
+            pub_eval_secs = [
+                {
+                    'section_item_id': 'sec-p-000',
+                    'doc_id': 'pub_doc_0',
+                    'section': 'sec_0',
+                    'is_perturbed': True,
+                },
+            ]
+            fake_pub_pert = [{'sec_key': ('pub_doc_0', 'sec_0'), 'pert_paras': [['A.', 'B.'], ['C.']]}]
+            fake_sf = {
+                'sent_indices': [0, 1, 2],  # Python list[int], matching mv148.extract_section_features
+                'X': np.zeros((3, 2), dtype=np.float64),
+            }
+            fake_scores = np.asarray([0.12, 0.87, 0.34], dtype=np.float64)
+
+            with (
+                mock.patch.object(mv151.mv149, '_to_mv147_at_for_loading', return_value=object()),
+                mock.patch.object(mv151.mv147, '_load_public_feature_records', return_value=[]),
+                mock.patch.object(mv151.mv145, '_build_aligned_eligible', return_value=([], {})),
+                mock.patch.object(
+                    mv151.mv148, 'build_public_perturbed_sections_from_mv146', return_value=fake_pub_pert,
+                ),
+                mock.patch.object(mv151.mv148, 'extract_section_features', return_value=fake_sf),
+                mock.patch.object(mv151.mv145, '_predict_fast_logistic', return_value=fake_scores),
+            ):
+                reconstructed = mv151._reconstruct_mv148_public_scores(at, pub_eval_secs)
+
+            self.assertEqual(
+                reconstructed,
+                {'sec-p-000': {'S1': 0.12, 'S2': 0.87, 'S3': 0.34}},
+            )
 
 
 if __name__ == '__main__':
