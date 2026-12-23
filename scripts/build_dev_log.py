@@ -1055,6 +1055,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-187 Stage-1 D-161 missing-move operational check on Discovery 5-fold CV and Public OOD-01 (pure CPU, $0.00 USD)",
     },
     {
+        "item": "MV-154",
+        "path": "docs/discovery/mv154-limitation-redef-results-r313.md",
+        "kind": "mv154_limitation_redef",
+        "gate": "D-188/D-189",
+        "lead": "Refined 3-gate limitation mark on held-out public text",
+        "ended": "definition_below_agreement_bar",
+        "limit": "no person judged a held-out sentence, unwired, locked private splits untouched",
+        "scope": "D-188/D-189 refined 3-gate states_a_limitation definition vs MV-136 baseline on 40 disjoint held-out Public OOD-01 docs (local 3090 readers, $0.00 USD)",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -8838,6 +8848,174 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"next: G-05 Gate-Readiness Brief ([A→H]) + active MV-154 (D-188/D-189); "
                 f"LLM-built/provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired, test half/MV-33 untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv154_limitation_redef":
+        rec = _Record(rel_path, text)
+        ended = entry["ended"]
+        rec.fig(r"(\| \*\*`verdict`\*\* \| \*\*`%s`\*\* \| — \|)" % re.escape(ended))
+        rec.fig(r"(\| \*\*`trigger_operator_page`\*\* \| \*\*`false`\*\* \| no conditional operator review page built \|)")
+        spend = rec.fig(r"strictly \*\*LLM-built and provisional\*\*, local compute only \(`\$([0-9.]+)` USD cloud spend\)")
+        rec.fig(r"(\*\*No person judged a held-out sentence\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\* in product code and changes no flag, gate, or default\.)")
+        test_half_docs, mv33_docs = (
+            rec.fig(
+                r"Locked private `test_half` \(`(\d+)` documents\) and `MV-33` \(`(\d+)` documents\) remain completely untouched\.",
+                g,
+            )
+            for g in (1, 2)
+        )
+        pub_docs, arxiv_docs, arxiv_sents, gut_docs, gut_sents, sents = (
+            rec.fig(
+                r"`(\d+)` disjoint held-out Public OOD-01 documents "
+                r"\(`(\d+)` arXiv = `([0-9,]+)` sentences; `(\d+)` Project Gutenberg = `([0-9,]+)` sentences; `([0-9,]+)` sentences total",
+                g,
+            )
+            for g in range(1, 7)
+        )
+        rec.fig(r"(### Validity \(`validity\.status = \"measured\"`, `repaired = \[\]`, `0` repair passes\))")
+        gemma_model, gemma_syn_n, gemma_syn_d, gemma_pol_n, gemma_pol_d = (
+            rec.fig(
+                r"\| `gemma` \| `([^`]+)` \| `(\d+) / (\d+)` \(`1\.0000`\) \| `(\d+) / (\d+)` \(`1\.0000`\) \| `\{\}` \| `true` \|",
+                g,
+            )
+            for g in range(1, 6)
+        )
+        qwen_model, qwen_syn_n, qwen_syn_d, qwen_pol_n, qwen_pol_d = (
+            rec.fig(
+                r"\| `qwen` \| `([^`]+)` \| `(\d+) / (\d+)` \(`1\.0000`\) \| `(\d+) / (\d+)` \(`1\.0000`\) \| `\{\}` \| `true` \|",
+                g,
+            )
+            for g in range(1, 6)
+        )
+        if (gemma_syn_n, gemma_syn_d, gemma_pol_n, gemma_pol_d) != (qwen_syn_n, qwen_syn_d, qwen_pol_n, qwen_pol_d):
+            raise rec.misfit(
+                f"of matching synthetic checks on both readers ({gemma_syn_n}/{gemma_syn_d}, {gemma_pol_n}/{gemma_pol_d})",
+                f"{qwen_syn_n}/{qwen_syn_d}, {qwen_pol_n}/{qwen_pol_d}",
+            )
+        syn_ok = f"{gemma_syn_n}/{gemma_syn_d}"
+        syn_pol = f"{gemma_pol_n}/{gemma_pol_d}"
+
+        def _slice154(label_pat: str) -> tuple[str, ...]:
+            pat = (
+                r"\| %s \(`\d+` docs\) \| `[0-9,]+` \| "
+                r"`([0-9.]+)` \([^)]+\) \| `\[([0-9.]+), ([0-9.]+)\]` \| "
+                r"`([0-9.]+)` \([^)]+\) \| `\[([0-9.]+), ([0-9.]+)\]` \| "
+                r"`([+-][0-9.]+)` \([^)]+\) \| `\[([+-][0-9.]+), ([+-][0-9.]+)\]` \|"
+            ) % label_pat
+            return tuple(rec.fig(pat, g) for g in range(1, 10))
+
+        kv1, _kv1_lo, _kv1_hi, kv2, _kv2_lo, _kv2_hi, dk, dk_lo, dk_hi = _slice154(r"\*\*overall\*\*")
+        ak1, _ak1_lo, _ak1_hi, ak2, _ak2_lo, _ak2_hi, _adk, _adk_lo, _adk_hi = _slice154(r"`arxiv`")
+        gk1, _gk1_lo, _gk1_hi, gk2, _gk2_lo, _gk2_hi, _gdk, _gdk_lo, _gdk_hi = _slice154(r"`gutenberg`")
+
+        gemma_y, qwen_y, v2_mean, v2_ratio = (
+            rec.fig(
+                r"\| `V2` \| `(\d+)/\d+` \([^)]+\) \| `(\d+)/\d+` \([^)]+\) \| "
+                r"`([0-9.]+)` \([^)]+\) \| `([0-9.]+)` \([^)]+\) \|",
+                g,
+            )
+            for g in range(1, 5)
+        )
+
+        both_yes = rec.fig(r"\| `both_yes` \(`V2`\) \| `(\d+)`")
+        beside = rec.fig(r"\| `beside` \(agreed `V2` yes outside `MV-134` limitation role\) \| `(\d+)` \|")
+        beside_share = rec.fig(r"\| `beside_share` \(`beside / both_yes`\) \| `([0-9.]+)` \([^)]+\) \| `>= 0\.35` \| `false` \|")
+        beside_all = rec.fig(r"\| `beside_of_all` \(`beside / 3360`\) \| `([0-9.]+)` \([^)]+\) \| `>= 0\.01` \| `false` \|")
+        beside_docs = rec.fig(r"\| `beside_docs` \| `(\d+)` \| `>= 10` \| `true` \|")
+
+        if Decimal(kv2) >= Decimal("0.60"):
+            raise rec.misfit(f'of kappa(V2) < 0.60 for "{ended}"', kv2)
+        if Decimal(v2_ratio) <= Decimal("2.0"):
+            raise rec.misfit(f'of yes_rate_ratio(V2) > 2.0 for "{ended}"', v2_ratio)
+        if Decimal(dk) < Decimal("0.10") or Decimal(dk_lo) <= Decimal("0.0"):
+            raise rec.misfit(f'of delta_kappa >= +0.10 and CI lo > 0 for "{ended}"', f"{dk} [{dk_lo}, {dk_hi}]")
+        if Decimal(v2_mean) < Decimal("0.02") or Decimal(v2_mean) > Decimal("0.15"):
+            raise rec.misfit(f'of mean_yes_rate(V2) in [0.02, 0.15] for "{ended}"', v2_mean)
+        if Decimal(beside_share) >= Decimal("0.35") or Decimal(beside_all) >= Decimal("0.01") or int(beside_docs) < 10:
+            raise rec.misfit(
+                f'of beside_share < 0.35, beside_of_all < 0.01, beside_docs >= 10 for "{ended}"',
+                f"{beside_share}/{beside_all}/{beside_docs}",
+            )
+
+        # The D-023 clean-room audit stands in the row of MV-154.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(
+            r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` "
+            r"(?:`0/0/0`[^)]*`issuecomment-\d+`|`issuecomment-\d+`, `0` blocking))"
+        )
+        row.fig(r"(\*\*`verdict = %s` \(`trigger_operator_page = false`\)\*\*)" % re.escape(ended))
+        row.fig(r"(closed terminally without building the conditional operator review page)")
+        row_kv2 = row.fig(r"\*\*`kappa\(V2\) = ([0-9.]+) \[[^\]]+\]`\*\*")
+        row_dk, row_dk_lo, row_dk_hi = (
+            row.fig(r"\*\*`Δ_kappa = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`\*\*", g)
+            for g in (1, 2, 3)
+        )
+        row_mean = row.fig(r"`mean_yes_rate\(V2\) = ([0-9.]+)`")
+        row_ratio = row.fig(r"`yes_rate_ratio\(V2\) = ([0-9.]+)`")
+        row_bshare = row.fig(r"`beside_share = ([0-9.]+)`")
+        row_ball = row.fig(r"`beside_of_all = ([0-9.]+)`")
+        row_bdocs = row.fig(r"`beside_docs = (\d+)`")
+        row_vals = (row_kv2, row_dk, row_dk_lo, row_dk_hi, row_mean, row_ratio, row_bshare, row_ball, row_bdocs)
+        exp_vals = (kv2, dk, dk_lo, dk_hi, v2_mean, v2_ratio, beside_share, beside_all, beside_docs)
+        if row_vals != exp_vals:
+            raise row.misfit(
+                f"of {entry['item']} held-out figures as its record has them ({kv2}/{dk}/{v2_ratio})",
+                f"{row_kv2}/{row_dk}/{row_ratio}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended} (trigger_operator_page = false) on {pub_docs} disjoint held-out Public OOD-01 docs "
+                f"({sents} sentences: {arxiv_docs} arXiv {arxiv_sents} + {gut_docs} Gutenberg {gut_sents}; "
+                f"local {gemma_model} + {qwen_model}, ${spend} USD): "
+                f"Arm V2 passed {syn_ok} ({syn_pol} external_work_polemic) synthetic rule checks on both readers (synthetic_ok: true), "
+                f"validity measured (0 repairs), and lifted held-out agreement by Δ_kappa {dk} [{dk_lo}, {dk_hi}] "
+                f"(kappa {kv1} -> {kv2}; arxiv {ak1} -> {ak2}, gutenberg {gk1} -> {gk2}), "
+                f"clearing mean_yes_rate {v2_mean} and beside_docs {beside_docs}; "
+                f"missed kappa(V2) >= 0.60 ({kv2}), yes_rate_ratio {v2_ratio} <= 2.0 (Gemma {gemma_y} vs Qwen {qwen_y}), "
+                f"beside {beside}/{both_yes} = {beside_share} (< 0.35), and beside_of_all {beside_all} (< 0.01); "
+                f"closed terminally per D-189 without building a conditional operator page; "
+                f"next awaits operator ruling on G-05 Gate-Readiness Brief ([A→H]) and MV-123 test_half; "
+                f"strictly LLM-built and provisional, no person judged a held-out sentence, "
+                f"unwired by design, no flag/gate/default changed, test_half ({test_half_docs} docs) & MV-33 ({mv33_docs} docs) untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{pub_docs} disjoint held-out Public OOD-01 docs ({sents} sentences: {arxiv_docs} arXiv {arxiv_sents} + "
+                f"{gut_docs} Gutenberg {gut_sents}; local 3090 readers, {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; local c2.gemma-26b + c0.qwen3.8-27b-hq on held-out public.jsonl + MV-134 role labels; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended} (trigger_operator_page=false);",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{pub_docs} pub ({sents}s: {arxiv_docs} arXiv {arxiv_sents} + {gut_docs} Gut {gut_sents}, local 3090s, ${spend}); "
+                f"valid (0 rep), {syn_ok} ({syn_pol} polemic); "
+                f"κ {kv1}→{kv2} (Δ {dk} [{dk_lo}, {dk_hi}]; arXiv {ak1}→{ak2}, Gut {gk1}→{gk2}); "
+                f"yes-rate {v2_mean}, ratio {v2_ratio} ({gemma_y}/{qwen_y}); "
+                f"beside {beside}/{both_yes}={beside_share}, all={beside_all}, docs={beside_docs}; "
+                f"closed per D-189 (no page) → awaits G-05 brief ([A→H]) + MV-123 test_half"
+            ),
+            "tldr": (
+                f"below agreement bar, no operator page "
+                f"(D-188/D-189, {pub_docs} pub/{sents}s: {arxiv_docs} arXiv {arxiv_sents} + {gut_docs} Gut {gut_sents}, "
+                f"{gemma_model}/{qwen_model}, ${spend} USD): "
+                f"validity measured (0 repairs), {syn_ok} ({syn_pol} polemic) both readers; "
+                f"V2 lifts κ {kv1}→{kv2} (Δ {dk} [{dk_lo}, {dk_hi}]; arXiv {ak1}→{ak2}, Gut {gk1}→{gk2}), "
+                f"clears yes-rate {v2_mean}, beside-role docs {beside_docs}; "
+                f"misses κ≥0.60 ({kv2}), ratio≤2.0 ({v2_ratio}, Gemma {gemma_y}/Qwen {qwen_y}), "
+                f"beside-role share≥0.35 ({beside_share}), beside-role of all≥0.01 ({beside_all}); "
+                f"closed terminally per D-189 (no conditional page) → awaits operator ruling on G-05 brief ([A→H]) + MV-123 (test half); "
+                f"LLM-built/provisional, no person judged a held-out sentence, unwired, test half ({test_half_docs}d)/MV-33 ({mv33_docs}d) untouched"
             ),
             "docs": "",
             "docs_said": "public",
