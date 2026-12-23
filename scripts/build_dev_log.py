@@ -1044,6 +1044,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-186 Stage-1 comparative two-paragraph D-161-initialized ModernBERT-large cross-encoder + MV-148 top-4 fast fusion (terminal synthetic single-sentence placement run) on Discovery 5-fold CV and Public OOD-01",
     },
     {
+        "item": "MV-153",
+        "path": "docs/discovery/mv153-d161-missing-move-results-r313.md",
+        "kind": "mv153_d161_missing_move",
+        "gate": "D-187",
+        "lead": "Stage-1 D-161 missing-move operational check",
+        "ended_op": "missing_move_insufficient_for_g05",
+        "ended_topic": "d161_moves_add_beyond_topic",
+        "limit": "no person judged a sentence, unwired, locked private splits untouched",
+        "scope": "D-187 Stage-1 D-161 missing-move operational check on Discovery 5-fold CV and Public OOD-01 (pure CPU, $0.00 USD)",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -8652,6 +8663,180 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"{single_ms}/{ens_ms} ms/doc ({ens_x}×); "
                 f"closes synthetic placement per D-186 → next: MV-153 (D-187, D-161 missing-move, CPU, $0.00) + G-05 brief; "
                 f"self-supervised/LLM-built, provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired, test half/MV-33 untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv153_d161_missing_move":
+        rec = _Record(rel_path, text)
+        ended_op = entry["ended_op"]
+        ended_topic = entry["ended_topic"]
+        rec.fig(r"(\| `missing_move_g05_operational_verdict` \| `%s` \|)" % ended_op)
+        rec.fig(r"(\| `missing_move_beyond_topic_verdict` \| `%s` \|)" % ended_topic)
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"pure CPU only, `\$([0-9.]+)` USD, zero GPU fits, zero LLM calls, zero network calls")
+        rec.fig(r"(strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(
+            r"(Locked private `test_half` \(`\d+` documents\) and `MV-33` \(`\d+` documents\) "
+            r"were never opened \(`0` overlap across all 6 pairwise checks\))"
+        )
+
+        disc_docs, disc_elig, _disc_pos, _disc_neg = (
+            rec.fig(
+                r"### 3\.2 Discovery 5-fold CV \(`(\d+)` docs, `(\d+)` eligible sections, `([0-9,]+)` pos / `([0-9,]+)` neg\)",
+                g,
+            )
+            for g in range(1, 5)
+        )
+        pub_docs, pub_elig, pub_pos, pub_neg = (
+            rec.fig(
+                r"### 3\.3 Public OOD-01 zero-shot \(`(\d+)` docs, `(\d+)` eligible sections, `([0-9,]+)` pos / `([0-9,]+)` neg\)",
+                g,
+            )
+            for g in range(1, 5)
+        )
+
+        sec_pub = rec.fig(r"(### 3\.3 Public OOD-01 zero-shot[\s\S]*?)(?=## 4\. Secondary surfaces)")
+
+        def _op153(model: str) -> tuple[str, ...]:
+            pat = (
+                r"\| `%s` \| `[0-9.]+` \([^)]+\) \| "
+                r"`([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` \| "
+                r"`([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` \| "
+                r"`([0-9.]+) \[([0-9.]+), ([0-9.]+)\]` \| "
+                r"`([0-9.]+) \[[^]]+\]` \| "
+                r"`([0-9.]+) \[[^]]+\]` \|"
+            ) % re.escape(model)
+            return tuple(rec.fig(pat, g, within=sec_pub) for g in range(1, 12))
+
+        cooc_p, _cooc_p_lo, _cooc_p_hi, cooc_r, _cooc_r_lo, _cooc_r_hi, cooc_ff, _cooc_ff_lo, _cooc_ff_hi, _cooc_pr50, _cooc_ff50 = _op153("d161_move_cooc")
+        mm_p, _mm_p_lo, _mm_p_hi, mm_r, _mm_r_lo, _mm_r_hi, mm_ff, _mm_ff_lo, _mm_ff_hi, _mm_pr50, mm_ff50 = _op153("d161_move_plus_marks")
+        hyb_p, _hyb_p_lo, _hyb_p_hi, hyb_r, _hyb_r_lo, _hyb_r_hi, hyb_ff, _hyb_ff_lo, _hyb_ff_hi, _hyb_pr50, hyb_ff50 = _op153("hybrid_oof")
+
+        for name, p_val, r_val, ff_val in (
+            ("d161_move_cooc", cooc_p, cooc_r, cooc_ff),
+            ("d161_move_plus_marks", mm_p, mm_r, mm_ff),
+            ("hybrid_oof", hyb_p, hyb_r, hyb_ff),
+        ):
+            if Decimal(p_val) < Decimal("0.70") or Decimal(ff_val) > Decimal("1.0") or Decimal(r_val) >= Decimal("0.25"):
+                raise rec.misfit(
+                    f'of {name} clearing P>=0.70 & FF<=1.0 while R_op < 0.25 for "{ended_op}"',
+                    f"P_op={p_val}, R_op={r_val}, FF={ff_val}",
+                )
+
+        sec_tb = rec.fig(
+            r"(#### Task B paired whole-document cluster bootstrap deltas[\s\S]*?)(?=#### Task B per-role)",
+            within=sec_pub,
+        )
+
+        def _tb153(contrast: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]` \|" % re.escape(contrast)
+            return tuple(rec.fig(pat, g, within=sec_tb) for g in (1, 2, 3))
+
+        d_mm_bge, d_mm_bge_lo, d_mm_bge_hi = _tb153("d161_move_plus_marks - bge_topic")
+        d_hyb_bge, d_hyb_bge_lo, d_hyb_bge_hi = _tb153("hybrid_oof - bge_topic")
+        d_marks, _d_marks_lo, _d_marks_hi = _tb153("d161_move_plus_marks - d161_move_cooc")
+
+        for cname, d_val, d_lo in (
+            ("d161_move_plus_marks - bge_topic", d_mm_bge, d_mm_bge_lo),
+            ("hybrid_oof - bge_topic", d_hyb_bge, d_hyb_bge_lo),
+        ):
+            if Decimal(d_lo) <= Decimal("0.0") or Decimal(d_val) < Decimal("0.02"):
+                raise rec.misfit(
+                    f'of {cname} Task B delta CI lo > 0 and point >= 0.02 for "{ended_topic}"',
+                    f"delta={d_val}, ci_lo={d_lo}",
+                )
+
+        # The D-023 clean-room audit stands in the row of MV-153.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(
+            r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` "
+            r"(?:`0/0/0`[^)]*`issuecomment-\d+`|`issuecomment-\d+`, `0` blocking))"
+        )
+        row.fig(r"(\*\*`missing_move_g05_operational_verdict = %s`\*\*)" % ended_op)
+        row.fig(r"(\*\*`missing_move_beyond_topic_verdict = %s`\*\*)" % ended_topic)
+        row.fig(r"(`G-05` Gate-Readiness Brief \(`\[A→H\]`\))")
+        row_op = tuple(
+            row.fig(
+                r"`d161_move_cooc` `P_op = ([0-9.]+)`, `R_op = ([0-9.]+)`, `FF_clean/doc = ([0-9.]+)`; "
+                r"`d161_move_plus_marks` `P_op = ([0-9.]+)`, `R_op = ([0-9.]+)`, `FF_clean/doc = ([0-9.]+)`; "
+                r"`hybrid_oof` `P_op = ([0-9.]+)`, `R_op = ([0-9.]+)`, `FF_clean/doc = ([0-9.]+)`",
+                g,
+            )
+            for g in range(1, 10)
+        )
+        expected_op = (cooc_p, cooc_r, cooc_ff, mm_p, mm_r, mm_ff, hyb_p, hyb_r, hyb_ff)
+        if row_op != expected_op:
+            raise row.misfit(
+                f"of {entry['item']} Public OOD-01 operational figures as its record has them ({mm_p}/{mm_r}/{mm_ff})",
+                f"{row_op[3]}/{row_op[4]}/{row_op[5]}",
+            )
+        row_tb = tuple(
+            row.fig(
+                r"`d161_move_plus_marks - bge_topic = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`, "
+                r"`hybrid_oof - bge_topic = ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]`",
+                g,
+            )
+            for g in range(1, 7)
+        )
+        expected_tb = (d_mm_bge, d_mm_bge_lo, d_mm_bge_hi, d_hyb_bge, d_hyb_bge_lo, d_hyb_bge_hi)
+        if row_tb != expected_tb:
+            raise row.misfit(
+                f"of {entry['item']} Task B paired deltas as its record has them ({d_mm_bge}/{d_hyb_bge})",
+                f"{row_tb[0]}/{row_tb[3]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_op} & {ended_topic} on {disc_docs} Discovery docs ({disc_elig} eligible sections) "
+                f"and {pub_docs} public OOD-01 docs ({pub_elig} eligible sections, {pub_pos} pos / {pub_neg} neg; "
+                f"pure CPU, zero LLM calls, ${spend} USD): "
+                f"Public OOD-01 zero-shot all_student_eligible soft at Discovery tau_oof: "
+                f"d161_move_cooc P_op {cooc_p}, R_op {cooc_r}, FF_clean/doc {cooc_ff}; "
+                f"d161_move_plus_marks P_op {mm_p}, R_op {mm_r}, FF_clean/doc {mm_ff}; "
+                f"hybrid_oof P_op {hyb_p}, R_op {hyb_r}, FF_clean/doc {hyb_ff} (FF/doc@R50 {hyb_ff50}–{mm_ff50}); "
+                f"Task B paired Δ_presence_macro_auc {d_mm_bge} [{d_mm_bge_lo}, {d_mm_bge_hi}] (d161_move_plus_marks - bge_topic), "
+                f"{d_hyb_bge} [{d_hyb_bge_lo}, {d_hyb_bge_hi}] (hybrid_oof - bge_topic), marks {d_marks}; "
+                f"next: G-05 Gate-Readiness Brief (docs/discovery/g05-gate-readiness-brief-r313.md, [A→H]) and active MV-154 (D-188/D-189); "
+                f"strictly LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, test_half & MV-33 untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} Discovery docs ({disc_elig} eligible sections) -> {pub_docs} public OOD-01 docs "
+                f"({pub_elig} eligible sections, {pub_pos} pos / {pub_neg} neg; pure CPU, {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; pure-CPU L2-logistic on Discovery 5-fold CV -> zero-shot Public OOD-01; zero LLM calls; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_op}; {ended_topic};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{disc_docs}d/{disc_elig}s→{pub_docs} pub/{pub_elig}s ({pub_pos}+{pub_neg}, CPU, ${spend}); "
+                f"OOD cooc P={cooc_p}/R={cooc_r}/FF={cooc_ff}, +marks P={mm_p}/R={mm_r}/FF={mm_ff}, "
+                f"hyb P={hyb_p}/R={hyb_r}/FF={hyb_ff} (FF@R50 {hyb_ff50}–{mm_ff50}); "
+                f"Task B Δ_AUC {d_mm_bge} [{d_mm_bge_lo}, {d_mm_bge_hi}] (+marks), {d_hyb_bge} [{d_hyb_bge_lo}, {d_hyb_bge_hi}] (hyb); "
+                f"next: G-05 brief ([A→H]) + MV-154 (D-188/D-189)"
+            ),
+            "tldr": (
+                f"insufficient for G-05, adds beyond topic "
+                f"(D-187, {disc_docs} disc/{disc_elig}s → {pub_docs} pub/{pub_elig}s, {pub_pos}+{pub_neg} soft, pure CPU, 0 LLM, ${spend} USD): "
+                f"OOD-01 at Disc OOF cutoff clears P≥0.70, FF≤1.0 but misses R≥0.50 "
+                f"(cooc P={cooc_p}/R={cooc_r}/FF={cooc_ff}, +marks P={mm_p}/R={mm_r}/FF={mm_ff}, hyb P={hyb_p}/R={hyb_r}/FF={hyb_ff}; "
+                f"FF@R50 {hyb_ff50}–{mm_ff50}); "
+                f"Task B ΔAUC vs BGE topic {d_mm_bge} [{d_mm_bge_lo}, {d_mm_bge_hi}] (+marks), "
+                f"{d_hyb_bge} [{d_hyb_bge_lo}, {d_hyb_bge_hi}] (hyb), marks {d_marks}; "
+                f"next: G-05 Gate-Readiness Brief ([A→H]) + active MV-154 (D-188/D-189); "
+                f"LLM-built/provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired, test half/MV-33 untouched"
             ),
             "docs": "",
