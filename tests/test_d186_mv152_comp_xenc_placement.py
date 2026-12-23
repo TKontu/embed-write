@@ -1,0 +1,595 @@
+"""Unit tests for MV-152 (D-186) blind Step 1 freeze, comparative two-paragraph formatting,
+D-161 shared-s84002 synthetic backbone loading, dynamic multi-epoch hard-negative pair
+generation, BCE + pairwise margin loss, OOF 3-feature fusion & tau_oof calibration, paired
+bootstrap deltas, and exhaustive verdicts.
+
+Uses synthetic fixtures ONLY — zero real corpus/private reads, zero ModernBERT-large or
+mv135 weight loading, blocked LLAMASWAP_URL, runs on pure CPU in < 2 s.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from experiments import d186_mv152_comp_xenc_placement as mv152
+
+
+def _write_json(path: Path, obj: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2), encoding='utf-8')
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n', encoding='utf-8')
+
+
+def _build_synthetic_workspace(
+    root: Path,
+    *,
+    overlap_test_half: bool = False,
+    overlap_mv33: bool = False,
+    overlap_disc_pub: bool = False,
+) -> mv152.At:
+    """Create a complete synthetic Step 1 workspace with 5 Discovery docs (5 folds), 4 Public docs,
+    fake model-dir files, fake mv135 fold-{0..4} shared-s84002.safetensors placeholders, and
+    pinned upstream stubs (zero real weights or corpus reads).
+    """
+    model_dir = root / 'model_dir'
+    model_dir.mkdir(parents=True, exist_ok=True)
+    for fname in mv152.MODERNBERT_LARGE_FILES:
+        (model_dir / fname).write_text(f'synthetic-{fname}\n', encoding='utf-8')
+
+    mv135_dir = root / 'mv135'
+    for k in range(mv152.N_FOLDS):
+        ckpt = mv135_dir / f'fold-{k}' / f'fold-{k}' / 'shared-s84002.safetensors'
+        ckpt.parent.mkdir(parents=True, exist_ok=True)
+        ckpt.write_text(f'synthetic-d161-fold-{k}-s84002\n', encoding='utf-8')
+
+    # 5 Discovery docs across 5 folds (1 doc per fold, 2 multi-paragraph sections each)
+    disc_sec_rows: list[dict] = []
+    disc_tbl_rows: list[dict] = []
+    for f in range(5):
+        doc_id = f'disc_doc_{f}'
+        for s_idx in range(2):
+            sec_id = f'sec_{s_idx}'
+            p0 = [f'Disc {doc_id} {sec_id} P0 S0.', f'Disc {doc_id} {sec_id} P0 S1.']
+            p1 = [f'Disc {doc_id} {sec_id} P1 S0.', f'Disc {doc_id} {sec_id} P1 S1.']
+            disc_sec_rows.append({
+                'doc': doc_id,
+                'section': sec_id,
+                'paragraphs': [{'frame': p0}, {'frame': p1}],
+            })
+            for sent_i in range(4):
+                disc_tbl_rows.append({
+                    'doc': doc_id,
+                    'section': sec_id,
+                    'sentence': sent_i,
+                    'fold': f,
+                    'role': {'A': 'claim', 'B': 'claim'},
+                })
+
+    mv84_sections = root / 'mv84' / 'sections_compat.jsonl'
+    table_discovery = root / 'mv134' / 'table-discovery.jsonl'
+    _write_jsonl(mv84_sections, disc_sec_rows)
+    _write_jsonl(table_discovery, disc_tbl_rows)
+
+    # Synthetic BGE-M3 NPZ files (tiny 4-dim arrays; Step 1 only hashes raw bytes)
+    rng = np.random.default_rng(42)
+    mv92_vectors = root / 'mv92' / 'vectors.npz'
+    mv92_vectors.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(mv92_vectors, bge_m3_indep=rng.normal(size=(len(disc_tbl_rows), 4)).astype(np.float32))
+
+    # 4 Public OOD-01 docs, 1 multi-paragraph section each (4 perturbed + 4 clean)
+    pub_sec_rows: list[dict] = []
+    pub_tbl_rows: list[dict] = []
+    mv146_main: list[dict] = []
+    mv149_main: list[dict] = []
+    mv149_qwen_reads: list[dict] = []
+
+    for d_i in range(4):
+        doc_id = 'disc_doc_0' if (overlap_disc_pub and d_i == 0) else f'pub_doc_{d_i}'
+        sec_id = 'sec_0'
+        p0 = [f'Pub {doc_id} P0 S0.', f'Pub {doc_id} P0 S1.', f'Pub {doc_id} P0 S2.']
+        p1 = [f'Pub {doc_id} P1 S0.', f'Pub {doc_id} P1 S1.', f'Pub {doc_id} P1 S2.']
+        pub_sec_rows.append({
+            'doc': doc_id,
+            'section': sec_id,
+            'heading': f'Heading {d_i}',
+            'source': 'arxiv',
+            'paragraphs': [{'frame': p0}, {'frame': p1}],
+        })
+        for sent_i in range(6):
+            pub_tbl_rows.append({
+                'doc': doc_id,
+                'section': sec_id,
+                'sentence': sent_i,
+                'source': 'arxiv',
+                'role': {'A': 'claim', 'B': 'claim'},
+            })
+        # Perturbed relocation: move P0[1] (orig_sent_idx=1) into P1 at insert_slot=1
+        mv146_main.append({
+            'kind': 'perturbed',
+            'doc': doc_id,
+            'section': sec_id,
+            'orig_p_src': 0,
+            'src_local_idx': 1,
+            'orig_p_dest': 1,
+            'insert_slot': 1,
+            'orig_sent_idx': 1,
+            'planted_display_sid': 'S4',
+            'slot_bucket': ('start', 'middle', 'end', 'middle')[d_i],
+        })
+        mv146_main.append({
+            'kind': 'clean',
+            'doc': doc_id,
+            'section': sec_id,
+            'slot_bucket': None,
+        })
+        for is_p, kind_tag in ((True, 'p'), (False, 'c')):
+            sec_item_id = f'mv149-{kind_tag}-{d_i:03d}'
+            top4_sids = ['S4', 'S1', 'S3', 'S6'] if is_p else ['S1', 'S2', 'S4', 'S5']
+            for rank, sid in enumerate(top4_sids, 1):
+                item_id = f'{sec_item_id}-r{rank}'
+                mv149_main.append({
+                    'item_id': item_id,
+                    'section_item_id': sec_item_id,
+                    'doc_id': doc_id,
+                    'section': sec_id,
+                    'source': 'arxiv',
+                    'is_perturbed': is_p,
+                    'planted_display_sid': 'S4' if is_p else None,
+                    'slot_bucket': ('start', 'middle', 'end', 'middle')[d_i] if is_p else None,
+                    'fast_rank': rank,
+                    'fast_score': float(2.0 - 0.5 * rank),
+                    'candidate_display_sid': sid,
+                    'candidate_display_pid': 'P2' if sid in ('S3', 'S4', 'S5', 'S6') else 'P1',
+                })
+                # Qwen baseline hits TP on d_i == 0 only (1/4 = 0.25)
+                q_score = 8 if (is_p and d_i == 0 and sid == 'S4') else 2
+                mv149_qwen_reads.append({
+                    'item_id': item_id,
+                    'model': 'c2.qwen35-27b-q4km',
+                    'status': 'ok',
+                    'seconds': 1.5,
+                    'parsed': {
+                        'misplacement_score': q_score,
+                        'target_paragraph': 'P1' if q_score >= 6 else None,
+                        'reason': 'synthetic',
+                    },
+                })
+
+    ood_sections = root / 'ood01' / 'sections.jsonl'
+    table_public = root / 'mv134' / 'table-public.jsonl'
+    _write_jsonl(ood_sections, pub_sec_rows)
+    _write_jsonl(table_public, pub_tbl_rows)
+
+    ood_bge_vectors = root / 'ood_rd04' / 'ood_bge_vectors.npz'
+    ood_bge_vectors.parent.mkdir(parents=True, exist_ok=True)
+    pub_sids = []
+    for r in pub_sec_rows:
+        for p_idx, p in enumerate(r['paragraphs']):
+            for in_p_idx in range(len(p['frame'])):
+                pub_sids.append(f"{r['doc']}::{r['section']}::p{p_idx}::s{in_p_idx}")
+    np.savez(
+        ood_bge_vectors,
+        sent_ids=np.asarray(pub_sids),
+        vectors=rng.normal(size=(len(pub_sids), 4)).astype(np.float32),
+    )
+
+    mv146_freeze = root / 'mv146' / 'freeze.json'
+    _write_json(mv146_freeze, {'row': 'MV-146', 'main_items': mv146_main})
+
+    mv148_freeze = root / 'mv148' / 'freeze.json'
+    _write_json(mv148_freeze, {'row': 'MV-148', 'gate': 'd182_mv148_local_coherence_proposer'})
+    mv148_results = root / 'mv148' / 'results.json'
+    _write_json(mv148_results, {'row': 'MV-148', 'gate': 'd182_mv148_local_coherence_proposer', 'splits': {}})
+
+    mv149_freeze = root / 'mv149' / 'freeze.json'
+    _write_json(mv149_freeze, {
+        'row': 'MV-149',
+        'gate': 'd183_mv149_graded_two_layer_verify',
+        'main_items': mv149_main,
+    })
+    mv149_results = root / 'mv149' / 'results.json'
+    _write_json(mv149_results, {
+        'row': 'MV-149',
+        'gate': 'd183_mv149_graded_two_layer_verify',
+        'arms': {
+            'qwen_top4_argmax_fixed_ge6': {
+                'counts': {'tp': 1},
+                'r_exact': {'figure': 0.25},
+            },
+        },
+    })
+    mv149_qwen_reads_path = root / 'mv149' / 'qwen_reads.jsonl'
+    _write_jsonl(mv149_qwen_reads_path, mv149_qwen_reads)
+
+    test_half_doc = 'pub_doc_0' if overlap_test_half else 'locked_test_0'
+    mv33_doc = 'disc_doc_0' if overlap_mv33 else 'locked_mv33_0'
+    mv40_freeze = root / 'mv40' / 'freeze.json'
+    _write_json(mv40_freeze, {
+        'test': {'order': [{'section': [test_half_doc, 's0']}]},
+        'discovery': {'order': [{'section': ['disc_doc_0', 'sec_0']}]},
+    })
+    mv33_freeze = root / 'mv33' / 'freeze.json'
+    _write_json(mv33_freeze, {'sections': [{'key': [mv33_doc, 's0']}]})
+
+    return mv152.At(
+        out=root / 'out_mv152',
+        model_dir=model_dir,
+        mv135_dir=mv135_dir,
+        mv84_sections=mv84_sections,
+        table_discovery=table_discovery,
+        mv92_vectors=mv92_vectors,
+        ood_sections=ood_sections,
+        table_public=table_public,
+        ood_bge_vectors=ood_bge_vectors,
+        mv146_freeze=mv146_freeze,
+        mv148_freeze=mv148_freeze,
+        mv148_results=mv148_results,
+        mv149_freeze=mv149_freeze,
+        mv149_results=mv149_results,
+        mv149_qwen_reads=mv149_qwen_reads_path,
+        mv40_freeze=mv40_freeze,
+        mv33_freeze=mv33_freeze,
+        expected_sha256=None,
+    )
+
+
+class TestMV152ComparativeFormattingAndBackbone(unittest.TestCase):
+    def test_select_best_alt_paragraph_and_tie_break(self) -> None:
+        u_s = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        para_embs = {
+            0: [np.array([0.0, 1.0, 0.0]), np.array([1.0, 0.0, 0.0])],
+            1: [np.array([0.8, 0.6, 0.0])],
+            2: [np.array([0.8, 0.6, 0.0])],  # exact tie with para 1
+            3: [np.array([0.0, 0.0, 1.0])],
+        }
+        q_star = mv152.select_best_alt_paragraph(u_s, para_embs, own_pid=0)
+        self.assertEqual(q_star, 1)  # lowest paragraph index breaks ties
+
+        # Single-paragraph section refused
+        with self.assertRaises(SystemExit):
+            mv152.select_best_alt_paragraph(u_s, {0: [u_s]}, own_pid=0)
+
+    def test_format_comparative_input_replaces_target_with_slot(self) -> None:
+        own_para = ['Alpha sentence.', 'Beta candidate.', 'Gamma sentence.']
+        alt_para = ['Delta alt.', 'Epsilon alt.']
+        formatted = mv152.format_comparative_input('Beta candidate.', own_para, 1, alt_para)
+        self.assertEqual(
+            formatted,
+            '[TARGET] Beta candidate. [/TARGET] '
+            '[OWN] Alpha sentence. [SLOT] Gamma sentence. [/OWN] '
+            '[ALT] Delta alt. Epsilon alt. [/ALT]',
+        )
+        with self.assertRaises(SystemExit):
+            mv152.format_comparative_input('X', own_para, 5, alt_para)
+        with self.assertRaises(SystemExit):
+            mv152.format_comparative_input('X', own_para, 0, [])
+
+    def test_extract_d161_backbone_state_dict_synthetic(self) -> None:
+        expected_keys = {'embeddings.weight', 'layers.0.weight', 'final_norm.weight'}
+        raw_state = {
+            'encoder.embeddings.weight': np.zeros((2, 2)),
+            'encoder.layers.0.weight': np.ones((2, 2)),
+            'encoder.final_norm.weight': np.ones((2,)),
+            'heads.role.weight': np.zeros((6, 2)),
+            'heads.role.bias': np.zeros((6,)),
+            'heads.hedged.weight': np.zeros((2, 2)),
+        }
+        enc_state, ignored_heads = mv152.extract_d161_backbone_state_dict(raw_state, expected_keys)
+        self.assertEqual(set(enc_state.keys()), expected_keys)
+        self.assertEqual(ignored_heads, ['heads.hedged.weight', 'heads.role.bias', 'heads.role.weight'])
+
+        # Missing backbone key fails closed
+        bad_missing = {k: v for k, v in raw_state.items() if k != 'encoder.final_norm.weight'}
+        with self.assertRaises(SystemExit):
+            mv152.extract_d161_backbone_state_dict(bad_missing, expected_keys)
+
+        # Unexpected non-encoder/non-head key fails closed
+        bad_extra = {**raw_state, 'rogue.param': np.zeros((1,))}
+        with self.assertRaises(SystemExit):
+            mv152.extract_d161_backbone_state_dict(bad_extra, expected_keys)
+
+
+class TestMV152DynamicPairsAndLoss(unittest.TestCase):
+    def _synthetic_sections(self) -> list[dict]:
+        rng = np.random.default_rng(7)
+        secs: list[dict] = []
+        for f in range(5):
+            paras = []
+            embs = []
+            for p_i in range(2):
+                p_sents = [f'F{f} P{p_i} S{s_i}.' for s_i in range(4)]
+                p_embs = [rng.normal(size=(4,)).astype(np.float64) for _ in range(4)]
+                paras.append(p_sents)
+                embs.append(p_embs)
+            secs.append({
+                'doc': f'doc_{f}',
+                'section': 'sec_0',
+                'fold': f,
+                'paragraphs': paras,
+                'embeddings': embs,
+            })
+        return secs
+
+    def test_dynamic_epoch_views_fold_isolation_and_counts(self) -> None:
+        secs = self._synthetic_sections()
+        views_e0 = mv152.generate_epoch_training_views(secs, val_fold=2, epoch=0, seed=152010)
+        views_e1 = mv152.generate_epoch_training_views(secs, val_fold=2, epoch=1, seed=152010)
+
+        # Strict fold isolation: val_fold=2 doc_2 never appears
+        self.assertNotIn('doc_2', {v['doc'] for v in views_e0})
+        self.assertEqual({v['doc'] for v in views_e0}, {'doc_0', 'doc_1', 'doc_3', 'doc_4'})
+
+        # Per training section: 4 perturbed views (1 pos + 3 hard negs) + 1 clean view (4 hard negs)
+        pert_views = [v for v in views_e0 if v['is_perturbed']]
+        clean_views = [v for v in views_e0 if not v['is_perturbed']]
+        self.assertEqual(len(pert_views), 4 * 4)
+        self.assertEqual(len(clean_views), 4 * 1)
+        for pv in pert_views:
+            self.assertEqual(len(pv['examples']), 4)
+            self.assertEqual(sum(ex['label'] for ex in pv['examples']), 1)
+            for ex in pv['examples']:
+                self.assertIn('[TARGET]', ex['text'])
+                self.assertIn('[OWN]', ex['text'])
+                self.assertIn('[ALT]', ex['text'])
+                self.assertIn('[SLOT]', ex['text'])
+        for cv in clean_views:
+            self.assertEqual(len(cv['examples']), 4)
+            self.assertEqual(sum(ex['label'] for ex in cv['examples']), 0)
+
+        # Different epochs produce different dynamic draws
+        t0 = [v['examples'][0]['text'] for v in pert_views]
+        t1 = [v['examples'][0]['text'] for v in views_e1 if v['is_perturbed']]
+        self.assertNotEqual(t0, t1)
+
+    def test_bce_and_pairwise_margin_loss_math(self) -> None:
+        # 1 perturbed view (group 0: pos logit=2.0, 3 neg logits=[1.5, 0.5, -1.0]) + 1 clean view (group 1: 4 negs)
+        logits = np.array([2.0, 1.5, 0.5, -1.0, -0.5, -1.0, -2.0, -3.0], dtype=np.float64)
+        labels = np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
+        group_ids = np.array([0, 0, 0, 0, 1, 1, 1, 1], dtype=np.int64)
+
+        total, bce, margin = mv152.compute_bce_and_margin_loss_numpy(
+            logits, labels, group_ids, margin=1.0, margin_weight=0.5,
+        )
+        # Expected pairwise margins for group 0:
+        # max(0, 1 - (2.0 - 1.5)) = 0.5
+        # max(0, 1 - (2.0 - 0.5)) = 0.0
+        # max(0, 1 - (2.0 - (-1.0))) = 0.0
+        # mean = 0.5 / 3
+        self.assertAlmostEqual(margin, 0.5 / 3.0, places=12)
+        self.assertAlmostEqual(total, bce + 0.5 * margin, places=12)
+
+        # Clean-only batch has zero margin loss
+        _, bce_c, margin_c = mv152.compute_bce_and_margin_loss_numpy(
+            logits[4:], labels[4:], group_ids[4:], margin=1.0, margin_weight=0.5,
+        )
+        self.assertEqual(margin_c, 0.0)
+        self.assertGreater(bce_c, 0.0)
+
+
+class TestMV152FusionCalibrationBootstrapAndVerdicts(unittest.TestCase):
+    def test_within_section_gap_and_oof_fusion_calibration(self) -> None:
+        gaps = mv152.compute_within_section_gaps({'S1': 2.0, 'S2': 1.2, 'S3': -0.5, 'S4': 0.1})
+        self.assertAlmostEqual(gaps['S1'], 0.8, places=12)
+        self.assertAlmostEqual(gaps['S2'], -0.8, places=12)
+        self.assertAlmostEqual(gaps['S3'], -2.5, places=12)
+        self.assertAlmostEqual(gaps['S4'], -1.9, places=12)
+
+        # Build 5-fold synthetic Discovery OOF top-4 sections where planted intruder has higher comp_logit & mv148_fast_logit
+        disc_secs: list[dict] = []
+        oof_comp: dict[str, dict[str, float]] = {}
+        oof_fast: dict[str, dict[str, float]] = {}
+        for f in range(5):
+            doc = f'disc_{f}'
+            # Clean section
+            cid = f'dc-{f}'
+            disc_secs.append({
+                'section_item_id': cid, 'doc_id': doc, 'fold': f,
+                'is_perturbed': False, 'planted_display_sid': None,
+                'top4_sids': ['S1', 'S2', 'S3', 'S4'],
+            })
+            oof_comp[cid] = {'S1': -1.0, 'S2': -1.2, 'S3': -1.5, 'S4': -2.0}
+            oof_fast[cid] = {'S1': -0.8, 'S2': -1.0, 'S3': -1.1, 'S4': -1.4}
+
+            # Perturbed section
+            pid = f'dp-{f}'
+            disc_secs.append({
+                'section_item_id': pid, 'doc_id': doc, 'fold': f,
+                'is_perturbed': True, 'planted_display_sid': 'S2',
+                'top4_sids': ['S1', 'S2', 'S3', 'S4'],
+            })
+            oof_comp[pid] = {'S1': -0.5, 'S2': 2.5, 'S3': -1.0, 'S4': -1.5}
+            oof_fast[pid] = {'S1': -0.3, 'S2': 1.8, 'S3': -0.7, 'S4': -1.0}
+
+        oof_hybrid, full_fit = mv152.fit_oof_and_full_3feature_combiner(disc_secs, oof_comp, oof_fast)
+        self.assertEqual(set(oof_hybrid.keys()), set(oof_comp.keys()))
+        self.assertEqual(len(full_fit['w']), 3)
+        self.assertIn(full_fit['c'], mv152.C_GRID)
+
+        cal_hyb = mv152.calibrate_tau_oof(disc_secs, oof_hybrid, n_docs=5)
+        self.assertFalse(cal_hyb['used_fallback'])
+        self.assertEqual(cal_hyb['oof_r_exact'], 1.0)
+        self.assertEqual(cal_hyb['oof_p_op'], 1.0)
+        self.assertEqual(cal_hyb['oof_ff_clean_per_doc'], 0.0)
+
+        # Fallback path when no threshold clears P_op >= 0.70
+        bad_scores = {
+            s['section_item_id']: {'S1': 0.9, 'S2': 0.1, 'S3': 0.1, 'S4': 0.1}
+            for s in disc_secs
+        }
+        cal_fb = mv152.calibrate_tau_oof(disc_secs, bad_scores, n_docs=5)
+        self.assertTrue(cal_fb['used_fallback'])
+        self.assertLessEqual(cal_fb['oof_ff_clean_per_doc'], mv152.G05_MAX_FF_CLEAN_PER_DOC)
+
+    def test_evaluate_ood_arm_paired_deltas(self) -> None:
+        all_docs = [f'pub_{i}' for i in range(4)]
+        secs: list[dict] = []
+        arm_scores: dict[str, dict[str, float]] = {}
+        mv148_scores: dict[str, dict[str, float]] = {}
+        for i, d in enumerate(all_docs):
+            cid = f'c-{i}'
+            pid = f'p-{i}'
+            secs.append({
+                'section_item_id': cid, 'doc_id': d, 'is_perturbed': False,
+                'planted_display_sid': None, 'slot_bucket': None,
+                'top4_sids': ['S1', 'S2', 'S3', 'S4'],
+            })
+            secs.append({
+                'section_item_id': pid, 'doc_id': d, 'is_perturbed': True,
+                'planted_display_sid': 'S2', 'slot_bucket': ('start', 'middle', 'end', 'middle')[i],
+                'top4_sids': ['S1', 'S2', 'S3', 'S4'],
+            })
+            arm_scores[cid] = {'S1': 0.1, 'S2': 0.05, 'S3': 0.02, 'S4': 0.01}
+            arm_scores[pid] = {'S1': 0.1, 'S2': 0.9, 'S3': 0.05, 'S4': 0.01}
+            mv148_scores[pid] = {'S1': 0.6, 'S2': 0.5, 'S3': 0.4, 'S4': 0.3}
+
+        mv149_tp_doc = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+        res = mv152.evaluate_ood_arm(
+            secs,
+            arm_scores,
+            tau_oof=0.5,
+            all_docs=all_docs,
+            bootstrap_draws=200,
+            bootstrap_seed=152100,
+            mv149_tp_doc=mv149_tp_doc,
+            mv148_scores=mv148_scores,
+        )
+        self.assertEqual(res['counts']['tp'], 4)
+        self.assertEqual(res['counts']['fp_clean'], 0)
+        self.assertEqual(res['r_exact']['figure'], 1.0)
+        self.assertEqual(res['p_op']['figure'], 1.0)
+        self.assertAlmostEqual(res['delta_r_exact_vs_mv149_qwen_top4_argmax_fixed_ge6']['figure'], 0.75)
+        self.assertGreater(res['delta_pr_auc_vs_mv148_local_coherence_full']['figure'], 0.0)
+
+    def test_verdict_boundaries_in_order(self) -> None:
+        base_fail = {
+            'p_op': 0.50, 'r_exact': 0.20, 'ff_clean_per_doc': 0.5,
+            'delta_r_exact_ci_lo': -0.10, 'ensemble_5fold_sum_ms_per_doc': 1200.0,
+        }
+        # 1. Clears G-05 bar (takes priority even if latency >= 5000)
+        v1 = mv152.evaluate_verdicts({
+            'comp_xenc_top4_argmax_tau_oof': {
+                'p_op': 0.70, 'r_exact': 0.50, 'ff_clean_per_doc': 1.0,
+                'delta_r_exact_ci_lo': -0.05, 'ensemble_5fold_sum_ms_per_doc': 6000.0,
+            },
+            'comp_xenc_mv148_hybrid_top4_argmax_tau_oof': base_fail,
+        })
+        self.assertEqual(v1['comp_xenc_operational_verdict'], 'comp_xenc_clears_g05_bar')
+
+        # 2a. Fast replaces/beats MV-149 via branch A (R>=0.30, ci_lo>=-0.03, latency<5000)
+        v2a = mv152.evaluate_verdicts({
+            'comp_xenc_top4_argmax_tau_oof': base_fail,
+            'comp_xenc_mv148_hybrid_top4_argmax_tau_oof': {
+                'p_op': 0.70, 'r_exact': 0.30, 'ff_clean_per_doc': 1.0,
+                'delta_r_exact_ci_lo': -0.03, 'ensemble_5fold_sum_ms_per_doc': 4999.9,
+            },
+        })
+        self.assertEqual(v2a['comp_xenc_operational_verdict'], 'comp_xenc_fast_replaces_or_beats_mv149')
+
+        # 2b. Fast replaces/beats MV-149 via branch B (R>=0.35, ci_lo>0.0, latency<5000)
+        v2b = mv152.evaluate_verdicts({
+            'comp_xenc_top4_argmax_tau_oof': {
+                'p_op': 0.75, 'r_exact': 0.35, 'ff_clean_per_doc': 0.5,
+                'delta_r_exact_ci_lo': 0.001, 'ensemble_5fold_sum_ms_per_doc': 1500.0,
+            },
+            'comp_xenc_mv148_hybrid_top4_argmax_tau_oof': base_fail,
+        })
+        self.assertEqual(v2b['comp_xenc_operational_verdict'], 'comp_xenc_fast_replaces_or_beats_mv149')
+
+        # Latency >= 5000 fails fast_replaces_or_beats_mv149
+        v_slow = mv152.evaluate_verdicts({
+            'comp_xenc_top4_argmax_tau_oof': {
+                'p_op': 0.75, 'r_exact': 0.40, 'ff_clean_per_doc': 0.5,
+                'delta_r_exact_ci_lo': 0.05, 'ensemble_5fold_sum_ms_per_doc': 5000.0,
+            },
+            'comp_xenc_mv148_hybrid_top4_argmax_tau_oof': base_fail,
+        })
+        self.assertEqual(v_slow['comp_xenc_operational_verdict'], 'comp_xenc_insufficient_close_synthetic_placement')
+
+        # 3. Insufficient / NaN / None fails closed
+        v3 = mv152.evaluate_verdicts({
+            'comp_xenc_top4_argmax_tau_oof': {
+                'p_op': float('nan'), 'r_exact': 0.60, 'ff_clean_per_doc': 0.0,
+                'delta_r_exact_ci_lo': 0.2, 'ensemble_5fold_sum_ms_per_doc': 1000.0,
+            },
+            'comp_xenc_mv148_hybrid_top4_argmax_tau_oof': base_fail,
+        })
+        self.assertEqual(v3['comp_xenc_operational_verdict'], 'comp_xenc_insufficient_close_synthetic_placement')
+
+
+class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
+    def test_freeze_verify_mutation_extra_file_and_part_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            with mock.patch.dict(os.environ, {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'none'}):
+                frz = mv152.freeze(at)
+                self.assertTrue(frz['ok'])
+                self.assertEqual(frz['files'], ['freeze.json'])
+                self.assertFalse(frz['step2_run'])
+                self.assertEqual(frz['gpu_fits_run'], 0)
+                self.assertFalse(frz['model_weights_loaded'])
+                self.assertEqual(frz['llm_calls_made'], 0)
+                # All 5 mv135 shared-s84002 digests pinned
+                for k in range(5):
+                    self.assertIn(f'mv135/fold-{k}/shared-s84002.safetensors', frz['upstream_sha256'])
+
+                vf = mv152.verify_freeze(at)
+                self.assertTrue(vf['ok'])
+
+                # Extra file in Step 1 fails closed
+                extra = at.out / 'stray.txt'
+                extra.write_text('oops', encoding='utf-8')
+                with self.assertRaises(SystemExit):
+                    mv152.verify_freeze(at)
+                extra.unlink()
+
+                # Parallel train-fold .part staging directory tolerance in allow_step2
+                part_dir = at.out / 'fold-0.part'
+                part_dir.mkdir()
+                (part_dir / 'oof_preds.json.part').write_text('{}', encoding='utf-8')
+                with self.assertRaises(SystemExit):
+                    mv152.verify_freeze(at, allow_step2=False)
+                self.assertTrue(mv152.verify_freeze(at, allow_step2=True)['ok'])
+
+                # Mutating a pinned mv135 checkpoint fails closed
+                ckpt0 = at.mv135_dir / 'fold-0' / 'fold-0' / 'shared-s84002.safetensors'
+                ckpt0.write_text('tampered\n', encoding='utf-8')
+                with self.assertRaises(SystemExit):
+                    mv152.verify_freeze(at, allow_step2=True)
+
+    def test_isolation_overlaps_refused(self) -> None:
+        for flag in ('overlap_test_half', 'overlap_mv33', 'overlap_disc_pub'):
+            with tempfile.TemporaryDirectory() as td:
+                at = _build_synthetic_workspace(Path(td), **{flag: True})
+                with self.assertRaises(SystemExit):
+                    mv152.freeze(at)
+
+    def test_build_public_top4_eval_sections_synthetic(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            pub_eval = mv152._build_public_top4_eval_sections(at)
+            self.assertEqual(len(pub_eval), 8)  # 4 perturbed + 4 clean
+            pert = [s for s in pub_eval if s['is_perturbed']]
+            clean = [s for s in pub_eval if not s['is_perturbed']]
+            self.assertEqual(len(pert), 4)
+            self.assertEqual(len(clean), 4)
+            for s in pub_eval:
+                self.assertEqual(len(s['candidates']), 4)
+                for c in s['candidates']:
+                    self.assertIn('[TARGET]', c['text'])
+                    self.assertIn('[OWN]', c['text'])
+                    self.assertIn('[ALT]', c['text'])
+                    self.assertIn('[SLOT]', c['text'])
+
+
+if __name__ == '__main__':
+    unittest.main()
