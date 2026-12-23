@@ -4,7 +4,7 @@
 
 - **Row, rulings, and lane:** `MV-152` (`docs/todo-09-corpus.md`), `D-186` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-176`, `D-179`, `D-180`, `D-181`, `D-182`, `D-183`, `D-184`, `D-185`; lane `R313/A699`, pinned base `8329aa6d1f0b7f6e9e6a6b4cec9d63b8e14fd512`, frozen on 2026-12-23 (UTC).
 - **Code and tests:** `experiments/d186_mv152_comp_xenc_placement.py` (caller: its own CLI; unwired by design in product code), `tests/test_d186_mv152_comp_xenc_placement.py` (synthetic fixtures only, zero `ModernBERT-large` or `mv135` weight loading, blocked `LLAMASWAP_URL`, runs on CPU in `< 2 s`).
-- **Private freeze:** `/work/embed-write/output/moves/mv152-r313/freeze.json`, SHA-256 `8f129345494dd2bf3c427cc867538209e57114b2c17319bdd97bd0a04edb9124` (strictly `1` file in `output/moves/mv152-r313/`, `gq` lease `29fc306194`).
+- **Private freeze:** `/work/embed-write/output/moves/mv152-r313/freeze.json`, SHA-256 `a6c97c2769f7a436075ed10eb4041c4041dfb8ea8f756b36d5828c2248c432ce` (strictly `1` file in `output/moves/mv152-r313/`, `gq` lease `63f5e73879`).
 
 ## 1. Motivation and scope
 
@@ -116,7 +116,7 @@ An independent D-023 clean-room audit follows Step 2.
 
 ## 6. Frozen SHA-256 pins
 
-- **Private freeze (`output/moves/mv152-r313/freeze.json`):** `8f129345494dd2bf3c427cc867538209e57114b2c17319bdd97bd0a04edb9124`
+- **Private freeze (`output/moves/mv152-r313/freeze.json`):** `a6c97c2769f7a436075ed10eb4041c4041dfb8ea8f756b36d5828c2248c432ce`
 
 - **Code closure (`16` files):**
 
@@ -135,7 +135,7 @@ fa092a2aae10196c9f8689579b5d38498f0331464bce5d6bf2c2d804a9b98562  experiments/d1
 772c446502aa4c5819ec7dd55d7dd0840c55a76827cac411912687a84e6c63e2  experiments/d182_mv148_local_coherence_proposer.py
 48afd32dcf41b98af85f6c3d4aa454510d71da2e3b219a3c961f184282a8e9ac  experiments/d183_mv149_graded_two_layer_verify.py
 39bd20390f40820a0d24bd93cdace0f3bb6cfd47ed5b9c477d7d4fd85906fb5d  experiments/d185_mv151_xenc_placement.py
-f618b16459f90f80d54644cc6f5a7a5d52c151952f7417e0aef9bd179bf8dec1  experiments/d186_mv152_comp_xenc_placement.py
+a1a4687c537d55a4a3462c061875ffc07c39b714fb0db774b7efe91836208644  experiments/d186_mv152_comp_xenc_placement.py
 8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d  experiments/move_tagger_multi.py
 ```
 

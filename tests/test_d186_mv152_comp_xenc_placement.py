@@ -470,6 +470,63 @@ class TestMV152FusionCalibrationBootstrapAndVerdicts(unittest.TestCase):
         self.assertAlmostEqual(res['delta_r_exact_vs_mv149_qwen_top4_argmax_fixed_ge6']['figure'], 0.75)
         self.assertGreater(res['delta_pr_auc_vs_mv148_local_coherence_full']['figure'], 0.0)
 
+    def test_evaluate_ood_arm_delta_pr_auc_includes_clean_and_perturbed_candidates(self) -> None:
+        all_docs = [f'pub_{i}' for i in range(4)]
+        secs: list[dict] = []
+        arm_scores: dict[str, dict[str, float]] = {}
+        mv148_scores: dict[str, dict[str, float]] = {}
+        for i, d in enumerate(all_docs):
+            cid = f'c-{i}'
+            pid = f'p-{i}'
+            secs.append({
+                'section_item_id': cid, 'doc_id': d, 'is_perturbed': False,
+                'planted_display_sid': None, 'slot_bucket': None,
+                'top4_sids': ['S1', 'S2', 'S3', 'S4'],
+            })
+            secs.append({
+                'section_item_id': pid, 'doc_id': d, 'is_perturbed': True,
+                'planted_display_sid': 'S2', 'slot_bucket': ('start', 'middle', 'end', 'middle')[i],
+                'top4_sids': ['S1', 'S2', 'S3', 'S4'],
+            })
+            # Perturbed sections have identical scores for arm and mv148 (perturbed-only delta = 0.0)
+            arm_scores[pid] = {'S1': 0.2, 'S2': 0.8, 'S3': 0.1, 'S4': 0.05}
+            mv148_scores[pid] = {'S1': 0.2, 'S2': 0.8, 'S3': 0.1, 'S4': 0.05}
+            # Clean sections (all y=0): mv148 fires high false-positive scores while arm stays low
+            arm_scores[cid] = {'S1': 0.05, 'S2': 0.04, 'S3': 0.03, 'S4': 0.02}
+            mv148_scores[cid] = {'S1': 0.99, 'S2': 0.98, 'S3': 0.97, 'S4': 0.96}
+
+        res = mv152.evaluate_ood_arm(
+            secs,
+            arm_scores,
+            tau_oof=0.5,
+            all_docs=all_docs,
+            bootstrap_draws=200,
+            bootstrap_seed=152100,
+            mv149_tp_doc=None,
+            mv148_scores=mv148_scores,
+        )
+        # Verify exact PR-AUC delta across ALL 16 perturbed + 16 clean = 32 candidates (clean y=0)
+        all_arm: list[float] = []
+        all_m: list[float] = []
+        all_y: list[int] = []
+        for s in secs:
+            sid = s['section_item_id']
+            planted = s['planted_display_sid'] if s['is_perturbed'] else None
+            for cand_sid in s['top4_sids']:
+                all_arm.append(arm_scores[sid][cand_sid])
+                all_m.append(mv148_scores[sid][cand_sid])
+                all_y.append(1 if (planted is not None and cand_sid == planted) else 0)
+        expected_delta = (
+            mv152.g05.compute_pr_auc(np.asarray(all_arm), np.asarray(all_y, dtype=np.int8))
+            - mv152.g05.compute_pr_auc(np.asarray(all_m), np.asarray(all_y, dtype=np.int8))
+        )
+        self.assertGreater(expected_delta, 0.0)
+        self.assertAlmostEqual(
+            res['delta_pr_auc_vs_mv148_local_coherence_full']['figure'],
+            expected_delta,
+            places=12,
+        )
+
     def test_verdict_boundaries_in_order(self) -> None:
         base_fail = {
             'p_op': 0.50, 'r_exact': 0.20, 'ff_clean_per_doc': 0.5,
@@ -565,6 +622,94 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
                 ckpt0.write_text('tampered\n', encoding='utf-8')
                 with self.assertRaises(SystemExit):
                     mv152.verify_freeze(at, allow_step2=True)
+
+    def test_verify_freeze_tolerates_part_dir_file_not_found_race(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            with mock.patch.dict(os.environ, {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'none'}):
+                mv152.freeze(at)
+                part_dir = at.out / 'fold-0.part'
+                part_dir.mkdir()
+                orig_iterdir = Path.iterdir
+
+                def _racy_iterdir(self_path: Path):
+                    if self_path == part_dir:
+                        raise FileNotFoundError(f'simulated rename race: {self_path}')
+                    return orig_iterdir(self_path)
+
+                with mock.patch.object(Path, 'iterdir', _racy_iterdir):
+                    vf = mv152.verify_freeze(at, allow_step2=True)
+                    self.assertTrue(vf['ok'])
+
+    def test_build_discovery_oof_top4_eval_sections_no_text_key_and_fit_on_train(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            rng = np.random.default_rng(123)
+            # Build synthetic records matching mv142._load_split_records + mv145._attach_centered_raw
+            # (deliberately WITHOUT any 'text' key).
+            disc_recs: list[dict] = []
+            row_idx = 0
+            with Path(at.mv84_sections).open('r', encoding='utf-8') as fh:
+                for raw in fh:
+                    if not raw.strip():
+                        continue
+                    obj = json.loads(raw)
+                    doc = str(obj['doc'])
+                    sec = str(obj['section'])
+                    fold = int(doc.split('_')[-1])
+                    sent_i = 0
+                    total_sents = sum(len(p['frame']) for p in obj['paragraphs'])
+                    for p_idx, p in enumerate(obj['paragraphs']):
+                        for local_j, _s_text in enumerate(p['frame']):
+                            role_vec = np.zeros(6, dtype=np.float64)
+                            role_vec[0] = 1.0
+                            rec = {
+                                'row_idx': row_idx,
+                                'doc': doc,
+                                'section': sec,
+                                'fold': fold,
+                                'sentence': sent_i,
+                                'para_idx': p_idx,
+                                'is_para_start': local_j == 0,
+                                'total_frame_sentences': total_sents,
+                                'third': 0,
+                                'role': 'claim',
+                                'role_vec': role_vec,
+                                'hard_role_idx': 0,
+                                'vectors': {
+                                    'bge_centered': rng.normal(size=(4,)).astype(np.float64),
+                                    'roles_plus_marks': rng.normal(size=(9,)).astype(np.float64),
+                                },
+                            }
+                            self.assertNotIn('text', rec)
+                            disc_recs.append(rec)
+                            sent_i += 1
+                            row_idx += 1
+
+            with (
+                mock.patch.object(mv152.mv145, '_load_all_records', return_value=(disc_recs, [])),
+                mock.patch.object(
+                    mv152.mv145,
+                    '_fit_fast_logistic_on_train',
+                    wraps=mv152.mv145._fit_fast_logistic_on_train,
+                ) as spy_fit,
+            ):
+                eval_secs = mv152._build_discovery_oof_top4_eval_sections(at)
+
+            self.assertEqual(spy_fit.call_count, mv152.N_FOLDS)
+            self.assertEqual(len(eval_secs), 20)  # 10 clean + 10 perturbed across 5 folds x 2 secs
+            clean_secs = [s for s in eval_secs if not s['is_perturbed']]
+            pert_secs = [s for s in eval_secs if s['is_perturbed']]
+            self.assertEqual(len(clean_secs), 10)
+            self.assertEqual(len(pert_secs), 10)
+            for s in eval_secs:
+                self.assertEqual(len(s['candidates']), 4)
+                for c in s['candidates']:
+                    self.assertIn('[TARGET]', c['text'])
+                    self.assertIn('[OWN]', c['text'])
+                    self.assertIn('[ALT]', c['text'])
+                    self.assertIn('[SLOT]', c['text'])
+                    self.assertIn(f"Disc {s['doc_id']} {s['section']}", c['text'])
 
     def test_isolation_overlaps_refused(self) -> None:
         for flag in ('overlap_test_half', 'overlap_mv33', 'overlap_disc_pub'):

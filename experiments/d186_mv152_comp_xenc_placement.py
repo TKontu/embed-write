@@ -974,9 +974,12 @@ def verify_freeze(at: At = PRODUCTION, *, allow_step2: bool = False) -> dict:
             for dirname in (f'fold-{k}', f'fold-{k}.part'):
                 fdir = out / dirname
                 if fdir.exists():
-                    if not fdir.is_dir():
-                        raise _refuse(f'{dirname} must be a directory')
-                    f_entries = sorted(p.name for p in fdir.iterdir())
+                    try:
+                        f_entries = sorted(p.name for p in fdir.iterdir())
+                    except FileNotFoundError:
+                        continue
+                    except NotADirectoryError:
+                        raise _refuse(f'{dirname} must be a directory') from None
                     bad = sorted(set(f_entries) - allowed_fold_files)
                     if bad:
                         raise _refuse(f'unexpected file(s) in {fdir}: {bad}')
@@ -1105,7 +1108,7 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
     for k in range(N_FOLDS):
         tr_mask = folds_all != k
         n_tr_docs = len({d for d, m in zip(docs_all, tr_mask, strict=True) if m})
-        oof_fits[k] = mv145._fit_fast_logistic(
+        oof_fits[k] = mv145._fit_fast_logistic_on_train(
             X_all[tr_mask], y_all[tr_mask], folds_all[tr_mask], n_tr_docs,
         )
 
@@ -1118,6 +1121,18 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
         fold = int(next(r['fold'] for recs in pert_paras_elig.values() for r in recs))
         fit_k = oof_fits[fold]
         full_paras = full_paras_by_key[(doc, sec_id)]
+
+        # Resolve flat sentence index (rec['sentence']) -> (p_idx, local_pos) and tagged paragraphs
+        sent_to_para_pos: list[tuple[int, int]] = []
+        full_paras_tagged: list[list[tuple[int, str]]] = []
+        flat_cursor = 0
+        for p_i, p_sents in enumerate(full_paras):
+            tagged_p: list[tuple[int, str]] = []
+            for local_j, s_str in enumerate(p_sents):
+                sent_to_para_pos.append((p_i, local_j))
+                tagged_p.append((flat_cursor, s_str))
+                flat_cursor += 1
+            full_paras_tagged.append(tagged_p)
 
         # 1. Clean section
         clean_paras_elig = disc_elig[sec_idx][1]
@@ -1152,9 +1167,9 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
             p_id, rec = clean_rec_by_sid[sid]
             u_s = np.asarray(rec['vectors']['bge_centered'], dtype=np.float64)
             q_star = select_best_alt_paragraph(u_s, clean_emb_map, own_pid=p_id)
-            own_p = full_paras[p_id]
-            s_text = str(rec['text'])
-            s_pos = own_p.index(s_text) if s_text in own_p else 0
+            orig_p, s_pos = sent_to_para_pos[int(rec['sentence'])]
+            own_p = full_paras[orig_p]
+            s_text = own_p[s_pos]
             clean_cands.append({
                 'display_sid': sid,
                 'fast_rank': int(c['fast_rank']),
@@ -1199,11 +1214,18 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
             for p_id, recs in pert_ordered.items()
             for r in recs
         }
-        intr_text = str(pert_rec_by_sid[planted_sid][1]['text'])
-        pert_full = [list(p) for p in full_paras]
-        if intr_text in pert_full[p_src]:
-            pert_full[p_src].remove(intr_text)
-        pert_full[p_dest].insert(min(insert_slot, len(pert_full[p_dest])), intr_text)
+        intr_sent_idx = int(pert_rec_by_sid[planted_sid][1]['sentence'])
+        intr_orig_p, intr_orig_local = sent_to_para_pos[intr_sent_idx]
+        if intr_orig_p != p_src:
+            raise _refuse(f'intruder paragraph mismatch in Discovery section {sec_key}: {intr_orig_p} != {p_src}')
+        pert_tagged = [list(p) for p in full_paras_tagged]
+        intr_pair = pert_tagged[intr_orig_p].pop(intr_orig_local)
+        pert_tagged[p_dest].insert(min(insert_slot, len(pert_tagged[p_dest])), intr_pair)
+        pert_full = [[t for _, t in p] for p in pert_tagged]
+        pert_sent_to_pos: dict[int, tuple[int, int]] = {}
+        for p_i, p_pairs in enumerate(pert_tagged):
+            for local_j, (s_flat, _) in enumerate(p_pairs):
+                pert_sent_to_pos[s_flat] = (p_i, local_j)
 
         pert_top4 = mv149.select_top4_fast_candidates(pert_ordered, fit_k, top_k=TOP_K)
         pert_emb_map = {
@@ -1217,9 +1239,9 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
             p_id, rec = pert_rec_by_sid[sid]
             u_s = np.asarray(rec['vectors']['bge_centered'], dtype=np.float64)
             q_star = select_best_alt_paragraph(u_s, pert_emb_map, own_pid=p_id)
-            own_p = pert_full[p_id]
-            s_text = str(rec['text'])
-            s_pos = own_p.index(s_text) if s_text in own_p else 0
+            pert_p, s_pos = pert_sent_to_pos[int(rec['sentence'])]
+            own_p = pert_full[pert_p]
+            s_text = own_p[s_pos]
             pert_cands.append({
                 'display_sid': sid,
                 'fast_rank': int(c['fast_rank']),
@@ -1969,19 +1991,19 @@ def evaluate_ood_arm(
                 else:
                     fp_wrong_doc[d_i] += 1.0
                     buckets[b]['fp_wrong'] += 1
-
-            if mv148_scores is not None and sid in mv148_scores:
-                m_sp = mv148_scores[sid]
-                planted = str(sec['planted_display_sid'])
-                for s_id in sec['top4_sids']:
-                    if s_id in sp and s_id in m_sp:
-                        cand_arm.append(float(sp[s_id]))
-                        cand_mv148.append(float(m_sp[s_id]))
-                        cand_y.append(1 if s_id == planted else 0)
-                        cand_doc_idx.append(d_i)
         else:
             if flagged:
                 fp_clean_doc[d_i] += 1.0
+
+        if mv148_scores is not None and sid in mv148_scores:
+            m_sp = mv148_scores[sid]
+            planted = str(sec['planted_display_sid']) if sec['is_perturbed'] else None
+            for s_id in sec['top4_sids']:
+                if s_id in sp and s_id in m_sp:
+                    cand_arm.append(float(sp[s_id]))
+                    cand_mv148.append(float(m_sp[s_id]))
+                    cand_y.append(1 if (planted is not None and s_id == planted) else 0)
+                    cand_doc_idx.append(d_i)
 
     rng = np.random.default_rng(bootstrap_seed)
     picks = rng.integers(0, n_docs, size=(bootstrap_draws, n_docs))
