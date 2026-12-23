@@ -1065,6 +1065,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-188/D-189 refined 3-gate states_a_limitation definition vs MV-136 baseline on 40 disjoint held-out Public OOD-01 docs (local 3090 readers, $0.00 USD)",
     },
     {
+        "item": "MV-123",
+        "path": "docs/discovery/d119-mv123-test-half-one-shot-eval-results-r313.md",
+        "kind": "mv123_test_half_one_shot",
+        "gate": "D-190/D-172",
+        "lead": "One-shot locked test-half evaluation of MV-135 bundle",
+        "ended_reader": "ood_teachers_reliable",
+        "ended_role": "strong_ood_generalization",
+        "ended_marks": "all_7_passing_marks_generalize",
+        "limit": "no person judged a label, not a gate pass, unwired, test half partially read",
+        "scope": "D-119/D-172/D-190 one-shot locked test_half evaluation of MV-135/MV-141 production bundle (29 private docs, local 3090 readers, $0.00 USD)",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1522,7 +1534,7 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
 # rows that are open but held by a ruling. The BM rows (component checks on public data) are looked
 # at from BM-06 on; the older ones stand open from before the log named rows.
 _WATCH_FROM: dict[str, int] = {"BM": 6, "MV": 119, "OOD": 4}
-_HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
+_HELD_ROWS: frozenset[str] = frozenset()
 
 # The TL;DR says in plain words what the newest strictly parsed results show; older ones keep
 # their table row only. The paragraph holds at most `_TLDR_NEWEST` results and at most
@@ -9019,6 +9031,193 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": "",
             "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv123_test_half_one_shot":
+        rec = _Record(rel_path, text)
+        ended_reader = entry["ended_reader"]
+        ended_role = entry["ended_role"]
+        ended_marks = entry["ended_marks"]
+        rec.fig(r"(Strictly \*\*LLM-built and provisional\*\*)")
+        rec.fig(r"(\*\*no expert or operator judged a label\*\*)")
+        rec.fig(r"(Nothing here is a gate pass)")
+        rec.fig(r"(\*\*unwired by design\*\*; \*\*no flag, gate, or default was changed\*\*)")
+        rec.fig(r"(\*\*it is not an unread half\*\*)")
+        rec.fig(r"(\*\*No summary reads `unread_verdicts`\*\*)")
+        spend = rec.fig(r"\*\*Cost and compute:\*\* `\$([0-9.]+)` USD")
+        n_agreed_primary = rec.fig(
+            r"\| \*\*`primary`\*\* \(official\) \| `%s` \| `%s` \| `%s` \| \*\*`false`\*\* \| (\d+) \|"
+            % (re.escape(ended_reader), re.escape(ended_role), re.escape(ended_marks))
+        )
+        rec.fig(
+            r"(\| `unread_by_mv42` \(`unread_verdicts`; no summary reads\) \| `%s` \| `%s` \| `%s` \| \*\*`false`\*\* \| \d+ \|)"
+            % (re.escape(ended_reader), re.escape(ended_role), re.escape(ended_marks))
+        )
+        n_planned, n_docs, cov_pct = (
+            rec.fig(
+                r"read `primary` \(`n = ([0-9,]+)` planned sentences across `(\d+)` documents; `[0-9,]+` agreed roles, `([0-9.]+) %` dual-reader coverage",
+                g,
+            )
+            for g in (1, 2, 3)
+        )
+        unread_n = rec.fig(r"to `unread_by_mv42` \(`n = ([0-9,]+)` planned sentences across `\d+` documents")
+        n_secs = rec.fig(r"\| Sections total \| (\d+) \|")
+        tau, temp = (
+            rec.fig(
+                r"Frozen role cutoff from MV-135 production bundle: `role_accept_tau = ([0-9.]+)` \([^)]+\), `T = ([0-9.]+)`",
+                g,
+            )
+            for g in (1, 2)
+        )
+        (
+            reader_k,
+            reader_lo,
+            reader_hi,
+            outside_rate,
+            role_k,
+            role_lo,
+            role_hi,
+            role_err,
+            role_err_lo,
+            role_err_hi,
+            cut_cov,
+            cut_cov_lo,
+            cut_cov_hi,
+            cut_err,
+            cut_err_lo,
+            cut_err_hi,
+        ) = (
+            rec.fig(
+                r"\| `primary` \| \d+ \| \d+ \| [0-9.]+ \| "
+                r"([0-9.]+) \[([0-9.]+), ([0-9.]+)\] \| ([0-9.]+) \| \d+ \| "
+                r"([0-9.]+) \[([0-9.]+), ([0-9.]+)\] \| ([0-9.]+) \[([0-9.]+), ([0-9.]+)\] \| yes \| "
+                r"([0-9.]+) \[([0-9.]+), ([0-9.]+)\] \| ([0-9.]+) \[([0-9.]+), ([0-9.]+)\] \|",
+                g,
+            )
+            for g in range(1, 17)
+        )
+        marks_lo, marks_hi, conc_k = (
+            rec.fig(
+                r"all `7` kept `PASSING_MARKS` exceed `0\.60` kappa at threshold `0\.50` "
+                r"\(range `([0-9.]+)`–`([0-9.]+)`; `states_own_conclusion` = `([0-9.]+)`\)",
+                g,
+            )
+            for g in (1, 2, 3)
+        )
+        conc_thr, conc_err_050, conc_err_thr = (
+            rec.fig(
+                r"\| `states_own_conclusion` \| \d+ \| \d+ \| [0-9.]+ \| ([0-9.]+) \| "
+                r"[0-9.]+ \[[^\]]+\] \| ([0-9.]+) \[[^\]]+\] \| yes \| "
+                r"[0-9.]+ \[[^\]]+\] \| ([0-9.]+) \[[^\]]+\] \| no \|",
+                g,
+            )
+            for g in (1, 2, 3)
+        )
+        rmu_model, rmu_model_lo, rmu_model_hi = (
+            rec.fig(
+                r"difference `([+-][0-9.]+)`, 95 % CI `\[([+-][0-9.]+), ([+-][0-9.]+)\]`",
+                g,
+            )
+            for g in (1, 2, 3)
+        )
+        rmu_reader, rmu_reader_lo, rmu_reader_hi = (
+            rec.fig(
+                r"\| Reader-to-reader `role` kappa \| [0-9.]+ \| [0-9.]+ \| ([+-][0-9.]+) \| \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\] \|",
+                g,
+            )
+            for g in (1, 2, 3)
+        )
+
+        if Decimal(reader_lo) < Decimal("0.50") or Decimal(outside_rate) > Decimal("0.15"):
+            raise rec.misfit(f'of reader_lo >= 0.50 and outside_rate <= 0.15 for "{ended_reader}"', f"{reader_lo}/{outside_rate}")
+        if Decimal(role_lo) < Decimal("0.60") or Decimal(role_err) > Decimal("0.30"):
+            raise rec.misfit(f'of role_lo >= 0.60 and role_err <= 0.30 for "{ended_role}"', f"{role_lo}/{role_err}")
+        if Decimal(rmu_model_lo) > Decimal("0") or Decimal(rmu_reader_lo) > Decimal("0"):
+            raise rec.misfit(
+                'of both read_minus_unread CI lower bounds <= 0 for "read_sentences_score_higher = false"',
+                f"{rmu_model_lo}/{rmu_reader_lo}",
+            )
+
+        # The D-023 clean-room audit stands in the row of MV-123.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(
+            r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` "
+            r"(?:`0/0/0`[^)]*`issuecomment-\d+`|`issuecomment-\d+`, `0` blocking))"
+        )
+        row.fig(r"(\*\*`read_sentences_score_higher = false`\*\*)")
+        row.fig(r"(\*\*`reader_agreement_verdict = %s`\*\*)" % re.escape(ended_reader))
+        row.fig(r"(\*\*`role_verdict = %s`\*\*)" % re.escape(ended_role))
+        row.fig(r"(\*\*`marks_verdict = %s`\*\*)" % re.escape(ended_marks))
+        row_role_k, row_role_lo, row_role_hi = (
+            row.fig(r"`role_kappa = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\]`", g) for g in (1, 2, 3)
+        )
+        row_role_err = row.fig(r"`error = ([0-9.]+) <= 0\.30`")
+        row_cut_cov = row.fig(r"`coverage = ([0-9.]+) \[[^\]]+\]`")
+        row_cut_err = row.fig(r"`error_accepted = ([0-9.]+) \[[^\]]+\]`")
+        row_rmu_model = row.fig(r"`read_minus_unread` model role κ `([+-][0-9.]+) \[[^\]]+\]`")
+        row_rmu_reader = row.fig(r"reader role κ `([+-][0-9.]+) \[[^\]]+\]`")
+        row_vals = (row_role_k, row_role_lo, row_role_hi, row_role_err, row_cut_cov, row_cut_err, row_rmu_model, row_rmu_reader)
+        exp_vals = (role_k, role_lo, role_hi, role_err, cut_cov, cut_err, rmu_model, rmu_reader)
+        if row_vals != exp_vals:
+            raise row.misfit(
+                f"of {entry['item']} primary figures as its record has them ({role_k}/{role_err}/{cut_err})",
+                f"{row_role_k}/{row_role_err}/{row_cut_err}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_reader}, {ended_role}, {ended_marks} (read_sentences_score_higher = false) "
+                f"on {n_docs} locked private test_half docs ({n_secs} sections, {n_planned} planned sentences, "
+                f"{cov_pct}% dual-reader coverage, {n_agreed_primary} agreed roles, ${spend} USD): "
+                f"reader_role_kappa {reader_k} [{reader_lo}, {reader_hi}], outside_rate {outside_rate}; "
+                f"role_kappa {role_k} [{role_lo}, {role_hi}], error {role_err} [{role_err_lo}, {role_err_hi}] <= 0.30; "
+                f"frozen role cutoff tau {tau}, T {temp}: coverage {cut_cov} [{cut_cov_lo}, {cut_cov_hi}], "
+                f"error_accepted {cut_err} [{cut_err_lo}, {cut_err_hi}]; "
+                f"all 7 kept PASSING_MARKS κ @ 0.50 in {marks_lo}–{marks_hi}; "
+                f"states_own_conclusion {conc_k} (error {conc_err_050} @ 0.50 / {conc_err_thr} @ {conc_thr}); "
+                f"read_minus_unread model {rmu_model} [{rmu_model_lo}, {rmu_model_hi}], "
+                f"reader {rmu_reader} [{rmu_reader_lo}, {rmu_reader_hi}]; "
+                f"unread_verdicts (n = {unread_n}, no summary reads) same three verdicts; "
+                f"next: G-01/G-04 Gate-Readiness Brief (docs/discovery/g01-g04-gate-readiness-brief-r313.md, [A→H]); "
+                f"strictly LLM-built and provisional, no expert or operator judged a label, not a gate pass, "
+                f"unwired by design, no flag/gate/default changed, test_half partially read by MV-42/MV-63 (D-023 audited)."
+            ),
+            "population": (
+                f"{n_docs} locked private test_half docs ({n_secs} sections, {n_planned} planned sentences, "
+                f"{cov_pct}% dual-reader coverage; local 3090 readers, {spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; local c0.gemma-26b + c2.qwen3.8-27b-hq on locked private test_half; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_reader}; {ended_role}; {ended_marks} (read_sentences_score_higher=false);",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{n_docs} priv/{n_secs}s/{n_planned} sent ({cov_pct}% cov, ${spend}); "
+                f"read_higher=false (model {rmu_model} [{rmu_model_lo}, {rmu_model_hi}], reader {rmu_reader}); "
+                f"readers κ={reader_k} (out {outside_rate}); "
+                f"role κ={role_k} [{role_lo}, {role_hi}], err={role_err}, τ={tau} cov={cut_cov}/err={cut_err}; "
+                f"7M {marks_lo}–{marks_hi}, concl {conc_k} ({conc_err_050}/{conc_err_thr}); "
+                f"next: G-01/G-04 brief ([A→H])"
+            ),
+            "tldr": (
+                f"strong private generalization, read sentences do not score higher (false) "
+                f"(D-190/D-172, {n_docs} locked test-half docs/{n_secs}s/{n_planned} sent, {cov_pct}% cov, ${spend} USD): "
+                f"readers κ={reader_k} (out {outside_rate}); "
+                f"role κ={role_k} [{role_lo}, {role_hi}], err={role_err}≤0.30, "
+                f"cutoff τ={tau} cov={cut_cov} err={cut_err}; "
+                f"7 kept marks κ={marks_lo}–{marks_hi}, concl κ={conc_k} (err {conc_err_050}@0.50/{conc_err_thr}@{conc_thr}); "
+                f"read−unread model {rmu_model} [{rmu_model_lo}, {rmu_model_hi}], reader {rmu_reader}; "
+                f"unread (n={unread_n}, no summary reads) same verdicts; "
+                f"next: G-01/G-04 Gate-Readiness Brief ([A→H]); "
+                f"LLM-built/provisional, no person judged a label, not a gate pass, unwired, test half partially read"
+            ),
+            "docs": "",
+            "docs_said": "private",
             "outcome": _NOTHING_CHANGED,
         }
 
