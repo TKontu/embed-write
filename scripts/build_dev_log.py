@@ -1034,6 +1034,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-185 Stage-1 self-supervised fine-tuned ModernBERT-large cross-encoder for cross-paragraph misplacement flagging and clean-section false-flag check on Discovery 5-fold CV and Public OOD-01",
     },
     {
+        "item": "MV-152",
+        "path": "docs/discovery/mv152-comp-xenc-placement-results-r313.md",
+        "kind": "mv152_comp_xenc_placement",
+        "gate": "D-186",
+        "lead": "Stage-1 comparative D-161-init cross-encoder + MV-148 fusion",
+        "ended_bar": "comp_xenc_insufficient_close_synthetic_placement",
+        "limit": "no person judged a sentence, unwired, locked private splits untouched",
+        "scope": "D-186 Stage-1 comparative two-paragraph D-161-initialized ModernBERT-large cross-encoder + MV-148 top-4 fast fusion (terminal synthetic single-sentence placement run) on Discovery 5-fold CV and Public OOD-01",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -8381,6 +8391,267 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"next: MV-152/D-186 comparative two-paragraph D-161-init cross-encoder (terminal placement run) "
                 f"→ MV-153 missing-move + G-05 brief; "
                 f"self-supervised/LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired, test half/MV-33 untouched"
+            ),
+            "docs": "",
+            "docs_said": "public",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "mv152_comp_xenc_placement":
+        rec = _Record(rel_path, text)
+        ended_bar = entry["ended_bar"]
+        rec.fig(r"(- \*\*`comp_xenc_operational_verdict`:\*\* \*\*`%s`\*\*)" % ended_bar)
+        rec.fig(r"(No flag, gate, or default changes\.)")
+        spend = rec.fig(r"\*\*Cloud spend:\*\* `\$([0-9.]+)` USD")
+        rec.fig(r"(strictly \*\*self-supervised / LLM-built and provisional\*\*)")
+        rec.fig(r"(zero LLM calls)")
+        rec.fig(r"(offline local `ModernBERT-large`)")
+        rec.fig(r"(\*\*No person judged a sentence\*\*)")
+        rec.fig(r"(\*\*not a `G-05` pass\*\*)")
+        rec.fig(r"(\*\*unwired by design\*\*)")
+        rec.fig(r"(Locked private `test_half` \(`\d+` documents\) and `MV-33` \(`\d+` documents\) were never opened for text \(`0` overlap\))")
+        rec.fig(r"(all `\d+` pairwise overlaps = `0`)")
+        rec.fig(
+            r"(Binding terminal pivot rule \(`D-186`\):[^\n]*close synthetic single-sentence placement iteration"
+            r"[^\n]*`MV-153`[^\n]*`G-05` Gate-Readiness Brief \(`\[A→H\]`\))"
+        )
+
+        disc_re = (
+            r"Discovery \(`(\d+)` docs across `(\d+)` verbatim document-held-out folds;[^)]*?"
+            r"`(\d+)` Discovery OOF perturbed top-4 evaluation sections across `(\d+)` Discovery docs, "
+            r"`(\d+)` top-4 candidates, `(\d+)` positives\)"
+        )
+        disc_docs, disc_folds, disc_oof_pert, disc_oof_docs, _disc_oof_cands, _disc_oof_pos = (
+            rec.fig(disc_re, g) for g in range(1, 7)
+        )
+        pub_re = (
+            r"Public OOD-01 \(`arxiv` \+ `gutenberg`\): `(\d+)` documents [^\n]*?, "
+            r"`(\d+)` perturbed \+ `(\d+)` clean sections, `(\d+)` perturbed \+ `(\d+)` clean pinned `MV-148` top-4 candidates"
+        )
+        pub_docs, pub_pert, pub_clean, pub_cands_p, pub_cands_c = (rec.fig(pub_re, g) for g in range(1, 6))
+        if pub_cands_p != pub_cands_c:
+            raise rec.misfit(f"of equal Public OOD-01 perturbed/clean top-4 candidate counts ({pub_cands_p})", pub_cands_c)
+        pub_cands = pub_cands_p
+
+        sec_oof = rec.fig(r"(## 1\. Discovery 5-fold OOF calibration[\s\S]*?)(?=## 2\. Public OOD-01 primary operational arms)")
+
+        def _cal152(arm: str) -> tuple[str, ...]:
+            pat = (
+                r"\| `%s` \| `([0-9.]+)` \| `(true|false)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \| "
+                r"`([0-9.]+)` \([^)]+\) \| `([0-9.]+)` \([^)]+\) \| `([0-9.]+)` \([^)]+\) \|"
+            ) % re.escape(arm)
+            return tuple(rec.fig(pat, g, within=sec_oof) for g in range(1, 10))
+
+        st_tau, st_fb, _st_oof_tp, _st_oof_fpc, _st_oof_fpw, st_oof_n, st_oof_r, st_oof_p, _st_oof_ff = _cal152(
+            "comp_xenc_top4_argmax_tau_oof"
+        )
+        if st_fb != "true" or st_oof_n != disc_oof_pert or Decimal(st_oof_p) >= Decimal("0.70"):
+            raise rec.misfit(
+                f'of Discovery OOF standalone fallback with P_op < 0.70 for "{ended_bar}"',
+                f"fallback={st_fb}, n={st_oof_n}, oof_p_op={st_oof_p}",
+            )
+        hyb_tau, hyb_fb, hyb_oof_tp, _hyb_oof_fpc, _hyb_oof_fpw, hyb_oof_n, hyb_oof_r, hyb_oof_p, _hyb_oof_ff = _cal152(
+            "comp_xenc_mv148_hybrid_top4_argmax_tau_oof"
+        )
+        if hyb_fb != "false" or hyb_oof_n != disc_oof_pert or Decimal(hyb_oof_p) < Decimal("0.70") or hyb_oof_tp != "1":
+            raise rec.misfit(
+                f'of Discovery OOF hybrid calibration with TP=1 and P_op >= 0.70 for "{ended_bar}"',
+                f"fallback={hyb_fb}, n={hyb_oof_n}, tp={hyb_oof_tp}, oof_p_op={hyb_oof_p}",
+            )
+        hyb_tau_4 = _fmt_fig(hyb_tau, 4)
+        hyb_c = rec.fig(r"\*\*Inner-CV selected regularization:\*\* `C = ([0-9.]+)`", within=sec_oof)
+
+        def _rank152(sec: str, arm: str, metric: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| `%s` \| `([0-9.]+)` \| `\[([0-9.]+), ([0-9.]+)\]` \|" % (
+                re.escape(arm),
+                re.escape(metric),
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec) for g in range(1, 4))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} {metric} within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        oof_st_pr, oof_st_pr_lo, oof_st_pr_hi = _rank152(sec_oof, "discovery_oof_top4_standalone", "PR-AUC")
+        oof_st_roc, oof_st_roc_lo, oof_st_roc_hi = _rank152(sec_oof, "discovery_oof_top4_standalone", "ROC-AUC")
+        oof_hyb_pr, oof_hyb_pr_lo, oof_hyb_pr_hi = _rank152(sec_oof, "discovery_oof_top4_hybrid", "PR-AUC")
+        oof_hyb_roc, oof_hyb_roc_lo, oof_hyb_roc_hi = _rank152(sec_oof, "discovery_oof_top4_hybrid", "ROC-AUC")
+
+        sec_pri = rec.fig(r"(## 2\. Public OOD-01 primary operational arms[\s\S]*?)(?=## 3\. Descriptive diagnostics on Public OOD-01)")
+
+        def _counts152(arm: str) -> tuple[str, str, str, str]:
+            pat = r"\| `%s` \| `[^`]+` \| `(\d+)` \| `(\d+)` \| `(\d+)` \| `(\d+)` \|" % re.escape(arm)
+            tp, fp_c, fp_w, tot = (rec.fig(pat, g, within=sec_pri) for g in range(1, 5))
+            if int(tp) + int(fp_c) + int(fp_w) != int(tot):
+                raise rec.misfit(f"of {arm} counts summing to total ({tp}+{fp_c}+{fp_w})", tot)
+            return tp, fp_c, fp_w, tot
+
+        st_tp, st_fpc, st_fpw, st_tot = _counts152("comp_xenc_top4_argmax_tau_oof")
+        _hyb_tp, _hyb_fpc, _hyb_fpw, hyb_tot = _counts152("comp_xenc_mv148_hybrid_top4_argmax_tau_oof")
+        if hyb_tot != "0":
+            raise rec.misfit(f'of hybrid arm flagging 0 sections for "{ended_bar}"', hyb_tot)
+
+        def _metric152(arm: str, metric_re: str) -> tuple[str, str, str]:
+            pat = r"\| `%s` \| %s \| `([+-]?[0-9.]+)` \| `\[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` \|" % (
+                re.escape(arm),
+                metric_re,
+            )
+            est, lo, hi = (rec.fig(pat, g, within=sec_pri) for g in range(1, 4))
+            if not (Decimal(lo) <= Decimal(est) <= Decimal(hi)):
+                raise rec.misfit(f"of {arm} metric within its 95% CI", f"{est} [{lo}, {hi}]")
+            return est, lo, hi
+
+        st_r, st_r_lo, st_r_hi = _metric152("comp_xenc_top4_argmax_tau_oof", r"`R_exact`")
+        st_p, st_p_lo, st_p_hi = _metric152("comp_xenc_top4_argmax_tau_oof", r"`P_op`")
+        st_ff, _st_ff_lo, _st_ff_hi = _metric152("comp_xenc_top4_argmax_tau_oof", r"`FF_clean_per_doc`")
+        st_dr, st_dr_lo, st_dr_hi = _metric152(
+            "comp_xenc_top4_argmax_tau_oof", r"`Δ_R_exact` vs `MV-149` `qwen_top4_argmax_fixed_ge6`"
+        )
+        st_dpr, _st_dpr_lo, _st_dpr_hi = _metric152(
+            "comp_xenc_top4_argmax_tau_oof", r"`Δ_PR_AUC` vs `MV-148` `local_coherence_full`"
+        )
+        if Decimal(st_p) >= Decimal("0.70") or Decimal(st_r) >= Decimal("0.30"):
+            raise rec.misfit(f'of standalone arm missing operational bars for "{ended_bar}"', f"P_op={st_p}, R_exact={st_r}")
+
+        hyb_r, _, _ = _metric152("comp_xenc_mv148_hybrid_top4_argmax_tau_oof", r"`R_exact`")
+        rec.fig(r"(\| `comp_xenc_mv148_hybrid_top4_argmax_tau_oof` \| `P_op` \| `null` \| `\[null, null\]` \|)", within=sec_pri)
+        hyb_dr, hyb_dr_lo, hyb_dr_hi = _metric152(
+            "comp_xenc_mv148_hybrid_top4_argmax_tau_oof", r"`Δ_R_exact` vs `MV-149` `qwen_top4_argmax_fixed_ge6`"
+        )
+        hyb_dpr, hyb_dpr_lo, hyb_dpr_hi = _metric152(
+            "comp_xenc_mv148_hybrid_top4_argmax_tau_oof", r"`Δ_PR_AUC` vs `MV-148` `local_coherence_full`"
+        )
+
+        sec_desc = rec.fig(r"(## 3\. Descriptive diagnostics on Public OOD-01[\s\S]*?)(?=## 4\. Artifact provenance)")
+        desc_st_pr, desc_st_pr_lo, desc_st_pr_hi = _rank152(sec_desc, "public_ood_top4_standalone", "PR-AUC")
+        desc_st_roc, desc_st_roc_lo, desc_st_roc_hi = _rank152(sec_desc, "public_ood_top4_standalone", "ROC-AUC")
+        desc_hyb_pr, desc_hyb_pr_lo, desc_hyb_pr_hi = _rank152(sec_desc, "public_ood_top4_hybrid", "PR-AUC")
+        desc_hyb_roc, desc_hyb_roc_lo, desc_hyb_roc_hi = _rank152(sec_desc, "public_ood_top4_hybrid", "ROC-AUC")
+        single_ms_raw = rec.fig(r"\| `single_fold_mean_ms_per_doc` \| `([0-9.]+)` \| `[0-9.]+x` faster \|", within=sec_desc)
+        ens_ms_raw, ens_speed = (
+            rec.fig(r"\| `ensemble_5fold_sum_ms_per_doc` \| `([0-9.]+)` \| `([0-9.]+)x` faster \|", g, within=sec_desc)
+            for g in (1, 2)
+        )
+        single_ms = f"{int(Decimal(single_ms_raw).quantize(Decimal('1'), rounding=ROUND_HALF_UP)):,}"
+        ens_ms = f"{int(Decimal(ens_ms_raw).quantize(Decimal('1'), rounding=ROUND_HALF_UP)):,}"
+        ens_x = _fmt_fig(ens_speed, 1)
+
+        # The D-023 clean-room audit stands in the row of MV-152.
+        row_path, row_text = parse_row_text(repo_root, entry["item"])
+        row = _Record(row_path, row_text)
+        row.fig(
+            r"(D-023 (?:clean-room )?audit on `[^`]+` `ready(?:-with-nits)?` "
+            r"(?:`0/0/0`[^)]*`issuecomment-\d+`|`issuecomment-\d+`, `0` blocking))"
+        )
+        row.fig(r"(\*\*`comp_xenc_operational_verdict = %s`\*\*)" % ended_bar)
+        row.fig(r"(D-186's binding terminal pivot rule[^\n]*`MV-153` \(`D-187`\) \+ `G-05` Gate-Readiness Brief \(`\[A→H\]`\))")
+        row_oof = tuple(
+            row.fig(
+                r"standalone fallback `tau_oof = ([0-9.]+)` \(`oof_r_exact = ([0-9.]+)`, `oof_p_op = ([0-9.]+)`, "
+                r"`PR-AUC = ([0-9.]+)`, `ROC-AUC = ([0-9.]+)`\); "
+                r"3-feature hybrid `C = ([0-9.]+)`, `tau_oof = ([0-9.]+)` \(`oof_tp = (\d+)`, `oof_r_exact = ([0-9.]+)`, "
+                r"`oof_p_op = ([0-9.]+)`, `PR-AUC = ([0-9.]+)`, `ROC-AUC = ([0-9.]+)`\)",
+                g,
+            )
+            for g in range(1, 13)
+        )
+        expected_oof = (
+            st_tau, st_oof_r, st_oof_p, oof_st_pr, oof_st_roc,
+            hyb_c, hyb_tau_4, hyb_oof_tp, hyb_oof_r, hyb_oof_p, oof_hyb_pr, oof_hyb_roc,
+        )
+        if row_oof != expected_oof:
+            raise row.misfit(
+                f"of {entry['item']} Discovery OOF figures as its record has them ({oof_st_pr}/{oof_hyb_pr})",
+                f"{row_oof[3]}/{row_oof[10]}",
+            )
+        row_ood = tuple(
+            row.fig(
+                r"standalone `TP = (\d+), FP_clean = (\d+), FP_wrong = (\d+), "
+                r"R_exact = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\], "
+                r"P_op = ([0-9.]+) \[([0-9.]+), ([0-9.]+)\], "
+                r"FF_clean/doc = ([0-9.]+), "
+                r"Δ_R_exact = ([+-]?[0-9.]+) \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` vs `MV-149`, "
+                r"`Δ_PR_AUC = ([+-]?[0-9.]+)` vs `MV-148`, top-4 `PR-AUC = ([0-9.]+)`, `ROC-AUC = ([0-9.]+)`; "
+                r"3-feature hybrid `(\d+)` flagged \(`R_exact = ([0-9.]+)`, `P_op = null`, "
+                r"`Δ_R_exact = ([+-]?[0-9.]+)` vs `MV-149`, "
+                r"`Δ_PR_AUC = ([+-]?[0-9.]+) \[([+-]?[0-9.]+), ([+-]?[0-9.]+)\]` vs `MV-148`, "
+                r"top-4 `PR-AUC = ([0-9.]+)`, `ROC-AUC = ([0-9.]+)`\)",
+                g,
+            )
+            for g in range(1, 25)
+        )
+        expected_ood = (
+            st_tp, st_fpc, st_fpw, st_r, st_r_lo, st_r_hi, st_p, st_p_lo, st_p_hi, st_ff,
+            st_dr, st_dr_lo, st_dr_hi, st_dpr, desc_st_pr, desc_st_roc,
+            hyb_tot, hyb_r, hyb_dr, hyb_dpr, hyb_dpr_lo, hyb_dpr_hi, desc_hyb_pr, desc_hyb_roc,
+        )
+        if row_ood != expected_ood:
+            raise row.misfit(
+                f"of {entry['item']} Public OOD-01 figures as its record has them ({st_r}/{hyb_dpr}/{desc_hyb_pr})",
+                f"{row_ood[3]}/{row_ood[19]}/{row_ood[22]}",
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {ended_bar} on {disc_docs} Discovery docs ({disc_folds}-fold CV) "
+                f"and {pub_docs} public OOD-01 docs ({pub_pert} perturbed + {pub_clean} clean sections, "
+                f"{pub_cands} + {pub_cands} pinned top-4 candidates, offline D-161-initialized ModernBERT-large, "
+                f"zero LLM calls, ${spend} USD): "
+                f"Discovery 5-fold OOF ({disc_oof_pert} perturbed sections, {disc_oof_docs} docs) "
+                f"standalone fallback tau_oof = {st_tau} (oof_r_exact = {st_oof_r}, oof_p_op = {st_oof_p}, "
+                f"PR-AUC {oof_st_pr} [{oof_st_pr_lo}, {oof_st_pr_hi}], ROC-AUC {oof_st_roc} [{oof_st_roc_lo}, {oof_st_roc_hi}]), "
+                f"3-feature hybrid C = {hyb_c}, tau_oof = {hyb_tau_4} (oof_tp = {hyb_oof_tp}, oof_r_exact = {hyb_oof_r}, "
+                f"oof_p_op = {hyb_oof_p}, PR-AUC {oof_hyb_pr} [{oof_hyb_pr_lo}, {oof_hyb_pr_hi}], "
+                f"ROC-AUC {oof_hyb_roc} [{oof_hyb_roc_lo}, {oof_hyb_roc_hi}]); "
+                f"Public OOD-01 zero-shot standalone flagged {st_tot} sections "
+                f"(TP = {st_tp}, FP_clean = {st_fpc}, FP_wrong = {st_fpw}, R_exact {st_r} [{st_r_lo}, {st_r_hi}], "
+                f"P_op {st_p} [{st_p_lo}, {st_p_hi}], FF_clean/doc {st_ff}, "
+                f"Δ_R_exact {st_dr} [{st_dr_lo}, {st_dr_hi}] vs MV-149, top-4 PR-AUC {desc_st_pr} [{desc_st_pr_lo}, {desc_st_pr_hi}], "
+                f"ROC-AUC {desc_st_roc} [{desc_st_roc_lo}, {desc_st_roc_hi}]), "
+                f"3-feature hybrid flagged {hyb_tot} (R_exact {hyb_r}, P_op null, "
+                f"Δ_R_exact {hyb_dr} [{hyb_dr_lo}, {hyb_dr_hi}] vs MV-149, "
+                f"Δ_PR_AUC {hyb_dpr} [{hyb_dpr_lo}, {hyb_dpr_hi}] vs MV-148, "
+                f"top-4 PR-AUC {desc_hyb_pr} [{desc_hyb_pr_lo}, {desc_hyb_pr_hi}], "
+                f"ROC-AUC {desc_hyb_roc} [{desc_hyb_roc_lo}, {desc_hyb_roc_hi}]); "
+                f"latency {single_ms} ms/doc single-fold / {ens_ms} ms/doc 5-fold ({ens_x}× faster than MV-149); "
+                f"synthetic single-sentence placement iteration is now closed per D-186; "
+                f"next: MV-153 (D-187) D-161 missing-move operational check (pure CPU, $0.00 USD) + G-05 Gate-Readiness Brief ([A→H]); "
+                f"strictly self-supervised / LLM-built and provisional, no person judged a sentence, "
+                f"not a G-05 pass, unwired by design, test_half & MV-33 untouched (D-023 audited)."
+            ),
+            "population": (
+                f"{disc_docs} Discovery docs ({disc_folds}-fold) -> {pub_docs} public OOD-01 docs "
+                f"({pub_pert} perturbed + {pub_clean} clean sections, {pub_cands} + {pub_cands} pinned top-4 candidates; "
+                f"{spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; self-supervised offline D-161-initialized ModernBERT-large 5-fold CV on Discovery -> zero-shot Public OOD-01; zero LLM calls; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"{ended_bar};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"{disc_docs}d/{disc_folds}f→{pub_docs} pub ({pub_pert}+{pub_clean}s, {pub_cands}+{pub_cands} top-4, 0 LLM, ${spend}); "
+                f"OOF st tau={st_tau} (R={st_oof_r}/P={st_oof_p}/PR={oof_st_pr}/ROC={oof_st_roc}), "
+                f"hyb C={hyb_c}/tau={hyb_tau_4} (TP={hyb_oof_tp}/R={hyb_oof_r}/P={hyb_oof_p}/PR={oof_hyb_pr}/ROC={oof_hyb_roc}); "
+                f"OOD st {st_tot} (TP={st_tp}/FP={st_fpc}+{st_fpw}, R={st_r}/P={st_p}/FF={st_ff}, ΔR={st_dr}, PR={desc_st_pr}/ROC={desc_st_roc}), "
+                f"hyb {hyb_tot} (R={hyb_r}/P=null, ΔR={hyb_dr}, ΔPR={hyb_dpr} [{hyb_dpr_lo},{hyb_dpr_hi}], PR={desc_hyb_pr}/ROC={desc_hyb_roc}), "
+                f"{single_ms}/{ens_ms}ms ({ens_x}×); "
+                f"closes placement→MV-153/D-187 + G-05 brief"
+            ),
+            "tldr": (
+                f"insufficient "
+                f"(D-186, {disc_docs} disc/{disc_folds}-fold → {pub_docs} pub/{pub_pert}+{pub_clean}s, {pub_cands}+{pub_cands} top-4, "
+                f"D-161-init ModernBERT-large, 0 LLM, ${spend} USD): "
+                f"OOF ({disc_oof_pert}s/{disc_oof_docs}d) standalone fallback tau={st_tau} (R={st_oof_r}/P={st_oof_p}/PR={oof_st_pr}/ROC={oof_st_roc}), "
+                f"hybrid C={hyb_c}/tau={hyb_tau_4} (TP={hyb_oof_tp}/R={hyb_oof_r}/P={hyb_oof_p}/PR={oof_hyb_pr}/ROC={oof_hyb_roc}); "
+                f"OOD-01 standalone {st_tot} flagged (TP={st_tp}/FP={st_fpc}+{st_fpw}, R={st_r}/P={st_p}/FF={st_ff}, ΔR={st_dr} vs MV-149, PR={desc_st_pr}/ROC={desc_st_roc}), "
+                f"hybrid {hyb_tot} flagged (R={hyb_r}/P=null, ΔR={hyb_dr}, ΔPR={hyb_dpr} [{hyb_dpr_lo},{hyb_dpr_hi}] vs MV-148, PR={desc_hyb_pr}/ROC={desc_hyb_roc}), "
+                f"{single_ms}/{ens_ms} ms/doc ({ens_x}×); "
+                f"closes synthetic placement per D-186 → next: MV-153 (D-187, D-161 missing-move, CPU, $0.00) + G-05 brief; "
+                f"self-supervised/LLM-built, provisional, no person judged a sentence, "
                 f"not a G-05 pass, unwired, test half/MV-33 untouched"
             ),
             "docs": "",
