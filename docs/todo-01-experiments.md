@@ -476,7 +476,7 @@ remain human tasks; the detailed revised steering rubric remains to be confirmed
 - [ ] **G-05.3** `[H]` Review 20 flags raised on real drafts
 - [ ] **G-05.4** `[A→H]` Verdict
 
-**Proposed threshold:** precision ≥ 0.7 at recall ≥ 0.5; at most one false flag per good report.
+**Threshold (re-scoped by operator ruling D-190 Option C1, 2026-12-23):** high-precision, low-recall advisory flags — precision ≥ 0.80, at most 0.50 false flags per unperturbed report, accepting conservative recall ~0.14–0.28 (matching audited `MV-149` placement `P = 0.8065, FF = 0.0750, R = 0.2762` and `MV-153` missing-move `P = 0.8966, FF = 0.4500, R = 0.1393`; replaces prior proposed P ≥ 0.70 @ R ≥ 0.50, ≤ 1 FF/doc).
 **If failed:** sequence fit from the slow layer only.
 
 ---
