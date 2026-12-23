@@ -735,6 +735,208 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
                     self.assertIn('[ALT]', c['text'])
                     self.assertIn('[SLOT]', c['text'])
 
+    def test_sparse_discovery_loader_and_freeze_parity(self) -> None:
+        """Regression for R313/A700 KeyError: sparse table-discovery.jsonl with min(sentence) > 0,
+        an emptied middle paragraph, and a section reduced to < 2 paragraphs after filtering.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            # Rewrite disc_doc_0 sections:
+            # - sec_0 has 3 raw paras: P0=[0,1,2], P1=[3,4] (all omitted), P2=[5,6] (sent 0 and P1 omitted)
+            # - sec_1 has 2 raw paras: P0=[0,1], P1=[2,3] (P1 omitted -> only 1 kept para -> dropped!)
+            sec_rows = [json.loads(line) for line in at.mv84_sections.read_text(encoding='utf-8').splitlines() if line]
+            new_sec_rows: list[dict] = []
+            for r in sec_rows:
+                if r['doc'] == 'disc_doc_0' and r['section'] == 'sec_0':
+                    new_sec_rows.append({
+                        'doc': 'disc_doc_0',
+                        'section': 'sec_0',
+                        'paragraphs': [
+                            {'frame': ['S0_drop.', 'S1_keep.', 'S2_keep.']},
+                            {'frame': ['P1_S3_drop.', 'P1_S4_drop.']},
+                            {'frame': ['P2_S5_keep.', 'P2_S6_drop.']},
+                        ],
+                    })
+                else:
+                    new_sec_rows.append(r)
+            _write_jsonl(at.mv84_sections, new_sec_rows)
+
+            tbl_rows = [json.loads(line) for line in at.table_discovery.read_text(encoding='utf-8').splitlines() if line]
+            new_tbl_rows: list[dict] = []
+            for r in tbl_rows:
+                if r['doc'] == 'disc_doc_0' and r['section'] == 'sec_0':
+                    continue
+                if r['doc'] == 'disc_doc_0' and r['section'] == 'sec_1' and r['sentence'] >= 2:
+                    continue  # drop all of P1 in sec_1 so sec_1 has only 1 non-empty paragraph
+                new_tbl_rows.append(r)
+            # Add sparse rows for disc_doc_0/sec_0 with min(sentence) == 1 (sentences 1, 2, 5 only)
+            for si in (1, 2, 5):
+                new_tbl_rows.append({
+                    'doc': 'disc_doc_0',
+                    'section': 'sec_0',
+                    'sentence': si,
+                    'fold': 0,
+                    'role': {'A': 'claim', 'B': 'claim'},
+                })
+            _write_jsonl(at.table_discovery, new_tbl_rows)
+
+            # Distinct vectors per row so 1:1 text/embedding alignment is verifiable
+            vecs = np.arange(len(new_tbl_rows) * 4, dtype=np.float32).reshape(len(new_tbl_rows), 4)
+            np.savez(at.mv92_vectors, bge_m3_indep=vecs)
+
+            # Step 1 freeze must succeed and reflect the exact filtered multi-para section count (9 instead of 10)
+            with mock.patch.dict(os.environ, {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'none'}):
+                frz = mv152.freeze(at)
+            self.assertTrue(frz['ok'])
+            self.assertEqual(frz['counts']['discovery_multi_para_sections'], 9)
+            self.assertEqual(frz['counts']['discovery_folds_detail']['0']['val_multi_para_sections'], 1)
+            self.assertEqual(frz['counts']['discovery_table_oob'], 0)
+
+            # Step 2 loader must succeed with zero KeyError and exact 1:1 text/embedding alignment
+            loaded = mv152._load_discovery_sections_with_bge(at)
+            self.assertEqual(len(loaded), 9)
+            self.assertNotIn(('disc_doc_0', 'sec_1'), {(s['doc'], s['section']) for s in loaded})
+            sec0 = next(s for s in loaded if s['doc'] == 'disc_doc_0' and s['section'] == 'sec_0')
+            self.assertEqual(sec0['paragraphs'], [['S1_keep.', 'S2_keep.'], ['P2_S5_keep.']])
+            self.assertEqual([len(pe) for pe in sec0['embeddings']], [2, 1])
+
+            # Verify centered embedding values match exact table-discovery rows for disc_doc_0
+            d0_idxs = [i for i, r in enumerate(new_tbl_rows) if r['doc'] == 'disc_doc_0']
+            d0_mean = np.mean(vecs[d0_idxs].astype(np.float64), axis=0)
+            key_to_i = {(r['doc'], r['section'], int(r['sentence'])): i for i, r in enumerate(new_tbl_rows)}
+            np.testing.assert_allclose(sec0['embeddings'][0][0], vecs[key_to_i[('disc_doc_0', 'sec_0', 1)]] - d0_mean)
+            np.testing.assert_allclose(sec0['embeddings'][0][1], vecs[key_to_i[('disc_doc_0', 'sec_0', 2)]] - d0_mean)
+            np.testing.assert_allclose(sec0['embeddings'][1][0], vecs[key_to_i[('disc_doc_0', 'sec_0', 5)]] - d0_mean)
+
+            # Dynamic pair generation works cleanly on filtered sparse sections
+            views = mv152.generate_epoch_training_views(loaded, val_fold=1, epoch=0)
+            self.assertTrue(any(v['doc'] == 'disc_doc_0' and v['section'] == 'sec_0' for v in views))
+
+    def test_sparse_discovery_oof_top4_eval_sections(self) -> None:
+        """Verify _build_discovery_oof_top4_eval_sections handles sparse table-discovery.jsonl
+        (sentence 0 omitted + an entire raw paragraph absent from table-discovery.jsonl).
+        """
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            rng = np.random.default_rng(99)
+            # Give every Discovery section 3 raw paragraphs: P0 has 3 sents (sent 0 omitted),
+            # P1 has 2 sents (entire paragraph omitted from table), P2 has 3 sents (sent 5 omitted).
+            new_sec_rows: list[dict] = []
+            disc_recs: list[dict] = []
+            row_idx = 0
+            for f in range(5):
+                doc = f'disc_doc_{f}'
+                for s_idx in range(2):
+                    sec = f'sec_{s_idx}'
+                    p0 = [f'D{f}S{s_idx} P0_omitted0.', f'D{f}S{s_idx} P0_kept1.', f'D{f}S{s_idx} P0_kept2.']
+                    p1 = [f'D{f}S{s_idx} P1_all_omitted3.', f'D{f}S{s_idx} P1_all_omitted4.']
+                    p2 = [f'D{f}S{s_idx} P2_omitted5.', f'D{f}S{s_idx} P2_kept6.', f'D{f}S{s_idx} P2_kept7.']
+                    new_sec_rows.append({
+                        'doc': doc,
+                        'section': sec,
+                        'paragraphs': [{'frame': p0}, {'frame': p1}, {'frame': p2}],
+                    })
+                    kept_specs = [(0, 1, True), (0, 2, False), (2, 6, True), (2, 7, False)]
+                    for p_idx, sent_i, is_start in kept_specs:
+                        role_vec = np.zeros(6, dtype=np.float64)
+                        role_vec[0] = 1.0
+                        disc_recs.append({
+                            'row_idx': row_idx,
+                            'doc': doc,
+                            'section': sec,
+                            'fold': f,
+                            'sentence': sent_i,
+                            'para_idx': p_idx,
+                            'is_para_start': is_start,
+                            'total_frame_sentences': 8,
+                            'third': 0,
+                            'role': 'claim',
+                            'role_vec': role_vec,
+                            'hard_role_idx': 0,
+                            'vectors': {
+                                'bge_centered': rng.normal(size=(4,)).astype(np.float64),
+                                'roles_plus_marks': rng.normal(size=(9,)).astype(np.float64),
+                            },
+                        })
+                        row_idx += 1
+            _write_jsonl(at.mv84_sections, new_sec_rows)
+
+            with mock.patch.object(mv152.mv145, '_load_all_records', return_value=(disc_recs, [])):
+                eval_secs = mv152._build_discovery_oof_top4_eval_sections(at)
+
+            self.assertEqual(len(eval_secs), 20)
+            for s in eval_secs:
+                self.assertEqual(len(s['candidates']), 4)
+                for c in s['candidates']:
+                    self.assertIn('[TARGET]', c['text'])
+                    self.assertIn('[OWN]', c['text'])
+                    self.assertIn('[ALT]', c['text'])
+                    self.assertIn('[SLOT]', c['text'])
+                    self.assertNotIn('P1_all_omitted', c['text'])
+
+    def test_sparse_public_top4_eval_sections_and_step1_structural_checks(self) -> None:
+        """Verify _build_public_top4_eval_sections handles sparse table-public.jsonl (extra raw sentences
+        in ood01/sections.jsonl absent from table-public.jsonl, including min(sentence) > 0) and that
+        Step 1 verify_inputs fails closed on OOB indices or missing mv149 candidate vectors.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            # Drop sentence 0 (S1 in clean, S1 in perturbed) from table-public.jsonl for pub_doc_0,
+            # and adjust pub_doc_0's mv149 top-4 candidates so none of the 4 candidates is orig_si=0
+            # (clean: S2,S3,S4,S5 -> orig_si 1,2,3,4; perturbed: S4,S2,S3,S6 -> orig_si 1,2,3,5).
+            pub_tbl = [json.loads(line) for line in at.table_public.read_text(encoding='utf-8').splitlines() if line]
+            sparse_pub_tbl = [
+                r for r in pub_tbl
+                if not (r['doc'] == 'pub_doc_0' and r['section'] == 'sec_0' and int(r['sentence']) == 0)
+            ]
+            _write_jsonl(at.table_public, sparse_pub_tbl)
+
+            mv149_obj = json.loads(at.mv149_freeze.read_text(encoding='utf-8'))
+            for it in mv149_obj['main_items']:
+                if it['doc_id'] == 'pub_doc_0' and it['candidate_display_sid'] == 'S1':
+                    it['candidate_display_sid'] = 'S3' if not it['is_perturbed'] else 'S2'
+            _write_json(at.mv149_freeze, mv149_obj)
+
+            # Step 1 freeze passes on sparse table-public.jsonl when all mv149 top-4 candidates are covered
+            with mock.patch.dict(os.environ, {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'none'}):
+                frz = mv152.freeze(at)
+            self.assertTrue(frz['ok'])
+            self.assertEqual(frz['counts']['public_table_oob'], 0)
+            self.assertEqual(frz['counts']['public_ood_mv149_top4_candidates_aligned'], 32)
+            # Step 2 command syntax uses separate -c flags
+            self.assertIn('-c gpu.3090:1 -c cpu:4', frz['counts'] and mv152._step2_commands(at.out)['train_folds_0_1_2'])
+            self.assertIn('-c gpu.3090:1 -c cpu:4', mv152._step2_commands(at.out)['train_folds_3_4'])
+            self.assertNotIn('-c "gpu.3090:1 cpu:4"', mv152._step2_commands(at.out)['train_folds_0_1_2'])
+
+            # Step 2 public builder succeeds without KeyError
+            pub_eval = mv152._build_public_top4_eval_sections(at)
+            self.assertEqual(len(pub_eval), 8)
+            for s in pub_eval:
+                self.assertEqual(len(s['candidates']), 4)
+
+            # Fail-closed Step 1 check 1: mv149 candidate missing from table-public.jsonl -> refused
+            mv149_obj['main_items'][0]['candidate_display_sid'] = 'S1'
+            _write_json(at.mv149_freeze, mv149_obj)
+            with self.assertRaises(SystemExit):
+                mv152._verify_inputs_blind(at)
+
+            # Fail-closed Step 1 check 2: OOB sentence index in table-public.jsonl -> refused
+            _write_jsonl(at.table_public, sparse_pub_tbl + [{
+                'doc': 'pub_doc_0', 'section': 'sec_0', 'sentence': 999,
+                'source': 'arxiv', 'role': {'A': 'claim', 'B': 'claim'},
+            }])
+            with self.assertRaises(SystemExit):
+                mv152._verify_inputs_blind(at)
+
+            # Fail-closed Step 1 check 3: OOB sentence index in table-discovery.jsonl -> refused
+            disc_tbl = [json.loads(line) for line in at.table_discovery.read_text(encoding='utf-8').splitlines() if line]
+            _write_jsonl(at.table_discovery, disc_tbl + [{
+                'doc': 'disc_doc_0', 'section': 'sec_0', 'sentence': 999,
+                'fold': 0, 'role': {'A': 'claim', 'B': 'claim'},
+            }])
+            with self.assertRaises(SystemExit):
+                mv152._verify_inputs_blind(at)
+
 
 if __name__ == '__main__':
     unittest.main()
