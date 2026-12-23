@@ -624,6 +624,50 @@ def _code_hashes() -> dict[str, str]:
     return dict(sorted(out.items()))
 
 
+def _read_table_sentence_keys_structural(path: Path, label: str) -> set[tuple[str, str, int]]:
+    """Read ONLY ``(doc, section, sentence)`` keys from a table JSONL (zero text/label/vector reads)."""
+    keys: set[tuple[str, str, int]] = set()
+    with Path(path).open('r', encoding='utf-8') as fh:
+        for lineno, raw in enumerate(fh, 1):
+            if not raw.strip():
+                continue
+            obj = json.loads(raw)
+            if 'doc' not in obj or 'section' not in obj or 'sentence' not in obj:
+                raise _refuse(f'{label}:{lineno} missing doc/section/sentence')
+            keys.add((str(obj['doc']), str(obj['section']), int(obj['sentence'])))
+    return keys
+
+
+def _filter_discovery_section_para_lens(
+    doc: str,
+    sec: str,
+    raw_para_lens: list[int],
+    table_keys: set[tuple[str, str, int]],
+) -> list[int] | None:
+    """Return filtered non-empty paragraph lengths for a multi-paragraph Discovery section, or ``None``.
+
+    Shared structural eligibility rule between Step 1 ``_verify_inputs_blind`` and Step 2
+    ``_load_discovery_sections_with_bge``: tracks the raw 0-based sentence cursor across
+    ``raw_para_lens``, keeps only sentences present in ``table_keys``, drops any paragraph that
+    becomes empty after filtering, and keeps only sections with at least 2 non-empty paragraphs.
+    """
+    if len(raw_para_lens) < 2 or any(plen == 0 for plen in raw_para_lens):
+        return None
+    filtered_lens: list[int] = []
+    cursor = 0
+    for plen in raw_para_lens:
+        kept = 0
+        for _ in range(plen):
+            if (doc, sec, cursor) in table_keys:
+                kept += 1
+            cursor += 1
+        if kept > 0:
+            filtered_lens.append(kept)
+    if len(filtered_lens) < 2:
+        return None
+    return filtered_lens
+
+
 def _verify_inputs_blind(at: At) -> dict:
     """Strict Step 1 blind verification: raw-byte SHA-256 digests, isolation, and structural counts ONLY.
 
@@ -642,9 +686,10 @@ def _verify_inputs_blind(at: At) -> dict:
             if digest != want:
                 raise _refuse(f'pinned input {key} sha256 {digest} != expected {want}')
 
-    # Structural Discovery metadata (paragraph lengths + doc->fold ONLY; ZERO text, ZERO labels)
+    # Structural Discovery metadata (paragraph lengths + doc->fold + sentence keys ONLY; ZERO text, ZERO labels)
     disc_sec_lens, disc_sec_order = sd._read_structural_sections(at.mv84_sections, 'mv84/sections_compat.jsonl')
     disc_fold_of_doc = mv151._read_discovery_folds_structural(at.table_discovery)
+    disc_table_keys = _read_table_sentence_keys_structural(at.table_discovery, 'mv134/table-discovery.jsonl')
     disc_sec_docs = {d for d, _ in disc_sec_lens}
     disc_table_docs = set(disc_fold_of_doc.keys())
     if disc_sec_docs != disc_table_docs:
@@ -653,15 +698,24 @@ def _verify_inputs_blind(at: At) -> dict:
         )
     if set(disc_fold_of_doc.values()) != set(range(N_FOLDS)):
         raise _refuse(f'Discovery folds incomplete: {sorted(set(disc_fold_of_doc.values()))}')
+    for d, s, si in disc_table_keys:
+        para_lens = disc_sec_lens.get((d, s))
+        if para_lens is None or not (0 <= si < sum(para_lens)):
+            raise _refuse(f'table-discovery sentence index out of bounds: {(d, s, si)}')
 
-    # Structural Public OOD-01 metadata (paragraph lengths + doc IDs ONLY)
+    # Structural Public OOD-01 metadata (paragraph lengths + doc IDs + sentence keys ONLY)
     pub_sec_lens, _ = sd._read_structural_sections(at.ood_sections, 'ood01/sections.jsonl')
     pub_sec_docs = {d for d, _ in pub_sec_lens}
     pub_table_docs = mv151._read_public_table_docs_structural(at.table_public)
+    pub_table_keys = _read_table_sentence_keys_structural(at.table_public, 'mv134/table-public.jsonl')
     if pub_sec_docs != pub_table_docs:
         raise _refuse(
             f'Public OOD-01 doc mismatch between sections.jsonl ({len(pub_sec_docs)}) and table-public ({len(pub_table_docs)})'
         )
+    for d, s, si in pub_table_keys:
+        para_lens = pub_sec_lens.get((d, s))
+        if para_lens is None or not (0 <= si < sum(para_lens)):
+            raise _refuse(f'table-public sentence index out of bounds: {(d, s, si)}')
 
     # Strict isolation against locked test_half (29), discovery (24/33), and MV-33 (7)
     mv40_frz = mtm._load_json(at.mv40_freeze, 'mv40/freeze.json')
@@ -748,12 +802,73 @@ def _verify_inputs_blind(at: At) -> dict:
             f'!= mv146/freeze.json ({len(mv146_pert)}/{len(mv146_clean)})'
         )
 
-    # Exact deterministic Discovery fold & dynamic multi-epoch view counts (from paragraph lengths ONLY)
-    disc_multi_secs = [
-        (key, disc_sec_lens[key])
-        for key in disc_sec_order
-        if len(disc_sec_lens[key]) >= 2 and all(plen > 0 for plen in disc_sec_lens[key])
-    ]
+    # Structural verification: every pinned mv149/freeze.json top-4 candidate resolves to a valid
+    # (doc, section, orig_si) in table-public.jsonl with at least one alternative BGE-vector paragraph
+    grouped_149_blind: dict[tuple[str, str, bool], list[dict]] = {}
+    for it in m149_main:
+        gk = (str(it['doc_id']), str(it['section']), bool(it['is_perturbed']))
+        grouped_149_blind.setdefault(gk, []).append(it)
+    m149_aligned = 0
+    for it in mv146_pert:
+        doc = str(it['doc'])
+        sec_id = str(it['section'])
+        para_lens = pub_sec_lens.get((doc, sec_id))
+        if para_lens is None:
+            raise _refuse(f'mv146/freeze.json section missing from ood01/sections.jsonl: {(doc, sec_id)}')
+        dummy_paras = [[''] * plen for plen in para_lens]
+        reloc_args = (
+            int(it['orig_p_src']),
+            int(it['src_local_idx']),
+            int(it['orig_p_dest']),
+            int(it['insert_slot']),
+        )
+        for is_p, reloc in ((False, None), (True, reloc_args)):
+            disp_paras, orig_to_disp = mv147._display_index_map(dummy_paras, relocation=reloc)
+            disp_to_orig = {int(v['display_sent_idx']): int(k) for k, v in orig_to_disp.items()}
+            sid_loc: dict[str, tuple[int, int, int]] = {}
+            para_vec_counts: dict[int, int] = {}
+            d_idx = 0
+            for p_idx, p_list in enumerate(disp_paras):
+                cnt = 0
+                for s_pos in range(len(p_list)):
+                    orig_si = disp_to_orig[d_idx]
+                    sid_loc[f'S{d_idx + 1}'] = (p_idx, s_pos, orig_si)
+                    if (doc, sec_id, orig_si) in pub_table_keys:
+                        cnt += 1
+                    d_idx += 1
+                if cnt > 0:
+                    para_vec_counts[p_idx] = cnt
+            cands_149 = grouped_149_blind.get((doc, sec_id, is_p)) or []
+            if not cands_149:
+                raise _refuse(f'mv149/freeze.json missing candidates for {(doc, sec_id, is_p)}')
+            for c_it in cands_149:
+                disp_sid = str(c_it['candidate_display_sid'])
+                if disp_sid not in sid_loc:
+                    raise _refuse(
+                        f'mv149/freeze.json candidate {disp_sid} out of range for {(doc, sec_id, is_p)}'
+                    )
+                p_idx, _s_pos, orig_si = sid_loc[disp_sid]
+                if (doc, sec_id, orig_si) not in pub_table_keys:
+                    raise _refuse(
+                        f'mv149/freeze.json candidate {(doc, sec_id, orig_si)} ({disp_sid}) '
+                        f'missing from table-public.jsonl'
+                    )
+                if not any(q != p_idx for q in para_vec_counts):
+                    raise _refuse(
+                        f'mv149/freeze.json candidate {(doc, sec_id, orig_si)} ({disp_sid}) '
+                        f'has no alternative paragraph with BGE vectors'
+                    )
+                m149_aligned += 1
+
+    # Exact deterministic Discovery fold & dynamic multi-epoch view counts using the exact same
+    # filtered eligibility rule as _load_discovery_sections_with_bge (paragraph lengths + table keys ONLY)
+    disc_multi_secs: list[tuple[tuple[str, str], list[int]]] = []
+    for key in disc_sec_order:
+        filtered_lens = _filter_discovery_section_para_lens(
+            key[0], key[1], disc_sec_lens[key], disc_table_keys,
+        )
+        if filtered_lens is not None:
+            disc_multi_secs.append((key, filtered_lens))
     fold_summary: dict[str, dict[str, int]] = {}
     for f in range(N_FOLDS):
         val_docs = {d for d, df in disc_fold_of_doc.items() if df == f}
@@ -786,6 +901,9 @@ def _verify_inputs_blind(at: At) -> dict:
         'public_ood_clean_sections': len(mv146_clean),
         'public_ood_mv148_top4_perturbed_candidates': m149_pert_cands,
         'public_ood_mv148_top4_clean_candidates': m149_clean_cands,
+        'public_ood_mv149_top4_candidates_aligned': m149_aligned,
+        'discovery_table_oob': 0,
+        'public_table_oob': 0,
         'public_ood_slot_buckets': {b: int(slot_counts.get(b, 0)) for b in SLOT_BUCKETS},
     }
 
@@ -806,7 +924,7 @@ def _step2_commands(out: Path) -> dict[str, str]:
             f'/work/embed-write/.venv/bin/python -m experiments.{GATE} verify-freeze --out {out}'
         ),
         'train_folds_0_1_2': (
-            '/work/gpuqueue/bin/gq run -c "gpu.3090:1 cpu:4" -e 45m -n "embed-write MV-152 Step 2 folds 0-2" -- '
+            '/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 45m -n "embed-write MV-152 Step 2 folds 0-2" -- '
             'bash -c \'set -euo pipefail; '
             'export PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 '
             'PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO '
@@ -814,7 +932,7 @@ def _step2_commands(out: Path) -> dict[str, str]:
             f'for f in 0 1 2; do {TRAIN_PYTHON} -m experiments.{GATE} train-fold --out {out} --fold "$f"; done\''
         ),
         'train_folds_3_4': (
-            '/work/gpuqueue/bin/gq run -c "gpu.3090:1 cpu:4" -e 35m -n "embed-write MV-152 Step 2 folds 3-4" -- '
+            '/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 35m -n "embed-write MV-152 Step 2 folds 3-4" -- '
             'bash -c \'set -euo pipefail; '
             'export PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 '
             'PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO '
@@ -1055,23 +1173,31 @@ def _load_discovery_sections_with_bge(at: At) -> list[dict]:
             obj = json.loads(raw)
             doc = str(obj['doc'])
             sec = str(obj['section'])
-            paras = [list(p['frame']) for p in obj['paragraphs']]
-            if len(paras) < 2 or any(len(p) == 0 for p in paras):
+            raw_paras = [list(p['frame']) for p in obj['paragraphs']]
+            if len(raw_paras) < 2 or any(len(p) == 0 for p in raw_paras):
                 continue
+            filtered_paras: list[list[str]] = []
             embs: list[list[np.ndarray]] = []
             cursor = 0
-            for p_list in paras:
+            for p_list in raw_paras:
+                p_sents: list[str] = []
                 p_embs: list[np.ndarray] = []
-                for _sent in p_list:
-                    idx = key_to_idx[(doc, sec, cursor)]
-                    p_embs.append(centered[idx])
+                for sent in p_list:
+                    idx = key_to_idx.get((doc, sec, cursor))
+                    if idx is not None:
+                        p_sents.append(sent)
+                        p_embs.append(centered[idx])
                     cursor += 1
-                embs.append(p_embs)
+                if p_sents:
+                    filtered_paras.append(p_sents)
+                    embs.append(p_embs)
+            if len(filtered_paras) < 2:
+                continue
             out.append({
                 'doc': doc,
                 'section': sec,
                 'fold': int(fold_of_doc[doc]),
-                'paragraphs': paras,
+                'paragraphs': filtered_paras,
                 'embeddings': embs,
             })
     out.sort(key=lambda s: (s['doc'], s['section']))
@@ -1167,7 +1293,14 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
             p_id, rec = clean_rec_by_sid[sid]
             u_s = np.asarray(rec['vectors']['bge_centered'], dtype=np.float64)
             q_star = select_best_alt_paragraph(u_s, clean_emb_map, own_pid=p_id)
-            orig_p, s_pos = sent_to_para_pos[int(rec['sentence'])]
+            sent_idx = int(rec['sentence'])
+            if not (0 <= sent_idx < len(sent_to_para_pos)):
+                raise _refuse(f'clean sentence index {sent_idx} out of bounds for Discovery section {sec_key}')
+            orig_p, s_pos = sent_to_para_pos[sent_idx]
+            if orig_p != p_id:
+                raise _refuse(f'clean paragraph mismatch in Discovery section {sec_key}: {orig_p} != {p_id}')
+            if not (0 <= q_star < len(full_paras)) or not full_paras[q_star]:
+                raise _refuse(f'clean alt paragraph {q_star} empty/out of range in Discovery section {sec_key}')
             own_p = full_paras[orig_p]
             s_text = own_p[s_pos]
             clean_cands.append({
@@ -1215,6 +1348,8 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
             for r in recs
         }
         intr_sent_idx = int(pert_rec_by_sid[planted_sid][1]['sentence'])
+        if not (0 <= intr_sent_idx < len(sent_to_para_pos)):
+            raise _refuse(f'intruder sentence index {intr_sent_idx} out of bounds in Discovery section {sec_key}')
         intr_orig_p, intr_orig_local = sent_to_para_pos[intr_sent_idx]
         if intr_orig_p != p_src:
             raise _refuse(f'intruder paragraph mismatch in Discovery section {sec_key}: {intr_orig_p} != {p_src}')
@@ -1239,7 +1374,14 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
             p_id, rec = pert_rec_by_sid[sid]
             u_s = np.asarray(rec['vectors']['bge_centered'], dtype=np.float64)
             q_star = select_best_alt_paragraph(u_s, pert_emb_map, own_pid=p_id)
-            pert_p, s_pos = pert_sent_to_pos[int(rec['sentence'])]
+            sent_idx = int(rec['sentence'])
+            if sent_idx not in pert_sent_to_pos:
+                raise _refuse(f'perturbed sentence index {sent_idx} missing in Discovery section {sec_key}')
+            pert_p, s_pos = pert_sent_to_pos[sent_idx]
+            if pert_p != p_id:
+                raise _refuse(f'perturbed paragraph mismatch in Discovery section {sec_key}: {pert_p} != {p_id}')
+            if not (0 <= q_star < len(pert_full)) or not pert_full[q_star]:
+                raise _refuse(f'perturbed alt paragraph {q_star} empty/out of range in Discovery section {sec_key}')
             own_p = pert_full[pert_p]
             s_text = own_p[s_pos]
             pert_cands.append({
@@ -1299,6 +1441,8 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
             d = str(obj['doc'])
             s = str(obj['section'])
             si = int(obj['sentence'])
+            if (d, s, si) not in pub_sent_to_p_in:
+                raise _refuse(f'table-public sentence index out of bounds: {(d, s, si)}')
             p_idx, in_p_idx = pub_sent_to_p_in[(d, s, si)]
             sid_str = f'{d}::{s}::p{p_idx}::s{in_p_idx}'
             if sid_str not in sid_to_idx:
@@ -1358,9 +1502,17 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
             cands: list[dict] = []
             for c_it in items_149:
                 disp_sid = str(c_it['candidate_display_sid'])
+                if disp_sid not in sid_loc:
+                    raise _refuse(f'mv149 candidate {disp_sid} out of range for {(doc, sec_id, is_p)}')
                 p_idx, s_pos, orig_si = sid_loc[disp_sid]
+                if (doc, sec_id, orig_si) not in key_to_idx:
+                    raise _refuse(
+                        f'missing table-public BGE vector for mv149 candidate {(doc, sec_id, orig_si)} ({disp_sid})'
+                    )
                 u_s = centered[key_to_idx[(doc, sec_id, orig_si)]]
                 q_star = select_best_alt_paragraph(u_s, para_embs, own_pid=p_idx)
+                if not (0 <= q_star < len(disp_paras)) or not disp_paras[q_star]:
+                    raise _refuse(f'public alt paragraph {q_star} empty/out of range for {(doc, sec_id, is_p)}')
                 s_text = disp_paras[p_idx][s_pos]
                 cands.append({
                     'display_sid': disp_sid,

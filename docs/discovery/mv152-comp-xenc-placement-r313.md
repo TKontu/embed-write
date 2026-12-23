@@ -2,9 +2,9 @@
 
 > **Disclaimer (D-034, D-023, D-039, D-050, D-069, D-081, D-102, D-161, D-176, D-179, D-180, D-181, D-182, D-183, D-184, D-185, D-186):** strictly **self-supervised / LLM-built and provisional**, `$0.00` USD, pure CPU in Step 1 (zero model weights loaded, zero GPU fits, zero LLM calls, blocked `LLAMASWAP_URL`). **No person judged a sentence**, this is **not a `G-05` pass**, it is **unwired by design**, and it changes no flag, gate, or default. Locked private `test_half` (`29` documents) and `MV-33` (`7` documents) were never opened for text: only their document IDs were compared (`0` overlap). Zero real-data scores, thresholds, or label overlaps were computed in Step 1 (`step2_run: false`, `gpu_fits_run: 0`, `model_weights_loaded: false`, `llm_calls_made: 0`). **Binding terminal pivot rule (`D-186`):** upon `MV-152`'s D-023 audit under **any** verdict, close synthetic single-sentence placement iteration and proceed immediately to `MV-153` (`D-161` Missing-Move operational check) and the `G-05` Gate-Readiness Brief (`[A→H]`).
 
-- **Row, rulings, and lane:** `MV-152` (`docs/todo-09-corpus.md`), `D-186` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-176`, `D-179`, `D-180`, `D-181`, `D-182`, `D-183`, `D-184`, `D-185`; lane `R313/A699`, pinned base `8329aa6d1f0b7f6e9e6a6b4cec9d63b8e14fd512`, frozen on 2026-12-23 (UTC).
+- **Row, rulings, and lane:** `MV-152` (`docs/todo-09-corpus.md`), `D-186` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-176`, `D-179`, `D-180`, `D-181`, `D-182`, `D-183`, `D-184`, `D-185`; initial blind freeze `R313/A699`, Step 1 loader-fix blind re-freeze `R313/A701` (pinned base `e9ed79a18f0c90664d1fb2fe748f37cc43d37075`, re-frozen on 2026-12-23 UTC to fix sparse `mv84/sections_compat.jsonl` -> `mv134/table-discovery.jsonl` alignment in `_load_discovery_sections_with_bge`, add Step 1 structural alignment checks, and fix §5 `gq` claim syntax).
 - **Code and tests:** `experiments/d186_mv152_comp_xenc_placement.py` (caller: its own CLI; unwired by design in product code), `tests/test_d186_mv152_comp_xenc_placement.py` (synthetic fixtures only, zero `ModernBERT-large` or `mv135` weight loading, blocked `LLAMASWAP_URL`, runs on CPU in `< 2 s`).
-- **Private freeze:** `/work/embed-write/output/moves/mv152-r313/freeze.json`, SHA-256 `a6c97c2769f7a436075ed10eb4041c4041dfb8ea8f756b36d5828c2248c432ce` (strictly `1` file in `output/moves/mv152-r313/`, `gq` lease `63f5e73879`).
+- **Private freeze:** `/work/embed-write/output/moves/mv152-r313/freeze.json`, SHA-256 `2435b9e8182bbd4945dcf8b29137c7719bfafe976d3a4fc5ca9b4c59450ff9af` (strictly `1` file in `output/moves/mv152-r313/`, `gq` lease `db6b4292d0`).
 
 ## 1. Motivation and scope
 
@@ -54,6 +54,7 @@ Audited `MV-151` (`PR #1775`, merge `a976c223`, independent D-023 clean-room aud
 | Public OOD-01 documents (all `40` hold evaluation sections) | `40` |
 | Pinned perturbed / clean sections (`mv146/freeze.json` & `mv149/freeze.json`) | `181` / `181` |
 | Pinned `MV-148` top-4 candidates (perturbed / clean, from `mv149/freeze.json`) | `724` / `724` |
+| Structural alignment checks (`discovery_table_oob` / `public_table_oob` / `mv149` top-4 aligned) | `0` / `0` / `1,448` |
 | Perturbed insertion-slot buckets (`start` / `middle` / `end`) | `28` / `128` / `25` |
 
 ## 3. Frozen model, training, fusion, calibration, and evaluation design
@@ -98,10 +99,10 @@ set -euo pipefail
 /work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-152 verify-freeze" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none /work/embed-write/.venv/bin/python -m experiments.d186_mv152_comp_xenc_placement verify-freeze --out /work/embed-write/output/moves/mv152-r313
 
 # 2. Train folds 0,1,2 and folds 3,4 in parallel across both RTX 3090s (D-102)
-/work/gpuqueue/bin/gq run -c "gpu.3090:1 cpu:4" -e 45m -n "embed-write MV-152 Step 2 folds 0-2" -- bash -c 'set -euo pipefail; export PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none; for f in 0 1 2; do /work/embed-write-train/venv/bin/python -m experiments.d186_mv152_comp_xenc_placement train-fold --out /work/embed-write/output/moves/mv152-r313 --fold "$f"; done' &
+/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 45m -n "embed-write MV-152 Step 2 folds 0-2" -- bash -c 'set -euo pipefail; export PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none; for f in 0 1 2; do /work/embed-write-train/venv/bin/python -m experiments.d186_mv152_comp_xenc_placement train-fold --out /work/embed-write/output/moves/mv152-r313 --fold "$f"; done' &
 PID_A=$!
 
-/work/gpuqueue/bin/gq run -c "gpu.3090:1 cpu:4" -e 35m -n "embed-write MV-152 Step 2 folds 3-4" -- bash -c 'set -euo pipefail; export PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none; for f in 3 4; do /work/embed-write-train/venv/bin/python -m experiments.d186_mv152_comp_xenc_placement train-fold --out /work/embed-write/output/moves/mv152-r313 --fold "$f"; done' &
+/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 35m -n "embed-write MV-152 Step 2 folds 3-4" -- bash -c 'set -euo pipefail; export PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO LLAMASWAP_URL=http://127.0.0.1:9 LLAMASWAP_API_KEY=none; for f in 3 4; do /work/embed-write-train/venv/bin/python -m experiments.d186_mv152_comp_xenc_placement train-fold --out /work/embed-write/output/moves/mv152-r313 --fold "$f"; done' &
 PID_B=$!
 
 wait "$PID_A"
@@ -116,7 +117,7 @@ An independent D-023 clean-room audit follows Step 2.
 
 ## 6. Frozen SHA-256 pins
 
-- **Private freeze (`output/moves/mv152-r313/freeze.json`):** `a6c97c2769f7a436075ed10eb4041c4041dfb8ea8f756b36d5828c2248c432ce`
+- **Private freeze (`output/moves/mv152-r313/freeze.json`):** `2435b9e8182bbd4945dcf8b29137c7719bfafe976d3a4fc5ca9b4c59450ff9af`
 
 - **Code closure (`16` files):**
 
@@ -135,7 +136,7 @@ fa092a2aae10196c9f8689579b5d38498f0331464bce5d6bf2c2d804a9b98562  experiments/d1
 772c446502aa4c5819ec7dd55d7dd0840c55a76827cac411912687a84e6c63e2  experiments/d182_mv148_local_coherence_proposer.py
 48afd32dcf41b98af85f6c3d4aa454510d71da2e3b219a3c961f184282a8e9ac  experiments/d183_mv149_graded_two_layer_verify.py
 39bd20390f40820a0d24bd93cdace0f3bb6cfd47ed5b9c477d7d4fd85906fb5d  experiments/d185_mv151_xenc_placement.py
-a1a4687c537d55a4a3462c061875ffc07c39b714fb0db774b7efe91836208644  experiments/d186_mv152_comp_xenc_placement.py
+119a2b96eb20a3a560a9a1bbe94d76910e33f2407d9d0b74787268ab8d372e92  experiments/d186_mv152_comp_xenc_placement.py
 8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d  experiments/move_tagger_multi.py
 ```
 
