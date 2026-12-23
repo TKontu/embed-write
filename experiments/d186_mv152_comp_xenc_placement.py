@@ -160,6 +160,8 @@ DEFAULT_EXPECTED_SHA256: dict[str, str] = {
     'mv92/vectors.npz': '9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939',
     'ood01/sections.jsonl': '9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc',
     'mv134/table-public.jsonl': '665f29fd790b0f57d6f99db3c4a081fbbd0542ee23e7a547e8e09c9344bde2c7',
+    'mv141/predictions.npz': mv149.DEFAULT_EXPECTED_SHA256['mv141/predictions.npz'],
+    'mv141/score_meta.json': mv149.DEFAULT_EXPECTED_SHA256['mv141/score_meta.json'],
     'ood_rd04/ood_bge_vectors.npz': 'a6e18bdb3230a59ec91e480b9297f93cc164aeaa8da4e7f38a110658e36a14c4',
     'mv146/freeze.json': '366755801a5b0702b75b0e365b5ba727d9390ca96d3971cab46401e66a1392d8',
     'mv148/freeze.json': 'a7274b49af69ba96fda0feff643bc6cb6a16cef8707649c29645943f4c468657',
@@ -212,6 +214,8 @@ class At(NamedTuple):
     mv92_vectors: Path
     ood_sections: Path
     table_public: Path
+    mv141_predictions: Path
+    mv141_score_meta: Path
     ood_bge_vectors: Path
     mv146_freeze: Path
     mv148_freeze: Path
@@ -233,6 +237,8 @@ PRODUCTION = At(
     mv92_vectors=mv122.MOVES / 'mv92-r313' / 'vectors.npz',
     ood_sections=Path('/work/embed-write/output/public-ood-eval/sections.jsonl'),
     table_public=mv122.MOVES / 'mv134-r313' / 'table-public.jsonl',
+    mv141_predictions=mv122.MOVES / 'mv141-r313' / 'predictions.npz',
+    mv141_score_meta=mv122.MOVES / 'mv141-r313' / 'score_meta.json',
     ood_bge_vectors=Path('/work/embed-write/output/public-ood-rd04/ood_bge_vectors.npz'),
     mv146_freeze=mv122.MOVES / 'mv146-r313' / 'freeze.json',
     mv148_freeze=mv122.MOVES / 'mv148-r313' / 'freeze.json',
@@ -582,6 +588,8 @@ def _pinned_paths(at: At) -> dict[str, Path]:
         'mv92/vectors.npz': Path(at.mv92_vectors),
         'ood01/sections.jsonl': Path(at.ood_sections),
         'mv134/table-public.jsonl': Path(at.table_public),
+        'mv141/predictions.npz': Path(at.mv141_predictions),
+        'mv141/score_meta.json': Path(at.mv141_score_meta),
         'ood_rd04/ood_bge_vectors.npz': Path(at.ood_bge_vectors),
         'mv146/freeze.json': Path(at.mv146_freeze),
         'mv148/freeze.json': Path(at.mv148_freeze),
@@ -1405,14 +1413,41 @@ def _build_discovery_oof_top4_eval_sections(at: At) -> list[dict]:
     return eval_secs
 
 
+def _to_mv147_at_for_loading(at: At) -> mv147.At:
+    return mv147.At(
+        out=at.out,
+        mv146_freeze=at.mv146_freeze,
+        mv145_results=at.mv148_results,
+        ood_sections=at.ood_sections,
+        table_public=at.table_public,
+        mv141_predictions=at.mv141_predictions,
+        mv141_score_meta=at.mv141_score_meta,
+        ood_bge_vectors=at.ood_bge_vectors,
+        table_discovery=at.table_discovery,
+        mv40_freeze=at.mv40_freeze,
+        mv33_freeze=at.mv33_freeze,
+        expected_sha256=None,
+    )
+
+
 def _build_public_top4_eval_sections(at: At) -> list[dict]:
     """Build the exact 181 perturbed + 181 clean Public OOD-01 evaluation sections with exact pinned
-    724 perturbed + 724 clean MV-148 top-4 candidates from ``mv149/freeze.json`` and comparative
-    ``[TARGET]/[OWN]/[ALT]`` formatted inputs (Step 2 only).
+    724 perturbed + 724 clean MV-148 top-4 candidates from ``mv149/freeze.json``, exact recomputed
+    MV-148 10-feature fast scores (100% parity-verified against ``mv149/freeze.json``), and
+    comparative ``[TARGET]/[OWN]/[ALT]`` formatted inputs (Step 2 only).
     """
     pub_secs = mv146._load_public_sections(at.ood_sections)
     mv146_frz = mtm._load_json(at.mv146_freeze, 'mv146/freeze.json')
     mv149_frz = mtm._load_json(at.mv149_freeze, 'mv149/freeze.json')
+
+    # Recompute exact MV-148 10-feature fast scores via frozen transfer fit & MV-149 helpers
+    frozen_fit = mv149._load_mv148_frozen_transfer_fit(at.mv148_results)
+    loading_at = _to_mv147_at_for_loading(at)
+    pub_records = mv147._load_public_feature_records(loading_at)
+    eligible_sections, _ = mv145._build_aligned_eligible(pub_records)
+    elig_by_sec_key = {
+        (str(k[0]), str(k[1])): paras_elig for k, paras_elig in eligible_sections
+    }
 
     # Load Public OOD-01 doc-centered BGE-M3 embeddings strictly aligned by doc::sec::p{p_idx}::s{in_p_idx}
     pub_sec_lens, _ = sd._read_structural_sections(at.ood_sections, 'ood01/sections.jsonl')
@@ -1468,19 +1503,53 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
     pert_items.sort(key=lambda it: (str(it['doc']), str(it['section'])))
 
     eval_secs: list[dict] = []
+    matched_items = 0
     for it in pert_items:
         doc = str(it['doc'])
         sec_id = str(it['section'])
-        full_paras = pub_secs[(doc, sec_id)]['paragraphs']
+        sec_key = (doc, sec_id)
+        if sec_key not in elig_by_sec_key:
+            raise _refuse(f'Public OOD-01 section {sec_key} missing from Part B eligible sections')
+        paras_elig = elig_by_sec_key[sec_key]
+        full_paras = pub_secs[sec_key]['paragraphs']
         p_src = int(it['orig_p_src'])
         src_local_idx = int(it['src_local_idx'])
         p_dest = int(it['orig_p_dest'])
         insert_slot = int(it['insert_slot'])
+        orig_sent_idx = int(it['orig_sent_idx'])
         slot_bucket = str(it['slot_bucket'])
 
         for is_p, reloc in ((False, None), (True, (p_src, src_local_idx, p_dest, insert_slot))):
             disp_paras, orig_to_disp = mv147._display_index_map(full_paras, relocation=reloc)
             disp_to_orig = {int(v['display_sent_idx']): int(k) for k, v in orig_to_disp.items()}
+
+            # Recompute MV-148 top-4 fast candidates matching mv149._build_manifest verbatim
+            if not is_p:
+                elig_by_pid: dict[int, list[dict]] = {}
+                for p_id, recs in paras_elig.items():
+                    elig_by_pid[p_id] = sorted(
+                        ({**r, **orig_to_disp[int(r['sentence'])], 'is_intruder': 0} for r in recs),
+                        key=lambda r: int(r['display_sent_idx']),
+                    )
+            else:
+                if orig_to_disp[orig_sent_idx]['display_sid'] != it['planted_display_sid']:
+                    raise _refuse(f'planted_display_sid mismatch on {sec_key}')
+                elig_by_pid = {p_id: [] for p_id in sorted(paras_elig)}
+                moved_elig_rec: dict | None = None
+                for p_id, recs in paras_elig.items():
+                    for r in recs:
+                        enriched = {**r, **orig_to_disp[int(r['sentence'])], 'is_intruder': 0}
+                        if p_id == p_src and int(r['sentence']) == orig_sent_idx:
+                            moved_elig_rec = enriched
+                        else:
+                            elig_by_pid[p_id].append(enriched)
+                if moved_elig_rec is None:
+                    raise _refuse(f'relocated sentence {orig_sent_idx} not found in paras_elig[{p_src}] for {sec_key}')
+                elig_by_pid[p_dest].append(moved_elig_rec)
+                for p_id in elig_by_pid:
+                    elig_by_pid[p_id].sort(key=lambda r: int(r['display_sent_idx']))
+
+            top4_fast = mv149.select_top4_fast_candidates(elig_by_pid, frozen_fit, top_k=TOP_K)
 
             # Map display_sid -> (p_idx, s_pos, orig_sent_idx) and paragraph BGE embeddings
             sid_loc: dict[str, tuple[int, int, int]] = {}
@@ -1497,10 +1566,21 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
                 if p_vecs:
                     para_embs[p_idx] = p_vecs
 
-            items_149 = sorted(grouped_149[(doc, sec_id, is_p)], key=lambda x: int(x['fast_rank']))
+            items_149 = sorted(
+                grouped_149.get((doc, sec_id, is_p)) or [],
+                key=lambda x: int(x['fast_rank']),
+            )
+            got_seq = [(str(c['display_sid']), int(c['fast_rank'])) for c in top4_fast]
+            want_seq = [(str(c_it['candidate_display_sid']), int(c_it['fast_rank'])) for c_it in items_149]
+            if not items_149 or got_seq != want_seq:
+                raise _refuse(
+                    f'mv149 top-4 parity mismatch for {(doc, sec_id, is_p)}: '
+                    f'recomputed={got_seq} != mv149_freeze={want_seq}'
+                )
+
             sec_item_id = str(items_149[0]['section_item_id'])
             cands: list[dict] = []
-            for c_it in items_149:
+            for c_it, fast_cand in zip(items_149, top4_fast, strict=True):
                 disp_sid = str(c_it['candidate_display_sid'])
                 if disp_sid not in sid_loc:
                     raise _refuse(f'mv149 candidate {disp_sid} out of range for {(doc, sec_id, is_p)}')
@@ -1508,6 +1588,11 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
                 if (doc, sec_id, orig_si) not in key_to_idx:
                     raise _refuse(
                         f'missing table-public BGE vector for mv149 candidate {(doc, sec_id, orig_si)} ({disp_sid})'
+                    )
+                fast_score = fast_cand['fast_score']
+                if not _is_finite_num(fast_score):
+                    raise _refuse(
+                        f'non-finite MV-148 fast_score for {(doc, sec_id, is_p)} {disp_sid}: {fast_score!r}'
                     )
                 u_s = centered[key_to_idx[(doc, sec_id, orig_si)]]
                 q_star = select_best_alt_paragraph(u_s, para_embs, own_pid=p_idx)
@@ -1517,9 +1602,10 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
                 cands.append({
                     'display_sid': disp_sid,
                     'fast_rank': int(c_it['fast_rank']),
-                    'mv148_fast_logit': float(c_it['fast_score']),
+                    'mv148_fast_logit': float(fast_score),
                     'text': format_comparative_input(s_text, disp_paras[p_idx], s_pos, disp_paras[q_star]),
                 })
+                matched_items += 1
 
             eval_secs.append({
                 'section_item_id': sec_item_id,
@@ -1531,6 +1617,11 @@ def _build_public_top4_eval_sections(at: At) -> list[dict]:
                 'top4_sids': [c['display_sid'] for c in cands],
                 'candidates': cands,
             })
+
+    if matched_items != len(mv149_frz['main_items']):
+        raise _refuse(
+            f'mv149 top-4 parity count mismatch: matched {matched_items} != {len(mv149_frz["main_items"])}'
+        )
 
     return eval_secs
 
