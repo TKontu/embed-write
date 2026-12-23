@@ -2780,3 +2780,16 @@ Mark-Dropped: states_a_limitation
        - `d161_moves_marginal_or_redundant_vs_topic`: otherwise.
   3. **Execution order:** Step 1 (`R313/A706`, CPU-only blind freeze, D-034, `$0.00` USD, blocked sockets, zero real-data label/prediction/vector-value reads, synthetic tests only) → independent D-034 blind-freeze audit & merge → Step 2 (pure CPU `run`, `$0.00` USD, results record) → independent D-023 clean-room audit → **`G-05` Gate-Readiness Brief (`[A→H]`)** for the operator. No flag, gate, or default changes; strictly LLM-built and provisional, no person judged a sentence, not a `G-05` pass.
 - **Overturn:** the loop-manager any item (D-031), before Step 2 runs.
+
+## D-188 — Refine the limitation definition from the operator's MV-139 answers before testing agreement on held-out text (2026-12-23, operator ruling via loop-manager; supersedes D-168's closure of limitation refinement under D-167 and D-034)
+
+- **Operator's words:** "i think based on my answers we should define the limitation better"
+- **Observed basis (`docs/discovery/mv139-limitation-page-results-r313.md`, one person on `30` public sentences):**
+  - On the `11` sentences where Gemma and Qwen agreed (`both` + `neither`), both matched the operator `10 / 11` (`90.9%`).
+  - On the `17` `differ` sentences (operator `7` yes / `10` no), Gemma had `0` false negatives (`11/11` yes recall) but `10` false positives (too broad), while Qwen had `2` false positives but `7` false negatives (too narrow).
+  - The operator ruled that criticism of other people's work does **not** count as a limitation.
+- **Decided:**
+  1. Do not leave the limitation definition as-is after D-168's closure. Use the operator's `MV-139` answers on the `30` public sentences (especially the `17`-sentence `differ` boundary: `7` operator-yes vs `10` operator-no, plus the "no criticism of other people's work" rule) to derive a sharper, explicit limitation definition with clear inclusion and exclusion criteria.
+  2. One bounded advisory `gemini-4-carbon-high` consultation is permitted for the taxonomy/prompt-definition boundary if helpful (keystone definition design per D-128 / aligned practice); record the 1-line reason.
+  3. **Zero data-leakage evaluation rule (D-034, D-167):** any test of the refined definition (inter-reader agreement between local models and/or operator check) must run on **held-out documents whose sentences did not appear on the `MV-139` page**, under a blind freeze before any run. Keep `MV-153` and the `G-05` brief on track; schedule the limitation-definition refinement beside or right after them.
+- **Overturn:** the operator only.
