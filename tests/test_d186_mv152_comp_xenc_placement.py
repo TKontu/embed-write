@@ -72,7 +72,7 @@ def _build_synthetic_workspace(
                     'section': sec_id,
                     'sentence': sent_i,
                     'fold': f,
-                    'role': {'A': 'claim', 'B': 'claim'},
+                    'role': {'A': 'report_finding_or_observation', 'B': 'report_finding_or_observation'},
                 })
 
     mv84_sections = root / 'mv84' / 'sections_compat.jsonl'
@@ -90,8 +90,6 @@ def _build_synthetic_workspace(
     pub_sec_rows: list[dict] = []
     pub_tbl_rows: list[dict] = []
     mv146_main: list[dict] = []
-    mv149_main: list[dict] = []
-    mv149_qwen_reads: list[dict] = []
 
     for d_i in range(4):
         doc_id = 'disc_doc_0' if (overlap_disc_pub and d_i == 0) else f'pub_doc_{d_i}'
@@ -111,7 +109,7 @@ def _build_synthetic_workspace(
                 'section': sec_id,
                 'sentence': sent_i,
                 'source': 'arxiv',
-                'role': {'A': 'claim', 'B': 'claim'},
+                'role': {'A': 'report_finding_or_observation', 'B': 'report_finding_or_observation'},
             })
         # Perturbed relocation: move P0[1] (orig_sent_idx=1) into P1 at insert_slot=1
         mv146_main.append({
@@ -124,6 +122,8 @@ def _build_synthetic_workspace(
             'insert_slot': 1,
             'orig_sent_idx': 1,
             'planted_display_sid': 'S4',
+            'planted_current_pid': 'P2',
+            'true_home_pid': 'P1',
             'slot_bucket': ('start', 'middle', 'end', 'middle')[d_i],
         })
         mv146_main.append({
@@ -132,43 +132,24 @@ def _build_synthetic_workspace(
             'section': sec_id,
             'slot_bucket': None,
         })
-        for is_p, kind_tag in ((True, 'p'), (False, 'c')):
-            sec_item_id = f'mv149-{kind_tag}-{d_i:03d}'
-            top4_sids = ['S4', 'S1', 'S3', 'S6'] if is_p else ['S1', 'S2', 'S4', 'S5']
-            for rank, sid in enumerate(top4_sids, 1):
-                item_id = f'{sec_item_id}-r{rank}'
-                mv149_main.append({
-                    'item_id': item_id,
-                    'section_item_id': sec_item_id,
-                    'doc_id': doc_id,
-                    'section': sec_id,
-                    'source': 'arxiv',
-                    'is_perturbed': is_p,
-                    'planted_display_sid': 'S4' if is_p else None,
-                    'slot_bucket': ('start', 'middle', 'end', 'middle')[d_i] if is_p else None,
-                    'fast_rank': rank,
-                    'fast_score': float(2.0 - 0.5 * rank),
-                    'candidate_display_sid': sid,
-                    'candidate_display_pid': 'P2' if sid in ('S3', 'S4', 'S5', 'S6') else 'P1',
-                })
-                # Qwen baseline hits TP on d_i == 0 only (1/4 = 0.25)
-                q_score = 8 if (is_p and d_i == 0 and sid == 'S4') else 2
-                mv149_qwen_reads.append({
-                    'item_id': item_id,
-                    'model': 'c2.qwen35-27b-q4km',
-                    'status': 'ok',
-                    'seconds': 1.5,
-                    'parsed': {
-                        'misplacement_score': q_score,
-                        'target_paragraph': 'P1' if q_score >= 6 else None,
-                        'reason': 'synthetic',
-                    },
-                })
 
     ood_sections = root / 'ood01' / 'sections.jsonl'
     table_public = root / 'mv134' / 'table-public.jsonl'
     _write_jsonl(ood_sections, pub_sec_rows)
     _write_jsonl(table_public, pub_tbl_rows)
+
+    mv141_predictions = root / 'mv141' / 'predictions.npz'
+    mv141_predictions.parent.mkdir(parents=True, exist_ok=True)
+    n_pub_rows = len(pub_tbl_rows)
+    role_raw = rng.uniform(0.1, 1.0, size=(n_pub_rows, 9))
+    role_probs = (role_raw / role_raw.sum(axis=1, keepdims=True)).astype(np.float32)
+    npz141_dict: dict[str, np.ndarray] = {'role': role_probs}
+    for m in mv152.mv147.MARKS:
+        p1_col = rng.uniform(0.05, 0.95, size=(n_pub_rows, 1))
+        npz141_dict[m] = np.concatenate([1.0 - p1_col, p1_col], axis=1).astype(np.float32)
+    np.savez(mv141_predictions, **npz141_dict)
+    mv141_score_meta = root / 'mv141' / 'score_meta.json'
+    _write_json(mv141_score_meta, {'row': 'MV-141', 'n_rows': n_pub_rows})
 
     ood_bge_vectors = root / 'ood_rd04' / 'ood_bge_vectors.npz'
     ood_bge_vectors.parent.mkdir(parents=True, exist_ok=True)
@@ -188,29 +169,30 @@ def _build_synthetic_workspace(
 
     mv148_freeze = root / 'mv148' / 'freeze.json'
     _write_json(mv148_freeze, {'row': 'MV-148', 'gate': 'd182_mv148_local_coherence_proposer'})
+    frozen_fit = {
+        'mean': [0.0] * 10,
+        'std': [1.0] * 10,
+        'b': 0.0,
+        'w': [0.25, -0.15, 0.10, 0.05, -0.20, 0.30, -0.10, 0.15, -0.05, 0.20],
+    }
     mv148_results = root / 'mv148' / 'results.json'
-    _write_json(mv148_results, {'row': 'MV-148', 'gate': 'd182_mv148_local_coherence_proposer', 'splits': {}})
-
-    mv149_freeze = root / 'mv149' / 'freeze.json'
-    _write_json(mv149_freeze, {
-        'row': 'MV-149',
-        'gate': 'd183_mv149_graded_two_layer_verify',
-        'main_items': mv149_main,
-    })
-    mv149_results = root / 'mv149' / 'results.json'
-    _write_json(mv149_results, {
-        'row': 'MV-149',
-        'gate': 'd183_mv149_graded_two_layer_verify',
-        'arms': {
-            'qwen_top4_argmax_fixed_ge6': {
-                'counts': {'tp': 1},
-                'r_exact': {'figure': 0.25},
+    _write_json(mv148_results, {
+        'row': 'MV-148',
+        'gate': 'd182_mv148_local_coherence_proposer',
+        'splits': {
+            'public_ood': {
+                'frozen_transfer_fits': {
+                    'fast_local_coherence_logistic': frozen_fit,
+                },
             },
         },
     })
-    mv149_qwen_reads_path = root / 'mv149' / 'qwen_reads.jsonl'
-    _write_jsonl(mv149_qwen_reads_path, mv149_qwen_reads)
 
+    # Build schema-exact mv149/freeze.json main_items (NO 'fast_score' key!) matching
+    # mv149.select_top4_fast_candidates on the synthetic Public OOD-01 feature records.
+    mv149_freeze = root / 'mv149' / 'freeze.json'
+    mv149_results = root / 'mv149' / 'results.json'
+    mv149_qwen_reads_path = root / 'mv149' / 'qwen_reads.jsonl'
     test_half_doc = 'pub_doc_0' if overlap_test_half else 'locked_test_0'
     mv33_doc = 'disc_doc_0' if overlap_mv33 else 'locked_mv33_0'
     mv40_freeze = root / 'mv40' / 'freeze.json'
@@ -221,7 +203,7 @@ def _build_synthetic_workspace(
     mv33_freeze = root / 'mv33' / 'freeze.json'
     _write_json(mv33_freeze, {'sections': [{'key': [mv33_doc, 's0']}]})
 
-    return mv152.At(
+    at = mv152.At(
         out=root / 'out_mv152',
         model_dir=model_dir,
         mv135_dir=mv135_dir,
@@ -230,6 +212,8 @@ def _build_synthetic_workspace(
         mv92_vectors=mv92_vectors,
         ood_sections=ood_sections,
         table_public=table_public,
+        mv141_predictions=mv141_predictions,
+        mv141_score_meta=mv141_score_meta,
         ood_bge_vectors=ood_bge_vectors,
         mv146_freeze=mv146_freeze,
         mv148_freeze=mv148_freeze,
@@ -241,6 +225,128 @@ def _build_synthetic_workspace(
         mv33_freeze=mv33_freeze,
         expected_sha256=None,
     )
+    _rebuild_synthetic_mv149_artifacts(at)
+    return at
+
+
+def _rebuild_synthetic_mv149_artifacts(at: mv152.At) -> None:
+    """Populate schema-exact synthetic mv149/freeze.json (no fast_score key), qwen_reads.jsonl, and results.json."""
+    pub_secs = mv152.mv146._load_public_sections(at.ood_sections)
+    mv146_frz = mv152.mtm._load_json(at.mv146_freeze, 'mv146/freeze.json')
+    frozen_fit = mv152.mv149._load_mv148_frozen_transfer_fit(at.mv148_results)
+    pub_records = mv152.mv147._load_public_feature_records(mv152._to_mv147_at_for_loading(at))
+    eligible_sections, _ = mv152.mv145._build_aligned_eligible(pub_records)
+    elig_by_key = {(str(k[0]), str(k[1])): p for k, p in eligible_sections}
+
+    pert_items = [it for it in mv146_frz['main_items'] if it.get('kind') == 'perturbed']
+    pert_items.sort(key=lambda it: (str(it['doc']), str(it['section'])))
+
+    mv149_main: list[dict] = []
+    mv149_qwen_reads: list[dict] = []
+    qwen_tp = 0
+    for sec_idx, it in enumerate(pert_items):
+        doc_id = str(it['doc'])
+        sec_id = str(it['section'])
+        sec_obj = pub_secs[(doc_id, sec_id)]
+        full_paras = sec_obj['paragraphs']
+        paras_elig = elig_by_key[(doc_id, sec_id)]
+        p_src = int(it['orig_p_src'])
+        src_local_idx = int(it['src_local_idx'])
+        p_dest = int(it['orig_p_dest'])
+        insert_slot = int(it['insert_slot'])
+        orig_sent_idx = int(it['orig_sent_idx'])
+        slot_bucket = str(it['slot_bucket'])
+
+        for is_p, kind_tag, reloc in (
+            (False, 'c', None),
+            (True, 'p', (p_src, src_local_idx, p_dest, insert_slot)),
+        ):
+            disp_paras, idx_map = mv152.mv147._display_index_map(full_paras, relocation=reloc)
+            rendered = mv152.mv146.render_section_display(disp_paras)
+            if not is_p:
+                elig_by_pid: dict[int, list[dict]] = {}
+                for p_id, recs in paras_elig.items():
+                    elig_by_pid[p_id] = sorted(
+                        ({**r, **idx_map[int(r['sentence'])], 'is_intruder': 0} for r in recs),
+                        key=lambda r: int(r['display_sent_idx']),
+                    )
+            else:
+                elig_by_pid = {p_id: [] for p_id in sorted(paras_elig)}
+                moved = None
+                for p_id, recs in paras_elig.items():
+                    for r in recs:
+                        enriched = {**r, **idx_map[int(r['sentence'])], 'is_intruder': 0}
+                        if p_id == p_src and int(r['sentence']) == orig_sent_idx:
+                            moved = enriched
+                        else:
+                            elig_by_pid[p_id].append(enriched)
+                assert moved is not None
+                elig_by_pid[p_dest].append(moved)
+                for p_id in elig_by_pid:
+                    elig_by_pid[p_id].sort(key=lambda r: int(r['display_sent_idx']))
+
+            top4 = mv152.mv149.select_top4_fast_candidates(elig_by_pid, frozen_fit, top_k=mv152.TOP_K)
+            sec_item_id = f'sec-{kind_tag}-{sec_idx:03d}'
+            planted_sid = str(it['planted_display_sid']) if is_p else None
+            hit_this_sec = False
+            for cand in top4:
+                rank = int(cand['fast_rank'])
+                sid = str(cand['display_sid'])
+                item_id = f'main-{kind_tag}-{sec_idx:03d}-r{rank}'
+                # Exact real mv149/freeze.json main_items schema: NO 'fast_score' key!
+                mv149_main.append({
+                    'item_id': item_id,
+                    'section_item_id': sec_item_id,
+                    'doc_id': doc_id,
+                    'section': sec_id,
+                    'heading': sec_obj['heading'],
+                    'source': sec_obj['source'],
+                    'is_perturbed': is_p,
+                    'fast_rank': rank,
+                    'display_text': rendered['display_text'],
+                    'valid_pids': sorted(rendered['valid_pids']),
+                    'candidate_display_sid': sid,
+                    'candidate_current_pid': str(cand['display_pid']),
+                    'candidate_sentence_text': rendered['sentences_by_sid'][sid],
+                    'planted_display_sid': planted_sid,
+                    'true_home_pid': str(it['true_home_pid']) if is_p else None,
+                    'slot_bucket': slot_bucket if is_p else None,
+                })
+                is_qwen_hit = is_p and sec_idx == 0 and sid == planted_sid
+                if is_qwen_hit:
+                    hit_this_sec = True
+                q_score = 8 if is_qwen_hit else 2
+                mv149_qwen_reads.append({
+                    'type': 'record',
+                    'item_id': item_id,
+                    'model': mv152.d173.MODELS['qwen'],
+                    'status': 'ok',
+                    'seconds': 1.5,
+                    'parsed': {
+                        'misplacement_score': q_score,
+                        'target_paragraph': 'P1' if q_score >= 6 else None,
+                        'reason': 'synthetic',
+                    },
+                })
+            if hit_this_sec:
+                qwen_tp += 1
+
+    _write_json(at.mv149_freeze, {
+        'row': 'MV-149',
+        'gate': 'd183_mv149_graded_two_layer_verify',
+        'main_items': mv149_main,
+    })
+    _write_json(at.mv149_results, {
+        'row': 'MV-149',
+        'gate': 'd183_mv149_graded_two_layer_verify',
+        'arms': {
+            'qwen_top4_argmax_fixed_ge6': {
+                'counts': {'tp': qwen_tp},
+                'r_exact': {'figure': qwen_tp / len(pert_items) if pert_items else 0.0},
+            },
+        },
+    })
+    _write_jsonl(at.mv149_qwen_reads, mv149_qwen_reads)
 
 
 class TestMV152ComparativeFormattingAndBackbone(unittest.TestCase):
@@ -721,6 +827,14 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
     def test_build_public_top4_eval_sections_synthetic(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             at = _build_synthetic_workspace(Path(td))
+            # Verify synthetic mv149/freeze.json uses the exact real schema (no bogus fast_score key)
+            mv149_obj = json.loads(at.mv149_freeze.read_text(encoding='utf-8'))
+            self.assertEqual(len(mv149_obj['main_items']), 32)
+            for it in mv149_obj['main_items']:
+                self.assertNotIn('fast_score', it)
+                self.assertIn('candidate_current_pid', it)
+                self.assertIn('fast_rank', it)
+
             pub_eval = mv152._build_public_top4_eval_sections(at)
             self.assertEqual(len(pub_eval), 8)  # 4 perturbed + 4 clean
             pert = [s for s in pub_eval if s['is_perturbed']]
@@ -729,11 +843,37 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
             self.assertEqual(len(clean), 4)
             for s in pub_eval:
                 self.assertEqual(len(s['candidates']), 4)
+                # Fast logits must be finite and monotonically non-increasing by fast_rank
+                logits = [c['mv148_fast_logit'] for c in s['candidates']]
+                self.assertTrue(all(np.isfinite(v) for v in logits))
+                self.assertEqual(logits, sorted(logits, reverse=True))
                 for c in s['candidates']:
                     self.assertIn('[TARGET]', c['text'])
                     self.assertIn('[OWN]', c['text'])
                     self.assertIn('[ALT]', c['text'])
                     self.assertIn('[SLOT]', c['text'])
+
+            # Fail-closed parity check: swapping rank 1 and rank 2 in mv149/freeze.json must refuse
+            tampered_rank = json.loads(at.mv149_freeze.read_text(encoding='utf-8'))
+            sec0_items = [it for it in tampered_rank['main_items'] if it['section_item_id'] == 'sec-p-000']
+            sec0_items[0]['candidate_display_sid'], sec0_items[1]['candidate_display_sid'] = (
+                sec0_items[1]['candidate_display_sid'],
+                sec0_items[0]['candidate_display_sid'],
+            )
+            _write_json(at.mv149_freeze, tampered_rank)
+            with self.assertRaises(SystemExit) as ctx:
+                mv152._build_public_top4_eval_sections(at)
+            self.assertIn('parity mismatch', str(ctx.exception))
+
+            # Fail-closed parity check: extra stray item in mv149/freeze.json must refuse
+            tampered_extra = json.loads(json.dumps(mv149_obj))
+            stray = dict(tampered_extra['main_items'][0])
+            stray['doc_id'] = 'pub_doc_extra'
+            tampered_extra['main_items'].append(stray)
+            _write_json(at.mv149_freeze, tampered_extra)
+            with self.assertRaises(SystemExit) as ctx2:
+                mv152._build_public_top4_eval_sections(at)
+            self.assertIn('parity count mismatch', str(ctx2.exception))
 
     def test_sparse_discovery_loader_and_freeze_parity(self) -> None:
         """Regression for R313/A700 KeyError: sparse table-discovery.jsonl with min(sentence) > 0,
@@ -776,7 +916,7 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
                     'section': 'sec_0',
                     'sentence': si,
                     'fold': 0,
-                    'role': {'A': 'claim', 'B': 'claim'},
+                    'role': {'A': 'report_finding_or_observation', 'B': 'report_finding_or_observation'},
                 })
             _write_jsonl(at.table_discovery, new_tbl_rows)
 
@@ -882,20 +1022,19 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             at = _build_synthetic_workspace(Path(td))
             # Drop sentence 0 (S1 in clean, S1 in perturbed) from table-public.jsonl for pub_doc_0,
-            # and adjust pub_doc_0's mv149 top-4 candidates so none of the 4 candidates is orig_si=0
-            # (clean: S2,S3,S4,S5 -> orig_si 1,2,3,4; perturbed: S4,S2,S3,S6 -> orig_si 1,2,3,5).
+            # slice mv141/predictions.npz to match the remaining rows, and rebuild mv149/freeze.json.
             pub_tbl = [json.loads(line) for line in at.table_public.read_text(encoding='utf-8').splitlines() if line]
-            sparse_pub_tbl = [
-                r for r in pub_tbl
-                if not (r['doc'] == 'pub_doc_0' and r['section'] == 'sec_0' and int(r['sentence']) == 0)
+            keep_mask = [
+                not (r['doc'] == 'pub_doc_0' and r['section'] == 'sec_0' and int(r['sentence']) == 0)
+                for r in pub_tbl
             ]
+            sparse_pub_tbl = [r for r, keep in zip(pub_tbl, keep_mask, strict=True) if keep]
             _write_jsonl(at.table_public, sparse_pub_tbl)
 
-            mv149_obj = json.loads(at.mv149_freeze.read_text(encoding='utf-8'))
-            for it in mv149_obj['main_items']:
-                if it['doc_id'] == 'pub_doc_0' and it['candidate_display_sid'] == 'S1':
-                    it['candidate_display_sid'] = 'S3' if not it['is_perturbed'] else 'S2'
-            _write_json(at.mv149_freeze, mv149_obj)
+            with np.load(at.mv141_predictions, allow_pickle=False) as z141:
+                sliced = {k: z141[k][np.asarray(keep_mask, dtype=bool)] for k in z141.files}
+            np.savez(at.mv141_predictions, **sliced)
+            _rebuild_synthetic_mv149_artifacts(at)
 
             # Step 1 freeze passes on sparse table-public.jsonl when all mv149 top-4 candidates are covered
             with mock.patch.dict(os.environ, {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'none'}):
@@ -908,13 +1047,16 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
             self.assertIn('-c gpu.3090:1 -c cpu:4', mv152._step2_commands(at.out)['train_folds_3_4'])
             self.assertNotIn('-c "gpu.3090:1 cpu:4"', mv152._step2_commands(at.out)['train_folds_0_1_2'])
 
-            # Step 2 public builder succeeds without KeyError
+            # Step 2 public builder succeeds without KeyError and produces finite fast logits
             pub_eval = mv152._build_public_top4_eval_sections(at)
             self.assertEqual(len(pub_eval), 8)
             for s in pub_eval:
                 self.assertEqual(len(s['candidates']), 4)
+                for c in s['candidates']:
+                    self.assertTrue(np.isfinite(c['mv148_fast_logit']))
 
             # Fail-closed Step 1 check 1: mv149 candidate missing from table-public.jsonl -> refused
+            mv149_obj = json.loads(at.mv149_freeze.read_text(encoding='utf-8'))
             mv149_obj['main_items'][0]['candidate_display_sid'] = 'S1'
             _write_json(at.mv149_freeze, mv149_obj)
             with self.assertRaises(SystemExit):
@@ -923,7 +1065,7 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
             # Fail-closed Step 1 check 2: OOB sentence index in table-public.jsonl -> refused
             _write_jsonl(at.table_public, sparse_pub_tbl + [{
                 'doc': 'pub_doc_0', 'section': 'sec_0', 'sentence': 999,
-                'source': 'arxiv', 'role': {'A': 'claim', 'B': 'claim'},
+                'source': 'arxiv', 'role': {'A': 'report_finding_or_observation', 'B': 'report_finding_or_observation'},
             }])
             with self.assertRaises(SystemExit):
                 mv152._verify_inputs_blind(at)
@@ -932,10 +1074,124 @@ class TestMV152BlindFreezeAndIsolation(unittest.TestCase):
             disc_tbl = [json.loads(line) for line in at.table_discovery.read_text(encoding='utf-8').splitlines() if line]
             _write_jsonl(at.table_discovery, disc_tbl + [{
                 'doc': 'disc_doc_0', 'section': 'sec_0', 'sentence': 999,
-                'fold': 0, 'role': {'A': 'claim', 'B': 'claim'},
+                'fold': 0, 'role': {'A': 'report_finding_or_observation', 'B': 'report_finding_or_observation'},
             }])
             with self.assertRaises(SystemExit):
                 mv152._verify_inputs_blind(at)
+
+    def test_score_end_to_end_synthetic(self) -> None:
+        """Exercise score() end-to-end with synthetic fold-{k}/oof_preds.json + ood_preds.json
+        and schema-exact upstream JSONs (zero real data, zero GPU, blocked LLAMASWAP_URL).
+        """
+        with tempfile.TemporaryDirectory() as td:
+            at = _build_synthetic_workspace(Path(td))
+            rng = np.random.default_rng(2026)
+
+            # Build synthetic Discovery feature records (zero real data)
+            disc_recs: list[dict] = []
+            row_idx = 0
+            with Path(at.mv84_sections).open('r', encoding='utf-8') as fh:
+                for raw in fh:
+                    if not raw.strip():
+                        continue
+                    obj = json.loads(raw)
+                    doc = str(obj['doc'])
+                    sec = str(obj['section'])
+                    fold = int(doc.split('_')[-1])
+                    sent_i = 0
+                    total_sents = sum(len(p['frame']) for p in obj['paragraphs'])
+                    for p_idx, p in enumerate(obj['paragraphs']):
+                        for local_j, _s_text in enumerate(p['frame']):
+                            role_vec = np.zeros(6, dtype=np.float64)
+                            role_vec[0] = 1.0
+                            disc_recs.append({
+                                'row_idx': row_idx,
+                                'doc': doc,
+                                'section': sec,
+                                'fold': fold,
+                                'sentence': sent_i,
+                                'para_idx': p_idx,
+                                'is_para_start': local_j == 0,
+                                'total_frame_sentences': total_sents,
+                                'third': 0,
+                                'role': 'claim',
+                                'role_vec': role_vec,
+                                'hard_role_idx': 0,
+                                'vectors': {
+                                    'bge_centered': rng.normal(size=(4,)).astype(np.float64),
+                                    'roles_plus_marks': rng.normal(size=(9,)).astype(np.float64),
+                                },
+                            })
+                            sent_i += 1
+                            row_idx += 1
+
+            with (
+                mock.patch.dict(os.environ, {'LLAMASWAP_URL': 'http://127.0.0.1:9', 'LLAMASWAP_API_KEY': 'none'}),
+                mock.patch.object(mv152.mv145, '_load_all_records', return_value=(disc_recs, [])),
+            ):
+                frz = mv152.freeze(at)
+                frz_sha = frz['freeze_sha256']
+
+                disc_eval = mv152._build_discovery_oof_top4_eval_sections(at)
+                pub_eval = mv152._build_public_top4_eval_sections(at)
+
+                for k in range(mv152.N_FOLDS):
+                    fdir = at.out / f'fold-{k}'
+                    fdir.mkdir(parents=True, exist_ok=True)
+                    oof_logits = {}
+                    for sec in disc_eval:
+                        if int(sec['fold']) != k:
+                            continue
+                        planted = sec['planted_display_sid']
+                        oof_logits[sec['section_item_id']] = {
+                            sid: (3.0 if (sec['is_perturbed'] and sid == planted) else -2.0 - 0.1 * i)
+                            for i, sid in enumerate(sec['top4_sids'])
+                        }
+                    ood_logits = {}
+                    for sec in pub_eval:
+                        planted = sec['planted_display_sid']
+                        ood_logits[sec['section_item_id']] = {
+                            sid: (
+                                3.5 + 0.05 * k
+                                if (sec['is_perturbed'] and (sid == planted or i == 0))
+                                else -2.0 - 0.1 * i
+                            )
+                            for i, sid in enumerate(sec['top4_sids'])
+                        }
+                    _write_json(fdir / 'oof_preds.json', {
+                        'row': mv152.ROW,
+                        'gate': mv152.GATE,
+                        'freeze_sha256': frz_sha,
+                        'fold': k,
+                        'n_sections': len(oof_logits),
+                        'infer_seconds': 0.05,
+                        'logits': oof_logits,
+                    })
+                    _write_json(fdir / 'ood_preds.json', {
+                        'row': mv152.ROW,
+                        'gate': mv152.GATE,
+                        'freeze_sha256': frz_sha,
+                        'fold': k,
+                        'n_sections': len(ood_logits),
+                        'n_docs': 4,
+                        'infer_seconds': 0.04,
+                        'ms_per_doc': 10.0,
+                        'logits': ood_logits,
+                    })
+
+                res = mv152.score(at, bootstrap_draws=100)
+                self.assertEqual(res['row'], mv152.ROW)
+                self.assertEqual(res['freeze_sha256'], frz_sha)
+                self.assertTrue((at.out / 'results.json').is_file())
+                self.assertIn('comp_xenc_operational_verdict', res['verdicts'])
+                self.assertEqual(len(res['hybrid_3feature_full_discovery_fit']['w']), 3)
+                for arm_name in mv152.PRIMARY_ARMS:
+                    arm = res['arms'][arm_name]
+                    self.assertIn('delta_r_exact_vs_mv149_qwen_top4_argmax_fixed_ge6', arm)
+                    self.assertIn('delta_pr_auc_vs_mv148_local_coherence_full', arm)
+                    self.assertTrue(np.isfinite(arm['r_exact']['figure']))
+                    self.assertTrue(np.isfinite(arm['p_op']['figure']))
+                self.assertTrue(mv152.verify_freeze(at, allow_step2=True)['ok'])
 
 
 if __name__ == '__main__':

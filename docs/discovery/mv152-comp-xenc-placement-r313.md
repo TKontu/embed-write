@@ -2,9 +2,9 @@
 
 > **Disclaimer (D-034, D-023, D-039, D-050, D-069, D-081, D-102, D-161, D-176, D-179, D-180, D-181, D-182, D-183, D-184, D-185, D-186):** strictly **self-supervised / LLM-built and provisional**, `$0.00` USD, pure CPU in Step 1 (zero model weights loaded, zero GPU fits, zero LLM calls, blocked `LLAMASWAP_URL`). **No person judged a sentence**, this is **not a `G-05` pass**, it is **unwired by design**, and it changes no flag, gate, or default. Locked private `test_half` (`29` documents) and `MV-33` (`7` documents) were never opened for text: only their document IDs were compared (`0` overlap). Zero real-data scores, thresholds, or label overlaps were computed in Step 1 (`step2_run: false`, `gpu_fits_run: 0`, `model_weights_loaded: false`, `llm_calls_made: 0`). **Binding terminal pivot rule (`D-186`):** upon `MV-152`'s D-023 audit under **any** verdict, close synthetic single-sentence placement iteration and proceed immediately to `MV-153` (`D-161` Missing-Move operational check) and the `G-05` Gate-Readiness Brief (`[A→H]`).
 
-- **Row, rulings, and lane:** `MV-152` (`docs/todo-09-corpus.md`), `D-186` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-176`, `D-179`, `D-180`, `D-181`, `D-182`, `D-183`, `D-184`, `D-185`; initial blind freeze `R313/A699`, Step 1 loader-fix blind re-freeze `R313/A701` (pinned base `e9ed79a18f0c90664d1fb2fe748f37cc43d37075`, re-frozen on 2026-12-23 UTC to fix sparse `mv84/sections_compat.jsonl` -> `mv134/table-discovery.jsonl` alignment in `_load_discovery_sections_with_bge`, add Step 1 structural alignment checks, and fix §5 `gq` claim syntax).
+- **Row, rulings, and lane:** `MV-152` (`docs/todo-09-corpus.md`), `D-186` (`docs/decisions.md`), under `D-034`, `D-023`, `D-039`, `D-050`, `D-069`, `D-081`, `D-102`, `D-161`, `D-176`, `D-179`, `D-180`, `D-181`, `D-182`, `D-183`, `D-184`, `D-185`; initial blind freeze `R313/A699`, Step 1 loader-fix blind re-freeze `R313/A701` (`e9ed79a18f0c90664d1fb2fe748f37cc43d37075`), and Step 1 public `fast_score` fix blind re-freeze `R313/A703` (pinned base `fbd71919630d1718d1bfbc62279f261d7863c61c`, re-frozen on 2026-12-23 UTC to compute exact `MV-148` `fast_score` via `mv149._load_mv148_frozen_transfer_fit` + `mv147._load_public_feature_records` + `mv145._build_aligned_eligible` + `mv149.select_top4_fast_candidates` with 100% `mv149/freeze.json` parity verification in `_build_public_top4_eval_sections`, pin `mv141/predictions.npz` & `mv141/score_meta.json`, and add schema-exact synthetic tests).
 - **Code and tests:** `experiments/d186_mv152_comp_xenc_placement.py` (caller: its own CLI; unwired by design in product code), `tests/test_d186_mv152_comp_xenc_placement.py` (synthetic fixtures only, zero `ModernBERT-large` or `mv135` weight loading, blocked `LLAMASWAP_URL`, runs on CPU in `< 2 s`).
-- **Private freeze:** `/work/embed-write/output/moves/mv152-r313/freeze.json`, SHA-256 `2435b9e8182bbd4945dcf8b29137c7719bfafe976d3a4fc5ca9b4c59450ff9af` (strictly `1` file in `output/moves/mv152-r313/`, `gq` lease `db6b4292d0`).
+- **Private freeze:** `/work/embed-write/output/moves/mv152-r313/freeze.json`, SHA-256 `ed41d6cf5a5b443b419c99c109faf1697959d91d340472f93cab40a30e7e0f8f` (strictly `1` file in `output/moves/mv152-r313/`, `gq` lease `2dfec06090`).
 
 ## 1. Motivation and scope
 
@@ -117,7 +117,7 @@ An independent D-023 clean-room audit follows Step 2.
 
 ## 6. Frozen SHA-256 pins
 
-- **Private freeze (`output/moves/mv152-r313/freeze.json`):** `2435b9e8182bbd4945dcf8b29137c7719bfafe976d3a4fc5ca9b4c59450ff9af`
+- **Private freeze (`output/moves/mv152-r313/freeze.json`):** `ed41d6cf5a5b443b419c99c109faf1697959d91d340472f93cab40a30e7e0f8f`
 
 - **Code closure (`16` files):**
 
@@ -136,7 +136,7 @@ fa092a2aae10196c9f8689579b5d38498f0331464bce5d6bf2c2d804a9b98562  experiments/d1
 772c446502aa4c5819ec7dd55d7dd0840c55a76827cac411912687a84e6c63e2  experiments/d182_mv148_local_coherence_proposer.py
 48afd32dcf41b98af85f6c3d4aa454510d71da2e3b219a3c961f184282a8e9ac  experiments/d183_mv149_graded_two_layer_verify.py
 39bd20390f40820a0d24bd93cdace0f3bb6cfd47ed5b9c477d7d4fd85906fb5d  experiments/d185_mv151_xenc_placement.py
-119a2b96eb20a3a560a9a1bbe94d76910e33f2407d9d0b74787268ab8d372e92  experiments/d186_mv152_comp_xenc_placement.py
+39bb90e3e8861a801d67f554a7f8f30a958e22b669cb16fd92c9b77e14d95814  experiments/d186_mv152_comp_xenc_placement.py
 8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d  experiments/move_tagger_multi.py
 ```
 
@@ -160,7 +160,7 @@ d072f7b29dd14d80e95bf9fbca71b87c5d4097d8ecc9523b543e9e53e7b8ab12  mv135/fold-2/s
 cc9ab2c4b26c2b8ae0024d966a75739f72586f66dd5932e1019e1901e2a9d3d4  mv135/fold-4/shared-s84002.safetensors
 ```
 
-- **Pinned upstream inputs (`14` files):**
+- **Pinned upstream inputs (`16` files):**
 
 ```text
 276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1  mv84/sections_compat.jsonl
@@ -168,6 +168,8 @@ cc9ab2c4b26c2b8ae0024d966a75739f72586f66dd5932e1019e1901e2a9d3d4  mv135/fold-4/s
 9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939  mv92/vectors.npz
 9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc  ood01/sections.jsonl
 665f29fd790b0f57d6f99db3c4a081fbbd0542ee23e7a547e8e09c9344bde2c7  mv134/table-public.jsonl
+50283f3a8488f3ae6922bcff2e5fb96b37287760323f3e761de36f6ac1ac9320  mv141/predictions.npz
+8b2d34be3c531f61e0c7124240df272ed77f52e7eec5d1ffb081d1df14d79de7  mv141/score_meta.json
 a6e18bdb3230a59ec91e480b9297f93cc164aeaa8da4e7f38a110658e36a14c4  ood_rd04/ood_bge_vectors.npz
 366755801a5b0702b75b0e365b5ba727d9390ca96d3971cab46401e66a1392d8  mv146/freeze.json
 a7274b49af69ba96fda0feff643bc6cb6a16cef8707649c29645943f4c468657  mv148/freeze.json
