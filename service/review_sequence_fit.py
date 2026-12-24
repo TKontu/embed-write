@@ -31,9 +31,9 @@ from service import review_placement as rp
 from service.review_calibration import Refusal, _root
 from service.review_pages import _register
 
-PAGE = 'g05-3-sequence-fit-r313'
+PAGE = 'g05-3-sequence-fit-r313-v2'
 TEMPLATE = rp.TEMPLATE
-TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'  # LP-27: repaired doc-review
+TEMPLATE_SHA = 'dae68dc7dc986552f6c8f5cdad56a16198ca6e09e1a2a2549241a475fce1544a'  # current doc-review template
 TEMPLATE_COPY = 'doc-review-template.html'
 OUTPUT = Path('/work/embed-write/output')
 SAMPLE_SIZE = 20
@@ -74,6 +74,11 @@ CATEGORIES = (
         'label': 'Missing move',
         'hint': 'Section flagged as potentially missing an expected rhetorical move.',
     },
+    {
+        'key': 'suggested_target',
+        'label': 'Suggested target',
+        'hint': 'Target paragraph suggested as a better fit for a flagged placement sentence.',
+    },
 )
 
 ROLE_LABELS = {
@@ -103,6 +108,22 @@ _TELLING = re.compile(
     re.IGNORECASE,
 )
 _RAW_SECTION_KEY = re.compile(r'(?:\.md#[A-Za-z0-9_-]+|#[0-9a-fA-F]{6,}\b)')
+_RAW_SECTION_TOKEN = re.compile(r'\S*\.md#[A-Za-z0-9_-]+|#[0-9a-fA-F]{6,}\b')
+
+
+def _sanitize_reason(raw: str | None, *, doc: str, section_key: str) -> str:
+    """Sanitize a reader's placement rationale against telling tokens, raw section keys, and doc IDs."""
+    text = rp.show(raw or '')
+    if not text:
+        return ''
+    if doc:
+        text = re.sub(re.escape(doc), '', text, flags=re.IGNORECASE)
+    if section_key and (_RAW_SECTION_KEY.search(section_key) or (doc and section_key.startswith(f'{doc}#'))):
+        text = re.sub(re.escape(section_key), '', text, flags=re.IGNORECASE)
+    text = _RAW_SECTION_TOKEN.sub('', text)
+    text = _TELLING.sub('', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
 
 
 def _normalize_heading(raw: str | None, *, doc: str, section_key: str) -> str:
@@ -234,6 +255,15 @@ def _extract_mv149_clean_flags(
                 t_idx = int(target_pid[1:]) - 1
                 if 0 <= t_idx < len(paras):
                     target_excerpt = _excerpt(paras[t_idx])
+            item_id = str(cand['item_id'])
+            raw_reason = ((q_recs.get(item_id) or {}).get('parsed') or {}).get('reason')
+            if not isinstance(raw_reason, str) or not raw_reason.strip():
+                raw_reason = ((g_recs.get(item_id) or {}).get('parsed') or {}).get('reason')
+            reason = _sanitize_reason(
+                raw_reason if isinstance(raw_reason, str) else '',
+                doc=doc,
+                section_key=sec_key,
+            )
             heading = _normalize_heading(ood.get('heading'), doc=doc, section_key=sec_key)
             flags.append({
                 'flag_type': 'placement',
@@ -249,6 +279,7 @@ def _extract_mv149_clean_flags(
                 'current_pid': str(cand.get('candidate_current_pid') or f'P{para_idx + 1}'),
                 'target_pid': str(target_pid) if target_pid else None,
                 'target_excerpt': target_excerpt,
+                'reason': reason,
                 'score': round(float(best['score']), 4),
                 'cutoff': round(cutoff, 4),
             })
@@ -388,6 +419,7 @@ def pool() -> tuple[str, list[dict], list[dict], dict[tuple[str, str], dict], di
             continue
         seen_mm.add(mkey)
         heading = _normalize_heading(ood.get('heading'), doc=doc, section_key=sec_key)
+        first_para = rp.show(ood['paragraphs'][0]['text'])
         missing_flags.append({
             'flag_type': 'missing_move',
             'arm': MISSING_MOVE_ARM,
@@ -395,9 +427,9 @@ def pool() -> tuple[str, list[dict], list[dict], dict[tuple[str, str], dict], di
             'doc': doc,
             'section': sec_key,
             'heading': heading,
-            'para_idx': -1,  # anchored on section heading (h2)
+            'para_idx': 0,  # anchored on section's first body paragraph (never h2)
             'start': 0,
-            'end': len(heading),
+            'end': len(first_para),
             'missing_move': role,
             'missing_move_label': ROLE_LABELS.get(role, role.replace('_', ' ').capitalize()),
             'score': round(float(rec['score']), 6),
@@ -471,11 +503,11 @@ def draw(placement_flags: list[dict], missing_flags: list[dict], size: int = SAM
 
 def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
     """Build the ``doc-review/1`` JSON payload with full running section text in reading order, placement
-    sentences highlighted in place, missing-move flags anchored on the section heading, and right-side
-    margin bubbles with 3 operator choices."""
+    sentences highlighted in place (paired with left-side target paragraph callouts), missing-move flags
+    anchored on each section's first body paragraph (never on h2 headings), and right-side margin bubbles
+    with 3 operator choices."""
     blocks: list[dict] = []
     annotations: list[dict] = []
-    heading_block_id: dict[tuple[str, str], str] = {}
     para_block_id: dict[tuple[str, str, int], str] = {}
     seen_sections: list[tuple[str, str]] = []
     seen_set: set[tuple[str, str]] = set()
@@ -491,36 +523,42 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
         sec = sections_by_key[f'{doc}::{sec_key}']
         hid = f'h{h_idx:02d}'
         blocks.append({'id': hid, 'type': 'h2', 'text': sec['heading']})
-        heading_block_id[(doc, sec_key)] = hid
         for para_idx, text in enumerate(sec['paragraphs']):
             p_counter += 1
             pid = f'p{p_counter:03d}'
             blocks.append({'id': pid, 'type': 'p', 'text': text})
             para_block_id[(doc, sec_key, para_idx)] = pid
 
+    placement_num = 0
+    target_num = 0
     for q_idx, item in enumerate(chosen, 1):
         sec = sections_by_key[f'{item["doc"]}::{item["section"]}']
         if item['flag_type'] == 'placement':
+            placement_num += 1
+            label = f'Placement #{placement_num:02d}'
             para_text = sec['paragraphs'][item['para_idx']]
             block_id = para_block_id[(item['doc'], item['section'], item['para_idx'])]
             start_u16 = rp._utf16(para_text[:item['start']])
             end_u16 = rp._utf16(para_text[:item['end']])
+            target_pid = item.get('target_pid')
             target_desc = (
-                f'Paragraph {item["target_pid"]} (currently {item["current_pid"]})'
-                if item.get('target_pid')
+                f'Paragraph {target_pid} (currently {item["current_pid"]})'
+                if target_pid
                 else f'another paragraph in this section (currently {item["current_pid"]})'
             )
             lines = [f'Suggested target: {target_desc}']
+            if item.get('reason'):
+                lines.append(f'Why: {item["reason"]}')
             if item.get('target_excerpt'):
                 lines.append(f'Target opening: "{item["target_excerpt"]}"')
             lines.append(f'Score: {item["score"]:.1f} / 10 (cutoff >= {item["cutoff"]:.1f})')
-            title = PLACEMENT_QUESTION
+            title = f'{label}: {PLACEMENT_QUESTION}'
             body = '\n'.join(lines)
         else:
-            heading_text = sec['heading']
-            block_id = heading_block_id[(item['doc'], item['section'])]
+            para_text = sec['paragraphs'][0]
+            block_id = para_block_id[(item['doc'], item['section'], 0)]
             start_u16 = 0
-            end_u16 = rp._utf16(heading_text)
+            end_u16 = rp._utf16(para_text)
             title = MISSING_MOVE_QUESTION
             body = (
                 f'Missing move: {item["missing_move_label"]} ({item["missing_move"]})\n'
@@ -540,6 +578,34 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
             'body': body,
             'options': list(CHOICES),
         })
+
+        if item['flag_type'] == 'placement':
+            target_pid = item.get('target_pid')
+            if isinstance(target_pid, str) and target_pid.startswith('P') and target_pid[1:].isdigit():
+                t_idx = int(target_pid[1:]) - 1
+                if 0 <= t_idx < len(sec['paragraphs']):
+                    target_num += 1
+                    target_block_id = para_block_id[(item['doc'], item['section'], t_idx)]
+                    target_text = sec['paragraphs'][t_idx]
+                    t_lines = [f'Suggested destination for flagged sentence from {item["current_pid"]}.']
+                    if item.get('reason'):
+                        t_lines.append(f'Why: {item["reason"]}')
+                    annotations.append({
+                        'id': f't{target_num:02d}',
+                        'side': 'left',
+                        'kind': 'source',
+                        'category': 'suggested_target',
+                        'block': target_block_id,
+                        'start': 0,
+                        'end': rp._utf16(target_text),
+                        'title': f'{label} — Suggested target ({target_pid})',
+                        'body': '\n'.join(t_lines),
+                        'fields': {
+                            'Flag': label,
+                            'From': item['current_pid'],
+                            'Target': target_pid,
+                        },
+                    })
 
     by_type = Counter(x['flag_type'] for x in chosen)
     return {
@@ -581,15 +647,33 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
     say(heads == [f'h{i:02d}' for i in range(1, len(heads) + 1)], 'non-sequential heading ids')
     say(paras == [f'p{i:03d}' for i in range(1, len(paras) + 1)], 'non-sequential paragraph ids')
 
+    block_types = {b['id']: b['type'] for b in blocks}
     ann = data['annotations']
-    say([a['id'] for a in ann] == [f'q{i:02d}' for i in range(1, len(ann) + 1)], 'non-sequential annotation ids')
     for a in ann:
+        btype = block_types.get(a.get('block'))
+        if btype == 'h2':
+            found.append(f'annotation {a.get("id")} anchored on h2 heading block {a.get("block")}')
+        elif btype != 'p':
+            found.append(f'annotation {a.get("id")} anchored on non-paragraph block {a.get("block")}')
+
+    right_ann = [a for a in ann if a.get('side') == 'right']
+    left_ann = [a for a in ann if a.get('side') == 'left']
+    say(len(right_ann) + len(left_ann) == len(ann), 'unexpected annotation side')
+    say([a['id'] for a in right_ann] == [f'q{i:02d}' for i in range(1, len(right_ann) + 1)], 'non-sequential right annotation ids')
+    say([a['id'] for a in left_ann] == [f't{i:02d}' for i in range(1, len(left_ann) + 1)], 'non-sequential left annotation ids')
+    for a in right_ann:
         say(
-            a.get('side') == 'right'
-            and a.get('kind') == 'question'
+            a.get('kind') == 'question'
             and a.get('category') in ('placement', 'missing_move')
             and a.get('options') == list(CHOICES),
-            f'unexpected annotation shape on {a.get("id")}',
+            f'unexpected right annotation shape on {a.get("id")}',
+        )
+    for a in left_ann:
+        say(
+            a.get('kind') == 'source'
+            and a.get('category') == 'suggested_target'
+            and 'options' not in a,
+            f'unexpected left annotation shape on {a.get("id")}',
         )
 
     chrome = [
@@ -601,6 +685,7 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
         *(a['id'] for a in ann),
         *(a['title'] for a in ann),
         *(a['body'] for a in ann),
+        *(f'{k}: {v}' for a in left_ann for k, v in (a.get('fields') or {}).items()),
     ]
     headings = [b['text'] for b in blocks if b['type'] == 'h2']
 
@@ -715,7 +800,7 @@ def build(out: str | Path, root: str | Path, page: str = PAGE) -> dict:
     if found:
         raise Refusal(f'refused: page gives away private metadata: {"; ".join(found)}')
 
-    asked = [a['id'] for a in view['annotations']]
+    asked = [a['id'] for a in view['annotations'] if a.get('side') == 'right']
     key = {
         'page': page,
         'page_sha256': page_sha,
