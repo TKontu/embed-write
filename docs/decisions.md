@@ -2854,3 +2854,12 @@ Mark-Dropped: states_a_limitation
     2. **Cross-Section Numerical & Factual Consistency (second):** deterministic `(entity/metric, number, unit, date)` conflict check extending `VF-03`, plus `DeBERTa-NLI` contradiction check across `states_own_conclusion` / `report_finding` sentences between Summary, Results, and Conclusion.
     3. **Source-Coverage / Omission Check (third, when Stage-2 drafting `AD-*` begins):** `BGE-M3` top-3 retrieval + `DeBERTa-NLI` entailment (`draft => input_fact`) flagging unaddressed input notes/requirements/caveats.
 - **Overturn:** the operator only.
+
+## D-193 — Gate G-03 passed (`BAAI/bge-m3` independent sentences + `128`-dim PCA index; cold-load caveat accepted) (2026-12-24, operator ruling via loop-manager; settles G-03.6 under D-002, D-010, D-191)
+
+- **Operator's words:** "as recommended" (accepting `pass G-03` on `output/g03-draft/g03_draft.md` with the one-time cold-load caveat).
+- **Decided:**
+  1. **Gate `G-03` reads `passed`** in `experiments/results/G-03.md`: keep `BAAI/bge-m3` independent sentence embeddings (`1024`-dim full, `128`-dim PCA for the `EX-01` exemplar index) and drop alternative encoders (`Qwen3-Embedding-0.6B`, `modernbert-embed-base`), contextual prefix, late chunking, ZCA whitening, and all-but-the-top (`BM-06`–`BM-09`, `MV-137`).
+  2. **Cold-load caveat accepted:** Warm RTX 3090 latency (`0.1987 s/1k` words, p95 `0.3270 s/1k`) and first forward pass (`1.7067 s/1k`) are both well under `2.0 s/1k`; the one-time model weight load (`17.2887 s`, total `18.9955 s`) is accepted for a persistent embedding service (`EM-*`).
+  3. **Operator-authorized merge (`D-002`/`D-010`):** `experiments/results/G-03.md` and `D-193` landed on `main` directly on the operator's explicit approval; the planner reconciles `docs/todo.md` and `docs/todo-01-experiments.md` (`G-03` / `G-03.6`).
+- **Overturn:** the operator only.
