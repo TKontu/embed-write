@@ -1,0 +1,99 @@
+{
+  "gate": "g03",
+  "threshold": "G-03 decision rules (docs/todo-01-experiments.md; unblocked by operator ruling D-191 Option B1 + standing delegation, 2026-12-24): winner beats the general-purpose baseline (BAAI/bge-m3 independent sentence embedding, 1024-dim) on both Task 1 (move classification macro-F1) and Task 2 (exemplar retrieval P@5) by >= 0.03 with 95% CI wholly above 0 (difference < 0.01 is 'no better', eliminating candidate/arm); 128-dim PCA index candidate (EX-01) retains role quality with loss < 0.03 on both tasks (95% CI lower bound > -0.03 in both BM-08 and MV-137); latency < 2.0 s per 1,000 words cold (with warm median/p95 latency and peak VRAM/RSS memory reported alongside). If no candidate/arm beats baseline, keep BAAI/bge-m3 independent sentence embedding and drop late chunking, prefix, whitening, and all-but-the-top. Final verdict and chosen default (G-03.6) are operator-only merge for experiments/results/G-03.md (D-002/D-010).",
+  "metric": "Task 1 move classification macro-F1 (CSAbstruct crowd labels in BM-06/BM-07/BM-08 and private dual-LLM agreed roles in MV-137), Task 2 exemplar retrieval P@5 (including place-controlled P@5 in BM-09), 128-dim PCA retention delta and 95% CI (BM-08, MV-137), and live offline RTX 3090 BAAI/bge-m3 latency (cold load+embed s/1k words, warm median/p95 s/1k words) and memory (peak VRAM MB, peak RSS MB).",
+  "confirmed_by": "Operator ruling D-191 Option B1 + standing delegation (2026-12-24, 'As recommended'); G-03.6 operator verdict owed for experiments/results/G-03.md",
+  "confirmed_at": "2026-12-24T00:00:00Z",
+  "recorded_commit": "04e1d7b1b65cbe9abeac1989f71bf25ef2c405ab",
+  "decision_refs": [
+    "D-191",
+    "D-166",
+    "D-160",
+    "D-158",
+    "D-157",
+    "D-156",
+    "D-112",
+    "D-069",
+    "D-081",
+    "D-102",
+    "D-002",
+    "D-010"
+  ],
+  "policy": {
+    "candidate_default": {
+      "model": "BAAI/bge-m3",
+      "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "strategy": "independent_sentence_embedding",
+      "full_dim": 1024,
+      "pca_index_candidate_dim": 128,
+      "pca_index_target": "EX-01"
+    },
+    "eliminated_candidates": [
+      {
+        "candidate": "Qwen3-Embedding-0.6B",
+        "source": "BM-06",
+        "pr": "PR #1695",
+        "reason": "no better than BGE-M3 on Task 1 macro-F1 (-0.0172) and Task 2 P@5 (-0.0304)"
+      },
+      {
+        "candidate": "modernbert-embed-base",
+        "source": "BM-06",
+        "pr": "PR #1695",
+        "reason": "Nomic/ModernBERT candidate; no better than BGE-M3 on Task 1 macro-F1 (-0.0018) and Task 2 P@5 (-0.0301)"
+      },
+      {
+        "candidate": "Jina v3",
+        "source": "D-156",
+        "pr": "D-156",
+        "reason": "excluded on licence and remote-code requirement (I9)"
+      }
+    ],
+    "eliminated_arms": [
+      {
+        "arm": "contextual_prefix",
+        "source": "BM-07",
+        "pr": "PR #1696",
+        "reason": "no better than sentence alone on Task 1 (-0.0406) and Task 2 (-0.0004)"
+      },
+      {
+        "arm": "late_chunking",
+        "source": "BM-07, BM-09",
+        "pr": "PR #1696, PR #1704",
+        "reason": "no better on Task 1 (+0.0061 in BM-07) and worse at the same place on Task 2 (-0.0224 in BM-09); also hurts on private corpus (MV-92/d112-g03)"
+      },
+      {
+        "arm": "zca_whitening",
+        "source": "BM-08",
+        "pr": "PR #1699",
+        "reason": "no better than plain vector on Task 1 (-0.0163) and Task 2 (-0.0674)"
+      },
+      {
+        "arm": "all_but_the_top",
+        "source": "BM-08",
+        "pr": "PR #1699",
+        "reason": "no better than plain vector on Task 1 (-0.0129) and Task 2 (-0.0201)"
+      }
+    ],
+    "thresholds": {
+      "candidate_beats_baseline_min_delta": 0.03,
+      "candidate_no_better_max_delta": 0.01,
+      "pca_128_max_loss": 0.03,
+      "cold_latency_max_s_per_1k_words": 2.0,
+      "report_warm_latency_and_memory": true
+    },
+    "g03_6_requirement": {
+      "operator_verdict_owed": true,
+      "result_doc": "experiments/results/G-03.md",
+      "operator_only_merge_refs": [
+        "D-002",
+        "D-010"
+      ]
+    },
+    "fail_closed": {
+      "require_i9_violations_zero": true,
+      "verify_artifact_sha256": true,
+      "refuse_cli_write_to_experiments_results": true,
+      "refuse_bench_tracked_paths": true
+    }
+  }
+}
