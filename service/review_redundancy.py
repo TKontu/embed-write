@@ -69,6 +69,21 @@ _TELLING = re.compile(
     r'mv117_|planted_repetition|topical_overlap|qwen4|qwen38|test_half',
     re.IGNORECASE,
 )
+_RAW_SECTION_KEY = re.compile(r'(?:\.md#[A-Za-z0-9_-]+|#[0-9a-fA-F]{6,}\b)')
+
+
+def _normalize_heading(raw: str | None, *, doc: str, section_key: str) -> str:
+    """Normalize a section heading; fall back to NO_HEADING if empty or a raw section/doc key."""
+    text = rp.show(raw or '')
+    if not text:
+        return NO_HEADING
+    if text == section_key:
+        return NO_HEADING
+    if doc and (text == doc or text.startswith(f'{doc}#')):
+        return NO_HEADING
+    if _RAW_SECTION_KEY.search(text):
+        return NO_HEADING
+    return text
 
 
 def _sha(data: bytes) -> str:
@@ -207,10 +222,15 @@ def pool(manifest: dict, scores: dict, gen: dict, sections: dict) -> tuple[list[
             continue
 
         seen_spans.add(span_key)
+        first_heading = _normalize_heading(sec.get('heading'), doc=doc, section_key=sec_idx)
+        if first_heading == NO_HEADING:
+            first_heading = _normalize_heading(it.get('first_heading'), doc=doc, section_key=sec_idx)
+        second_sec = str(it['second_section'])
+        second_heading = _normalize_heading(it.get('second_heading'), doc=doc, section_key=second_sec)
         sec_cache[(doc, sec_idx)] = {
             'doc': doc,
             'section': sec_idx,
-            'heading': rp.show(sec.get('heading') or it.get('first_heading') or '') or NO_HEADING,
+            'heading': first_heading,
             'paragraphs': paras,
         }
         items.append({
@@ -220,9 +240,9 @@ def pool(manifest: dict, scores: dict, gen: dict, sections: dict) -> tuple[list[
             'true_class': it['true_class'],
             'doc': doc,
             'first_section': sec_idx,
-            'first_heading': sec_cache[(doc, sec_idx)]['heading'],
-            'second_section': str(it['second_section']),
-            'second_heading': rp.show(it.get('second_heading') or '') or NO_HEADING,
+            'first_heading': first_heading,
+            'second_section': second_sec,
+            'second_heading': second_heading,
             'para_idx': para_idx,
             'start': start,
             'end': end,
@@ -386,16 +406,24 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
         *(a['title'] for a in ann),
         *(line for a in ann for line in a['body'].splitlines() if line.startswith('Fast score ')),
     ]
+    headings = [
+        *(b['text'] for b in blocks if b['type'] == 'h2'),
+        *(line for a in ann for line in a['body'].splitlines() if line.startswith('Paired sentence (section: ')),
+    ]
     for text in chrome:
         for hit in _TELLING.finditer(text):
             if hit.group().lower() == 'test_half' and 'no test_half' in text.lower():
                 continue
             found.append(f'telling token {hit.group()!r}')
+    for text in headings:
+        if _RAW_SECTION_KEY.search(text):
+            found.append('raw section key leaked into heading')
+            break
     if forbidden_docs:
-        chrome_joined = '\n'.join(chrome)
+        checked = '\n'.join((*chrome, *headings))
         for doc_id in sorted(forbidden_docs):
-            if doc_id and doc_id in chrome_joined:
-                found.append('document id leaked into page chrome')
+            if doc_id and doc_id in checked:
+                found.append('document id leaked into page chrome or heading')
                 break
     return found
 

@@ -258,6 +258,88 @@ class ReviewRedundancyTests(unittest.TestCase):
         self.assertNotIn('invented_doc_', text)
         self.assertNotIn('measurement in sector', text)
 
+    def test_pool_normalizes_raw_section_key_headings(self):
+        manifest, scores, gen, sections, _ = rr._load()
+        first_item = manifest['items'][0]
+        doc = first_item['doc']
+        sec_key = first_item['first_section']
+        raw_h1 = f'{doc}.md#0123456789abcdef'
+        raw_h2 = f'{doc}.md#fedcba9876543210'
+        sections[(doc, sec_key)]['heading'] = raw_h1
+        first_item['first_heading'] = raw_h1
+        first_item['second_heading'] = raw_h2
+        # Also test exact match to section_key without .md#
+        second_item = manifest['items'][1]
+        sections[(second_item['doc'], second_item['first_section'])]['heading'] = second_item['first_section']
+        second_item['first_heading'] = second_item['first_section']
+        second_item['second_heading'] = second_item['second_section']
+
+        items, sec_cache, _ = rr.pool(manifest, scores, gen, sections)
+        by_id = {x['item_id']: x for x in items}
+        for it in (first_item, second_item):
+            got = by_id[it['item_id']]
+            self.assertEqual(got['first_heading'], rr.NO_HEADING)
+            self.assertEqual(got['second_heading'], rr.NO_HEADING)
+            self.assertEqual(sec_cache[(it['doc'], it['first_section'])]['heading'], rr.NO_HEADING)
+
+        chosen = [by_id[first_item['item_id']], by_id[second_item['item_id']]]
+        used_secs = {f'{x["doc"]}::{x["first_section"]}': sec_cache[(x['doc'], x['first_section'])] for x in chosen}
+        view = rr.page_view(chosen, used_secs)
+        h2_texts = [b['text'] for b in view['blocks'] if b['type'] == 'h2']
+        self.assertTrue(all(t == rr.NO_HEADING for t in h2_texts))
+        for ann in view['annotations']:
+            first_line = ann['body'].splitlines()[0]
+            self.assertEqual(first_line, f'Paired sentence (section: {rr.NO_HEADING}):')
+            self.assertNotIn('.md#', first_line)
+            self.assertNotIn('invented_doc_', first_line)
+
+    def test_give_aways_catches_leaked_doc_id_and_raw_section_key(self):
+        _, html, _ = self.built()
+        self.assertEqual(rr.give_aways(html, forbidden_docs={'invented_doc_00'}), [])
+
+        def mutate_html(mutator):
+            doc = json.loads(html[len(OUTSIDE[0]):-len(OUTSIDE[1])])
+            mutator(doc)
+            return OUTSIDE[0].decode('utf-8') + json.dumps(doc) + OUTSIDE[1].decode('utf-8')
+
+        # 1. Forbidden doc ID in h2 block
+        leaked_h2_doc = mutate_html(
+            lambda d: next(b for b in d['blocks'] if b['type'] == 'h2').__setitem__('text', 'invented_doc_00')
+        )
+        self.assertTrue(rr.give_aways(leaked_h2_doc, forbidden_docs={'invented_doc_00'}))
+
+        # 2. Raw .md#<hex> section key in h2 block (caught even without forbidden_docs)
+        leaked_h2_key = mutate_html(
+            lambda d: next(b for b in d['blocks'] if b['type'] == 'h2').__setitem__(
+                'text', 'some/path/paper.md#0123456789abcdef'
+            )
+        )
+        self.assertTrue(rr.give_aways(leaked_h2_key))
+
+        # 3. Forbidden doc ID in Paired sentence (section: ...) line
+        def _leak_paired_doc(d):
+            lines = d['annotations'][0]['body'].splitlines()
+            lines[0] = 'Paired sentence (section: invented_doc_00#sec01):'
+            d['annotations'][0]['body'] = '\n'.join(lines)
+
+        self.assertTrue(rr.give_aways(mutate_html(_leak_paired_doc), forbidden_docs={'invented_doc_00'}))
+
+        # 4. Raw .md#<hex> section key in Paired sentence (section: ...) line
+        def _leak_paired_key(d):
+            lines = d['annotations'][0]['body'].splitlines()
+            lines[0] = 'Paired sentence (section: dir/paper.md#abcdef0123456789):'
+            d['annotations'][0]['body'] = '\n'.join(lines)
+
+        self.assertTrue(rr.give_aways(mutate_html(_leak_paired_key)))
+
+    def test_build_refuses_out_inside_root(self):
+        nested_out = self.root / 'nested_out'
+        rr.freeze(nested_out)
+        with self.assertRaisesRegex(Refusal, 'inside the review root'):
+            rr.build(nested_out, self.root)
+        with self.assertRaisesRegex(Refusal, 'inside the review root'):
+            rr.build(self.root, self.root)
+
 
 if __name__ == '__main__':
     unittest.main()
