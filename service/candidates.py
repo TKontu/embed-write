@@ -1,9 +1,15 @@
 """Candidate embedding models for G-03 and a local ONNX adapter (EM-02).
 
-Production caller: ``experiments.move_discovery`` (``--embedder onnx``, MV-02);
-the G-03 runner and SV-02 come next. G-03 chooses the default, not this module. Nothing is downloaded: model files
-come from a local, gitignored model_dir. onnxruntime and tokenizers are
-imported only inside the loader, so importing this module stays stdlib-only.
+G-03 passed (operator ruling D-193, ``experiments/results/G-03.md``):
+``BAAI/bge-m3`` independent sentence embeddings (``1024``-dim full, ``128``-dim
+PCA for the ``EX-01`` exemplar index) is the default; alternative encoders,
+contextual prefix, late chunking, ZCA whitening, and all-but-the-top were
+dropped.
+
+Production caller: ``experiments.move_discovery`` (``--embedder onnx``, MV-02)
+and ``service.embed_handler`` (SV-02). Nothing is downloaded: model files come
+from a local, gitignored model_dir. onnxruntime and tokenizers are imported
+only inside the loader, so importing this module stays stdlib-only.
 Memory per call is O(batch * max_tokens * hidden) for the session output;
 service.embedder.embed bounds the batch.
 
@@ -203,6 +209,18 @@ CANDIDATES: tuple[CandidateModel, ...] = (
                    (32, 64, 128, 256, 512, 768, 1024), 8194, 'mean',
                    extra_inputs=(('task_id', 4),)),
 )
+
+# G-03 passed (D-193, experiments/results/G-03.md): BAAI/bge-m3 is the default.
+DEFAULT_MODEL_ID = 'bge-m3'
+_CANDIDATES_BY_SHORT_ID: dict[str, CandidateModel] = {
+    'bge-m3': CANDIDATES[0],
+    'jina-embeddings-v3': CANDIDATES[1],
+}
+
+
+def default_candidate() -> CandidateModel:
+    """Return the G-03 selected default CandidateModel (BAAI/bge-m3, D-193)."""
+    return _CANDIDATES_BY_SHORT_ID[DEFAULT_MODEL_ID]
 
 
 class _NumpySession:

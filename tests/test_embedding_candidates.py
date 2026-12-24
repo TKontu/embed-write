@@ -7,7 +7,13 @@ import tempfile
 import unittest
 from unittest import mock
 
-from service.candidates import CANDIDATES, CandidateModel, OnnxEmbedder
+from service.candidates import (
+    CANDIDATES,
+    DEFAULT_MODEL_ID,
+    CandidateModel,
+    OnnxEmbedder,
+    default_candidate,
+)
 from service.determinism import check_determinism
 from service.normalize import l2_normalize
 from service.embedder import EmbedderError, embed
@@ -69,6 +75,15 @@ class CandidateRegistryTests(unittest.TestCase):
                             for c in CANDIDATES))
         for c in CANDIDATES:
             self.assertIn(c.dims, c.truncatable_dims)
+
+    def test_default_model_traces_to_g03_bge_m3(self):
+        self.assertEqual(DEFAULT_MODEL_ID, 'bge-m3')
+        default = default_candidate()
+        self.assertIsInstance(default, CandidateModel)
+        self.assertEqual(default.model_id, 'BAAI/bge-m3')
+        self.assertEqual(default.dims, 1024)
+        self.assertEqual(default.pooling, 'cls')
+        self.assertIn(default, CANDIDATES)
 
     def test_record_is_frozen_and_validated(self):
         c = tiny()
@@ -164,8 +179,11 @@ class OnnxEmbedderTests(unittest.TestCase):
                 e.embed(['x'], Level.BLOCK)
 
     def test_import_does_not_load_onnxruntime(self):
-        code = ('import sys, service.candidates; '
-                'sys.exit(int("onnxruntime" in sys.modules or "tokenizers" in sys.modules))')
+        code = (
+            'import sys, service.candidates; '
+            'forbidden = ("onnxruntime", "tokenizers", "numpy", "torch"); '
+            'sys.exit(int(any(m in sys.modules for m in forbidden)))'
+        )
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.assertEqual(subprocess.run([sys.executable, '-c', code], cwd=root).returncode, 0)
 
