@@ -17,7 +17,8 @@ from service.review_calibration import Refusal
 
 CLEAN = {'commit': 'c' * 40, 'dirty': False}
 OUTSIDE = (b'<!doctype html><script type="application/json" id="review-data">', b'</script><p>end')
-PINNED_TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'
+PINNED_TEMPLATE_SHA = 'dae68dc7dc986552f6c8f5cdad56a16198ca6e09e1a2a2549241a475fce1544a'
+PINNED_PAGE = 'g05-3-sequence-fit-r313-v2'
 TEMPLATE_SHA = rsf.TEMPLATE_SHA  # captured before any test patches rsf.TEMPLATE_SHA
 
 _ROLES = (
@@ -234,6 +235,7 @@ class ReviewSequenceFitTests(unittest.TestCase):
 
     def test_pinned_template_sha_is_repaired_doc_review(self):
         self.assertEqual(TEMPLATE_SHA, PINNED_TEMPLATE_SHA)
+        self.assertEqual(rsf.PAGE, PINNED_PAGE)
 
     def test_freeze_verify_and_build_deterministic_and_blind(self):
         got, html, doc = self.built()
@@ -242,7 +244,10 @@ class ReviewSequenceFitTests(unittest.TestCase):
         self.assertEqual(rsf.verify_freeze(self.out)['ok'], True)
         self.assertEqual(doc['schema'], 'doc-review/1')
         self.assertEqual(set(doc['option_hints']), set(rsf.CHOICES))
-        self.assertEqual([c['key'] for c in doc['categories']], ['placement', 'missing_move'])
+        self.assertEqual(
+            [c['key'] for c in doc['categories']],
+            ['placement', 'missing_move', 'suggested_target'],
+        )
 
         # Byte-for-byte determinism across independent freeze + build
         out2, root2 = self.base / 'out2', self.base / 'root2'
@@ -251,32 +256,61 @@ class ReviewSequenceFitTests(unittest.TestCase):
         rsf.build(out2, root2)
         self.assertEqual((root2 / f'pages/{rsf.PAGE}.html').read_text(encoding='utf-8'), html)
 
-        # Verify every annotation anchors cleanly and has the 3 choices
+        # Verify zero h2 anchors, 20 right-side decision anchors, and 3 left-side paired target callouts
         blocks = {b['id']: b for b in doc['blocks']}
-        self.assertEqual(len(doc['annotations']), rsf.SAMPLE_SIZE)
+        right_anns = [a for a in doc['annotations'] if a.get('side') == 'right']
+        left_anns = [a for a in doc['annotations'] if a.get('side') == 'left']
+        self.assertEqual(len(right_anns), rsf.SAMPLE_SIZE)
+        self.assertEqual(len(left_anns), 3)
+        self.assertEqual(len(doc['annotations']), rsf.SAMPLE_SIZE + 3)
+
+        # Zero heading anchors anywhere
+        for a in doc['annotations']:
+            blk = blocks[a['block']]
+            self.assertEqual(blk['type'], 'p', f'annotation {a["id"]} must anchor on p, not {blk["type"]}')
+
+        placement_labels = []
         n_place = 0
         n_missing = 0
-        for a in doc['annotations']:
+        for a in right_anns:
             self.assertEqual(a['side'], 'right')
+            self.assertEqual(a['kind'], 'question')
             self.assertEqual(a['options'], list(rsf.CHOICES))
             blk = blocks[a['block']]
             span = blk['text'].encode('utf-16-le')[2 * a['start']:2 * a['end']].decode('utf-16-le')
             if a['category'] == 'placement':
                 n_place += 1
-                self.assertEqual(blk['type'], 'p')
+                label = f'Placement #{n_place:02d}'
+                placement_labels.append(label)
+                self.assertIn(label, a['title'])
                 self.assertIn('baseline calibration in chamber', span)
                 self.assertIn('Suggested target:', a['body'])
+                self.assertIn('Why: Synthetic fit note.', a['body'])
+                self.assertIn('Target opening:', a['body'])
                 self.assertIn('Score:', a['body'])
             elif a['category'] == 'missing_move':
                 n_missing += 1
-                self.assertEqual(blk['type'], 'h2')
                 self.assertEqual(span, blk['text'])
+                self.assertIn('First analytical paragraph for missing-move check', span)
                 self.assertIn('Missing move:', a['body'])
                 self.assertIn('Score:', a['body'])
                 self.assertIn('cutoff >=', a['body'])
             else:
                 self.fail(f'unexpected category {a["category"]}')
         self.assertEqual((n_place, n_missing), (3, 17))
+
+        # Verify left-side suggested_target callouts pair with placement flags and anchor on target p block
+        for idx, (a, label) in enumerate(zip(left_anns, placement_labels, strict=True), 1):
+            self.assertEqual(a['id'], f't{idx:02d}')
+            self.assertEqual(a['kind'], 'source')
+            self.assertEqual(a['category'], 'suggested_target')
+            self.assertNotIn('options', a)
+            blk = blocks[a['block']]
+            self.assertEqual(blk['type'], 'p')
+            self.assertIn('Summary observation for report', blk['text'])
+            self.assertIn(label, a['title'])
+            self.assertEqual(a.get('fields', {}).get('Flag'), label)
+            self.assertIn('Why: Synthetic fit note.', a['body'])
 
         # Zero give-aways: no doc_id, internal section_item_id, or model names in HTML
         for forbidden in ('synth_ood_doc_', 'sec-c-000', 'mv149_clean_', 'mock-qwen', 'mock-gemma', 'qwen', 'gemma'):
@@ -365,11 +399,65 @@ class ReviewSequenceFitTests(unittest.TestCase):
 
         self.assertTrue(rsf.give_aways(mutate_html(_leak_ann_key)))
 
+        def _anchor_on_h2(d):
+            h2_id = next(b['id'] for b in d['blocks'] if b['type'] == 'h2')
+            d['annotations'][0]['block'] = h2_id
+            d['annotations'][0]['start'] = 0
+            d['annotations'][0]['end'] = 5
+
+        h2_hits = rsf.give_aways(mutate_html(_anchor_on_h2))
+        self.assertTrue(any('h2' in msg.lower() or 'heading' in msg.lower() for msg in h2_hits), h2_hits)
+
+    def test_placement_reason_sanitization_and_gemma_fallback(self):
+        # Mutate qwen_reads.jsonl: item 0 has telling tokens/doc_id/raw key; item 1 has empty reason -> gemma fallback
+        q_path = self.output / 'moves/mv149-r313/qwen_reads.jsonl'
+        g_path = self.output / 'moves/mv149-r313/gemma_reads.jsonl'
+        q_rows = [json.loads(line) for line in q_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+        g_rows = [json.loads(line) for line in g_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+        for row in q_rows:
+            if row.get('item_id') == 'mv149_clean_000':
+                row['parsed']['reason'] = (
+                    'Per qwen on mv149 (sec-c-000, synth_ood_doc_00, doc.md#abcdef012345): '
+                    'this sentence belongs with the summary observations in P3.'
+                )
+            elif row.get('item_id') == 'mv149_clean_001':
+                row['parsed']['reason'] = ''
+        for row in g_rows:
+            if row.get('item_id') == 'mv149_clean_001':
+                row['parsed']['reason'] = 'Fallback rationale: matches P3 summary flow.'
+        q_path.write_text('\n'.join(json.dumps(r) for r in q_rows) + '\n', encoding='utf-8')
+        g_path.write_text('\n'.join(json.dumps(r) for r in g_rows) + '\n', encoding='utf-8')
+        new_pins = {name: hashlib.sha256((self.output / name).read_bytes()).hexdigest() for name in rsf.INPUTS}
+
+        out_s, root_s = self.base / 'out_san', self.base / 'root_san'
+        with mock.patch.object(rsf, 'INPUTS', new_pins):
+            rsf.freeze(out_s)
+            rsf.build(out_s, root_s)
+            html = (root_s / f'pages/{rsf.PAGE}.html').read_text(encoding='utf-8')
+            self.assertEqual(rsf.give_aways(html, forbidden_docs={'synth_ood_doc_00', 'synth_ood_doc_01'}), [])
+            doc = json.loads(html[len(OUTSIDE[0]):-len(OUTSIDE[1])])
+            place_bodies = [a['body'] for a in doc['annotations'] if a['side'] == 'right' and a['category'] == 'placement']
+            joined = '\n'.join(place_bodies)
+            self.assertIn('this sentence belongs with the summary observations in P3.', joined)
+            self.assertIn('Fallback rationale: matches P3 summary flow.', joined)
+            for forbidden in ('qwen', 'mv149', 'sec-c-000', 'synth_ood_doc_00', 'abcdef012345'):
+                self.assertNotIn(forbidden, joined.lower())
+
     def test_read_answers_tallies_by_flag_type_and_g05_metrics(self):
+        from experiments.gates import g05
+
         _, _, doc = self.built()
         by_cat = {'placement': [], 'missing_move': []}
         for a in doc['annotations']:
-            by_cat[a['category']].append(a['id'])
+            if a['side'] == 'right':
+                by_cat[a['category']].append(a['id'])
+
+        # Key contains only the exact 20 right-side decision IDs, never left-side target IDs
+        key_files = list(self.out.glob(f'key-{rsf.PAGE}-*.json'))
+        self.assertEqual(len(key_files), 1)
+        key = json.loads(key_files[0].read_text(encoding='utf-8'))
+        self.assertEqual(list(key['items']), [f'q{i:02d}' for i in range(1, rsf.SAMPLE_SIZE + 1)])
+        self.assertEqual(list(key['choices']), [f'q{i:02d}' for i in range(1, rsf.SAMPLE_SIZE + 1)])
 
         ans_path = self.save(doc, {
             by_cat['placement'][0]: {'choice': 'helpful_flag', 'note': 'clearly belongs in P3'},
@@ -399,6 +487,13 @@ class ReviewSequenceFitTests(unittest.TestCase):
         self.assertEqual(metric_names, ['strict_precision', 'broad_precision'])
         self.assertEqual(res['metrics'][0]['method'], 'wilson95')
         self.assertEqual(res['metrics'][0]['n'], 4)
+
+        # Compatible with experiments.gates.g05._extract_g05_3
+        extracted = g05._extract_g05_3(res, g05._extract_policy(None))
+        self.assertEqual(extracted['n_total'], 4)
+        self.assertEqual(extracted['n_useful'], 2)
+        self.assertEqual(extracted['flags'], rsf.SAMPLE_SIZE)
+        self.assertFalse(extracted['complete'])
 
         # CLI prints counts only, never draft prose or doc IDs
         printed = io.StringIO()
