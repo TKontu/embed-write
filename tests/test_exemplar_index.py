@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import math
+import os
+import subprocess
+import sys
 import unittest
 
 from analysis.exemplar_index import (
     CrossLevelError,
+    DEFAULT_PCA_DIMS,
     ExemplarIndex,
     IndexedPassage,
+    PcaProjection,
     RetrievedExemplar,
+    fit_pca_projection,
 )
 from generation.exemplars import Exemplar
 
@@ -409,6 +415,175 @@ class ExemplarIndexRetrieveTests(unittest.TestCase):
         for field in ("genre", "section_type", "move", "query_level", "current_document_id"):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 index.retrieve(**{**base, field: ""})  # type: ignore[arg-type]
+
+
+class PcaProjectionTests(unittest.TestCase):
+    def _synthetic_passages(self) -> list[IndexedPassage]:
+        # Two documents with distinct topic offsets along dims 0..1 and shared
+        # role variation along dims 2..3, so document centering removes doc offset.
+        return [
+            make_passage("d1_p1", "doc1", vector=(10.0, 0.0, 2.0, 0.1, 0.0)),
+            make_passage("d1_p2", "doc1", vector=(10.0, 0.0, -2.0, -0.1, 0.0)),
+            make_passage("d1_p3", "doc1", vector=(10.0, 0.0, 0.2, 1.5, 0.0)),
+            make_passage("d2_p1", "doc2", vector=(-10.0, 0.0, 2.1, -0.2, 0.0)),
+            make_passage("d2_p2", "doc2", vector=(-10.0, 0.0, -2.1, 0.2, 0.0)),
+            make_passage("d2_p3", "doc2", vector=(-10.0, 0.0, -0.1, -1.5, 0.0)),
+        ]
+
+    def test_default_pca_dims_is_128(self):
+        self.assertEqual(DEFAULT_PCA_DIMS, 128)
+
+    def test_import_does_not_load_numpy(self):
+        code = 'import sys, analysis.exemplar_index; sys.exit(int("numpy" in sys.modules))'
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=root).returncode, 0)
+
+    def test_fit_document_centered_vs_uncentered(self):
+        passages = self._synthetic_passages()
+        centered = fit_pca_projection(passages, n_components=2, center_by_document=True)
+        uncentered = fit_pca_projection(passages, n_components=2, center_by_document=False)
+
+        self.assertEqual(centered.level, "sentence")
+        self.assertEqual(centered.input_dim, 5)
+        self.assertEqual(centered.output_dim, 2)
+        self.assertTrue(centered.center_by_document)
+        self.assertFalse(uncentered.center_by_document)
+
+        # Uncentered PC1 is dominated by doc offset on dim 0.
+        self.assertGreater(abs(uncentered.components[0][0]), 0.99)
+        # Document-centered PC1 is orthogonal to the doc offset (dim 0 ~ 0)
+        # and aligned with role variation on dim 2.
+        self.assertLess(abs(centered.components[0][0]), 1e-9)
+        self.assertGreater(abs(centered.components[0][2]), 0.95)
+
+    def test_deterministic_sign_convention(self):
+        passages = self._synthetic_passages()
+        proj1 = fit_pca_projection(passages, n_components=3, center_by_document=True)
+        proj2 = fit_pca_projection(list(reversed(passages)), n_components=3, center_by_document=True)
+
+        for comp in proj1.components:
+            max_idx = max(range(len(comp)), key=lambda i: abs(comp[i]))
+            self.assertGreater(comp[max_idx], 0.0)
+        for c1, c2 in zip(proj1.components, proj2.components):
+            for a, b in zip(c1, c2):
+                self.assertAlmostEqual(a, b, places=10)
+
+    def test_to_dict_from_dict_exact_round_trip(self):
+        proj = fit_pca_projection(self._synthetic_passages(), n_components=2, center_by_document=True)
+        payload = proj.to_dict()
+        restored = PcaProjection.from_dict(payload)
+        self.assertEqual(restored, proj)
+
+    def test_fit_rejects_mixed_levels_invariant_i2(self):
+        passages = [
+            make_passage("p1", "d1", level="sentence", vector=(1.0, 0.0, 0.0)),
+            make_passage("p2", "d2", level="block", vector=(0.0, 1.0, 0.0)),
+        ]
+        with self.assertRaises(CrossLevelError):
+            fit_pca_projection(passages, n_components=1)
+
+    def test_fit_validation_errors(self):
+        passages = self._synthetic_passages()
+        with self.assertRaises(ValueError):
+            fit_pca_projection([], n_components=1)
+        for bad_k in (0, -1, True, False, 1.5, "2", 6):
+            with self.subTest(n_components=bad_k), self.assertRaises(ValueError):
+                fit_pca_projection(passages, n_components=bad_k)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            fit_pca_projection(passages, n_components=2, center_by_document="yes")  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            fit_pca_projection(
+                [
+                    make_passage("p1", "d1", vector=(1.0, 0.0)),
+                    make_passage("p2", "d2", vector=(1.0, 0.0, 0.0)),
+                ],
+                n_components=1,
+            )
+
+    def test_project_enforces_level_dim_and_nonzero_norm(self):
+        proj = PcaProjection(
+            level="sentence",
+            input_dim=3,
+            output_dim=2,
+            mean=(0.0, 0.0, 0.0),
+            components=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+            center_by_document=True,
+        )
+        out = proj.project((3.0, 4.0, 99.0), level="sentence")
+        self.assertAlmostEqual(out[0], 0.6, places=12)
+        self.assertAlmostEqual(out[1], 0.8, places=12)
+        self.assertAlmostEqual(math.fsum(v * v for v in out), 1.0, places=12)
+
+        with self.assertRaises(CrossLevelError):
+            proj.project((1.0, 0.0, 0.0), level="block")
+        with self.assertRaises(ValueError):
+            proj.project((1.0, 0.0), level="sentence")
+        with self.assertRaises(ValueError):
+            proj.project((0.0, 0.0, 5.0), level="sentence")  # zero in projected subspace
+        with self.assertRaises(ValueError):
+            proj.project((True, 1.0, 0.0), level="sentence")  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            proj.project((math.nan, 1.0, 0.0), level="sentence")
+
+    def test_exemplar_index_with_pca_projection_and_128_dim(self):
+        # Verify 128-dim PCA projection end-to-end with ExemplarIndex
+        n_passages = 140
+        raw_dim = 160
+        passages = []
+        for i in range(n_passages):
+            doc_id = f"doc_{i % 7}"
+            vec = [0.0] * raw_dim
+            vec[i % raw_dim] = 1.0
+            vec[(i * 7 + 3) % raw_dim] += 0.5
+            vec[0] += float(i % 7) * 0.1
+            passages.append(make_passage(f"p{i}", doc_id, vector=tuple(vec)))
+
+        proj = fit_pca_projection(passages, n_components=DEFAULT_PCA_DIMS, center_by_document=True)
+        self.assertEqual(proj.output_dim, 128)
+
+        index = ExemplarIndex.from_passages(passages, projection=proj)
+        self.assertEqual(index.dimension, 128)
+        self.assertEqual(index.projection, proj)
+        self.assertEqual(len(index), n_passages)
+
+        # Query with doc_0 excluded and max_per_document=1
+        doc0_vecs = [p.vector for p in passages if p.document_id == "doc_0"]
+        doc0_mean = tuple(
+            math.fsum(v[j] for v in doc0_vecs) / len(doc0_vecs) for j in range(raw_dim)
+        )
+        results = index.retrieve(
+            genre="technical_report",
+            section_type="results",
+            move="claim",
+            query_vector=passages[0].vector,
+            query_level="sentence",
+            current_document_id="doc_0",
+            limit=5,
+            max_per_document=1,
+            query_document_mean=doc0_mean,
+        )
+        self.assertEqual(len(results), 5)
+        self.assertTrue(all(r.passage.document_id != "doc_0" for r in results))
+        self.assertEqual(len({r.passage.document_id for r in results}), 5)
+
+    def test_exemplar_index_with_projection_cross_level_and_add(self):
+        passages = self._synthetic_passages()
+        proj = fit_pca_projection(passages, n_components=2, center_by_document=False)
+        index = ExemplarIndex(projection=proj)
+        self.assertEqual(index.dimension, 2)
+        index.add(passages[0])
+        index.add(passages[3])
+        with self.assertRaises(CrossLevelError):
+            index.add(make_passage("bad_lvl", "doc3", level="block", vector=(1.0, 0.0, 0.0, 0.0, 0.0)))
+        with self.assertRaises(CrossLevelError):
+            index.retrieve(
+                genre="technical_report",
+                section_type="results",
+                move="claim",
+                query_vector=passages[0].vector,
+                query_level="block",
+                current_document_id="current",
+            )
 
 
 if __name__ == "__main__":

@@ -1,10 +1,16 @@
 """EX-01 / EX-02 same-level exemplar index and nearest-neighbour retrieval.
 
-Unwired by design in live proposal flow until G-03 / ``generation/propose.py``
+Unwired by design in live proposal flow until ``generation/propose.py``
 retrieval wiring. Indexes corpus passages by ``(genre, section_type, move)`` and
 retrieves the nearest same-level passages by exact cosine similarity, strictly
 excluding ``current_document_id`` and optionally enforcing EX-03's
 ``max_per_document`` diversity cap.
+
+G-03 passed (operator ruling D-193, ``experiments/results/G-03.md``, ``MV-137``):
+supports optional ``128``-dim document-centered PCA projection
+(``DEFAULT_PCA_DIMS = 128``, ``PcaProjection``, ``fit_pca_projection``) before
+L2 normalization and cosine retrieval. ``numpy`` is imported lazily inside
+``fit_pca_projection`` so importing this module remains stdlib-only.
 
 Zero-norm passage and query vectors are rejected with ``ValueError`` (matching
 ``service.vectors.cosine`` and ``analysis.retrieval``). Cross-level comparisons
@@ -17,18 +23,23 @@ is vector dimension. Untested 100k-passage memory bound is a residual.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import math
 
 from generation.exemplars import Exemplar
 from service.vectors import CrossLevelError
 
+DEFAULT_PCA_DIMS = 128
+
 __all__ = [
     "CrossLevelError",
+    "DEFAULT_PCA_DIMS",
     "ExemplarIndex",
     "IndexedPassage",
+    "PcaProjection",
     "RetrievedExemplar",
+    "fit_pca_projection",
 ]
 
 
@@ -38,15 +49,18 @@ def _require_non_empty_str(name: str, value: object) -> str:
     return value
 
 
-def _validate_and_normalize(
-    name: str, vector: object
-) -> tuple[tuple[float, ...], tuple[float, ...]]:
+def _validate_finite_vector(
+    name: str, vector: object, *, expected_dim: int | None = None
+) -> tuple[float, ...]:
     if not isinstance(vector, Sequence) or isinstance(vector, (str, bytes, bytearray)):
         raise ValueError(f"{name} must be a non-empty numeric sequence")
     if len(vector) == 0:
         raise ValueError(f"{name} must be non-empty")
+    if expected_dim is not None and len(vector) != expected_dim:
+        raise ValueError(
+            f"{name} dimension mismatch: expected {expected_dim}, got {len(vector)}"
+        )
     raw: list[float] = []
-    scale = 0.0
     for component in vector:
         if isinstance(component, bool) or not isinstance(component, (int, float)):
             raise ValueError(f"{name} components must be finite numbers (not bool)")
@@ -54,6 +68,15 @@ def _validate_and_normalize(
         if not math.isfinite(val):
             raise ValueError(f"{name} components must be finite")
         raw.append(val)
+    return tuple(raw)
+
+
+def _validate_and_normalize(
+    name: str, vector: object
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    raw = _validate_finite_vector(name, vector)
+    scale = 0.0
+    for val in raw:
         abs_val = abs(val)
         if abs_val > scale:
             scale = abs_val
@@ -61,7 +84,7 @@ def _validate_and_normalize(
         raise ValueError(f"{name} must be non-zero")
     norm = math.sqrt(math.fsum((val / scale) ** 2 for val in raw))
     unit = tuple((val / scale) / norm for val in raw)
-    return tuple(raw), unit
+    return raw, unit
 
 
 @dataclass(frozen=True)
@@ -108,24 +131,260 @@ class RetrievedExemplar:
         )
 
 
+@dataclass(frozen=True)
+class PcaProjection:
+    """Fitted same-level PCA projection for EX-01 exemplar indexing (D-193/MV-137)."""
+
+    level: str
+    input_dim: int
+    output_dim: int
+    mean: tuple[float, ...]
+    components: tuple[tuple[float, ...], ...]
+    center_by_document: bool = True
+
+    def __post_init__(self) -> None:
+        _require_non_empty_str("level", self.level)
+        if type(self.input_dim) is not int or self.input_dim < 1:
+            raise ValueError("input_dim must be a positive integer")
+        if (
+            type(self.output_dim) is not int
+            or self.output_dim < 1
+            or self.output_dim > self.input_dim
+        ):
+            raise ValueError("output_dim must be an integer in [1, input_dim]")
+        if not isinstance(self.center_by_document, bool):
+            raise ValueError("center_by_document must be a bool")
+        mean = _validate_finite_vector("mean", self.mean, expected_dim=self.input_dim)
+        if (
+            not isinstance(self.components, Sequence)
+            or isinstance(self.components, (str, bytes, bytearray))
+            or len(self.components) != self.output_dim
+        ):
+            raise ValueError(
+                f"components must be a sequence of length {self.output_dim}"
+            )
+        rows: list[tuple[float, ...]] = []
+        for row in self.components:
+            raw_row, _ = _validate_and_normalize("component", row)
+            if len(raw_row) != self.input_dim:
+                raise ValueError(
+                    f"component dimension mismatch: expected {self.input_dim}, "
+                    f"got {len(raw_row)}"
+                )
+            rows.append(raw_row)
+        object.__setattr__(self, "mean", mean)
+        object.__setattr__(self, "components", tuple(rows))
+
+    def to_dict(self) -> dict[str, object]:
+        """Serialize to a JSON-compatible dictionary."""
+        return {
+            "level": self.level,
+            "input_dim": self.input_dim,
+            "output_dim": self.output_dim,
+            "mean": list(self.mean),
+            "components": [list(row) for row in self.components],
+            "center_by_document": self.center_by_document,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> PcaProjection:
+        """Deserialize from a dictionary produced by ``to_dict``."""
+        if not isinstance(data, Mapping):
+            raise ValueError("PcaProjection data must be a mapping")
+        required = ("level", "input_dim", "output_dim", "mean", "components")
+        missing = [key for key in required if key not in data]
+        if missing:
+            raise ValueError(f"PcaProjection data missing required keys: {missing}")
+        return cls(
+            level=data["level"],  # type: ignore[arg-type]
+            input_dim=data["input_dim"],  # type: ignore[arg-type]
+            output_dim=data["output_dim"],  # type: ignore[arg-type]
+            mean=data["mean"],  # type: ignore[arg-type]
+            components=data["components"],  # type: ignore[arg-type]
+            center_by_document=data.get("center_by_document", True),  # type: ignore[arg-type]
+        )
+
+    def project(
+        self,
+        vector: Sequence[float],
+        *,
+        level: str,
+        document_mean: Sequence[float] | None = None,
+    ) -> tuple[float, ...]:
+        """Project a same-level vector into the PCA subspace and L2-normalize."""
+        _require_non_empty_str("level", level)
+        if level != self.level:
+            raise CrossLevelError(
+                f"Cannot project level {level!r} vector with {self.level!r} projection"
+            )
+        vals = _validate_finite_vector("vector", vector, expected_dim=self.input_dim)
+        if document_mean is not None:
+            doc_mean = _validate_finite_vector(
+                "document_mean", document_mean, expected_dim=self.input_dim
+            )
+            centered = tuple(
+                v - dm - m for v, dm, m in zip(vals, doc_mean, self.mean)
+            )
+        else:
+            centered = tuple(v - m for v, m in zip(vals, self.mean))
+        projected = tuple(
+            math.fsum(c * x for c, x in zip(comp, centered))
+            for comp in self.components
+        )
+        _, unit = _validate_and_normalize("projected vector", projected)
+        return unit
+
+
+def fit_pca_projection(
+    passages: Iterable[IndexedPassage],
+    *,
+    n_components: int = DEFAULT_PCA_DIMS,
+    center_by_document: bool = True,
+) -> PcaProjection:
+    """Fit a same-level PCA projection (default 128-dim document-centered, D-193).
+
+    Enforces invariant I2 (all passages must share a single ``level``). Uses a
+    deterministic sign convention: each principal component is oriented so the
+    entry with largest absolute magnitude is positive (ties broken by first
+    index). ``numpy`` is imported lazily so module import stays stdlib-only.
+    """
+    if type(n_components) is not int or n_components < 1:
+        raise ValueError("n_components must be a positive integer")
+    if not isinstance(center_by_document, bool):
+        raise ValueError("center_by_document must be a bool")
+
+    items: list[IndexedPassage] = []
+    level: str | None = None
+    input_dim: int | None = None
+    for passage in passages:
+        if not isinstance(passage, IndexedPassage):
+            raise TypeError("passages must contain IndexedPassage instances")
+        if level is None:
+            level = passage.level
+            input_dim = len(passage.vector)
+        else:
+            if passage.level != level:
+                raise CrossLevelError(
+                    f"Cannot fit PCA across mixed levels: {level!r} and {passage.level!r}"
+                )
+            if len(passage.vector) != input_dim:
+                raise ValueError(
+                    f"vector dimension mismatch: expected {input_dim}, "
+                    f"got {len(passage.vector)}"
+                )
+        items.append(passage)
+
+    if not items or level is None or input_dim is None:
+        raise ValueError("passages must be non-empty")
+
+    max_rank = min(len(items), input_dim)
+    if n_components > max_rank:
+        raise ValueError(
+            f"n_components ({n_components}) exceeds min(n_passages, input_dim) ({max_rank})"
+        )
+
+    import numpy as np
+
+    matrix = np.asarray([p.vector for p in items], dtype=np.float64)
+    if not bool(np.all(np.isfinite(matrix))):
+        raise ValueError("passage vectors must be finite")
+
+    if center_by_document:
+        by_doc: dict[str, list[int]] = {}
+        for idx, passage in enumerate(items):
+            by_doc.setdefault(passage.document_id, []).append(idx)
+        for indices in by_doc.values():
+            matrix[indices] -= matrix[indices].mean(axis=0)
+
+    mean_vec = matrix.mean(axis=0)
+    centered = matrix - mean_vec
+    _, _, vt = np.linalg.svd(centered, full_matrices=False)
+    comps = vt[:n_components].copy()
+    for i in range(n_components):
+        row = comps[i]
+        max_idx = int(np.argmax(np.abs(row)))
+        if row[max_idx] < 0.0:
+            comps[i] = -row
+
+    return PcaProjection(
+        level=level,
+        input_dim=input_dim,
+        output_dim=n_components,
+        mean=tuple(float(v) for v in mean_vec),
+        components=tuple(tuple(float(v) for v in row) for row in comps),
+        center_by_document=center_by_document,
+    )
+
+
 class ExemplarIndex:
     """Bucketed same-level exemplar index keyed by ``(genre, section_type, move)``."""
 
-    def __init__(self) -> None:
+    def __init__(self, projection: PcaProjection | None = None) -> None:
+        if projection is not None and not isinstance(projection, PcaProjection):
+            raise TypeError("projection must be a PcaProjection or None")
+        self._projection = projection
         self._buckets: dict[
             tuple[str, str, str], list[tuple[IndexedPassage, tuple[float, ...]]]
         ] = {}
         self._seen_ids: set[str] = set()
-        self._dimension: int | None = None
+        self._dimension: int | None = (
+            projection.output_dim if projection is not None else None
+        )
         self._count: int = 0
 
     @classmethod
-    def from_passages(cls, passages: Iterable[IndexedPassage]) -> ExemplarIndex:
-        """Stream passages into a new index, validating IDs and vector dimensions."""
-        index = cls()
+    def from_passages(
+        cls,
+        passages: Iterable[IndexedPassage],
+        *,
+        projection: PcaProjection | None = None,
+    ) -> ExemplarIndex:
+        """Stream passages into a new index, validating IDs and vector dimensions.
+
+        When ``projection`` is set with ``center_by_document=True``, per-document
+        means are computed automatically before projecting each passage.
+        """
+        if projection is not None and not isinstance(projection, PcaProjection):
+            raise TypeError("projection must be a PcaProjection or None")
+        if projection is not None and projection.center_by_document:
+            items: list[IndexedPassage] = []
+            by_doc: dict[str, list[tuple[float, ...]]] = {}
+            for passage in passages:
+                if not isinstance(passage, IndexedPassage):
+                    raise TypeError("passage must be an IndexedPassage")
+                if passage.level != projection.level:
+                    raise CrossLevelError(
+                        f"Cannot index level {passage.level!r} passage with "
+                        f"{projection.level!r} projection"
+                    )
+                if len(passage.vector) != projection.input_dim:
+                    raise ValueError(
+                        f"vector dimension mismatch: expected {projection.input_dim}, "
+                        f"got {len(passage.vector)}"
+                    )
+                items.append(passage)
+                by_doc.setdefault(passage.document_id, []).append(passage.vector)
+            doc_means: dict[str, tuple[float, ...]] = {}
+            for doc_id, vecs in by_doc.items():
+                n = len(vecs)
+                doc_means[doc_id] = tuple(
+                    math.fsum(v[j] for v in vecs) / n
+                    for j in range(projection.input_dim)
+                )
+            index = cls(projection=projection)
+            for passage in items:
+                index.add(passage, document_mean=doc_means[passage.document_id])
+            return index
+
+        index = cls(projection=projection)
         for passage in passages:
             index.add(passage)
         return index
+
+    @property
+    def projection(self) -> PcaProjection | None:
+        """Optional PCA projection applied to indexed passages and queries."""
+        return self._projection
 
     @property
     def dimension(self) -> int | None:
@@ -135,20 +394,31 @@ class ExemplarIndex:
     def __len__(self) -> int:
         return self._count
 
-    def add(self, passage: IndexedPassage) -> None:
+    def add(
+        self,
+        passage: IndexedPassage,
+        *,
+        document_mean: Sequence[float] | None = None,
+    ) -> None:
         """Add one ``IndexedPassage`` under ``(genre, section_type, move)``."""
         if not isinstance(passage, IndexedPassage):
             raise TypeError("passage must be an IndexedPassage")
         if passage.id in self._seen_ids:
             raise ValueError(f"duplicate passage id: {passage.id!r}")
-        dim = len(passage.vector)
-        if self._dimension is not None and dim != self._dimension:
-            raise ValueError(
-                f"vector dimension mismatch: expected {self._dimension}, got {dim}"
+        if self._projection is not None:
+            unit = self._projection.project(
+                passage.vector, level=passage.level, document_mean=document_mean
             )
-        _, unit = _validate_and_normalize("vector", passage.vector)
-        if self._dimension is None:
-            self._dimension = dim
+            self._dimension = self._projection.output_dim
+        else:
+            dim = len(passage.vector)
+            if self._dimension is not None and dim != self._dimension:
+                raise ValueError(
+                    f"vector dimension mismatch: expected {self._dimension}, got {dim}"
+                )
+            _, unit = _validate_and_normalize("vector", passage.vector)
+            if self._dimension is None:
+                self._dimension = dim
         key = (passage.genre, passage.section_type, passage.move)
         self._buckets.setdefault(key, []).append((passage, unit))
         self._seen_ids.add(passage.id)
@@ -190,6 +460,7 @@ class ExemplarIndex:
         limit: int = 5,
         max_per_document: int | None = None,
         min_similarity: float = -1.0,
+        query_document_mean: Sequence[float] | None = None,
     ) -> tuple[RetrievedExemplar, ...]:
         """Retrieve nearest same-level passages in ``(genre, section_type, move)``.
 
@@ -217,12 +488,18 @@ class ExemplarIndex:
         ):
             raise ValueError("min_similarity must be a finite number")
 
-        _, query_unit = _validate_and_normalize("query_vector", query_vector)
-        if self._dimension is not None and len(query_unit) != self._dimension:
-            raise ValueError(
-                f"query_vector dimension mismatch: expected {self._dimension}, "
-                f"got {len(query_unit)}"
+        if self._projection is not None:
+            raw_query, _ = _validate_and_normalize("query_vector", query_vector)
+            query_unit = self._projection.project(
+                raw_query, level=query_level, document_mean=query_document_mean
             )
+        else:
+            _, query_unit = _validate_and_normalize("query_vector", query_vector)
+            if self._dimension is not None and len(query_unit) != self._dimension:
+                raise ValueError(
+                    f"query_vector dimension mismatch: expected {self._dimension}, "
+                    f"got {len(query_unit)}"
+                )
 
         bucket = self._buckets.get((genre, section_type, move))
         if not bucket:
