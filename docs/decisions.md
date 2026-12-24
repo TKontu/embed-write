@@ -2841,3 +2841,16 @@ Mark-Dropped: states_a_limitation
   7. **Burning mode (no new discovery widening):** Stop adding new exploratory `MV-*` or side-study rows on reconcile unless strictly required to unblock a formal gate or model distillation. Focus on closing existing open backlog rows instead of widening scope.
   8. **Shortest path to live model distillation:** Prioritize closing `G-04` formalization (`LP-27` / `G-04.5` / `G-04.md`) and burning through the existing distillation & live-layer backlog (`PT-01`–`PT-05` production/ONNX export, `LY-01`–`LY-08` fast/slow layer wiring, and `DS-03`/`DS-04` scheduled multi-model-consensus distillation and drift reporting under D-170).
 - **Overturn:** the operator only.
+
+## D-192 — Post-distillation signal roadmap: fluff/conciseness, move-budget pacing, cross-section consistency, and Stage-2 source-coverage (2026-12-24, operator ruling via loop-manager; queued behind D-191 burning-mode distillation priority; under I8, I9, D-034, D-079, D-080)
+
+- **Operator's words:** "My biggest frustration with llm's is that there is always too much fluff.. all responses are too long.. This is a real gap. And we would heaviliy benefit from this signal (also humans). I think it is worth trying to cover the 4 missing points." / "Yes, as recommended"
+- **Sequencing rule (respects D-191 burning mode):**
+  - **Do NOT interrupt or widen** the current `D-191` burning-mode critical path (`G-04` → `PT-01`–`PT-05` → `LY-01`–`LY-08` → `DS-03`/`DS-04` live model distillation).
+  - Once `G-04` and core distillation/live-layer wiring land, build and validate these four local (`$0`, offline I9, diagnostic-only I8) signals in order, reusing existing stack models (`MV-135` roles/marks, `BGE-M3`, `DeBERTa-NLI`, `VF-03`):
+    1. **Fluff / Conciseness / Information Density + Move-Budget & Length Pacing (first):**
+       - *Fluff/conciseness:* fast structural-filler check (`other`/`signposting_or_metadiscourse` with zero substantive marks + low concrete-entity density + throat-clearing patterns) plus zero-delta unidirectional `DeBERTa-NLI` entailment (`preceding context => sentence`), with an optional slow local-LLM cut check only on flagged sentences; validate precision (`>= 80%` cuttable) on a short `~30`-sentence `doc-review` page (`D-079`, `D-080`).
+       - *Move-budget & length pacing:* pure-CPU empirical per-section-type length and role-share envelopes fitted on corpus `MV-135` outputs, emitting quiet outlier hints only.
+    2. **Cross-Section Numerical & Factual Consistency (second):** deterministic `(entity/metric, number, unit, date)` conflict check extending `VF-03`, plus `DeBERTa-NLI` contradiction check across `states_own_conclusion` / `report_finding` sentences between Summary, Results, and Conclusion.
+    3. **Source-Coverage / Omission Check (third, when Stage-2 drafting `AD-*` begins):** `BGE-M3` top-3 retrieval + `DeBERTa-NLI` entailment (`draft => input_fact`) flagging unaddressed input notes/requirements/caveats.
+- **Overturn:** the operator only.
