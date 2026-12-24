@@ -1077,6 +1077,15 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-119/D-172/D-190 one-shot locked test_half evaluation of MV-135/MV-141 production bundle (29 private docs, local 3090 readers, $0.00 USD)",
     },
     {
+        "item": "D-191",
+        "path": "docs/decisions.md",
+        "kind": "d191_burning_mode",
+        "gate": "D-191/D-192",
+        "lead": "Burning mode, formal gate runners and distillation wiring",
+        "limit": "no gate passed, all signals behind flags, unwired, LLM-built/synthetic/provisional, no expert marks yet",
+        "scope": "D-191 burning mode & distillation priority (D-192 4-signal roadmap queued behind it), G-03/G-04/G-05 formal gate runners, G-04.5/G-05.3 review pages, and LY-01/PT-05/DS-03/DS-04 wiring",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1587,6 +1596,7 @@ _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:BM|MV|OOD)-\d+)\*\*", re.MULTILINE)
 _ROW_ID_RE = re.compile(r"(BM|MV|OOD)-(\d+)")
+_COVERS_ID_RE = re.compile(r"(BM|MV|OOD|D)-(\d+)")
 
 
 def _record_kind(file_name: str, heading: str) -> str:
@@ -1829,8 +1839,8 @@ def _audited_mv(numbers: list[int]) -> str:
 
 
 def covers_through(readings: list[dict[str, str]]) -> str:
-    """Row id (or part label) of the newest audited result among the parsed readings (catalog order)."""
-    rows = [r.get("covers") or r["item"] for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
+    """Row or decision id (or part label) of the newest audited result among the parsed readings (catalog order)."""
+    rows = [r.get("covers") or r["item"] for r in readings if _COVERS_ID_RE.fullmatch(r["item"])]
     return rows[-1] if rows else ""
 
 
@@ -9218,6 +9228,157 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "docs": "",
             "docs_said": "private",
+            "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "d191_burning_mode":
+        dec_rec = _Record(rel_path, text)
+        d191_sec = dec_rec.fig(r"(## D-191 —[\s\S]*?)(?=\n## D-|\Z)")
+        d192_sec = dec_rec.fig(r"(## D-192 —[\s\S]*?)(?=\n## D-|\Z)")
+        # D-191: Option A G-04 visibility policy, Option B1 G-01 provisional unblocking G-03/G-04/G-05,
+        # Option C1 G-05 under D-190 C1, standing delegation, burning mode & distillation priority.
+        imm_pct, cut_lo, cut_hi, hide_pct, concl_thr = (
+            dec_rec.fig(
+                r"`<=\s*(\d+)%` immediate,\s*`(\d+)%–(\d+)%` confidence cutoff,\s*`>\s*(\d+)%` hide;\s*"
+                r"`states_own_conclusion` uses threshold `([0-9.]+)`",
+                g,
+                within=d191_sec,
+            )
+            for g in range(1, 6)
+        )
+        dec_rec.fig(r"(Keep `experiments/results/G-01\.md` as `run, not passed` \(provisional\))", within=d191_sec)
+        dec_rec.fig(r"(unblock formal `G-04`, `G-03`, and `G-05` runs)", within=d191_sec)
+        dec_rec.fig(r"(?i)(advance `G-05` under the re-scoped `D-190` Option C1)", within=d191_sec)
+        dec_rec.fig(r"(Standing delegation)", within=d191_sec)
+        dec_rec.fig(r"(Burning mode)", within=d191_sec)
+        dec_rec.fig(r"(model distillation)", within=d191_sec)
+        # D-192: post-distillation 4-signal roadmap strictly queued behind D-191 burning mode.
+        dec_rec.fig(r"(Do NOT interrupt or widen)", within=d192_sec)
+        dec_rec.fig(r"(Fluff / Conciseness)", within=d192_sec)
+        dec_rec.fig(r"(Move-Budget & Length Pacing)", within=d192_sec)
+        dec_rec.fig(r"(Cross-Section Numerical & Factual Consistency)", within=d192_sec)
+        dec_rec.fig(r"(Source-Coverage / Omission Check)", within=d192_sec)
+
+        # G-04 formal gate runner (PR #1793) + LP-27 / G-04.5 50-flag redundancy review page (PR #1794).
+        g04_file, g04_6_text = parse_row_text(repo_root, "G-04.6")
+        g04_6_rec = _Record(g04_file, g04_6_text)
+        pr_g04 = g04_6_rec.fig(r"(PR #1793)")
+        g04_6_rec.fig(r"(`experiments/gates/g04\.py`)")
+        g04_6_rec.fig(r"(`experiments/preregistration/g04\.json`)")
+        g04_6_rec.fig(r"(Unwired by design in product code until `G-04` passes)")
+
+        g045_file, g04_5_text = parse_row_text(repo_root, "G-04.5")
+        g04_5_rec = _Record(g045_file, g04_5_text)
+        pr_g045 = g04_5_rec.fig(r"(PR #1794)")
+        g04_5_rec.fig(r"(`service/review_redundancy\.py`)")
+        g045_flags = g04_5_rec.fig(r"`(\d+)`-flag redundancy")
+        g04_5_rec.fig(r"(awaits loop-manager browser check)")
+
+        lp27_file, lp27_text = parse_row_text(repo_root, "LP-27")
+        _Record(lp27_file, lp27_text).fig(r"(PR #1794)")
+
+        # G-03 formal gate runner + live BGE-M3 RTX 3090 bf16 bench (PR #1797).
+        g035_file, g03_5_text = parse_row_text(repo_root, "G-03.5")
+        g03_5_rec = _Record(g035_file, g03_5_text)
+        pr_g03 = g03_5_rec.fig(r"(PR #1797)")
+        g03_warm = g03_5_rec.fig(r"warm embed median `([0-9.]+) s / 1,000 words`")
+        g03_first = g03_5_rec.fig(r"first forward `([0-9.]+) s / 1,000 words`")
+        g03_cold = g03_5_rec.fig(r"cold load\+embed `([0-9.]+) s / 1,000 words`")
+        g03_load_raw = g03_5_rec.fig(r"`model_load_seconds = ([0-9.]+) s`")
+        g03_load = _fmt_fig(g03_load_raw, 2)
+        g03_vram = g03_5_rec.fig(r"peak VRAM `([0-9.]+) MB`")
+        g03_5_rec.fig(r"(BAAI/bge-m3)")
+
+        g036_file, g03_6_text = parse_row_text(repo_root, "G-03.6")
+        g03_6_rec = _Record(g036_file, g03_6_text)
+        g03_6_rec.fig(r"(PR #1797)")
+        g03_6_rec.fig(r"(`experiments/gates/g03\.py`)")
+        g03_6_rec.fig(r"(awaits `G-03\.6` operator verdict)")
+
+        # G-05 formal gate runner (PR #1799) + G-05.3 20-flag review page (PR #1800) + compat (PR #1801).
+        g051_file, g05_1_text = parse_row_text(repo_root, "G-05.1")
+        g05_1_rec = _Record(g051_file, g05_1_text)
+        pr_g05 = g05_1_rec.fig(r"(PR #1799)")
+        g05_1_rec.fig(r"(`experiments/gates/g05\.py`)")
+        g05_1_rec.fig(r"(`experiments/preregistration/g05\.json`)")
+
+        g053_file, g05_3_text = parse_row_text(repo_root, "G-05.3")
+        g05_3_rec = _Record(g053_file, g05_3_text)
+        pr_g053 = g05_3_rec.fig(r"(PR #1800)")
+        pr_g053_compat = g05_3_rec.fig(r"(PR #1801)")
+        g053_flags = g05_3_rec.fig(r"`(\d+)`-flag sequence-fit")
+        g05_3_rec.fig(r"(`service/review_sequence_fit\.py`)")
+        g05_3_rec.fig(r"(awaits loop-manager browser check)")
+        g05_3_rec.fig(r"(read-answers)")
+
+        # DS-03/DS-04 scheduled distillation runner (PR #1795) & LY-01/PT-05 FastPath + 3090 bf16 bench (PR #1796).
+        ds03_file, ds03_text = parse_row_text(repo_root, "DS-03")
+        ds03_rec = _Record(ds03_file, ds03_text)
+        pr_ds = ds03_rec.fig(r"(PR #1795)")
+        ds03_rec.fig(r"(`analysis/distill_scheduler\.py`)")
+        ds03_rec.fig(r"(unwired in a live corpus distillation)")
+
+        ds04_file, ds04_text = parse_row_text(repo_root, "DS-04")
+        _Record(ds04_file, ds04_text).fig(r"(PR #1795)")
+
+        ly01_file, ly01_text = parse_row_text(repo_root, "LY-01")
+        ly01_rec = _Record(ly01_file, ly01_text)
+        pr_ly = ly01_rec.fig(r"(PR #1796)")
+        ly01_rec.fig(r"(`analysis/bundle_fast_path\.py`)")
+        ly01_rec.fig(r"(unwired in the editor by design until `G-04` passes)")
+
+        pt05_file, pt05_text = parse_row_text(repo_root, "PT-05")
+        pt05_rec = _Record(pt05_file, pt05_text)
+        pt05_rec.fig(r"(PR #1796)")
+        pt05_vram = pt05_rec.fig(r"`peak_vram_mb = ([0-9.]+) MB`")
+        pt05_b1 = _fmt_fig(pt05_rec.fig(r"`batch_size=1`[^\n;]*?median `([0-9.]+) ms/sent`"), 2)
+        pt05_b16 = _fmt_fig(pt05_rec.fig(r"`batch_size=16`[^\n;]*?median `([0-9.]+) ms/sent`"), 2)
+        pt05_rec.fig(r"(synthetic only)")
+
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "In flight",
+            "reading": (
+                f"{entry['scope']}: D-191 burning mode & distillation priority "
+                f"(Option A G-04 <={imm_pct}% immediate / {cut_lo}–{cut_hi}% cutoff / >{hide_pct}% hide, "
+                f"states_own_conclusion @ {concl_thr}; Option B1 keep G-01 provisional unblocking G-03/G-04/G-05; "
+                f"Option C1 G-05 D-190 C1; standing delegation; D-192 4-signal roadmap queued behind it). "
+                f"G-04 runner ({pr_g04}) + LP-27/G-04.5 {g045_flags}-flag redundancy page ({pr_g045}, awaits check/marks); "
+                f"G-03 runner + BAAI/bge-m3 3090 bf16 bench ({pr_g03}: {g03_warm} s/1k warm, {g03_first} s/1k first, "
+                f"{g03_cold} s/1k cold / {g03_load} s load, {g03_vram} MB VRAM; awaits G-03.6 verdict); "
+                f"G-05 runner ({pr_g05}) + G-05.3 {g053_flags}-flag sequence-fit page ({pr_g053}, awaits check/marks) "
+                f"+ read-answers compat ({pr_g053_compat}); "
+                f"DS-03/DS-04 distillation scheduler ({pr_ds}) & LY-01/PT-05 ModernBERT-large FastPath + 3090 bf16 synth bench "
+                f"({pr_ly}: {pt05_vram} MB VRAM, {pt05_b1} ms/sent b=1, {pt05_b16} ms/sent b=16). "
+                f"0 gates passed, all signals behind flags (I6), unwired by design, LLM-built/synthetic/provisional, no expert marks yet."
+            ),
+            "population": "Tracked formal gate runners (G-03/G-04/G-05), review pages (G-04.5 50 flags, G-05.3 20 flags), and synthetic RTX 3090 bf16 benchmarks",
+            "basis": "Operator rulings D-191/D-192 + merged tracked code & synthetic GPU benches (0 gates passed; LLM-built/provisional, no expert marks yet)",
+            "source": rel_path,
+            "verdict": "0/12 gates, unwired (I6), prov/synth |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"burning mode (D-192 queued); "
+                f"G-04 runner + G-04.5 {g045_flags}-flag page (check/marks); "
+                f"G-03 runner + BGE-M3 {g03_warm}s/{g03_cold}s ({g03_vram}MB, G-03.6); "
+                f"G-05 runner + G-05.3 {g053_flags}-flag page + read-answers (check/marks); "
+                f"DS-03/04 scheduler; LY-01/PT-05 {pt05_vram}MB {pt05_b1}/{pt05_b16}ms (synth)"
+            ),
+            "tldr": (
+                f"burning mode & distillation priority "
+                f"(G-04 ≤{imm_pct}%/{cut_lo}–{cut_hi}%/>{hide_pct}%, concl@{concl_thr}; "
+                f"G-01 kept provisional unblocking G-03/G-04/G-05; G-05 D-190 C1; standing delegation; "
+                f"D-192 4-signal roadmap—fluff/pacing, cross-section consistency, Stage-2 source-coverage—queued behind it): "
+                f"G-04 runner + LP-27/G-04.5 {g045_flags}-flag redundancy page (awaits check/marks); "
+                f"G-03 runner + BGE-M3 3090 bf16 ({g03_warm} s/1k warm, {g03_first} first, {g03_cold} cold/{g03_load}s load, {g03_vram} MB; awaits G-03.6); "
+                f"G-05 runner + G-05.3 {g053_flags}-flag sequence-fit page (awaits check/marks) + read-answers compat; "
+                f"DS-03/DS-04 distillation scheduler & LY-01/PT-05 ModernBERT-large FastPath + 3090 bf16 synth ({pt05_vram} MB, {pt05_b1} ms b=1, {pt05_b16} b=16); "
+                f"no gate pass, behind flags (I6), unwired, LLM-built/synth/provisional, no expert marks"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
             "outcome": _NOTHING_CHANGED,
         }
 
