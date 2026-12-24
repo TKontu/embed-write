@@ -5,17 +5,27 @@ import importlib.util
 import json
 import math
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
+from analysis.bundle_fast_path import (
+    BUNDLE_SCHEMA,
+    load_bundle_metadata,
+    make_bundle_fast_path_classifier,
+)
 from analysis.signal_gates import default_flags
 from experiments.bench_fast_path_100k import (
+    DEFAULT_BGE_M3_MODEL_DIR,
     LinearMoveClassifier,
+    build_parser,
     build_synthetic_document,
     ensure_untracked_output_path,
     main,
     measure_fast_path_latency,
     mutate_sentence,
+    render_production_stack_section,
     render_report,
 )
 from service.dirty import Hierarchy
@@ -346,6 +356,250 @@ class TestTorchIntegrationSmoke(unittest.TestCase):
             )
         self.assertEqual(len(res['samples']), 2)
         self.assertGreaterEqual(res['document']['word_count'], 500)
+
+
+def _write_synthetic_bundle(bundle_dir: Path) -> None:
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    role_classes = ['background', 'claim', 'evidence', 'method', 'result', 'other']
+    marks = ['hedged', 'states_own_conclusion']
+    manifest = {
+        'schema': BUNDLE_SCHEMA,
+        'bundle_sha256': 'synthetic_bundle_sha_0123456789',
+        'role_classes': role_classes,
+        'marks': marks,
+        'encoder': {'name': 'ModernBERT-large', 'attention': 'sdpa'},
+        'input': {'max_tokens': 2048},
+        'dropout': 0.1,
+    }
+    calibration = {
+        'schema': BUNDLE_SCHEMA,
+        'temperatures': {
+            'role': 1.7187544612595582,
+            'hedged': 1.2365209259631722,
+            'states_own_conclusion': 1.422979423915388,
+        },
+        'role_accept_tau': 0.7301686230853879,
+        'mark_thresholds': {
+            'hedged': 0.40,
+            'states_own_conclusion': 0.45,
+        },
+    }
+    (bundle_dir / 'bundle_manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    (bundle_dir / 'calibration.json').write_text(json.dumps(calibration), encoding='utf-8')
+
+
+class TestBgeM3AndBundleStack(unittest.TestCase):
+    def test_zero_top_level_gpu_imports_in_gate_python(self) -> None:
+        code = (
+            'import sys, experiments.bench_fast_path_100k; '
+            'bad = [m for m in ("torch", "transformers", "safetensors", "tokenizers") if m in sys.modules]; '
+            'assert not bad, f"unexpected top-level imports: {bad}"'
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_cli_parser_supports_bge_m3_and_bundle_options(self) -> None:
+        parser = build_parser()
+        # Backward-compatible default mode
+        ns_legacy = parser.parse_args([
+            'bench',
+            '--device', 'cuda',
+            '--model-dir', '/tmp/modernbert-base',
+            '--out', '/tmp/out.json',
+        ])
+        self.assertEqual(ns_legacy.embedder, 'modernbert')
+        self.assertEqual(ns_legacy.classifier, 'linear')
+        self.assertEqual(ns_legacy.model_dir, '/tmp/modernbert-base')
+
+        # New G-03 bge-m3 + MV-135p bundle mode
+        ns_prod = parser.parse_args([
+            'bench',
+            '--device', 'cuda',
+            '--embedder', 'bge-m3',
+            '--classifier', 'bundle',
+            '--bundle-dir', '/tmp/mv135p-bundle',
+            '--precision', 'bf16',
+            '--out', '/tmp/prod.json',
+        ])
+        self.assertEqual(ns_prod.embedder, 'bge-m3')
+        self.assertEqual(ns_prod.classifier, 'bundle')
+        self.assertEqual(ns_prod.bundle_dir, '/tmp/mv135p-bundle')
+        self.assertEqual(ns_prod.precision, 'bf16')
+        self.assertIsNone(ns_prod.model_dir)
+        self.assertTrue(str(DEFAULT_BGE_M3_MODEL_DIR).endswith('5617a9f61b028005a4858fdac845db406aefb181'))
+
+    def test_cli_bench_refuses_tracked_output_path_before_loading_models(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        tracked_out = repo_root / 'experiments' / 'illegal_raw_output.json'
+        with self.assertRaises(ValueError):
+            main([
+                'bench',
+                '--device', 'cuda',
+                '--embedder', 'bge-m3',
+                '--classifier', 'bundle',
+                '--bundle-dir', '/nonexistent/bundle',
+                '--out', str(tracked_out),
+            ])
+
+    def test_measure_fast_path_with_bundle_classify_fn_and_stage_schema(self) -> None:
+        embedder = _FakeSentenceEmbedder(dims=32)
+        score_calls: list[list[str]] = []
+
+        with tempfile.TemporaryDirectory(prefix='ir04_bundle_test_') as tmp_dir:
+            tmp = Path(tmp_dir)
+            bundle_dir = tmp / 'bundle'
+            _write_synthetic_bundle(bundle_dir)
+            metadata = load_bundle_metadata(bundle_dir, apply_d191_overrides=True)
+            self.assertEqual(metadata.mark_thresholds['states_own_conclusion'], 0.50)
+            self.assertAlmostEqual(metadata.temperatures['role'], 1.7187544612595582, places=6)
+            self.assertAlmostEqual(metadata.role_accept_tau or 0.0, 0.7301686230853879, places=6)
+
+            def _fake_score_fn(texts: list[str]) -> dict[str, object]:
+                score_calls.append(list(texts))
+                n = len(texts)
+                return {
+                    'role': [[0.1, 3.0, 0.2, -0.5, 0.0, -1.0] for _ in range(n)],
+                    'marks': {
+                        'hedged': [[1.0, -1.0] for _ in range(n)],
+                        'states_own_conclusion': [[-0.2, 0.8] for _ in range(n)],
+                    },
+                }
+
+            classify_fn = make_bundle_fast_path_classifier(
+                _fake_score_fn,
+                metadata=metadata,
+                method_ref='mv135p-r313-bundle',
+            )
+
+            result = measure_fast_path_latency(
+                target_words=1_200,
+                embedder=embedder,
+                classifier=None,
+                classify_fn=classify_fn,
+                lmdb_dir=tmp / 'vectors.lmdb',
+                warmup_edits=2,
+                timed_edits=5,
+                seed=20261215,
+                model_id='BAAI/bge-m3',
+                model_version='5617a9f61b028005a4858fdac845db406aefb181',
+                vram_mb_fn=lambda: 2456.78,
+            )
+
+        self.assertEqual(len(embedder.calls), 2 + 5)
+        self.assertEqual(len(score_calls), 2 + 5)
+        latency = result['latency']
+        for key in ('segment_ms', 'embed_ms', 'embed_lmdb_ms', 'classify_reconcile_ms', 'total_ms'):
+            self.assertIn(key, latency)
+            st = latency[key]
+            self.assertIn('p50_ms', st)
+            self.assertIn('p95_ms', st)
+            self.assertIn('max_ms', st)
+        self.assertEqual(latency['embed_lmdb_ms'], latency['embed_ms'])
+
+        self.assertIn('passes_100ms_target', result)
+        self.assertIsInstance(result['passes_100ms_target'], bool)
+        self.assertEqual(
+            result['passes_100ms_target'],
+            bool(latency['total_ms']['p50_ms'] < 100.0 and latency['total_ms']['p95_ms'] < 100.0),
+        )
+        self.assertEqual(result['resources']['peak_vram_mb'], 2456.78)
+        self.assertGreater(result['resources']['peak_rss_mb'], 0.0)
+        for sample in result['samples']:
+            self.assertAlmostEqual(sample['embed_lmdb_ms'], sample['embed_ms'], places=6)
+            self.assertEqual(sample['emitted_count'], 1)
+            self.assertEqual(sample['visible_count'], 1)
+
+        # Invariant I6: default_flags() untouched
+        for flag in default_flags().values():
+            self.assertFalse(flag.enabled)
+
+    def test_render_production_stack_section_dynamic_fields(self) -> None:
+        prod_payload = {
+            'schema_version': 2,
+            'stack': 'bge-m3+mv135p-bundle',
+            'device': 'cuda',
+            'lease_id': 'lease-prod-99',
+            'warmup_edits': 5,
+            'timed_edits': 30,
+            'seed': 20261215,
+            'passes_100ms_target': True,
+            'under_100ms_p50': True,
+            'under_100ms_p95': True,
+            'hardware': {
+                'platform': 'Linux-test-x86_64',
+                'python': '3.12.3',
+                'torch': '2.15.0+cu132',
+                'gpu_name': 'Test Accelerator G3090',
+                'precision': 'bfloat16 autocast',
+                'openblas_num_threads': '4',
+                'omp_num_threads': '4',
+                'mkl_num_threads': '4',
+            },
+            'model': {
+                'embedder': 'BAAI/bge-m3',
+                'embedder_pooling': 'cls',
+                'model_dir': '/cache/bge-m3',
+                'dims': 1024,
+                'max_length': 512,
+                'classifier': 'mv135p-r313-bundle',
+                'bundle_dir': '/work/embed-write/output/moves/mv135p-r313/bundle',
+                'bundle_sha256': 'bundle_sha_abc',
+                'role_temperature': 1.718754,
+                'role_accept_tau': 0.730169,
+                'd191_overrides': {'states_own_conclusion': 0.5},
+            },
+            'model_load_seconds': {
+                'embedder': 1.42,
+                'classifier': 0.88,
+                'total': 2.30,
+            },
+            'document': {
+                'target_words': 100000,
+                'word_count': 100013,
+                'section_count': 131,
+                'block_count': 656,
+                'sentence_count': 4302,
+                'hierarchy_nodes': 5089,
+                'lmdb_entries_before': 4302,
+                'lmdb_entries_after': 4337,
+                'lmdb_size_bytes_after': 36000000,
+                'segcache_entries': 691,
+                'prepopulate_mode': 'deterministic_unit_vectors',
+                'prepopulate_ms': 1234.5,
+            },
+            'latency': {
+                'segment_ms': {'p50_ms': 4.8, 'p95_ms': 6.1, 'min_ms': 3.5, 'mean_ms': 4.9, 'max_ms': 6.5},
+                'embed_ms': {'p50_ms': 14.2, 'p95_ms': 16.0, 'min_ms': 13.1, 'mean_ms': 14.4, 'max_ms': 16.8},
+                'embed_lmdb_ms': {'p50_ms': 14.2, 'p95_ms': 16.0, 'min_ms': 13.1, 'mean_ms': 14.4, 'max_ms': 16.8},
+                'classify_reconcile_ms': {'p50_ms': 18.5, 'p95_ms': 21.3, 'min_ms': 17.0, 'mean_ms': 18.8, 'max_ms': 22.1},
+                'total_ms': {'p50_ms': 37.5, 'p95_ms': 43.4, 'min_ms': 34.0, 'mean_ms': 38.1, 'max_ms': 45.2},
+            },
+            'resources': {
+                'peak_rss_mb': 2100.5,
+                'peak_vram_mb': 3850.25,
+            },
+        }
+        section = render_production_stack_section(prod_payload, json_sha256='prod_sha_xyz')
+        self.assertIn('BAAI/bge-m3', section)
+        self.assertIn('mv135p', section)
+        self.assertIn('Test Accelerator G3090', section)
+        self.assertIn('lease-prod-99', section)
+        self.assertIn('prod_sha_xyz', section)
+        self.assertIn('3850.25', section)
+        self.assertIn('2100.50', section)
+        self.assertIn('1.42', section)
+        self.assertIn('0.88', section)
+        self.assertIn('37.50', section)
+        self.assertIn('43.40', section)
+        self.assertIn('PASS (< 100 ms)', section)
+        self.assertIn('Basis:', section)
+        self.assertIn('zero private corpus text', section)
+        self.assertIn('I6', section)
 
 
 if __name__ == '__main__':
