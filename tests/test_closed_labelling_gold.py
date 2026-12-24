@@ -200,7 +200,7 @@ def _make_server_answers(page_id, page_sha256, choices_by_id, notes_by_id=None):
 
 class GoldBuildTests(_GoldTemplateTestCase):
     def test_pinned_template_sha_constant(self):
-        self.assertEqual(TEMPLATE_SHA, '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6')
+        self.assertEqual(TEMPLATE_SHA, '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0')
 
     def test_build_is_blind_with_hints_appendix_and_zero_model_answers(self):
         with tempfile.TemporaryDirectory() as td:

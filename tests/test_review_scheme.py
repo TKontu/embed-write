@@ -16,6 +16,7 @@ from service.review_calibration import Refusal
 
 FIXTURE = Path(__file__).parent / 'fixtures/scheme_invented.json'
 CLEAN = {'commit': 'c' * 40, 'dirty': False}
+TEMPLATE_SHA = rs.TEMPLATE_SHA  # captured before any test patches rs.TEMPLATE_SHA
 
 
 def scheme():
@@ -588,6 +589,9 @@ class BuildTest(unittest.TestCase):
         path.write_text(json.dumps({rs.PAGE: {'schema': 'doc-review-answers/1', 'doc_id': doc['id'],
                                               'answers': answers}}))
         return path
+
+    def test_pinned_template_sha_is_repaired_doc_review(self):
+        self.assertEqual(TEMPLATE_SHA, '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0')
 
     def test_build_registers_the_page_and_keeps_its_key_private(self):
         got, doc = self.built()

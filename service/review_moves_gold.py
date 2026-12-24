@@ -48,7 +48,7 @@ from service.review_pages import _register
 
 PAGE = 'moves-gold-r313'
 # The template with option hints (reviewserver 6114c92); ``review_moves`` keeps the one its own page was built on.
-TEMPLATE_SHA = '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6'
+TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'  # LP-27: repaired doc-review (c7c7486)
 SHOWN = rp.DATA / 'moves/mv22-r313/freeze.json'  # the three sections of ``moves-r313``
 INPUTS = ('membership', 'frame.jsonl', 'converted_sources', 'inventory')  # of the record MV-20 drew from
 ENOUGH, LEAST = 150, 100  # sentences: sections are taken until the first, under the second stop

@@ -36,7 +36,7 @@ from service.review_scheme import _ADDRESS
 
 PAGE = 'limitation-public-r313-b'
 TEMPLATE = rp.TEMPLATE
-TEMPLATE_SHA = '12e7cfe807387e91fe999e41ecd9fb817f9f59e0f6b3ffdfe7725035291fad8e'  # the repaired one (LP-27)
+TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'  # LP-27: repaired doc-review (c7c7486)
 TEMPLATE_COPY = 'doc-review-template.html'  # in OUT; the repair is not committed in the template's own repository
 OUTPUT = Path('/work/embed-write/output')
 INPUTS = {  # under OUTPUT, as MV-136's two records give them

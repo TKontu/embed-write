@@ -64,7 +64,7 @@ from service.review_moves import sentence_spans
 from service.review_pages import _register
 
 PAGE = 'scheme-r313'
-TEMPLATE_SHA = '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6'  # as MV-33's page
+TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'  # LP-27: repaired doc-review (c7c7486)
 TITLE = 'Does the proposed scheme fit the text?'
 SUBTITLE = ('A proposal made by language models, shown on example sentences. One answer for each role or mark is '
             'enough: where it comes back, answer again only if you see it differently there. The text is rough as '
