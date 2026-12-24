@@ -44,7 +44,7 @@ from service.review_pages import _register
 
 REPO = Path(__file__).resolve().parents[1]
 TEMPLATE = rp.TEMPLATE
-TEMPLATE_SHA = '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6'
+TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'  # LP-27: repaired doc-review (c7c7486)
 USES = ('main', 'top-up')
 MARK_ANSWERS = ('yes', 'no', 'unsure', None)
 PAGE_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')

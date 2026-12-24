@@ -18,6 +18,7 @@ from service import review_limitation as rl, review_placement as rp, review_serv
 from service.review_calibration import Refusal
 
 CLEAN = {'commit': 'c' * 40, 'dirty': False}
+TEMPLATE_SHA = rl.TEMPLATE_SHA  # captured before any test patches rl.TEMPLATE_SHA
 OUTSIDE = (b'<!doctype html><script type="application/json" id="review-data">', b'</script><p>end')
 WORDS = ('amber basil cedar delta ember fjord grove heath islet jetty knoll larch marsh north ocean plain quarry ridge '
          'slope tarn').split()
@@ -372,6 +373,9 @@ class CommandTest(unittest.TestCase):
         path = self.root / 'answers.json'
         path.write_text(json.dumps({rl.PAGE: {'schema': 'doc-review-answers/1', 'doc_id': doc['id'], 'answers': answers}}))
         return path
+
+    def test_pinned_template_sha_is_repaired_doc_review(self):
+        self.assertEqual(TEMPLATE_SHA, '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0')
 
     def test_two_freezes_and_two_builds_are_the_same_bytes(self):
         got, html, _ = self.built()
