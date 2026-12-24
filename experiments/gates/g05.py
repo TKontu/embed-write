@@ -68,9 +68,9 @@ _DEFAULT_MV149_PATH = Path("/work/embed-write/output/moves/mv149-r313/results.js
 _DEFAULT_MV153_PATH = Path("/work/embed-write/output/moves/mv153-r313/results.json")
 _DEFAULT_OUT_DIR = Path("/work/embed-write/output/g05-draft")
 
-_USEFUL_VERDICTS = frozenset({"useful", "valid", "true_positive", "tp", "yes"})
-_FALSE_ALARM_VERDICTS = frozenset({"false_alarm", "false_positive", "fp", "invalid"})
-_NOT_USEFUL_VERDICTS = frozenset({"not_useful", "no"})
+_USEFUL_VERDICTS = frozenset({"useful", "valid", "true_positive", "tp", "yes", "helpful_flag"})
+_FALSE_ALARM_VERDICTS = frozenset({"false_alarm", "false_positive", "fp", "invalid", "false_flag"})
+_NOT_USEFUL_VERDICTS = frozenset({"not_useful", "no", "arguable_or_minor"})
 _UNSURE_VERDICTS = frozenset({"unsure", "uncertain"})
 
 
@@ -468,6 +468,110 @@ def _validate_mv153(mv: Mapping[str, Any], policy: Mapping[str, Any]) -> dict[st
     }
 
 
+def _extract_g05_3_counts(
+    data: Mapping[str, Any], reviewer: str, policy: Mapping[str, Any]
+) -> dict[str, Any]:
+    counts = data.get("counts")
+    if not isinstance(counts, Mapping):
+        raise ValueError("g05_3_answers 'counts' must be a mapping")
+
+    helpful = _check_nonneg_int(counts.get("helpful_flag"), "g05_3_answers.counts.helpful_flag")
+    arguable = _check_nonneg_int(
+        counts.get("arguable_or_minor"), "g05_3_answers.counts.arguable_or_minor"
+    )
+    false_flag = _check_nonneg_int(counts.get("false_flag"), "g05_3_answers.counts.false_flag")
+    has_unanswered = "unanswered" in counts
+    unanswered = (
+        _check_nonneg_int(counts["unanswered"], "g05_3_answers.counts.unanswered")
+        if has_unanswered
+        else 0
+    )
+
+    answered = helpful + arguable + false_flag
+    if answered <= 0:
+        raise ValueError("g05_3_answers answered count must be > 0")
+
+    if "answered" in data:
+        declared_answered = _check_nonneg_int(data["answered"], "g05_3_answers.answered")
+        if declared_answered != answered:
+            raise ValueError(
+                f"g05_3_answers.answered ({declared_answered}) does not match "
+                f"helpful_flag + arguable_or_minor + false_flag ({answered})"
+            )
+
+    if "flags" in data:
+        declared_flags = _check_nonneg_int(data["flags"], "g05_3_answers.flags")
+        if has_unanswered:
+            if declared_flags != answered + unanswered:
+                raise ValueError(
+                    f"g05_3_answers.flags ({declared_flags}) does not match "
+                    f"answered + unanswered ({answered + unanswered})"
+                )
+        else:
+            if declared_flags < answered:
+                raise ValueError(
+                    f"g05_3_answers.flags ({declared_flags}) must be >= answered ({answered})"
+                )
+            unanswered = declared_flags - answered
+        flags_total = declared_flags
+    else:
+        flags_total = answered + unanswered
+
+    expected_complete = (unanswered == 0) and (answered == flags_total)
+    if "complete" in data:
+        if not isinstance(data["complete"], bool):
+            raise ValueError(f"g05_3_answers.complete must be a bool, got {data['complete']!r}")
+        if data["complete"] != expected_complete:
+            raise ValueError(
+                f"g05_3_answers.complete ({data['complete']}) does not match "
+                f"answered == flags ({expected_complete})"
+            )
+        complete = data["complete"]
+    else:
+        complete = expected_complete
+
+    by_flag_type_out: dict[str, dict[str, int]] | None = None
+    if "by_flag_type" in data and data["by_flag_type"] is not None:
+        raw_bft = data["by_flag_type"]
+        if not isinstance(raw_bft, Mapping):
+            raise ValueError("g05_3_answers.by_flag_type must be a mapping")
+        by_flag_type_out = {}
+        for ftype, sub in raw_bft.items():
+            if not isinstance(ftype, str) or not ftype.strip():
+                raise ValueError(
+                    f"g05_3_answers.by_flag_type key must be a nonempty string, got {ftype!r}"
+                )
+            if not isinstance(sub, Mapping):
+                raise ValueError(f"g05_3_answers.by_flag_type[{ftype!r}] must be a mapping")
+            by_flag_type_out[ftype] = {
+                str(k): _check_nonneg_int(v, f"g05_3_answers.by_flag_type.{ftype}.{k}")
+                for k, v in sub.items()
+            }
+
+    strict_precision = helpful / answered
+    broad_precision = (helpful + arguable) / answered
+    out: dict[str, Any] = {
+        "n_total": answered,
+        "n_useful": helpful,
+        "n_false_alarm": false_flag,
+        "n_not_useful": arguable,
+        "n_unsure": 0,
+        "unanswered": unanswered,
+        "flags": flags_total,
+        "complete": complete,
+        "precision": _r(strict_precision),
+        "strict_precision": _r(strict_precision),
+        "broad_precision": _r(broad_precision),
+        "precision_ci": _wilson(helpful, answered),
+        "clears_bar": strict_precision >= policy["min_precision"],
+        "reviewer": reviewer,
+        "provenance": PROVENANCE_OPERATOR_REVIEW,
+    }
+    if by_flag_type_out is not None:
+        out["by_flag_type"] = by_flag_type_out
+    return out
+
+
 def _extract_g05_3(raw: Any, policy: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(raw, (str, Path)):
         data = _load_json_input(raw, "g05_3_answers", allow_list=True)
@@ -476,11 +580,26 @@ def _extract_g05_3(raw: Any, policy: Mapping[str, Any]) -> dict[str, Any]:
     elif isinstance(raw, Mapping):
         data = dict(raw)
     else:
-        raise ValueError("g05_3_answers must be a list, mapping with 'answers', or JSON path")
+        raise ValueError(
+            "g05_3_answers must be a list, mapping with 'answers' or 'counts', or JSON path"
+        )
 
     reviewer = "operator"
     if isinstance(data, Mapping):
-        reviewer = str(data.get("reviewer", data.get("auditor", "operator")))
+        raw_reviewer = data.get("reviewer", data.get("auditor"))
+        reviewer = "operator" if raw_reviewer is None else str(raw_reviewer)
+        has_answers = "answers" in data
+        has_counts = "counts" in data
+        if has_answers and has_counts:
+            raise ValueError(
+                "g05_3_answers mapping must contain either 'answers' or 'counts', not both"
+            )
+        if has_counts:
+            return _extract_g05_3_counts(data, reviewer, policy)
+        if not has_answers:
+            raise ValueError(
+                "g05_3_answers mapping must contain an 'answers' list or a 'counts' mapping"
+            )
         answers = data.get("answers")
         if not isinstance(answers, list):
             raise ValueError("g05_3_answers mapping must contain an 'answers' list")
@@ -777,11 +896,16 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     ]
 
     if g05_3 is not None:
+        extra = ""
+        if "broad_precision" in g05_3:
+            extra += f", broad_precision `{g05_3['broad_precision']:.4f}`"
+        if "flags" in g05_3 and "complete" in g05_3:
+            extra += f", answered={g05_3['n_total']}/{g05_3['flags']} (complete={g05_3['complete']})"
         lines.append(
             f"- **`G-05.3` (`{g05_3['provenance']}`, reviewer `{g05_3['reviewer']}`):** "
             f"precision `{g05_3['precision']:.4f}` ({g05_3['n_useful']}/{g05_3['n_total']}, "
             f"{_fmt_ci(g05_3['precision_ci'])}), false_alarm={g05_3['n_false_alarm']}, "
-            f"not_useful={g05_3['n_not_useful']}, unsure={g05_3['n_unsure']}, "
+            f"not_useful={g05_3['n_not_useful']}, unsure={g05_3['n_unsure']}{extra}, "
             f"`clears_bar = {g05_3['clears_bar']}`."
         )
     else:
