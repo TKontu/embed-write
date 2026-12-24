@@ -44,7 +44,7 @@ BUILDER_SRC = REPO_ROOT / "scripts" / "build_dev_log.py"
 DOCS = pathlib.Path("/nonexistent/dev-log-fixture-not-built")
 _FIXTURE_TMP: tempfile.TemporaryDirectory[str] | None = None
 
-FIXTURE_COVERS = "MV-123"
+FIXTURE_COVERS = "D-191"
 FIXTURE_IN_PROGRESS = 5
 FIXTURE_POINTER = (
     f"BM-02/06/07/08/09 &amp; OOD-01/02/04/05/06/07/08 &amp; MV-42–MV-123/125/126/127/128/130/131/132/133/134/135/136/137/138/139/141/142/143/144/145/146/147/148/149/150/151/152/153/154 audited; {FIXTURE_IN_PROGRESS} rows in progress, no figures; OOD-03 deferred"
@@ -162,6 +162,26 @@ _FIXTURE_DECISIONS = """# Decisions (fixture)
 ## D-168 — MV-140 is not run as drafted: the operator's page answers decide whether it runs at all, and then agreement alone is tested first (2026-12-20, planner, fixture)
 
 - **Decided, before any answer on the page exists:** fixture.
+
+## D-191 — Formalize G-04, keep G-01 provisional while unblocking downstream gates, advance G-05 (C1), and standing delegation to proceed with recommended routing options without waiting (2026-12-24, operator ruling, fixture)
+
+- **Decided — `G-01`/`G-04`/`G-05` (`A + B1 + C1`):**
+  1. **Option A (`G-04` formalization):** Confirm `G-04`'s visibility policy (`<= 10%` immediate, `10%–30%` confidence cutoff, `> 30%` hide; `states_own_conclusion` uses threshold `0.50`, where locked `test_half` error is `9.88% <= 10%`).
+  2. **Option B1 (`G-01` disposition):** Keep `experiments/results/G-01.md` as `run, not passed` (provisional) and explicitly **unblock formal `G-04`, `G-03`, and `G-05` runs** under `D-039`/`D-161`.
+  3. **Option C1 (`G-05` advancement):** Advance `G-05` under the re-scoped `D-190` Option C1 bar (`P >= 0.80, FF <= 0.50/doc, R ~ 0.14–0.28`) toward `G-05.3` (`20` real-draft flags review page) and `G-05.4`.
+- **Decided — Standing delegation for similar future routing/brief decisions:** **do not park the loop in `wait (operator-ruling)`**.
+- **Decided — Burning mode & model distillation priority (operator directive, 2026-12-24):**
+  7. **Burning mode (no new discovery widening):** Stop adding new exploratory `MV-*` rows.
+  8. **Shortest path to live model distillation:** Prioritize closing `G-04` formalization and burning through `PT-01`–`PT-05`, `LY-01`–`LY-08`, and `DS-03`/`DS-04`.
+
+## D-192 — Post-distillation signal roadmap: fluff/conciseness, move-budget pacing, cross-section consistency, and Stage-2 source-coverage (2026-12-24, operator ruling, fixture)
+
+- **Sequencing rule (respects D-191 burning mode):**
+  - **Do NOT interrupt or widen** the current `D-191` burning-mode critical path.
+  - Once `G-04` and core distillation/live-layer wiring land, build and validate these four local (`$0`, offline I9, diagnostic-only I8) signals in order:
+    1. **Fluff / Conciseness / Information Density + Move-Budget & Length Pacing (first):** fixture.
+    2. **Cross-Section Numerical & Factual Consistency (second):** fixture.
+    3. **Source-Coverage / Omission Check (third, when Stage-2 drafting `AD-*` begins):** fixture.
 
 ## D-111 — A static development log (2026-12-15)
 
@@ -502,6 +522,34 @@ _FIXTURE_ROWS = {
         "- [x] **OOD-08** `[A]` Row.\n" + _FIXTURE_OOD08_AUDIT +
         "- [ ] **OOD-09** `[A]` Row.\n"
         "- [ ] **OOD-11** `[A]` Row.\n"
+        "- [x] **LP-27** `[A]` Template pin.\n"
+        "  - **done** (fixture, PR #1794, merge `96d3ff46`): updated `TEMPLATE_SHA`.\n"
+        "- [ ] **G-03.5** `[A]` Latency and memory.\n"
+        "  - partial (fixture, PR #1797, merge `ea357347`): live RTX 3090 `bf16` latency and memory benchmark of `BAAI/bge-m3`: warm embed median `0.1987 s / 1,000 words`, p95 `0.3270 s / 1,000 words`, first forward `1.7067 s / 1,000 words` (all `< 2.0 s`), single-document unamortized cold load+embed `18.9955 s / 1,000 words` (`model_load_seconds = 17.2887 s`), peak VRAM `2208.62 MB`, peak RSS `3357.43 MB`. Stays partial until `G-03.6` operator verdict.\n"
+        "- [ ] **G-03.6** `[A→H]` Verdict.\n"
+        "  - partial (fixture, PR #1797, merge `ea357347`): `experiments/preregistration/g03.json` and `experiments/gates/g03.py` (`verdict_hint=ready_for_operator_verdict_cold_load_caveat`). Unwired by design in product code until `G-03` passes; `experiments/results/G-03.md` untouched (awaits `G-03.6` operator verdict).\n"
+        "- [ ] **G-04.5** `[H]` Precision audit of ~50 redundancy flags.\n"
+        "  - partial (fixture, PR #1794, merge `96d3ff46`): `service/review_redundancy.py` build a deterministic `50`-flag redundancy precision review page. Stays partial (`[H]`): awaits loop-manager browser check and publication before the operator marks the 50 flags.\n"
+        "- [ ] **G-04.6** `[A→H]` Verdict.\n"
+        "  - partial (fixture, PR #1793, merge `bead3ac8`): `experiments/preregistration/g04.json` and `experiments/gates/g04.py` (`verdict_hint=pending_g04_5_operator_audit`). Unwired by design in product code until `G-04` passes; `experiments/results/G-04.md` untouched (awaits `G-04.5` operator redundancy audit and `G-04.6` operator verdict).\n"
+        "- [ ] **G-05.1** `[A]` Sequence fit runner.\n"
+        "  - partial (fixture, PR #1799, merge `e6ed1d81`): added confirmed `experiments/preregistration/g05.json` and Stage-1 evidence aggregation & CLI to `experiments/gates/g05.py` (`verdict_hint = pending_g05_3_operator_review`). Stays partial & unwired in product code (`I6`, `0` gates passed); `experiments/results/G-05.md` untouched pending `G-05.3` operator review.\n"
+        "- [ ] **G-05.3** `[H]` Review 20 flags.\n"
+        "  - partial (fixture, PR #1800, merge `46b62b99`): `service/review_sequence_fit.py` build a deterministic `20`-flag sequence-fit review page. Stays partial (`[H]`): awaits loop-manager browser check and publication before the operator marks the 20 flags.\n"
+        "  - compat fixed (fixture, PR #1801, merge `2a0b14eb`): `experiments/gates/g05.py::_extract_g05_3` now fail-closed ingests `service.review_sequence_fit read-answers` counts-only JSON.\n"
+        "- [ ] **G-05.4** `[A→H]` Verdict.\n"
+        "  - partial (fixture, PR #1799, merge `e6ed1d81`): `experiments/results/G-05.md` awaits `G-05.3` operator marks and operator verdict.\n"
+    ),
+    "docs/todo-04-analysis.md": (
+        "# Analysis rows (fixture)\n\n"
+        "- [ ] **LY-01** `[A]` Fast path.\n"
+        "  - partial (fixture, PR #1796, merge `7b17067c`): `analysis/bundle_fast_path.py` + live RTX 3090 `bf16` bench (`35.65 ms/sent` `b=1`, `6.52 ms/sent` `b=16`, `1540.03 MB` VRAM). Stays partial: unwired in the editor by design until `G-04` passes (`I6`).\n"
+        "- [ ] **PT-05** `[A]` Export to ONNX.\n"
+        "  - partial (fixture, PR #1796, merge `7b17067c`): `analysis/bundle_fast_path.py` `ModernBERT-large` serve bundle; live RTX 3090 `bf16` benchmark (synthetic only): `peak_vram_mb = 1540.03 MB`; `batch_size=1` median `35.6500 ms/sent`; `batch_size=16` median `6.5188 ms/sent`. Stays partial and remains unwired in the editor until `G-04` passes (`I6`).\n"
+        "- [ ] **DS-03** `[A]` Scheduled retraining.\n"
+        "  - partial (fixture, PR #1795, merge `c89a4a65`): `analysis/distill_scheduler.py` chains multi-model LLM consensus (`D-170`). Stays partial: unwired in a live corpus distillation cron/editor loop until real corpus embeddings & `G-04` pass.\n"
+        "- [ ] **DS-04** `[A]` Drift report.\n"
+        "  - partial (fixture, PR #1795 merge `c89a4a65`): emitted atomically in `analysis/distill_scheduler.py`. Stays partial and unwired until `G-04` pass.\n"
     ),
     "docs/todo-08-evaluation.md": (
         "# Evaluation rows (fixture)\n\n"
@@ -767,7 +815,7 @@ def _watch_live_root() -> None:
 
 def _records_of(entry: dict[str, str]) -> list[str]:
     """The records a row of the catalog rests on: its own and, for MV-127, the one of round 1."""
-    return [entry[key] for key in ("path", "beside") if key in entry]
+    return [entry[key] for key in ("path", "beside") if key in entry and entry[key] != "docs/decisions.md"]
 
 
 def _write_fixture_repo(dst: pathlib.Path) -> pathlib.Path:
@@ -784,7 +832,8 @@ def _write_fixture_repo(dst: pathlib.Path) -> pathlib.Path:
         (dst / "docs" / "discovery" / name).write_text(text, encoding="utf-8")
     for entry in build_dev_log._READING_CATALOG:
         for rel in _records_of(entry):
-            shutil.copyfile(REPO_ROOT / rel, dst / rel)
+            if not (dst / rel).exists():
+                shutil.copyfile(REPO_ROOT / rel, dst / rel)
     return dst
 
 
@@ -6108,7 +6157,7 @@ class TestBuildDevLog(unittest.TestCase):
         # typed from an audit is its limit in plain words, without a digit, in the catalog.
         self.assertEqual([e["item"] for e in build_dev_log._READING_CATALOG if any(k.startswith("audit_") for k in e)], [])
         limits = {e["item"]: e["limit"] for e in build_dev_log._READING_CATALOG if "limit" in e}
-        self.assertEqual(sorted(limits), ["BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "MV-120", "MV-122", "MV-123", "MV-125", "MV-126", "MV-127", "MV-128", "MV-130", "MV-131", "MV-132", "MV-133", "MV-134", "MV-135", "MV-136", "MV-137", "MV-138", "MV-139", "MV-141", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "OOD-04", "OOD-05", "OOD-06", "OOD-07", "OOD-08"])
+        self.assertEqual(sorted(limits), ["BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "D-191", "MV-120", "MV-122", "MV-123", "MV-125", "MV-126", "MV-127", "MV-128", "MV-130", "MV-131", "MV-132", "MV-133", "MV-134", "MV-135", "MV-136", "MV-137", "MV-138", "MV-139", "MV-141", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "OOD-04", "OOD-05", "OOD-06", "OOD-07", "OOD-08"])
         for item, limit in limits.items():
             self.assertIsNone(re.search(r"\d", limit), f"{item}: a figure is typed into the limit {limit!r}")
         for verdict in vocabulary:
@@ -6142,6 +6191,17 @@ class TestBuildDevLog(unittest.TestCase):
             #    What no person has checked stands beside the frozen scheme, so the head does not repeat it.
             head = " (provisional; no default, flag or gate changed)."
             head_wide = " (provisional, 24 documents unless said; no gate pass)."
+            d191 = (
+                " Burning mode, formal gate runners and distillation wiring (D-191): burning mode & distillation priority"
+                " (G-04 ≤10%/10–30%/>30%, concl@0.50; G-01 kept provisional unblocking G-03/G-04/G-05; G-05 D-190 C1;"
+                " standing delegation; D-192 4-signal roadmap—fluff/pacing, cross-section consistency, Stage-2 source-coverage—queued behind it):"
+                " G-04 runner + LP-27/G-04.5 50-flag redundancy page (awaits check/marks);"
+                " G-03 runner + BGE-M3 3090 bf16 (0.1987 s/1k warm, 1.7067 first, 18.9955 cold/17.29s load, 2208.62 MB; awaits G-03.6);"
+                " G-05 runner + G-05.3 20-flag sequence-fit page (awaits check/marks) + read-answers compat;"
+                " DS-03/DS-04 distillation scheduler & LY-01/PT-05 ModernBERT-large FastPath + 3090 bf16 synth (1540.03 MB, 35.65 ms b=1, 6.52 b=16);"
+                " no gate pass, behind flags (I6), unwired, LLM-built/synth/provisional, no expert marks;"
+                " no default, flag or gate changed."
+            )
             mv123 = (
                 " One-shot locked test-half evaluation of MV-135 bundle (MV-123): strong private generalization, read sentences do not score higher (false)"
                 " (D-190/D-172, 29 locked test-half docs/603s/2,074 sent, 97.35% cov, $0.00 USD):"
@@ -6477,20 +6537,20 @@ class TestBuildDevLog(unittest.TestCase):
             # An outcome that every shown result shares is said once, in the head (`head`): not again in a
             # sentence. With results of other outcomes beside them, each sentence says its own.
             short09, short08, short07 = (said.replace("; no default, flag or gate changed.", ".") for said in (bm09, bm08, bm07))
-            short123, short154 = (said.replace("; no default, flag or gate changed.", ".") for said in (mv123, mv154))
+            shortd191, short123 = (said.replace("; no default, flag or gate changed.", ".") for said in (d191, mv123))
             self.assertNotEqual((short09, short08, short07), (bm09, bm08, bm07))
-            newest = self._paragraph(html_text, "Newest results")
+            newest = html.unescape(self._paragraph(html_text, "Newest results"))
             # The page of the pinned state: the two newest fit the paragraph; both have _NOTHING_CHANGED,
             # so the head says it once for both.
-            self.assertEqual(newest, head + short123 + short154)
+            self.assertEqual(newest, head + shortd191 + short123)
             self.assertEqual(html_text.count("no default, flag or gate changed"), 1)
             # Each result has a short paragraph of its own (R313/A624): no block of several results.
-            self.assertEqual(html_text.count("".join(f"<p>{said.strip()}</p>" for said in (short123, short154))), 1)
+            self.assertEqual(html.unescape(html_text).count("".join(f"<p>{said.strip()}</p>" for said in (shortd191, short123))), 1)
             # While every shown result has that outcome, the head says it for all of them.
             before_ood07 = build_dev_log.render_html(
                 build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md"),
                 build_dev_log.parse_decisions_md(DOCS / "docs" / "decisions.md", min_id=100),
-                [r for item, r in readings.items() if item not in ("OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123")],
+                [r for item, r in readings.items() if item not in ("OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191")],
                 row_states={"MV-127": True},
             )
             self.assertEqual(
@@ -7061,11 +7121,11 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotIn("whole abstract", bm02)
             self.assertIn('<p class="subtitle">LLM-built unless said; 0 expert.</p>', html_text)
             self.assertIn("<caption>Audited.</caption>", html_text)
-            # The same page with room for thirty-nine: nothing but the paragraph and the table changes.
-            with self._wide(43):
+            # The same page with room for all forty-four: nothing but the paragraph and the table changes.
+            with self._wide(44):
                 _res_wide, wide_html = self._build(DOCS, tmp_path / "wide-out")
-            wide_newest = self._paragraph(wide_html, "Newest results")
-            self.assertEqual(wide_newest, head_wide + mv123 + mv154 + mv153 + mv152 + mv151 + mv150 + mv149 + mv139 + mv148 + mv147 + mv146 + mv145 + mv144 + mv143 + mv142 + mv131 + mv141 + mv135 + mv138 + ood08 + mv137 + mv130 + mv136 + mv134 + ood07 + bm09 + bm08 + bm07 + bm06 + bm02 + three + older_two + ood06 + mv125 + ood05 + ood04 + mv122 + mv120 + mv121 + mv119)
+            wide_newest = html.unescape(self._paragraph(wide_html, "Newest results"))
+            self.assertEqual(wide_newest, head_wide + d191 + mv123 + mv154 + mv153 + mv152 + mv151 + mv150 + mv149 + mv139 + mv148 + mv147 + mv146 + mv145 + mv144 + mv143 + mv142 + mv131 + mv141 + mv135 + mv138 + ood08 + mv137 + mv130 + mv136 + mv134 + ood07 + bm09 + bm08 + bm07 + bm06 + bm02 + three + older_two + ood06 + mv125 + ood05 + ood04 + mv122 + mv120 + mv121 + mv119)
             self.assertEqual(re.findall(r"[^;(]*\bworse\b", bm09 + bm08 + bm07 + bm06), [" neither is shown to be worse"])
             # OOD-04 with its basis and with the reading its D-023 audit fixed (PR #1649, M1, M2):
             # the ranking transfers; the cut-off was refit on public labels, so the transfer-only
@@ -7136,12 +7196,13 @@ class TestBuildDevLog(unittest.TestCase):
                 " weak point, mark’s width: yes 36% Gemma, 26% Qwen, 868 differ",
             )
             for item, cells in (
-                ("MV-154", "D-188/D-189 | definition_below_agreement_bar (trigger_operator_page=false); 40 pub (3,360s: 30 arXiv 2,520 + 10 Gut 840, local 3090s, $0.00); valid (0 rep), 24/24 (6/6 polemic); κ 0.3819→0.5280 (Δ +0.1462 [+0.0713, +0.2216]; arXiv 0.4295→0.5335, Gut 0.1940→0.3761); yes-rate 0.0521, ratio 2.3654 (246/104); beside 21/96=0.2188, all=0.0063, docs=15; closed per D-189 (no page) → awaits G-05 brief ([A→H]) + MV-123 test_half"),
                 ("MV-123", "D-190/D-172 | ood_teachers_reliable; strong_ood_generalization; all_7_passing_marks_generalize (read_sentences_score_higher=false); 29 priv/603s/2,074 sent (97.35% cov, $0.00); read_higher=false (model -0.0690 [-0.1321, +0.0000], reader +0.0066); readers κ=0.6082 (out 0.0359); role κ=0.7460 [0.7008, 0.7888], err=0.2107, τ=0.7302 cov=0.5408/err=0.0645; 7M 0.7738–0.9212, concl 0.7953 (0.0988/0.1005); next: G-01/G-04 brief ([A→H])"),
+                ("D-191", "D-191/D-192 | 0/12 gates, unwired (I6), prov/synth | burning mode (D-192 queued); G-04 runner + G-04.5 50-flag page (check/marks); G-03 runner + BGE-M3 0.1987s/18.9955s (2208.62MB, G-03.6); G-05 runner + G-05.3 20-flag page + read-answers (check/marks); DS-03/04 scheduler; LY-01/PT-05 1540.03MB 35.65/6.52ms (synth)"),
             ):
                 self.assertEqual(rows[item], cells)
                 self.assertEqual(wide_rows[item], cells)
             for item, cells in (
+                ("MV-154", "D-188/D-189 | definition_below_agreement_bar (trigger_operator_page=false); 40 pub (3,360s: 30 arXiv 2,520 + 10 Gut 840, local 3090s, $0.00); valid (0 rep), 24/24 (6/6 polemic); κ 0.3819→0.5280 (Δ +0.1462 [+0.0713, +0.2216]; arXiv 0.4295→0.5335, Gut 0.1940→0.3761); yes-rate 0.0521, ratio 2.3654 (246/104); beside 21/96=0.2188, all=0.0063, docs=15; closed per D-189 (no page) → awaits G-05 brief ([A→H]) + MV-123 test_half"),
                 ("MV-153", "D-187 | missing_move_insufficient_for_g05; d161_moves_add_beyond_topic; 24d/295s→40 pub/249s (1,120+872, CPU, $0.00); OOD cooc P=0.9000/R=0.1366/FF=0.4250, +marks P=0.8966/R=0.1393/FF=0.4500, hyb P=0.8929/R=0.1339/FF=0.4500 (FF@R50 1.7000–3.1750); Task B Δ_AUC +0.1240 [+0.0806, +0.1682] (+marks), +0.1147 [+0.0758, +0.1542] (hyb); next: G-05 brief ([A→H]) + MV-154 (D-188/D-189)"),
                 ("MV-152", "D-186 | comp_xenc_insufficient_close_synthetic_placement; 24d/5f→40 pub (181+181s, 724+724 top-4, 0 LLM, $0.00); OOF st tau=2.96875 (R=0.1204/P=0.4107/PR=0.3614/ROC=0.7248), hyb C=0.1/tau=0.5568 (TP=1/R=0.0052/P=1.0000/PR=0.4198/ROC=0.7565); OOD st 20 (TP=5/FP=7+8, R=0.0276/P=0.2500/FF=0.1750, ΔR=-0.2486, PR=0.3482/ROC=0.6975), hyb 0 (R=0.0000/P=null, ΔR=-0.2762, ΔPR=+0.0339 [0.0007,0.0745], PR=0.4069/ROC=0.7582), 468/2,340ms (46.1×); closes placement→MV-153/D-187 + G-05 brief"),
                 ("MV-151", "D-185 | xenc_insufficient_for_g05; 24d/5-fold → 40 pub (181+181s, 5,868s/arm, 0 LLM, $0.00); OOF fallback tau 1.0 (TP 1/FP 1, PR 0.1765, ROC 0.7497); OOD both arms 0 flagged (R 0.0000, P null, ΔR -0.2762 vs MV-149, ΔPR -0.0263 vs MV-148 on 1,657 Part B); desc PR 0.1052, ROC 0.7504, 11.5×–57.3× faster; next: MV-152/D-186 → MV-153 + G-05 brief"),
@@ -7178,9 +7239,9 @@ class TestBuildDevLog(unittest.TestCase):
                 " 0.5397 vs 0.5621, -0.0224 [-0.0310, -0.0132]",
             )
             # In the row that older results share they stand without their intervals.
-            older_rows = {item: re.sub(r" \[[^\]]*\]", "", wide_rows[item]) for item in ("BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154")}
-            # The page before BM-06 to MV-123: MV-132's part of the shared row says whose votes follow.
-            before = [r for item, r in readings.items() if item not in ("BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123")]
+            older_rows = {item: re.sub(r" \[[^\]]*\]", "", wide_rows[item]) for item in ("BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123")}
+            # The page before BM-06 to D-191: MV-132's part of the shared row says whose votes follow.
+            before = [r for item, r in readings.items() if item not in ("BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191")]
             with mock.patch.object(build_dev_log, "_OLDER_NAMED", 1), mock.patch.object(build_dev_log, "_TLDR_NEWEST", 2):
                 before_rows = self._table_rows(
                     build_dev_log.render_html(
@@ -7198,7 +7259,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 list(rows),
                 ["MV-78", "MV-84", "OOD-01"]
-                + ["MV-154", "MV-123"],
+                + ["MV-123", "D-191"],
             )
             # The label of the shared row stays narrow as results join it (a phone shows the table
             # in a box that scrolls sideways; a longer first column pushes every result further
@@ -7239,9 +7300,9 @@ class TestBuildDevLog(unittest.TestCase):
                 " 0.9889 [0.9832, 0.9941]",
             )
             self.assertEqual(
-                list(wide_rows)[-44:],
+                list(wide_rows)[-45:],
                 ["MV-117/118", "MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06"]
-                + ["MV-126", "MV-128", "MV-127", "MV-132", "MV-133", "BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123"],
+                + ["MV-126", "MV-128", "MV-127", "MV-132", "MV-133", "BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191"],
             )
             self.assertEqual(wide_rows["OOD-05"], "D-119 | topup_gate_passed, no project gate; 639/837 roles, no marks")
             self.assertEqual(
@@ -7291,9 +7352,9 @@ class TestBuildDevLog(unittest.TestCase):
                     list(readings.values()),
                 )
             self.assertEqual(
-                self._table_rows(six_older)["MV-130/137/OOD-08/MV-138/135/141/131/142–148/139/149–153"],
-                "D-163/D-166/D-164/D-166/D-159/D-171/D-175/D-176/D-177/D-178/D-179/D-180/D-181/D-182/D-167/D-168/D-183/D-184/D-185/D-186/D-187 | "
-                + "; ".join(older_rows[item].split(" | ")[1] for item in ("MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153")),
+                self._table_rows(six_older)["MV-137/OOD-08/MV-138/135/141/131/142–148/139/149–154"],
+                "D-166/D-164/D-166/D-159/D-171/D-175/D-176/D-177/D-178/D-179/D-180/D-181/D-182/D-167/D-168/D-183/D-184/D-185/D-186/D-187/D-188/D-189 | "
+                + "; ".join(older_rows[item].split(" | ")[1] for item in ("MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154")),
             )
             self.assertNotIn("n/a", html_text)
             self.assertNotIn("Step 1 blind freezes in progress", html_text)
@@ -7324,7 +7385,7 @@ class TestBuildDevLog(unittest.TestCase):
                 self._MV121_REL,
                 (("`unperturbed_ff_per_doc_at_r50 <= 1.0`", "`unperturbed_ff_per_doc_at_r50 >= 1.0`"),),
             )
-            with self._wide(42):
+            with self._wide(43):
                 _res_turned, turned_html = self._build(turned_repo, tmp_path / "turned-out")
             self.assertIn("1.42 false flags per document (bar ≥ 1.0)", self._paragraph(turned_html, "Newest results"))
 
@@ -7645,11 +7706,12 @@ class TestBuildDevLog(unittest.TestCase):
                 "docs/todo-01-experiments.md",
                 (("`0.9615` with the model in the band, difference `-0.0021`", "`0.9604` with the model in the band, difference `-0.0031`"), ("Only `11` of", "Only `10` of")),
             )
-            with self._wide(43):
+            with self._wide(44):
                 _res_mut, mutated_html = self._build(mutated_repo, tmp_path / "mutated-out")
             self.assertEqual(
-                self._paragraph(mutated_html, "Newest results"),
+                html.unescape(self._paragraph(mutated_html, "Newest results")),
                 head_wide
+                + d191
                 + mv123
                 + mv154
                 + mv153
@@ -7797,11 +7859,11 @@ class TestBuildDevLog(unittest.TestCase):
 
             # 5) The shared basis is said once only while it is shared.
             self._mutate(mutated_repo, self._MV121_REL, (("`24` non-MV-33 discovery documents, `5` verbatim", "`22` non-MV-33 discovery documents, `5` verbatim"),))
-            with self._wide(43):
+            with self._wide(44):
                 _res_docs, docs_html = self._build(mutated_repo, tmp_path / "docs-out")
             self.assertTrue(
                 self._paragraph(docs_html, "Newest results").startswith(
-                    " (provisional; no gate pass). One-shot locked test-half evaluation of MV-135 bundle (MV-123)"
+                    " (provisional; no gate pass). Burning mode, formal gate runners and distillation wiring (D-191)"
                 )
             )
             # It is "each" while no shown result names documents of its own, and "unless said"
@@ -7818,7 +7880,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 [(r["item"], r["docs"]) for r in readings.values() if "docs_said" in r],
                 [("OOD-04", "40"), ("OOD-05", "39"), ("OOD-06", "40")]
-                + [("MV-126", "37"), ("MV-128", "43"), ("MV-127", ""), ("MV-132", "40"), ("MV-133", "40"), ("BM-02", ""), ("BM-06", ""), ("BM-07", ""), ("BM-08", ""), ("BM-09", ""), ("OOD-07", ""), ("MV-134", ""), ("MV-136", ""), ("MV-130", ""), ("MV-137", ""), ("OOD-08", ""), ("MV-138", ""), ("MV-135", ""), ("MV-141", ""), ("MV-131", ""), ("MV-142", ""), ("MV-143", ""), ("MV-144", ""), ("MV-145", ""), ("MV-146", ""), ("MV-147", ""), ("MV-148", ""), ("MV-139", ""), ("MV-149", ""), ("MV-150", ""), ("MV-151", ""), ("MV-152", ""), ("MV-153", ""), ("MV-154", ""), ("MV-123", "")],
+                + [("MV-126", "37"), ("MV-128", "43"), ("MV-127", ""), ("MV-132", "40"), ("MV-133", "40"), ("BM-02", ""), ("BM-06", ""), ("BM-07", ""), ("BM-08", ""), ("BM-09", ""), ("OOD-07", ""), ("MV-134", ""), ("MV-136", ""), ("MV-130", ""), ("MV-137", ""), ("OOD-08", ""), ("MV-138", ""), ("MV-135", ""), ("MV-141", ""), ("MV-131", ""), ("MV-142", ""), ("MV-143", ""), ("MV-144", ""), ("MV-145", ""), ("MV-146", ""), ("MV-147", ""), ("MV-148", ""), ("MV-139", ""), ("MV-149", ""), ("MV-150", ""), ("MV-151", ""), ("MV-152", ""), ("MV-153", ""), ("MV-154", ""), ("MV-123", ""), ("D-191", "")],
             )
 
             # 6) Only the newest results get a sentence and a row of their own; an older one
@@ -7826,19 +7888,19 @@ class TestBuildDevLog(unittest.TestCase):
             with mock.patch.object(build_dev_log, "_TLDR_NEWEST", 1), mock.patch.object(build_dev_log, "_OLDER_NAMED", 2):
                 _res_one, one_html = self._build(DOCS, tmp_path / "one-out")
             # Its documents are not counted in the record, so the head names no count for it.
-            one_newest = self._paragraph(one_html, "Newest results")
+            one_newest = html.unescape(self._paragraph(one_html, "Newest results"))
             self.assertEqual(
                 one_newest,
-                " (provisional; no default, flag or gate changed)." + mv123.replace("; no default, flag or gate changed.", "."),
+                " (provisional; no default, flag or gate changed)." + d191.replace("; no default, flag or gate changed.", "."),
             )
-            for older in ("MV-154", "MV-153", "MV-152", "MV-151", "MV-150", "MV-149", "MV-139", "MV-148", "MV-147", "MV-146", "MV-145", "MV-144", "MV-143", "MV-142", "MV-131", "MV-141", "MV-135", "MV-138", "OOD-08", "MV-137", "MV-130", "MV-136", "MV-134", "OOD-07", "BM-09", "BM-08", "BM-06", "BM-02", "MV-133", "MV-132", "MV-127", "MV-128", "MV-126", "OOD-06", "MV-125", "MV-117"):
+            for older in ("MV-123", "MV-154", "MV-153", "MV-152", "MV-151", "MV-150", "MV-149", "MV-139", "MV-148", "MV-147", "MV-146", "MV-145", "MV-144", "MV-143", "MV-142", "MV-131", "MV-141", "MV-135", "MV-138", "OOD-08", "MV-137", "MV-130", "MV-136", "MV-134", "OOD-07", "BM-09", "BM-08", "BM-06", "BM-02", "MV-133", "MV-132", "MV-127", "MV-128", "MV-126", "OOD-06", "MV-125", "MV-117"):
                 self.assertNotIn(f"({older}):", one_newest)
             one_rows = self._table_rows(one_html)
-            self.assertEqual(list(one_rows)[-2:], ["MV-153/154", "MV-123"])
+            self.assertEqual(list(one_rows)[-2:], ["MV-154/123", "D-191"])
             self.assertEqual(
-                one_rows["MV-153/154"], "D-187/D-188/D-189 | " + "; ".join(older_rows[item].split(" | ")[1] for item in ("MV-153", "MV-154"))
+                one_rows["MV-154/123"], "D-188/D-189/D-190/D-172 | " + "; ".join(older_rows[item].split(" | ")[1] for item in ("MV-154", "MV-123"))
             )
-            self.assertEqual(one_rows["MV-123"], rows["MV-123"])
+            self.assertEqual(one_rows["D-191"], rows["D-191"])
             with mock.patch.object(build_dev_log, "_OLDER_NAMED", 2):
                 two_older = build_dev_log.render_html(
                     build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md"),
@@ -7846,8 +7908,8 @@ class TestBuildDevLog(unittest.TestCase):
                     list(readings.values()),
                 )
             self.assertEqual(
-                self._table_rows(two_older)["MV-152/153"],
-                "D-186/D-187 | " + "; ".join(older_rows[item].split(" | ")[1] for item in ("MV-152", "MV-153")),
+                self._table_rows(two_older)["MV-153/154"],
+                "D-187/D-188/D-189 | " + "; ".join(older_rows[item].split(" | ")[1] for item in ("MV-153", "MV-154")),
             )
 
             # 7) The headroom rule (row LP-18, round 258): the paragraph holds a budget of
@@ -7856,10 +7918,10 @@ class TestBuildDevLog(unittest.TestCase):
             #    is cut out of a sentence, and the caps are not raised.
             newest_all = [r for r in readings.values() if "tldr" in r]
             order = ["MV-117", "MV-118", "MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06"]
-            order += ["MV-126", "MV-128", "MV-127", "MV-132", "MV-133", "BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123"]  # in the order their last records merged
+            order += ["MV-126", "MV-128", "MV-127", "MV-132", "MV-133", "BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191"]  # in the order their last records merged
             self.assertEqual([r["item"] for r in newest_all], order)
             sentences = [build_dev_log._tldr_sentence(r) for r in newest_all]
-            self.assertEqual([" " + sentence for sentence in sentences[-35:]], [mv126, mv128, mv127, mv132, mv133, bm02, bm06, bm07, bm08, bm09, ood07, mv134, mv136, mv130, mv137, ood08, mv138, mv135, mv141, mv131, mv142, mv143, mv144, mv145, mv146, mv147, mv148, mv139, mv149, mv150, mv151, mv152, mv153, mv154, mv123])
+            self.assertEqual([" " + sentence for sentence in sentences[-36:]], [mv126, mv128, mv127, mv132, mv133, bm02, bm06, bm07, bm08, bm09, ood07, mv134, mv136, mv130, mv137, ood08, mv138, mv135, mv141, mv131, mv142, mv143, mv144, mv145, mv146, mv147, mv148, mv139, mv149, mv150, mv151, mv152, mv153, mv154, mv123, d191])
 
             def shown_with(budget: int) -> list[str]:
                 with mock.patch.object(build_dev_log, "_TLDR_CHARS", budget):
@@ -7886,7 +7948,7 @@ class TestBuildDevLog(unittest.TestCase):
             #    At its present limit of none the page has no such row: without its sentence a row like
             #    OOD-07's does not say what was measured.
             self.assertEqual(build_dev_log._OLDER_NAMED, 0)
-            for limit, label in ((0, "OOD-01"), (1, "MV-153"), (2, "MV-152/153"), (3, "MV-151–153"), (20, "MV-130/137/OOD-08/MV-138/135/141/131/142–148/139/149–153")):
+            for limit, label in ((0, "OOD-01"), (1, "MV-154"), (2, "MV-153/154"), (3, "MV-152–154"), (20, "MV-137/OOD-08/MV-138/135/141/131/142–148/139/149–154")):
                 with mock.patch.object(build_dev_log, "_OLDER_NAMED", limit):
                     page = build_dev_log.render_html(todo_data, decisions, list(readings.values()))
                 self.assertEqual(list(self._table_rows(page))[-3:], [label, *order[-2:]])
@@ -7894,7 +7956,7 @@ class TestBuildDevLog(unittest.TestCase):
             # One more result: the row names as many as before, one result further on.
             later = {**readings["MV-132"], "item": "MV-155"}
             page = build_dev_log.render_html(todo_data, decisions, [*readings.values(), later])
-            self.assertEqual(list(self._table_rows(page))[-3:], ["OOD-01", "MV-123", "MV-155"])
+            self.assertEqual(list(self._table_rows(page))[-3:], ["OOD-01", "D-191", "MV-155"])
             self.assertNotIn("MV-126", page)
             self.assertIn("(BM-02/06/07/08/09 &amp; OOD-01/02/04/05/06/07/08 &amp; MV-42–MV-123/125/126/127/128/130/131/132/133/134/135/136/137/138/139/141/142/143/144/145/146/147/148/149/150/151/152/153/154/155 audited;", page)
 
@@ -7979,7 +8041,7 @@ class TestBuildDevLog(unittest.TestCase):
                     if mark != "x":
                         self._mutate(repo, "docs/todo-09-corpus.md", (("- [x] **MV-127**", f"- [{mark}] **MV-127**"),))
                         self._mutate(repo, "docs/decisions.md", ((_FIXTURE_FREEZE, ""),))
-                    with self._wide(34):  # MV-128 has a sentence and a row of its own there
+                    with self._wide(35):  # MV-128 has a sentence and a row of its own there
                         _res, page = self._build(repo, tmp_path / f"scheme-out-{ord(mark)}")
                     newest = self._paragraph(page, "Newest results")
                     self.assertEqual(page.count("not frozen yet"), int(mark != "x"))
@@ -8549,7 +8611,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("52 of 60", message)
             repo = _copy_fixture(tmp_path / "repo-repeat-at-bar")
             repeats(53)(repo)
-            with self._wide(34):  # MV-133 has a sentence of its own there
+            with self._wide(35):  # MV-133 has a sentence of its own there
                 _res, page = self._build(repo, tmp_path / "out-repeat-at-bar")
             self.assertIn("53 of 60 votes were the same (bar ≥ 53)", page)
 
@@ -8851,7 +8913,7 @@ class TestBuildDevLog(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 build_dev_log.parse_audited_readings(empty, strict=True)
             readings = build_dev_log.parse_audited_readings(DOCS, strict=True)
-            newest_items = ("MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06", "MV-126", "MV-128", "MV-127", "MV-132", "MV-133", "BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123")
+            newest_items = ("MV-119", "MV-121", "MV-120", "MV-122", "OOD-04", "OOD-05", "MV-125", "OOD-06", "MV-126", "MV-128", "MV-127", "MV-132", "MV-133", "BM-02", "BM-06", "BM-07", "BM-08", "BM-09", "OOD-07", "MV-134", "MV-136", "MV-130", "MV-137", "OOD-08", "MV-138", "MV-135", "MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191")
             without_newest = [r for r in readings if r["item"] not in newest_items]
             page = build_dev_log.render_html(
                 build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md"),
@@ -8944,6 +9006,10 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertEqual(
             build_dev_log.covers_through([{"item": "MV-141"}, {"item": "MV-131", "covers": "MV-131 Part 2b"}, {"item": "IR-03"}]),
             "MV-131 Part 2b",
+        )
+        self.assertEqual(
+            build_dev_log.covers_through([{"item": "MV-123"}, {"item": "D-191"}, {"item": "IR-03"}]),
+            "D-191",
         )
 
     def test_in_progress_rows_follow_checkboxes_and_tracked_records(self) -> None:
@@ -10008,7 +10074,7 @@ class TestBuildDevLog(unittest.TestCase):
 
         # The build line is well-formed and agrees with build.json and the page.
         line_m = re.fullmatch(
-            r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD)-\d+)(?: Part \d+[a-z]?)?)",
+            r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD|D)-\d+)(?: Part \d+[a-z]?)?)",
             build_dev_log.build_line(res),
         )
         self.assertIsNotNone(line_m)
@@ -10019,12 +10085,16 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn(f"<h1>Audited through {covers}; ", page)
         self.assertIn(f"<div><dt>Built</dt><dd>{self._STAMP}</dd></div>", page)
 
-        # The row named by "covers-through" has a tracked results record.
+        # The row or decision named by "covers-through" has a tracked record.
         catalog = {entry["item"]: entry["path"] for entry in build_dev_log._READING_CATALOG}
         self.assertIn(covers_row, catalog)
         self.assertTrue((REPO_ROOT / catalog[covers_row]).is_file(), f"{covers_row}: {catalog[covers_row]} is not in the checkout")
         index = build_dev_log.parse_record_index(REPO_ROOT)
-        self.assertEqual(index.get(covers_row), "results")
+        if covers_row.startswith("D-"):
+            live_decision_ids = {d["id"] for d in build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)}
+            self.assertIn(covers_row, live_decision_ids)
+        else:
+            self.assertEqual(index.get(covers_row), "results")
         for path in catalog.values():
             self.assertTrue((REPO_ROOT / path).is_file(), f"The page claims a record that is absent: {path}")
 
@@ -10177,9 +10247,10 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotIn("parse_record_index", reads)
             self.assertIn("list docs/discovery", reads)
             self.assertTrue([r for r in reads if r.startswith("open docs/discovery/")], reads)
-            reads = seen(lambda: build_dev_log._parse_single_reading(linked, catalog[-2]))
-            self.assertEqual(reads, [f"open {rel}" for rel in _records_of(catalog[-2])])
-            self.assertTrue(catalog[-2]["path"].startswith("docs/discovery/"))
+            last_disc = [e for e in catalog if e["path"].startswith("docs/discovery/")][-1]
+            reads = seen(lambda: build_dev_log._parse_single_reading(linked, last_disc))
+            self.assertEqual(reads, [f"open {rel}" for rel in _records_of(last_disc)])
+            self.assertTrue(last_disc["path"].startswith("docs/discovery/"))
 
             # (c) A child process is outside both recorders, so its command line is read.
             builder, live, pinned = str(BUILDER_SRC), str(hidden_root), str(DOCS)
@@ -10513,7 +10584,7 @@ class TestBuildDevLog(unittest.TestCase):
             for attrs, text in cells:
                 self.assertNotIn(text.strip(), ("", "-"), f"Empty or placeholder cell in #tab-trajectory row: {row}")
             self.assertIn(spans, ([1, 1, 1, 1, 1], [1, 1, 3]), f"Unexpected cell layout in #tab-trajectory row: {row}")
-        for run_label in ("MV-154", "MV-123"):
+        for run_label in ("MV-123", "D-191"):
             self.assertIn(run_label, rows_by_run, f"Missing row {run_label!r}")
             self.assertEqual(len(rows_by_run[run_label]), 3, f"{run_label}: the result spans the three value columns")
             self.assertIn("colspan=3", rows_by_run[run_label][2][0])
@@ -10578,13 +10649,82 @@ class TestBuildDevLog(unittest.TestCase):
             # The last line of the build states when the log was built and what it covers last.
             last_line = proc.stdout.strip().splitlines()[-1]
             line_m = re.fullmatch(
-                r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD)-\d+)(?: Part \d+[a-z]?)?)",
+                r"dev-log built (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) covers-through (((?:BM|MV|OOD|D)-\d+)(?: Part \d+[a-z]?)?)",
                 last_line,
             )
             self.assertIsNotNone(line_m, f"Unexpected last line of the build: {last_line!r}")
             assert line_m is not None
             build_info = json.loads((out_dir / "build.json").read_text(encoding="utf-8"))
             self.assertEqual(build_info, {"built_utc": line_m.group(1), "covers_through": line_m.group(2)})
+
+    def test_d191_burning_mode_gate_runners_and_distillation_wiring(self) -> None:
+        from scripts import build_dev_log
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            res, page = self._build(DOCS, tmp_path / "d191")
+            build_dev_log.check_privacy(page)
+            counts = _page_counts(page)
+            self.assertLessEqual(counts["bytes"], 12150, f"headroom {12400 - counts['bytes']} B")
+            self.assertLessEqual(counts["words"], 1200)
+            self.assertLessEqual(counts["prose"], 500)
+
+            self.assertEqual(res["covers_through"], "D-191")
+            self.assertEqual(build_dev_log.build_line(res), f"dev-log built {self._STAMP} covers-through D-191")
+            self.assertIn("<h1>Audited through D-191; ", page)
+
+            readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(DOCS, strict=True)}
+            self.assertIn("D-191", readings)
+            tldr = html.unescape(self._paragraph(page, "Newest results"))
+            rows = self._table_rows(page)
+            self.assertIn("D-191", rows)
+            for token in (
+                "D-191",
+                "burning mode",
+                "≤10%",
+                "10–30%",
+                ">30%",
+                "0.50",
+                "G-01",
+                "D-192",
+                "50-flag",
+                "0.1987",
+                "1.7067",
+                "18.9955",
+                "17.29",
+                "2208.62",
+                "G-03.6",
+                "20-flag",
+                "read-answers",
+                "DS-03/DS-04",
+                "LY-01/PT-05",
+                "1540.03",
+                "35.65",
+                "6.52",
+                "no gate pass",
+                "I6",
+            ):
+                self.assertIn(token, tldr, f"missing {token!r} in D-191 TL;DR")
+            for pr_tok in ("PR #1793", "PR #1794", "PR #1795", "PR #1796", "PR #1797", "PR #1799", "PR #1800", "PR #1801"):
+                self.assertIn(pr_tok, readings["D-191"]["reading"], f"missing {pr_tok!r} in D-191 reading")
+                self.assertNotIn(pr_tok, tldr, f"vanity PR number {pr_tok!r} must not appear in main view")
+
+            # Strict fail-closed: mutating or dropping required lines stops the build and names the file.
+            for label, rel, old, new in (
+                ("missing-d191", "docs/decisions.md", "## D-191 —", "## D-999 —"),
+                ("missing-d192", "docs/decisions.md", "## D-192 —", "## D-998 —"),
+                ("bad-g03-vram", "docs/todo-01-experiments.md", "peak VRAM `2208.62 MB`", "peak VRAM `bad`"),
+                ("bad-g04-pr", "docs/todo-01-experiments.md", "PR #1793", "PR #0000"),
+                ("bad-g05-compat", "docs/todo-01-experiments.md", "PR #1801", "PR #0000"),
+                ("bad-pt05-vram", "docs/todo-04-analysis.md", "`peak_vram_mb = 1540.03 MB`", "`peak_vram_mb = bad`"),
+                ("bad-ds03-pr", "docs/todo-04-analysis.md", "PR #1795", "PR #0000"),
+            ):
+                with self.subTest(strict=label):
+                    repo = _copy_fixture(tmp_path / f"repo-{label}")
+                    self._mutate(repo, rel, ((old, new),))
+                    with self.assertRaises(SystemExit) as ctx:
+                        self._build(repo, tmp_path / f"out-{label}")
+                    self.assertIn(rel, str(ctx.exception))
 
 
 if __name__ == "__main__":
