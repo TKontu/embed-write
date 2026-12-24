@@ -498,6 +498,8 @@ class TestG03GateRunner(unittest.TestCase):
                 paths[key] = p
 
             repo_results = Path(__file__).resolve().parents[1] / "experiments" / "results"
+            g03_result_path = repo_results / "G-03.md"
+            g03_before = g03_result_path.read_bytes()
             rc_bad = g03.main([
                 "run",
                 "--prereg",
@@ -519,7 +521,7 @@ class TestG03GateRunner(unittest.TestCase):
             ])
             self.assertEqual(rc_bad, 2)
             self.assertFalse((repo_results / "g03_draft.md").exists())
-            self.assertFalse((repo_results / "G-03.md").exists())
+            self.assertEqual(g03_result_path.read_bytes(), g03_before)
 
             out_dir = root / "draft-out"
             rc_ok = g03.main([
