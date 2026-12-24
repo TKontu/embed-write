@@ -1,0 +1,62 @@
+{
+  "gate": "g05",
+  "threshold": "Re-scoped advisory flag bar (D-190 Option C1 & D-191 Options B1 + C1): precision >= 0.80, false flags per clean document <= 0.50, conservative advisory recall in [0.14, 0.28] with floor >= 0.10 (preventing degenerate zero-recall pass). Evaluated on frozen Stage-1 D-161 Public OOD-01 arms: placement MV-149 (qwen_top4_argmax_fixed_ge6) and missing-move MV-153 (all_student_eligible / soft / public_ood: d161_move_plus_marks, d161_move_cooc, hybrid_oof, plus Task B beyond-topic delta_presence_macro_auc). G-05.3 operator review of ~20 sequence-fit flags on real drafts (D-079, D-080) is required before any passed verdict can be emitted; without it, status remains pending_g05_3_operator_review.",
+  "metric": "Placement operational precision (p_op), clean false flags per doc (ff_clean_per_doc), exact recall (r_exact), PR-AUC, ROC-AUC (MV-149); missing-move operational precision, clean false flags per doc, operational recall, and Task B beyond-topic presence macro-AUC delta over bge_topic (MV-153); plus G-05.3 operator review useful-flag precision with Wilson 95% CI.",
+  "confirmed_by": "Operator rulings D-190 Option C1 (2026-12-23) and D-191 Options B1 + C1 (2026-12-24)",
+  "confirmed_at": "2026-12-24T00:00:00Z",
+  "recorded_commit": "04e1d7b1b65cbe9abeac1989f71bf25ef2c405ab",
+  "decision_refs": [
+    "D-191",
+    "D-190",
+    "D-187",
+    "D-186",
+    "D-183",
+    "D-161",
+    "D-039",
+    "D-002",
+    "D-010"
+  ],
+  "policy": {
+    "min_precision": 0.8,
+    "max_false_flags_per_doc": 0.5,
+    "advisory_recall_range": [
+      0.14,
+      0.28
+    ],
+    "min_advisory_recall": 0.1,
+    "primary_stage1_arms": {
+      "placement": {
+        "row": "MV-149",
+        "arm": "qwen_top4_argmax_fixed_ge6",
+        "split": "public_ood_01",
+        "n_docs": 40,
+        "n_perturbed_sections": 181,
+        "n_clean_sections": 181
+      },
+      "missing_move": {
+        "row": "MV-153",
+        "surface": "all_student_eligible",
+        "mode": "soft",
+        "split": "public_ood",
+        "primary_arm": "d161_move_plus_marks",
+        "arms": [
+          "d161_move_plus_marks",
+          "d161_move_cooc",
+          "hybrid_oof"
+        ],
+        "beyond_topic_metric": "delta_presence_macro_auc"
+      }
+    },
+    "g05_3_requirement": {
+      "required_for_passed_verdict": true,
+      "scope": "operator review of ~20 sequence-fit flags on real drafts (D-079, D-080)",
+      "status_when_absent": "pending_g05_3_operator_review"
+    },
+    "fail_closed": {
+      "require_zero_test_half_overlap": true,
+      "require_zero_mv33_overlap": true,
+      "require_zero_cloud_spend": true,
+      "refuse_cli_write_to_experiments_results": true
+    }
+  }
+}
