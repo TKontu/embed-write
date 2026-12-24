@@ -30,9 +30,9 @@ from service import review_placement as rp
 from service.review_calibration import Refusal
 from service.review_pages import _register
 
-PAGE = 'g04-5-redundancy-r313'
+PAGE = 'g04-5-redundancy-r313-v2'
 TEMPLATE = rp.TEMPLATE
-TEMPLATE_SHA = '1bd688d929a41b214d3b5c0931f26949a980097355dd7015802fd9193a89daa0'  # LP-27: repaired doc-review (c7c7486)
+TEMPLATE_SHA = 'dae68dc7dc986552f6c8f5cdad56a16198ca6e09e1a2a2549241a475fce1544a'  # shared doc-review template (D-080)
 TEMPLATE_COPY = 'doc-review-template.html'
 OUTPUT = Path('/work/embed-write/output')
 SOURCE_NAME = 'mv117-r313'
@@ -51,16 +51,36 @@ INPUTS = {
 }
 
 CHOICES = ('repetition', 'intentional_recap', 'not_redundant')
-OPTION_HINTS = {
-    'repetition': 'Redundant restatement across sections that should be trimmed or merged.',
-    'intentional_recap': 'Deliberate summary or structural recap (e.g. abstract, introduction, or conclusion).',
-    'not_redundant': 'Distinct point or topical overlap only; not a repetition.',
+CHOICE_LABELS = {
+    'repetition': 'Redundant repetition',
+    'intentional_recap': 'Intentional recap',
+    'not_redundant': 'Not redundant',
 }
+OPTION_HINTS = {
+    'Redundant repetition': 'Redundant restatement across sections that should be trimmed or merged.',
+    'Intentional recap': 'Deliberate summary or structural recap (e.g. abstract, introduction, or conclusion).',
+    'Not redundant': 'Distinct point or topical overlap only; not a repetition.',
+}
+CATEGORIES = (
+    {
+        'key': 'flagged_repetition',
+        'label': 'Flagged sentence',
+        'hint': 'Later sentence flagged as a possible repetition',
+        'color': '#EE7733',
+    },
+    {
+        'key': 'paired_earlier',
+        'label': 'Earlier paired segment',
+        'hint': 'Earlier passage that the flagged sentence may repeat',
+        'color': '#0077BB',
+    },
+)
 
 TITLE = 'Redundancy flag precision audit (G-04.5)'
 SUBTITLE = (
     'Machine-flagged sentence pairs at the audited DeBERTa-NLI cutoff (>= 5.5625) from the discovery split '
-    '(no test_half). Judge each highlighted sentence against the paired sentence shown in its margin bubble.'
+    '(no test_half). Each pair highlights both the earlier paired segment (left margin) and the flagged '
+    'sentence (right margin) in place.'
 )
 QUESTION = 'How should this redundancy flag be classified?'
 NO_HEADING = 'Section without a heading'
@@ -164,9 +184,37 @@ def _find_span(paragraphs: list[str], sentence: str) -> tuple[int, int, int] | N
     return None
 
 
+def _quote_occurrence(block_text: str, quote: str, char_start: int) -> int:
+    """Return the 1-based occurrence index of ``quote`` in ``block_text`` starting at ``char_start``."""
+    occ = 0
+    pos = 0
+    while True:
+        idx = block_text.find(quote, pos)
+        if idx == -1:
+            raise Refusal('refused: quote not found in block text')
+        occ += 1
+        if idx == char_start:
+            return occ
+        pos = idx + 1
+
+
+def _resolve_quote(block_text: str, quote: str, occurrence: int) -> tuple[int, int] | None:
+    """Mirror doc-review/1 quote+occurrence resolution; return ``(start, end)`` or None."""
+    if not quote or not isinstance(occurrence, int) or occurrence < 1:
+        return None
+    pos = 0
+    idx = -1
+    for _ in range(occurrence):
+        idx = block_text.find(quote, pos)
+        if idx == -1:
+            return None
+        pos = idx + 1
+    return idx, idx + len(quote)
+
+
 def pool(manifest: dict, scores: dict, gen: dict, sections: dict) -> tuple[list[dict], dict[tuple[str, str], dict], dict]:
-    """Build the qualifying pool of unique items with ``deberta_nli_bidir_min >= CUTOFF`` whose flagged
-    sentence anchors cleanly in its running section text."""
+    """Build the qualifying pool of unique items with ``deberta_nli_bidir_min >= CUTOFF`` whose earlier
+    and flagged sentences both anchor cleanly in their running section text."""
     by_id = {it['item_id']: it for it in manifest['items']}
     best_by_item: dict[str, tuple[float, str, dict]] = {}
     total_above = 0
@@ -199,10 +247,15 @@ def pool(manifest: dict, scores: dict, gen: dict, sections: dict) -> tuple[list[
         it = by_id[item_id]
         doc = str(it['doc'])
         sec_idx = str(it['first_section'])
+        second_sec = str(it['second_section'])
+        if sec_idx == second_sec:
+            continue
         sec = sections.get((doc, sec_idx))
-        if sec is None:
+        sec2 = sections.get((doc, second_sec))
+        if sec is None or sec2 is None or not sec2.get('paragraphs'):
             continue
         paras = [rp.show(p['text']) for p in sec['paragraphs']]
+        paras2 = [rp.show(p['text']) for p in sec2['paragraphs']]
         flagged = rp.show(it['first_text'] or '')
         span = _find_span(paras, flagged)
         if span is None:
@@ -215,23 +268,36 @@ def pool(manifest: dict, scores: dict, gen: dict, sections: dict) -> tuple[list[
         suffix = sc['suffix']
         if suffix == 'natural':
             paired = rp.show(it.get('second_text') or '')
+            span2 = _find_span(paras2, paired)
+            if span2 is None:
+                continue
+            second_para_idx, second_start, second_end = span2
         else:
             rec = gen.get(suffix, {}).get(item_id)
             paired = rp.show(rec.get('paraphrase') or '') if rec and rec.get('valid') else ''
-        if not paired:
-            continue
+            if not paired:
+                continue
+            second_para_idx = int(hashlib.sha256(item_id.encode('utf-8')).hexdigest()[:8], 16) % len(paras2)
+            second_start, second_end = None, None
 
         seen_spans.add(span_key)
         first_heading = _normalize_heading(sec.get('heading'), doc=doc, section_key=sec_idx)
         if first_heading == NO_HEADING:
             first_heading = _normalize_heading(it.get('first_heading'), doc=doc, section_key=sec_idx)
-        second_sec = str(it['second_section'])
-        second_heading = _normalize_heading(it.get('second_heading'), doc=doc, section_key=second_sec)
+        second_heading = _normalize_heading(sec2.get('heading'), doc=doc, section_key=second_sec)
+        if second_heading == NO_HEADING:
+            second_heading = _normalize_heading(it.get('second_heading'), doc=doc, section_key=second_sec)
         sec_cache[(doc, sec_idx)] = {
             'doc': doc,
             'section': sec_idx,
             'heading': first_heading,
             'paragraphs': paras,
+        }
+        sec_cache[(doc, second_sec)] = {
+            'doc': doc,
+            'section': second_sec,
+            'heading': second_heading,
+            'paragraphs': paras2,
         }
         items.append({
             'item_id': item_id,
@@ -246,6 +312,9 @@ def pool(manifest: dict, scores: dict, gen: dict, sections: dict) -> tuple[list[
             'para_idx': para_idx,
             'start': start,
             'end': end,
+            'second_para_idx': second_para_idx,
+            'second_start': second_start,
+            'second_end': second_end,
             'flagged_text': flagged,
             'paired_text': paired,
             'deberta_nli_bidir_min': round(sc['deb'], 6),
@@ -306,50 +375,122 @@ def draw(items: list[dict], size: int = SAMPLE_SIZE) -> list[dict]:
 
 
 def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
-    """Build the ``doc-review/1`` JSON payload with full running section text in reading order, flagged
-    sentences highlighted in place, and right-side margin bubbles containing paired sentence + score."""
+    """Build the ``doc-review/1`` JSON payload with full running section text in reading order,
+    highlighting both the earlier paired segment (left-side ``source``) and the flagged sentence
+    (right-side ``question``) in place with matching ``Pair #NN`` labels."""
     blocks: list[dict] = []
     annotations: list[dict] = []
     para_block_id: dict[tuple[str, str, int], str] = {}
+
+    # Order sections deterministically grouped by document: first_sections then remaining second_sections.
+    doc_order: list[str] = []
+    doc_seen: set[str] = set()
+    for item in chosen:
+        if item['doc'] not in doc_seen:
+            doc_seen.add(item['doc'])
+            doc_order.append(item['doc'])
+
     seen_sections: list[tuple[str, str]] = []
     seen_set: set[tuple[str, str]] = set()
+    for doc in doc_order:
+        doc_items = [x for x in chosen if x['doc'] == doc]
+        for item in doc_items:
+            skey = (doc, item['first_section'])
+            if skey not in seen_set:
+                seen_set.add(skey)
+                seen_sections.append(skey)
+        for item in doc_items:
+            skey = (doc, item['second_section'])
+            if skey not in seen_set:
+                seen_set.add(skey)
+                seen_sections.append(skey)
 
+    rendered_paras: dict[tuple[str, str], list[str]] = {
+        skey: list(sections_by_key[f'{skey[0]}::{skey[1]}']['paragraphs'])
+        for skey in seen_sections
+    }
+
+    # Place planted paraphrases into their target second_section paragraphs without altering existing spans.
+    second_starts: dict[str, int] = {}
     for item in chosen:
-        skey = (item['doc'], item['first_section'])
-        if skey not in seen_set:
-            seen_set.add(skey)
-            seen_sections.append(skey)
+        if item['source_arm'] == 'natural':
+            second_starts[item['item_id']] = int(item['second_start'])
+        else:
+            skey2 = (item['doc'], item['second_section'])
+            p_idx2 = int(item['second_para_idx'])
+            cur = rendered_paras[skey2][p_idx2]
+            sep = ' ' if cur else ''
+            second_starts[item['item_id']] = len(cur) + len(sep)
+            rendered_paras[skey2][p_idx2] = f'{cur}{sep}{item["paired_text"]}'
 
     p_counter = 0
     for h_idx, (doc, sec_idx) in enumerate(seen_sections, 1):
         sec = sections_by_key[f'{doc}::{sec_idx}']
         blocks.append({'id': f'h{h_idx:02d}', 'type': 'h2', 'text': sec['heading']})
-        for para_idx, text in enumerate(sec['paragraphs']):
+        for para_idx, text in enumerate(rendered_paras[(doc, sec_idx)]):
             p_counter += 1
             pid = f'p{p_counter:03d}'
             blocks.append({'id': pid, 'type': 'p', 'text': text})
             para_block_id[(doc, sec_idx, para_idx)] = pid
 
-    for q_idx, item in enumerate(chosen, 1):
-        sec = sections_by_key[f'{item["doc"]}::{item["first_section"]}']
-        para_text = sec['paragraphs'][item['para_idx']]
-        pid = para_block_id[(item['doc'], item['first_section'], item['para_idx'])]
-        body = (
-            f'Paired sentence (section: {item["second_heading"]}):\n'
-            f'"{item["paired_text"]}"\n'
+    option_labels = [CHOICE_LABELS[c] for c in CHOICES]
+    for idx, item in enumerate(chosen, 1):
+        pair_tag = f'#{idx:02d}'
+        pair_label = f'Pair {pair_tag}'
+
+        # Earlier paired segment (first_section) -> left-side source annotation
+        skey_a = (item['doc'], item['first_section'])
+        para_a = rendered_paras[skey_a][item['para_idx']]
+        pid_a = para_block_id[(item['doc'], item['first_section'], item['para_idx'])]
+        occ_a = _quote_occurrence(para_a, item['flagged_text'], int(item['start']))
+
+        # Flagged sentence (second_section) -> right-side decision annotation
+        skey_b = (item['doc'], item['second_section'])
+        para_b = rendered_paras[skey_b][int(item['second_para_idx'])]
+        pid_b = para_block_id[(item['doc'], item['second_section'], int(item['second_para_idx']))]
+        occ_b = _quote_occurrence(para_b, item['paired_text'], second_starts[item['item_id']])
+
+        right_body = (
+            f'Paired earlier segment ({item["first_heading"]}): see {pair_label} highlight in the left margin.\n'
             f'Fast score (DeBERTa-NLI bidir min): {item["deberta_nli_bidir_min"]:.4f} (cutoff >= {CUTOFF})'
         )
+        left_body = (
+            f'Earlier passage paired with Flag {pair_tag} in section "{item["second_heading"]}".'
+        )
+
         annotations.append({
-            'id': f'q{q_idx:02d}',
+            'id': f'q{idx:02d}',
             'side': 'right',
             'kind': 'question',
+            'category': 'flagged_repetition',
             'status': 'open',
-            'block': pid,
-            'start': rp._utf16(para_text[:item['start']]),
-            'end': rp._utf16(para_text[:item['end']]),
-            'title': QUESTION,
-            'body': body,
-            'options': list(CHOICES),
+            'block': pid_b,
+            'quote': item['paired_text'],
+            'occurrence': occ_b,
+            'title': f'{pair_label} — {QUESTION}',
+            'body': right_body,
+            'fields': {
+                'Pair': pair_tag,
+                'Paired section': item['first_heading'],
+                'Score': f'{item["deberta_nli_bidir_min"]:.4f}',
+            },
+            'options': list(option_labels),
+        })
+        annotations.append({
+            'id': f's{idx:02d}',
+            'side': 'left',
+            'kind': 'source',
+            'category': 'paired_earlier',
+            'block': pid_a,
+            'quote': item['flagged_text'],
+            'occurrence': occ_a,
+            'title': f'{pair_label} — Earlier paired segment',
+            'body': left_body,
+            'fields': {
+                'Pair': pair_tag,
+                'Linked': f'Flag {pair_tag}',
+                'Flagged section': item['second_heading'],
+            },
         })
 
     return {
@@ -357,10 +498,11 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
         'title': TITLE,
         'subtitle': SUBTITLE,
         'meta': {
-            'Source': f'{SOURCE_NAME} discovery split ({len({x["doc"] for x in chosen})} docs, no test_half)',
+            'Source': f'{SOURCE_NAME} discovery split ({len(doc_order)} docs, no test_half)',
             'Cutoff': f'DeBERTa-NLI bidir min >= {CUTOFF}',
-            'Flags': f'{len(chosen)} flagged sentences across {len(seen_sections)} sections',
+            'Flags': f'{len(chosen)} flagged pairs ({len(annotations)} in-place highlights across {len(seen_sections)} sections)',
         },
+        'categories': [dict(c) for c in CATEGORIES],
         'option_hints': dict(OPTION_HINTS),
         'blocks': blocks,
         'annotations': annotations,
@@ -368,7 +510,8 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
 
 
 def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
-    """Verify the rendered page contains no private IDs, class labels, generator names, or unexpected fields."""
+    """Verify the rendered page contains no private IDs, class labels, generator names, heading anchors,
+    broken quotes, or unexpected fields."""
     m = rp._DATA_SCRIPT.search(html.encode('utf-8'))
     if not m:
         return ['missing review-data JSON block']
@@ -377,23 +520,55 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
     say = lambda ok, what: ok or found.append(what)
 
     say(
-        set(data) == {'schema', 'title', 'subtitle', 'meta', 'option_hints', 'blocks', 'annotations', 'id', 'page_sha256'},
+        set(data) == {
+            'schema', 'title', 'subtitle', 'meta', 'categories', 'option_hints',
+            'blocks', 'annotations', 'id', 'page_sha256',
+        },
         'unexpected top-level fields',
     )
+    cats = data.get('categories') or []
+    say([c.get('key') for c in cats] == [c['key'] for c in CATEGORIES], 'unexpected categories')
+
     blocks = data['blocks']
     say(all(set(b) == {'id', 'type', 'text'} and b['type'] in ('h2', 'p') for b in blocks), 'unexpected block fields')
     heads = [b['id'] for b in blocks if b['type'] == 'h2']
     paras = [b['id'] for b in blocks if b['type'] == 'p']
     say(heads == [f'h{i:02d}' for i in range(1, len(heads) + 1)], 'non-sequential heading ids')
     say(paras == [f'p{i:03d}' for i in range(1, len(paras) + 1)], 'non-sequential paragraph ids')
+    block_by_id = {b['id']: b for b in blocks}
 
     ann = data['annotations']
-    say([a['id'] for a in ann] == [f'q{i:02d}' for i in range(1, len(ann) + 1)], 'non-sequential annotation ids')
-    for a in ann:
+    right = [a for a in ann if a.get('side') == 'right']
+    left = [a for a in ann if a.get('side') == 'left']
+    say(len(right) == len(left) and len(right) + len(left) == len(ann), 'unbalanced paired annotations')
+    say([a['id'] for a in right] == [f'q{i:02d}' for i in range(1, len(right) + 1)], 'non-sequential right annotation ids')
+    say([a['id'] for a in left] == [f's{i:02d}' for i in range(1, len(left) + 1)], 'non-sequential left annotation ids')
+
+    expected_opts = [CHOICE_LABELS[c] for c in CHOICES]
+    for idx, (ra, la) in enumerate(zip(right, left), 1):
+        tag = f'#{idx:02d}'
         say(
-            a.get('side') == 'right' and a.get('kind') == 'question' and a.get('options') == list(CHOICES),
-            f'unexpected annotation shape on {a.get("id")}',
+            ra.get('kind') == 'question'
+            and ra.get('category') == 'flagged_repetition'
+            and ra.get('options') == expected_opts
+            and (ra.get('fields') or {}).get('Pair') == tag,
+            f'unexpected right annotation shape on {ra.get("id")}',
         )
+        say(
+            la.get('kind') == 'source'
+            and la.get('category') == 'paired_earlier'
+            and (la.get('fields') or {}).get('Pair') == tag
+            and (la.get('fields') or {}).get('Linked') == f'Flag {tag}',
+            f'unexpected left annotation shape on {la.get("id")}',
+        )
+
+    for a in ann:
+        blk = block_by_id.get(a.get('block'))
+        if blk is None or blk['type'] != 'p':
+            found.append(f'annotation {a.get("id")} does not anchor a paragraph block')
+            continue
+        if _resolve_quote(blk['text'], a.get('quote', ''), a.get('occurrence', 0)) is None:
+            found.append(f'annotation {a.get("id")} quote does not resolve in block {a.get("block")}')
 
     # Check page chrome & identifiers (not paper prose or quoted sentences) for telling tokens or leaked doc IDs
     chrome = [
@@ -404,11 +579,13 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
         *(b['id'] for b in blocks),
         *(a['id'] for a in ann),
         *(a['title'] for a in ann),
-        *(line for a in ann for line in a['body'].splitlines() if line.startswith('Fast score ')),
+        *(a['body'] for a in ann),
+        *(f'{k}: {v}' for a in ann for k, v in (a.get('fields') or {}).items()),
     ]
     headings = [
         *(b['text'] for b in blocks if b['type'] == 'h2'),
-        *(line for a in ann for line in a['body'].splitlines() if line.startswith('Paired sentence (section: ')),
+        *(str(v) for a in ann for v in (a.get('fields') or {}).values()),
+        *(a['body'] for a in ann),
     ]
     for text in chrome:
         for hit in _TELLING.finditer(text):
@@ -417,7 +594,7 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
             found.append(f'telling token {hit.group()!r}')
     for text in headings:
         if _RAW_SECTION_KEY.search(text):
-            found.append('raw section key leaked into heading')
+            found.append('raw section key leaked into heading or field')
             break
     if forbidden_docs:
         checked = '\n'.join((*chrome, *headings))
@@ -432,10 +609,10 @@ def _record() -> dict:
     manifest, scores, gen, sections, _ = _load()
     items, sec_cache, counts = pool(manifest, scores, gen, sections)
     chosen = draw(items, SAMPLE_SIZE)
-    used_sections = {
-        f'{x["doc"]}::{x["first_section"]}': sec_cache[(x['doc'], x['first_section'])]
-        for x in chosen
-    }
+    used_sections = {}
+    for x in chosen:
+        for sk in (x['first_section'], x['second_section']):
+            used_sections[f'{x["doc"]}::{sk}'] = sec_cache[(x['doc'], sk)]
     return {
         'row': 'G-04.5',
         'decision': 'D-191',
@@ -515,7 +692,8 @@ def build(out: str | Path, root: str | Path, page: str = PAGE) -> dict:
     if found:
         raise Refusal(f'refused: page gives away private metadata: {"; ".join(found)}')
 
-    asked = [a['id'] for a in view['annotations']]
+    asked = [a['id'] for a in view['annotations'] if a['side'] == 'right']
+    choice_map = {CHOICE_LABELS[c]: c for c in CHOICES}
     key = {
         'page': page,
         'page_sha256': page_sha,
@@ -532,7 +710,7 @@ def build(out: str | Path, root: str | Path, page: str = PAGE) -> dict:
             }
             for ident, x in zip(asked, record['chosen'], strict=True)
         },
-        'choices': {ident: {c: c for c in CHOICES} for ident in asked},
+        'choices': {ident: dict(choice_map) for ident in asked},
     }
     (out_p / f'key-{page}-{page_sha[:12]}.json').write_text(
         json.dumps(key, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -543,6 +721,7 @@ def build(out: str | Path, root: str | Path, page: str = PAGE) -> dict:
 
     return {
         'flags': len(key['items']),
+        'annotations': len(view['annotations']),
         'sections': len(record['sections']),
         'documents': len(forbidden_docs),
         'page_sha256': page_sha,
