@@ -1086,6 +1086,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-191 burning mode & distillation priority (D-192 4-signal roadmap queued behind it), G-03/G-04/G-05 formal gate runners, G-04.5/G-05.3 review pages, and LY-01/PT-05/DS-03/DS-04 wiring",
     },
     {
+        "item": "D-193",
+        "path": "experiments/results/G-03.md",
+        "beside": "docs/decisions.md",
+        "kind": "d193_g03_passed",
+        "gate": "G-03",
+        "lead": "Gate G-03 passed: BGE-M3 embedding default",
+        "limit": "crowd/LLM-built/synthetic, cold-load caveat accepted, all live signal flags off",
+        "scope": "D-193 operator verdict passing Gate G-03 (BAAI/bge-m3 1024-dim independent sentences + 128-dim PCA for EX-01; cold-load caveat accepted)",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -9281,9 +9291,9 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         g035_file, g03_5_text = parse_row_text(repo_root, "G-03.5")
         g03_5_rec = _Record(g035_file, g03_5_text)
         pr_g03 = g03_5_rec.fig(r"(PR #1797)")
-        g03_warm = g03_5_rec.fig(r"warm embed median `([0-9.]+) s / 1,000 words`")
-        g03_first = g03_5_rec.fig(r"first forward `([0-9.]+) s / 1,000 words`")
-        g03_cold = g03_5_rec.fig(r"cold load\+embed `([0-9.]+) s / 1,000 words`")
+        g03_warm = g03_5_rec.fig(r"warm(?: embed)? median `([0-9.]+) s(?:/1k| / 1,000 words)`")
+        g03_first = g03_5_rec.fig(r"first forward `([0-9.]+) s(?:/1k| / 1,000 words)`")
+        g03_cold = g03_5_rec.fig(r"cold load\+embed `([0-9.]+) s(?:/1k| / 1,000 words)`")
         g03_load_raw = g03_5_rec.fig(r"`model_load_seconds = ([0-9.]+) s`")
         g03_load = _fmt_fig(g03_load_raw, 2)
         g03_vram = g03_5_rec.fig(r"peak VRAM `([0-9.]+) MB`")
@@ -9293,7 +9303,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         g03_6_rec = _Record(g036_file, g03_6_text)
         g03_6_rec.fig(r"(PR #1797)")
         g03_6_rec.fig(r"(`experiments/gates/g03\.py`)")
-        g03_6_rec.fig(r"(awaits `G-03\.6` operator verdict)")
+        g03_6_rec.fig(r"(awaits `G-03\.6` operator verdict|Gate `G-03` reads `passed`)")
 
         # G-05 formal gate runner (PR #1799) + G-05.3 20-flag review page (PR #1800) + compat (PR #1801).
         g051_file, g05_1_text = parse_row_text(repo_root, "G-05.1")
@@ -9380,6 +9390,95 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "tracked",
             "outcome": _NOTHING_CHANGED,
+        }
+
+    if kind == "d193_g03_passed":
+        rec = _Record(rel_path, text)
+        rec.fig(r"(> \*\*Status:\*\* `passed` \(`D-193`, operator verdict)")
+        rec.fig(r"(cold-load caveat accepted)")
+        rec.fig(r"(LLM-built / crowd-labelled public abstracts, no expert judgment)")
+        rec.fig(r"(passed \(operator ruling D-193)")
+        rec.fig(r"(Keep `BAAI/bge-m3` independent sentence embeddings \(`1024`-dim full, `128`-dim PCA for `EX-01`\))")
+        rec.fig(r"(PCA-128 retention check \(`loss < 0\.03`\):\*\* `True`)")
+
+        n_pub_s, n_abs = (
+            rec.fig(r"Public abstracts \(`BM-06`–`BM-09`, n=(\d+) sentences in (\d+) abstracts\)", g)
+            for g in (1, 2)
+        )
+        bm08_t1, bm08_t2 = (
+            rec.fig(r"`BM-08` Task 1 `([+-][0-9.]+)` \([^)]+\), Task 2 `([+-][0-9.]+)`", g)
+            for g in (1, 2)
+        )
+        n_priv_s, n_priv_docs, mv137_t1, mv137_t2 = (
+            rec.fig(
+                r"`MV-137` \(n=(\d+) sentences across (\d+) private docs\) Task 1 `([+-][0-9.]+)` \([^)]+\), Task 2 `([+-][0-9.]+)`",
+                g,
+            )
+            for g in range(1, 5)
+        )
+        g03_cold = rec.fig(r"cold load\+embed `([0-9.]+) s/1k words`")
+        g03_load_raw = rec.fig(r"\(load `([0-9.]+) s`,")
+        g03_load = _fmt_fig(g03_load_raw, 2)
+        g03_first = rec.fig(r"first forward `([0-9.]+) s/1k`")
+        g03_warm = rec.fig(r"warm median `([0-9.]+) s/1k words`")
+        g03_p95 = rec.fig(r"p95 `([0-9.]+) s/1k`")
+        g03_vram = rec.fig(r"peak VRAM `([0-9.]+) MB`")
+
+        beside_path = repo_root / entry["beside"]
+        if not beside_path.is_file():
+            raise SystemExit(
+                f"dev-log: {entry['beside']}: wanted the decision record of {entry['item']}, found no such file. "
+                "The page claims to cover this record, so the build stops."
+            )
+        dec_rec = _Record(entry["beside"], sanitize_text(beside_path.read_text(encoding="utf-8")))
+        d193_sec = dec_rec.fig(r"(## D-193 —[\s\S]*?)(?=\n## D-|\Z)")
+        dec_rec.fig(r"(Gate `G-03` reads `passed`)", within=d193_sec)
+        dec_rec.fig(r"(Cold-load caveat accepted)", within=d193_sec)
+
+        g036_file, g03_6_text = parse_row_text(repo_root, "G-03.6")
+        g03_6_rec = _Record(g036_file, g03_6_text)
+        pr_g03_pass = g03_6_rec.fig(r"(PR #1803)")
+        g03_6_rec.fig(r"(Gate `G-03` reads `passed`)")
+        g03_6_rec.fig(r"(`experiments/results/G-03\.md`)")
+
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Passed",
+            "gate_passed": "G-03",
+            "reading": (
+                f"{entry['scope']} ({pr_g03_pass}): first passed gate (1/12). "
+                f"Keeps BAAI/bge-m3 1024-dim independent sentence embeddings + 128-dim PCA for EX-01 "
+                f"(BM-08 {bm08_t1}/{bm08_t2}, MV-137 {mv137_t1}/{mv137_t2}); drops alternative encoders, "
+                f"contextual prefix, late chunking, ZCA whitening, and all-but-the-top. "
+                f"RTX 3090 bf16: warm {g03_warm} s/1k (p95 {g03_p95}), first {g03_first} s/1k, "
+                f"cold {g03_cold} s/1k ({g03_load} s load accepted for persistent EM-* service), {g03_vram} MB VRAM. "
+                f"Basis: {n_abs} crowd-labelled public abstracts ({n_pub_s}s) + {n_priv_docs} private LLM-built docs ({n_priv_s}s) "
+                f"+ 1,000-word synthetic GPU bench, 0 expert; 0/6 live signal flags enabled (I6); "
+                f"G-04.5 (50-flag) & G-05.3 (20-flag) await check/marks, G-01 provisional."
+            ),
+            "population": f"{n_abs} crowd-labelled public abstracts ({n_pub_s}s), {n_priv_docs} private LLM-built docs ({n_priv_s}s), and 1 synthetic 1,000-word RTX 3090 bench",
+            "basis": "Operator ruling D-193 on crowd-labelled public abstracts + private LLM-built roles + synthetic GPU bench (no expert judgment; cold-load caveat accepted; 0/6 live signal flags enabled per I6)",
+            "source": rel_path,
+            "verdict": "passed (D-193), 0/6 flags (I6) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"BGE-M3 1024d + 128d PCA (EX-01, BM-08 {bm08_t1}/{bm08_t2}, MV-137 {mv137_t1}/{mv137_t2}); "
+                f"drops alts/prefix/late/ZCA/ABTT; {g03_warm}s warm/{g03_first}s 1st "
+                f"({g03_cold}s cold/{g03_load}s load accepted, {g03_vram}MB); crowd+LLM+synth; G-04.5/G-05.3 await marks"
+            ),
+            "tldr": (
+                f"first passed gate (1/12): keeps BAAI/bge-m3 1024-dim sentences + 128-dim PCA for EX-01 "
+                f"(BM-08 {bm08_t1}/{bm08_t2}, MV-137 {mv137_t1}/{mv137_t2}), drops alt encoders/prefix/late chunking/ZCA/all-but-the-top; "
+                f"RTX 3090 bf16 warm {g03_warm} s/1k, first {g03_first} s/1k, cold {g03_cold} s/1k "
+                f"({g03_load} s load accepted for persistent service, {g03_vram} MB VRAM); "
+                f"basis: {n_abs} crowd-labelled public abstracts ({n_pub_s}s) + {n_priv_docs} private LLM-built docs ({n_priv_s}s) "
+                f"+ 1,000-word synthetic GPU bench, 0 expert; G-04.5 (50-flag) & G-05.3 (20-flag) await check/marks, G-01 provisional"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "0/6 live signal flags enabled (I6)",
         }
 
     if kind == "mv126_topup_effect":
@@ -10702,11 +10801,13 @@ def render_html(
                 break
         return page
     total_gates = len(todo_data["gates"]) or 12
-    passed_gates = sum(
-        1
+    passed_gate_names = [
+        g["gate"]
         for g in todo_data["gates"]
         if "passed" in g["status"].lower() and "not passed" not in g["status"].lower()
-    )
+    ]
+    passed_gates = len(passed_gate_names)
+    gates_sub = f"{', '.join(passed_gate_names)} passed; G-01 prov." if passed_gate_names else "G-01 prov."
     total_tasks = todo_data["total_tasks"]
     done_tasks = todo_data["done_tasks"]
     open_tasks = max(0, total_tasks - done_tasks)
@@ -10751,6 +10852,10 @@ def render_html(
     docs_each = "each" if all("docs_said" not in r for r in shown) else "unless said"
     same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 and docs_n != {""} else ""
     said_once = _NOTHING_CHANGED if shown and all(r["outcome"] == _NOTHING_CHANGED for r in shown) else ""
+    passed_in_shown = [r["gate_passed"] for r in shown if r.get("gate_passed")]
+    head_outcome = said_once or (
+        f"{', '.join(passed_in_shown)} passed; 0/6 live signal flags (I6)" if passed_in_shown else "no gate pass"
+    )
     newest_tldr = "".join(f"<p>{html.escape(_tldr_sentence(r, said_once))}</p>" for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
     # Of those at most `_OLDER_NAMED`, the newest: the oldest leaves the page first.
@@ -10830,11 +10935,11 @@ def render_html(
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-{scheme_said}<p><strong>Newest results</strong> (provisional{unchecked}{same_docs}; {said_once or "no gate pass"}).</p>{newest_tldr}
+{scheme_said}<p><strong>Newest results</strong> (provisional{unchecked}{same_docs}; {html.escape(head_outcome)}).</p>{newest_tldr}
 <p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{scheme}{in_progress}</p>
 </section>
 <div class="kpis">
-<div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
+<div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>{html.escape(gates_sub)}</div>
 <div class="kpi pass"><span class="l">LLM (MV-78)</span><span class="v">{html.escape(mv78_kappa)}</span>{html.escape(mv78_outside)}% out · $0</div>
 <div class="kpi pass"><span class="l">Best student (MV-84)</span><span class="v">{html.escape(mv84_role)}</span>5× · MV-76: {html.escape(mv82_76_role)} ext ({html.escape(mv76_only)})</div>
 <div class="kpi pass"><span class="l">Backlog</span><span class="v">{done_tasks} / {total_tasks}</span>{pct_done:.1f}% · {open_tasks} open</div>
