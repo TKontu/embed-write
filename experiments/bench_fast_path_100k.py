@@ -92,6 +92,18 @@ _MOVE_LABELS = (
 _IGNORED_TOP_DIRS = frozenset({'output', '.agent-runs', 'data', 'corpus', 'models', 'input'})
 _BUDGET_MS = 100.0
 _CLASSIFIER_METHOD_REF = 'ir04-synthetic-linear-head-v1'
+DEFAULT_BGE_M3_MODEL_ID = 'BAAI/bge-m3'
+DEFAULT_BGE_M3_REVISION = '5617a9f61b028005a4858fdac845db406aefb181'
+DEFAULT_BGE_M3_MODEL_DIR = (
+    Path.home()
+    / '.cache'
+    / 'huggingface'
+    / 'hub'
+    / 'models--BAAI--bge-m3'
+    / 'snapshots'
+    / DEFAULT_BGE_M3_REVISION
+)
+DEFAULT_MV135P_BUNDLE_DIR = Path('/work/embed-write/output/moves/mv135p-r313/bundle')
 
 
 def _check_positive_int(value: Any, name: str) -> int:
@@ -380,7 +392,8 @@ def measure_fast_path_latency(
     *,
     target_words: int = 100_000,
     embedder: Any,
-    classifier: LinearMoveClassifier,
+    classifier: LinearMoveClassifier | None = None,
+    classify_fn: Callable[[tuple[DirtyNode, ...], dict[str, LevelVector]], Sequence[Signal]] | None = None,
     lmdb_dir: str | Path,
     warmup_edits: int = 5,
     timed_edits: int = 30,
@@ -395,10 +408,14 @@ def measure_fast_path_latency(
     _check_positive_int(target_words, 'target_words')
     _check_non_negative_int(warmup_edits, 'warmup_edits')
     _check_positive_int(timed_edits, 'timed_edits')
+    if classifier is None and classify_fn is None:
+        raise ValueError('either classifier or classify_fn must be provided')
+    if classify_fn is not None and not callable(classify_fn):
+        raise TypeError('classify_fn must be callable')
 
     doc = build_synthetic_document(target_words=target_words, seed=seed)
     dims = _check_positive_int(embedder.dims, 'embedder.dims')
-    if classifier.dims != dims:
+    if classifier is not None and classifier.dims != dims:
         raise ValueError(f'classifier dims {classifier.dims} != embedder dims {dims}')
 
     t_pre_0 = time.perf_counter()
@@ -421,8 +438,9 @@ def measure_fast_path_latency(
     reconciler = LayerReconciler()
     lmdb_path = Path(lmdb_dir)
     lmdb_path.mkdir(parents=True, exist_ok=True)
-    # 512 MiB map size safely holds 100k-word float64 vectors (~30 MiB) + edits.
+    # 512 MiB map size safely holds 100k-word float64 vectors (~30-40 MiB) + edits.
     store = VectorStore(lmdb_path, map_size=512 * 1024 * 1024)
+    init_ts = datetime.now(timezone.utc).isoformat()
     try:
         # Use a single pre-populated unit vector per sentence index to exercise
         # real 100k-word LMDB store scale without blocking CPU runs for minutes.
@@ -436,7 +454,19 @@ def measure_fast_path_latency(
                 dims=dims,
             )
             store.put(key, vec)
-            init_sig = classifier.classify_vector(sent.sentence_id, vec)
+            if classifier is not None:
+                init_sig = classifier.classify_vector(sent.sentence_id, vec)
+            else:
+                init_sig = Signal(
+                    node_id=sent.sentence_id,
+                    level=Level.SENTENCE.value,
+                    kind='move',
+                    value='other',
+                    confidence=0.5,
+                    method_ref='ir04-prepopulate-init',
+                    layer='provisional',
+                    computed_at=init_ts,
+                )
             reconciler.offer(init_sig, sent.content_hash)
 
         prepopulate_ms = (time.perf_counter() - t_pre_0) * 1000.0
@@ -473,18 +503,23 @@ def measure_fast_path_latency(
             embed_timing_box[0] = (t1 - t0) * 1000.0
             return out
 
-        def _classify_fn(
-            nodes: tuple[DirtyNode, ...],
-            embeddings: dict[str, LevelVector],
-        ) -> list[Signal]:
-            return [
-                classifier.classify_vector(node.node_id, embeddings[node.node_id])
-                for node in nodes
-            ]
+        if classify_fn is not None:
+            resolved_classify_fn = classify_fn
+        else:
+            assert classifier is not None
+
+            def resolved_classify_fn(
+                nodes: tuple[DirtyNode, ...],
+                embeddings: dict[str, LevelVector],
+            ) -> list[Signal]:
+                return [
+                    classifier.classify_vector(node.node_id, embeddings[node.node_id])
+                    for node in nodes
+                ]
 
         fast_path = FastPath(
             embed_fn=_embed_fn,
-            classify_fn=_classify_fn,
+            classify_fn=resolved_classify_fn,
             reconciler=reconciler,
             flags=bench_flags,
             visibility=bench_visibility,
@@ -550,6 +585,7 @@ def measure_fast_path_latency(
                     'section_id': target.section_id,
                     'segment_ms': segment_ms,
                     'embed_ms': embed_ms,
+                    'embed_lmdb_ms': embed_ms,
                     'classify_reconcile_ms': classify_reconcile_ms,
                     'total_ms': total_ms,
                     'emitted_count': len(fp_res.emitted),
@@ -564,13 +600,17 @@ def measure_fast_path_latency(
     finally:
         store.close()
 
+    embed_summary = _summarize_ms([s['embed_lmdb_ms'] for s in samples])
     latency = {
         'segment_ms': _summarize_ms([s['segment_ms'] for s in samples]),
-        'embed_ms': _summarize_ms([s['embed_ms'] for s in samples]),
+        'embed_ms': embed_summary,
+        'embed_lmdb_ms': dict(embed_summary),
         'classify_reconcile_ms': _summarize_ms([s['classify_reconcile_ms'] for s in samples]),
         'total_ms': _summarize_ms([s['total_ms'] for s in samples]),
     }
 
+    under_100ms_p50 = latency['total_ms']['p50_ms'] < _BUDGET_MS
+    under_100ms_p95 = latency['total_ms']['p95_ms'] < _BUDGET_MS
     seg_stats = seg_cache.stats()
     return {
         'warmup_edits': warmup_edits,
@@ -594,8 +634,9 @@ def measure_fast_path_latency(
             'prepopulate_ms': round(prepopulate_ms, 2),
         },
         'latency': latency,
-        'under_100ms_p50': latency['total_ms']['p50_ms'] < _BUDGET_MS,
-        'under_100ms_p95': latency['total_ms']['p95_ms'] < _BUDGET_MS,
+        'under_100ms_p50': under_100ms_p50,
+        'under_100ms_p95': under_100ms_p95,
+        'passes_100ms_target': bool(under_100ms_p50 and under_100ms_p95),
         'resources': {
             'peak_rss_mb': _peak_rss_mb(),
             'peak_vram_mb': vram_mb_fn() if vram_mb_fn is not None else None,
@@ -646,10 +687,14 @@ class ModernBertSentenceEmbedder:
             str(self.model_dir),
             local_files_only=True,
         )
+        t_load_0 = time.perf_counter()
         self._model = AutoModel.from_pretrained(
             str(self.model_dir),
             local_files_only=True,
         ).to(device).eval()
+        if device == 'cuda':
+            torch.cuda.synchronize()
+        self.model_load_seconds = round(time.perf_counter() - t_load_0, 4)
         self.dims = int(self._model.config.hidden_size)
 
     def embed_sentence(self, text: str) -> LevelVector:
@@ -710,6 +755,261 @@ class ModernBertSentenceEmbedder:
         }
 
 
+class BgeM3SentenceEmbedder:
+    """Local BAAI/bge-m3 independent 1-sentence [CLS] embedder (lazy torch/transformers)."""
+
+    def __init__(
+        self,
+        model_dir: str | Path = DEFAULT_BGE_M3_MODEL_DIR,
+        *,
+        device: str = 'cuda',
+        max_length: int = 512,
+        precision: str | None = None,
+    ) -> None:
+        if device not in ('cpu', 'cuda'):
+            raise ValueError(f'device must be "cpu" or "cuda", got {device!r}')
+        resolved_precision = precision or ('bf16' if device == 'cuda' else 'fp32')
+        if resolved_precision not in ('bf16', 'fp32'):
+            raise ValueError(f'precision must be "bf16" or "fp32", got {resolved_precision!r}')
+        if device == 'cpu' and resolved_precision != 'fp32':
+            raise ValueError('CPU execution supports precision="fp32" only')
+
+        # Enforce I9 offline execution before importing transformers.
+        os.environ['HF_HUB_OFFLINE'] = '1'
+        os.environ['TRANSFORMERS_OFFLINE'] = '1'
+        os.environ['USE_HUB_KERNELS'] = 'NO'
+
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        if device == 'cuda' and not torch.cuda.is_available():
+            raise RuntimeError('CUDA requested but torch.cuda.is_available() is False')
+
+        self._torch = torch
+        self.model_dir = Path(model_dir).expanduser()
+        if not self.model_dir.is_dir():
+            raise FileNotFoundError(f'local BAAI/bge-m3 model directory not found: {self.model_dir}')
+        self.device = device
+        self.max_length = _check_positive_int(max_length, 'max_length')
+        self._use_bf16 = device == 'cuda' and resolved_precision == 'bf16'
+        self.precision = 'bfloat16 autocast' if self._use_bf16 else 'float32'
+
+        if device == 'cuda':
+            torch.cuda.init()
+            torch.cuda.synchronize()
+        t_load_0 = time.perf_counter()
+        self._tokenizer = AutoTokenizer.from_pretrained(
+            str(self.model_dir),
+            local_files_only=True,
+        )
+        self._model = AutoModel.from_pretrained(
+            str(self.model_dir),
+            local_files_only=True,
+        ).to(device).eval()
+        if device == 'cuda':
+            torch.cuda.synchronize()
+        self.model_load_seconds = round(time.perf_counter() - t_load_0, 4)
+        self.dims = int(self._model.config.hidden_size)
+
+    def embed_sentence(self, text: str) -> LevelVector:
+        torch = self._torch
+        encoded = self._tokenizer(
+            text,
+            add_special_tokens=True,
+            truncation=True,
+            max_length=self.max_length,
+            return_tensors='pt',
+        )
+        input_ids = encoded['input_ids'].to(self.device)
+        attention_mask = encoded['attention_mask'].to(self.device)
+
+        cast_ctx = (
+            torch.autocast('cuda', dtype=torch.bfloat16)
+            if self._use_bf16
+            else contextlib.nullcontext()
+        )
+        with torch.inference_mode(), cast_ctx:
+            outputs = self._model(input_ids=input_ids, attention_mask=attention_mask)
+            cls_vec = outputs.last_hidden_state[0, 0].float()
+            vec = cls_vec.cpu().tolist()
+        return LevelVector(Level.SENTENCE, l2_normalize(vec))
+
+    def sync(self) -> None:
+        if self.device == 'cuda':
+            self._torch.cuda.synchronize()
+
+    def reset_peak_vram(self) -> None:
+        if self.device == 'cuda':
+            self._torch.cuda.reset_peak_memory_stats()
+
+    def peak_vram_mb(self) -> float | None:
+        if self.device != 'cuda':
+            return None
+        return round(self._torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2)
+
+    def hardware_info(self) -> dict[str, Any]:
+        torch = self._torch
+        gpu_name = None
+        if self.device == 'cuda' and torch.cuda.is_available():
+            gpu_name = torch.cuda.get_device_name(0)
+        return {
+            'platform': platform.platform(),
+            'python': platform.python_version(),
+            'torch': getattr(torch, '__version__', 'unknown'),
+            'gpu_name': gpu_name,
+            'cuda_visible_devices': os.environ.get('CUDA_VISIBLE_DEVICES'),
+            'precision': self.precision,
+            'openblas_num_threads': os.environ.get('OPENBLAS_NUM_THREADS'),
+            'omp_num_threads': os.environ.get('OMP_NUM_THREADS'),
+            'mkl_num_threads': os.environ.get('MKL_NUM_THREADS'),
+            'torch_num_threads': torch.get_num_threads(),
+        }
+
+
+class BundleFastPathScorer:
+    """Local mv135-production-bundle/1 scorer adapted via make_bundle_fast_path_classifier."""
+
+    def __init__(
+        self,
+        bundle_dir: str | Path = DEFAULT_MV135P_BUNDLE_DIR,
+        *,
+        device: str = 'cuda',
+        precision: str | None = None,
+        apply_d191_overrides: bool = True,
+    ) -> None:
+        if device not in ('cpu', 'cuda'):
+            raise ValueError(f'device must be "cpu" or "cuda", got {device!r}')
+        resolved_precision = precision or ('bf16' if device == 'cuda' else 'fp32')
+        if resolved_precision not in ('bf16', 'fp32'):
+            raise ValueError(f'precision must be "bf16" or "fp32", got {resolved_precision!r}')
+        if device == 'cpu' and resolved_precision != 'fp32':
+            raise ValueError('CPU execution supports precision="fp32" only')
+
+        from analysis.bundle_fast_path import load_bundle_metadata
+
+        self.metadata = load_bundle_metadata(
+            bundle_dir,
+            apply_d191_overrides=apply_d191_overrides,
+        )
+        bdir = self.metadata.bundle_dir
+        weights_path = bdir / 'model.safetensors'
+        if not weights_path.is_file():
+            raise FileNotFoundError(f'missing model.safetensors in {bdir}')
+
+        # Enforce I9 offline execution before importing transformers.
+        os.environ['HF_HUB_OFFLINE'] = '1'
+        os.environ['TRANSFORMERS_OFFLINE'] = '1'
+        os.environ['USE_HUB_KERNELS'] = 'NO'
+
+        import tokenizers
+        import torch
+        from safetensors.torch import load_file
+        from transformers import AutoConfig, AutoModel
+
+        if device == 'cuda' and not torch.cuda.is_available():
+            raise RuntimeError('CUDA requested but torch.cuda.is_available() is False')
+
+        self._torch = torch
+        self.device = device
+        self._use_bf16 = device == 'cuda' and resolved_precision == 'bf16'
+        self.precision = 'bfloat16 autocast' if self._use_bf16 else 'float32'
+        self._max_tokens = int(self.metadata.input_config.get('max_tokens', 2048))
+        attention = str(self.metadata.encoder.get('attention', 'sdpa'))
+
+        if device == 'cuda':
+            torch.cuda.init()
+            torch.cuda.synchronize()
+        t_load_0 = time.perf_counter()
+
+        config = AutoConfig.from_pretrained(bdir, local_files_only=True)
+        encoder = AutoModel.from_config(config, dtype=torch.float32, attn_implementation=attention)
+        head_classes: dict[str, int] = {
+            'role': len(self.metadata.role_classes),
+            **{m: 2 for m in self.metadata.marks},
+        }
+
+        class _MultiHeadTagger(torch.nn.Module):
+            def __init__(self, enc: Any, dropout: float) -> None:
+                super().__init__()
+                self.encoder = enc
+                self.drop = torch.nn.Dropout(dropout)
+                self.heads = torch.nn.ModuleDict(
+                    {
+                        h: torch.nn.Linear(enc.config.hidden_size, n_cls)
+                        for h, n_cls in head_classes.items()
+                    }
+                )
+
+            def forward(
+                self,
+                ids: Any,
+                marks: Any,
+                use_bf16: bool,
+            ) -> dict[str, Any]:
+                cast = (
+                    torch.autocast('cuda', dtype=torch.bfloat16)
+                    if use_bf16
+                    else contextlib.nullcontext()
+                )
+                with cast:
+                    states = self.encoder(input_ids=ids[None]).last_hidden_state[0]
+                pooled = self.drop(states[marks].float())
+                return {h: layer(pooled) for h, layer in self.heads.items()}
+
+        net = _MultiHeadTagger(encoder, self.metadata.dropout)
+        state = load_file(str(weights_path), device='cpu')
+        net.load_state_dict(state, strict=True)
+        del state
+        self._net = net.to(device).eval()
+        self._tok = tokenizers.Tokenizer.from_file(str(bdir / 'tokenizer.json'))
+        self._cls_id = int(getattr(config, 'cls_token_id', 50281))
+        self._sep_id = int(getattr(config, 'sep_token_id', 50282))
+
+        if device == 'cuda':
+            torch.cuda.synchronize()
+        self.model_load_seconds = round(time.perf_counter() - t_load_0, 4)
+
+    def score_texts(self, texts: list[str]) -> dict[str, Any]:
+        torch = self._torch
+        ids_list: list[int] = [self._cls_id]
+        marks_list: list[int] = []
+        for sent in texts:
+            s_ids = self._tok.encode(sent, add_special_tokens=False).ids
+            remaining = self._max_tokens - len(ids_list) - 1
+            if remaining <= 0:
+                raise ValueError(f'input exceeds bundle max_tokens={self._max_tokens}')
+            if len(s_ids) > remaining:
+                s_ids = s_ids[:remaining]
+            ids_list.extend(s_ids)
+            ids_list.append(self._sep_id)
+            marks_list.append(len(ids_list) - 1)
+
+        ids_t = torch.tensor(ids_list, dtype=torch.long, device=self.device)
+        marks_t = torch.tensor(marks_list, dtype=torch.long, device=self.device)
+        with torch.inference_mode():
+            out_map = self._net(ids_t, marks_t, self._use_bf16)
+            role_np = out_map['role'].detach().cpu().numpy()
+            marks_np = {
+                m: out_map[m].detach().cpu().numpy()
+                for m in self.metadata.marks
+                if m in out_map
+            }
+        return {'role': role_np, 'marks': marks_np}
+
+    def make_classify_fn(
+        self,
+        *,
+        method_ref: str = 'mv135p-r313-bundle',
+    ) -> Callable[[tuple[DirtyNode, ...], Any], tuple[Signal, ...]]:
+        from analysis.bundle_fast_path import make_bundle_fast_path_classifier
+
+        return make_bundle_fast_path_classifier(
+            self.score_texts,
+            metadata=self.metadata,
+            method_ref=method_ref,
+        )
+
+
 def _git_toplevel(path: Path) -> Path | None:
     probe = path if path.is_dir() else path.parent
     while not probe.exists() and probe != probe.parent:
@@ -763,6 +1063,18 @@ def ensure_untracked_output_path(out_path: Path, repo_root: Path | None = None) 
             )
 
 
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Atomically write a JSON file via a sibling .part file + fsync + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + '.part')
+    text = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + '\n'
+    with part.open('w', encoding='utf-8') as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(part, path)
+
+
 def _fmt(val: float | None, digits: int = 2) -> str:
     if val is None:
         return 'n/a'
@@ -775,15 +1087,21 @@ def _fmt_int(val: int | None) -> str:
     return f'{val:,}'
 
 
-def _render_stage_table(latency: dict[str, dict[str, float]]) -> list[str]:
+def _render_stage_table(
+    latency: dict[str, dict[str, float]],
+    *,
+    embed_label: str = '2. Embed + LMDB persist (`ModernBERT-base` 1-sent + `VectorStore.put`)',
+    classify_label: str = '3. Classify + Reconcile + Filter (`FastPath` + `LayerReconciler`)',
+) -> list[str]:
     rows = [
         '| Stage | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |',
         '| --- | ---: | ---: | ---: | ---: | ---: |',
     ]
+    embed_key = 'embed_lmdb_ms' if 'embed_lmdb_ms' in latency else 'embed_ms'
     labels = (
         ('segment_ms', '1. Segment + IR-02 dirty set (`SegmentationCache` + `dirty_set`)'),
-        ('embed_ms', '2. Embed + LMDB persist (`ModernBERT-base` 1-sent + `VectorStore.put`)'),
-        ('classify_reconcile_ms', '3. Classify + Reconcile + Filter (`FastPath` + `LayerReconciler`)'),
+        (embed_key, embed_label),
+        ('classify_reconcile_ms', classify_label),
         ('total_ms', '**Total (keystroke -> updated fast-layer signal)**'),
     )
     for key, label in labels:
@@ -793,6 +1111,80 @@ def _render_stage_table(latency: dict[str, dict[str, float]]) -> list[str]:
             f"{_fmt(st['min_ms'])} | {_fmt(st['mean_ms'])} | {_fmt(st['max_ms'])} |"
         )
     return rows
+
+
+def render_production_stack_section(
+    prod_data: dict[str, Any],
+    *,
+    json_sha256: str | None = None,
+) -> str:
+    """Render the G-03 (BAAI/bge-m3) + MV-135p (ModernBERT-large bundle) IR-04 section."""
+    hw = prod_data.get('hardware', {})
+    model_info = prod_data.get('model', {})
+    load_s = prod_data.get('model_load_seconds', {})
+    doc = prod_data.get('document', {})
+    res = prod_data.get('resources', {})
+    latency = prod_data['latency']
+    tot = latency['total_ms']
+
+    device_label = hw.get('gpu_name') or prod_data.get('device') or 'cuda'
+    precision = hw.get('precision', 'n/a')
+    embedder_name = model_info.get('embedder', DEFAULT_BGE_M3_MODEL_ID)
+    classifier_name = model_info.get('classifier', 'mv135p-r313-bundle')
+    overrides = model_info.get('d191_overrides') or {}
+    overrides_str = (
+        ', '.join(f'`{k}={v}`' for k, v in sorted(overrides.items()))
+        if overrides
+        else 'none'
+    )
+    p50_ok = 'PASS (< 100 ms)' if prod_data.get('under_100ms_p50') else 'OVER (>= 100 ms)'
+    p95_ok = 'PASS (< 100 ms)' if prod_data.get('under_100ms_p95') else 'OVER (>= 100 ms)'
+    target_ok = 'PASS (< 100 ms)' if prod_data.get('passes_100ms_target') else 'OVER (>= 100 ms)'
+
+    lines: list[str] = [
+        '## Production Fast Stack (`G-03` `BAAI/bge-m3` + `MV-135p` `ModernBERT-large` Serve Bundle)',
+        '',
+        '- **Basis:** synthetic 100,000-word technical report (`seed=20261215`, identical document to baseline), local `BAAI/bge-m3` (`1024`-dim `[CLS]` L2-normalized independent sentence embeddings, `D-193` / `G-03` passed) + local `mv135p-r313` `ModernBERT-large` serve bundle (`analysis.bundle_fast_path.make_bundle_fast_path_classifier`, `D-191` Option A override), zero private corpus text, not a gate pass, default signal flags remain off per invariant I6.',
+        '',
+        '### Environment, Models & Combined Resource Usage',
+        '',
+        '| Field | Value |',
+        '| --- | --- |',
+        f"| Lease ID (`gq`) | `{prod_data.get('lease_id') or 'n/a'}` |",
+        f"| Raw JSON SHA-256 | `{json_sha256 or 'n/a'}` |",
+        f"| Device / Precision | `{device_label}` / `{precision}` |",
+        f"| Platform | `{hw.get('platform', 'n/a')}` |",
+        f"| Python / PyTorch | `{hw.get('python', 'n/a')}` / `{hw.get('torch', 'n/a')}` |",
+        f"| Thread caps (BLAS/OMP/MKL) | `{hw.get('openblas_num_threads')}` / `{hw.get('omp_num_threads')}` / `{hw.get('mkl_num_threads')}` |",
+        f"| Warmup / Timed edits | `{prod_data.get('warmup_edits')}` / `{prod_data.get('timed_edits')}` |",
+        f"| Embedder | `{embedder_name}` (pooling=`{model_info.get('embedder_pooling', 'cls')}`, dims=`{model_info.get('dims', 'n/a')}`, max_length=`{model_info.get('max_length', 'n/a')}`) |",
+        f"| Fast classifier | `{classifier_name}` (`bundle_sha256={model_info.get('bundle_sha256', 'n/a')}`) |",
+        f"| Calibration / D-191 overrides | `T_role={_fmt(model_info.get('role_temperature'), 4)}`, `tau_role={_fmt(model_info.get('role_accept_tau'), 4)}`, overrides: {overrides_str} |",
+        f"| Model load time (embedder / classifier / total) | `{_fmt(load_s.get('embedder'))} s` / `{_fmt(load_s.get('classifier'))} s` / `{_fmt(load_s.get('total'))} s` |",
+        f"| Combined Peak PyTorch VRAM (MB) | `{_fmt(res.get('peak_vram_mb'))}` |",
+        f"| Peak RSS (MB) | `{_fmt(res.get('peak_rss_mb'))}` |",
+        f"| Document / LMDB scale | `{_fmt_int(doc.get('word_count'))}` words, `{_fmt_int(doc.get('sentence_count'))}` sentences, LMDB `{_fmt_int(doc.get('lmdb_entries_before'))}` -> `{_fmt_int(doc.get('lmdb_entries_after'))}` (`{_fmt_int(doc.get('lmdb_size_bytes_after'))}` bytes) |",
+        '',
+        f'### Stage Breakdown (`{device_label}`, `{precision}`)',
+        '',
+    ]
+    lines.extend(
+        _render_stage_table(
+            latency,
+            embed_label=f'2. Embed + LMDB persist (`{embedder_name}` 1-sent `[CLS]` + `VectorStore.put`)',
+            classify_label=f'3. Classify + Reconcile + Filter (`{classifier_name}` via `make_bundle_fast_path_classifier` + `LayerReconciler`)',
+        )
+    )
+    lines.extend([
+        '',
+        '### Production Stack vs < 100 ms Target',
+        '',
+        '| Stack | Total p50 (ms) | Total p95 (ms) | Total max (ms) | p50 vs 100 ms | p95 vs 100 ms | Target (`passes_100ms_target`) | Combined Peak VRAM (MB) |',
+        '| --- | ---: | ---: | ---: | :---: | :---: | :---: | ---: |',
+        f"| `BAAI/bge-m3` + `mv135p` bundle (`{device_label}`, `{precision}`) | {_fmt(tot['p50_ms'])} | {_fmt(tot['p95_ms'])} | {_fmt(tot['max_ms'])} | {p50_ok} | {p95_ok} | {target_ok} | {_fmt(res.get('peak_vram_mb'))} |",
+        '',
+    ])
+    return '\n'.join(lines)
 
 
 def render_report(
@@ -915,47 +1307,139 @@ def render_report(
 def _cmd_bench(args: argparse.Namespace) -> int:
     out_path = Path(args.out)
     ensure_untracked_output_path(out_path)
-    model_dir = Path(args.model_dir)
-    if not model_dir.is_dir():
-        raise FileNotFoundError(f'model directory not found: {model_dir}')
 
-    embedder = ModernBertSentenceEmbedder(
-        model_dir,
-        device=args.device,
-        max_length=args.max_length,
-    )
-    classifier = LinearMoveClassifier(dims=embedder.dims, seed=args.seed)
+    embedder_kind = args.embedder
+    classifier_kind = args.classifier
+    precision = args.precision
+
+    if embedder_kind == 'bge-m3':
+        model_dir = Path(args.model_dir) if args.model_dir else DEFAULT_BGE_M3_MODEL_DIR
+        if not model_dir.is_dir():
+            raise FileNotFoundError(f'model directory not found: {model_dir}')
+        embedder: Any = BgeM3SentenceEmbedder(
+            model_dir,
+            device=args.device,
+            max_length=args.max_length,
+            precision=precision,
+        )
+        embedder_id = DEFAULT_BGE_M3_MODEL_ID
+        embedder_version = DEFAULT_BGE_M3_REVISION
+        embedder_pooling = 'cls'
+    else:
+        if not args.model_dir:
+            raise ValueError('--model-dir is required when --embedder=modernbert')
+        model_dir = Path(args.model_dir)
+        if not model_dir.is_dir():
+            raise FileNotFoundError(f'model directory not found: {model_dir}')
+        embedder = ModernBertSentenceEmbedder(
+            model_dir,
+            device=args.device,
+            max_length=args.max_length,
+        )
+        embedder_id = 'modernbert-base'
+        embedder_version = 'ir04-bench-v1'
+        embedder_pooling = 'mean'
+
+    classifier_obj: LinearMoveClassifier | None = None
+    classify_fn = None
+    classifier_load_seconds = 0.0
+    classifier_meta: dict[str, Any] = {}
+
+    if classifier_kind == 'bundle':
+        bundle_dir = Path(args.bundle_dir) if args.bundle_dir else DEFAULT_MV135P_BUNDLE_DIR
+        if not bundle_dir.is_dir():
+            raise FileNotFoundError(f'bundle directory not found: {bundle_dir}')
+        scorer = BundleFastPathScorer(
+            bundle_dir,
+            device=args.device,
+            precision=precision,
+            apply_d191_overrides=True,
+        )
+        method_ref = f'mv135p-bundle:{scorer.metadata.bundle_sha256[:12]}'
+        classify_fn = scorer.make_classify_fn(method_ref=method_ref)
+        classifier_load_seconds = scorer.model_load_seconds
+        classifier_meta = {
+            'classifier': 'mv135p-r313-bundle',
+            'classifier_head': method_ref,
+            'bundle_dir': str(scorer.metadata.bundle_dir),
+            'bundle_schema': scorer.metadata.schema,
+            'bundle_sha256': scorer.metadata.bundle_sha256,
+            'manifest_sha256': scorer.metadata.manifest_sha256,
+            'calibration_sha256': scorer.metadata.calibration_sha256,
+            'role_temperature': scorer.metadata.temperatures['role'],
+            'role_accept_tau': scorer.metadata.role_accept_tau,
+            'd191_overrides': dict(scorer.metadata.applied_overrides),
+        }
+    else:
+        t_cls_0 = time.perf_counter()
+        classifier_obj = LinearMoveClassifier(dims=embedder.dims, seed=args.seed)
+        classifier_load_seconds = round(time.perf_counter() - t_cls_0, 4)
+        classifier_meta = {
+            'classifier': 'synthetic-linear-head',
+            'classifier_head': classifier_obj.method_ref,
+        }
 
     with tempfile.TemporaryDirectory(prefix='ir04_lmdb_') as tmp_dir:
         measurements = measure_fast_path_latency(
             target_words=args.target_words,
             embedder=embedder,
-            classifier=classifier,
+            classifier=classifier_obj,
+            classify_fn=classify_fn,
             lmdb_dir=Path(tmp_dir) / 'vectors.lmdb',
             warmup_edits=args.warmup,
             timed_edits=args.edits,
             seed=args.seed,
+            model_id=embedder_id,
+            model_version=embedder_version,
             sync_fn=embedder.sync,
             reset_vram_fn=embedder.reset_peak_vram,
             vram_mb_fn=embedder.peak_vram_mb,
         )
 
+    embedder_load_seconds = getattr(embedder, 'model_load_seconds', 0.0)
+    is_prod_stack = embedder_kind == 'bge-m3' and classifier_kind == 'bundle'
     payload = {
-        'schema_version': 1,
+        'schema_version': 2 if is_prod_stack else 1,
+        'stack': f'{embedder_kind}+{classifier_kind}',
         'device': args.device,
-        'lease_id': args.lease_id or os.environ.get('GQ_LEASE_ID'),
+        'lease_id': args.lease_id or os.environ.get('GQ_LEASE_ID') or os.environ.get('GQ_LEASE'),
         'hardware': embedder.hardware_info(),
         'model': {
+            'embedder': embedder_id,
+            'embedder_pooling': embedder_pooling,
             'model_dir': str(model_dir),
             'max_length': args.max_length,
             'dims': embedder.dims,
-            'classifier_head': classifier.method_ref,
             'file_sha256s': model_file_sha256s(model_dir),
+            **classifier_meta,
+        },
+        'model_load_seconds': {
+            'embedder': embedder_load_seconds,
+            'classifier': classifier_load_seconds,
+            'total': round(embedder_load_seconds + classifier_load_seconds, 4),
         },
         **measurements,
     }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    _atomic_write_json(out_path, payload)
+    return 0
+
+
+def _cmd_render_section(args: argparse.Namespace) -> int:
+    in_path = Path(args.input)
+    raw_bytes = in_path.read_bytes()
+    data = json.loads(raw_bytes.decode('utf-8'))
+    if args.lease_id:
+        data['lease_id'] = args.lease_id
+    section_md = render_production_stack_section(
+        data,
+        json_sha256=hashlib.sha256(raw_bytes).hexdigest(),
+    )
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(section_md, encoding='utf-8')
+    else:
+        sys.stdout.write(section_md)
     return 0
 
 
@@ -991,7 +1475,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_bench = sub.add_parser('bench', help='Run 100k-word fast-path latency benchmark.')
     p_bench.add_argument('--device', choices=('cuda', 'cpu'), required=True)
-    p_bench.add_argument('--model-dir', required=True)
+    p_bench.add_argument('--embedder', choices=('modernbert', 'bge-m3'), default='modernbert')
+    p_bench.add_argument('--model-dir', default=None)
+    p_bench.add_argument('--classifier', choices=('linear', 'bundle'), default='linear')
+    p_bench.add_argument('--bundle-dir', default=None)
+    p_bench.add_argument('--precision', choices=('bf16', 'fp32'), default=None)
     p_bench.add_argument('--out', required=True)
     p_bench.add_argument('--target-words', type=int, default=100_000)
     p_bench.add_argument('--warmup', type=int, default=5)
@@ -1008,6 +1496,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument('--gpu-lease-id', default=None)
     p_report.add_argument('--cpu-lease-id', default=None)
     p_report.set_defaults(func=_cmd_report)
+
+    p_sec = sub.add_parser(
+        'render-section',
+        help='Render the G-03 bge-m3 + MV-135p bundle Markdown section from JSON.',
+    )
+    p_sec.add_argument('--input', required=True)
+    p_sec.add_argument('--out', default=None)
+    p_sec.add_argument('--lease-id', default=None)
+    p_sec.set_defaults(func=_cmd_render_section)
 
     return parser
 
