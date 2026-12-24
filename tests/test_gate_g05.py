@@ -204,6 +204,77 @@ def _synthetic_g05_3_answers(n_useful: int = 17, n_false_alarm: int = 2, n_unsur
     return items
 
 
+def _synthetic_read_answers_tally(
+    *,
+    helpful_flag: int = 17,
+    arguable_or_minor: int = 2,
+    false_flag: int = 1,
+    unanswered: int = 0,
+    placement_counts: dict | None = None,
+    missing_move_counts: dict | None = None,
+    reviewer: str | None = None,
+) -> dict:
+    answered = helpful_flag + arguable_or_minor + false_flag
+    flags = answered + unanswered
+    strict_p = (helpful_flag / answered) if answered else None
+    broad_p = ((helpful_flag + arguable_or_minor) / answered) if answered else None
+    if placement_counts is None:
+        p_help = min(3, helpful_flag)
+        placement_counts = {
+            'helpful_flag': p_help,
+            'arguable_or_minor': 0,
+            'false_flag': 0,
+            'unanswered': 0,
+        }
+    if missing_move_counts is None:
+        missing_move_counts = {
+            'helpful_flag': helpful_flag - placement_counts['helpful_flag'],
+            'arguable_or_minor': arguable_or_minor - placement_counts['arguable_or_minor'],
+            'false_flag': false_flag - placement_counts['false_flag'],
+            'unanswered': unanswered - placement_counts['unanswered'],
+        }
+    out = {
+        'row': 'G-05.3',
+        'placement_arm': 'qwen_top4_argmax_fixed_ge6',
+        'missing_move_arm': 'd161_move_plus_marks',
+        'flags': flags,
+        'answered': answered,
+        'complete': unanswered == 0,
+        'counts': {
+            'helpful_flag': helpful_flag,
+            'arguable_or_minor': arguable_or_minor,
+            'false_flag': false_flag,
+            'unanswered': unanswered,
+        },
+        'by_flag_type': {
+            'placement': placement_counts,
+            'missing_move': missing_move_counts,
+        },
+        'strict_precision': strict_p,
+        'broad_precision': broad_p,
+        'metrics': [
+            {
+                'metric': 'strict_precision',
+                'value': round(strict_p, 6) if strict_p is not None else None,
+                'n': answered,
+                'interval': g05._wilson(helpful_flag, answered),
+                'method': 'wilson95',
+            },
+            {
+                'metric': 'broad_precision',
+                'value': round(broad_p, 6) if broad_p is not None else None,
+                'n': answered,
+                'interval': g05._wilson(helpful_flag + arguable_or_minor, answered),
+                'method': 'wilson95',
+            },
+        ],
+        'notes': 0,
+    }
+    if reviewer is not None:
+        out['reviewer'] = reviewer
+    return out
+
+
 class G05Tests(unittest.TestCase):
     def test_deterministic(self):
         a = g05.run(random.Random(3), CONFIG)
@@ -406,6 +477,191 @@ class G05Stage1Tests(unittest.TestCase):
             os.symlink(results_dir, link_path)
             rc_sym = g05.main(['--mv149', str(p149), '--mv153', str(p153), '--out', str(link_path)])
             self.assertNotEqual(rc_sym, 0)
+
+    def test_g05_3_read_answers_counts_only_complete_and_partial(self):
+        # Complete 20/20 tally matching service.review_sequence_fit read-answers output
+        tally_complete = _synthetic_read_answers_tally(
+            helpful_flag=17, arguable_or_minor=2, false_flag=1, unanswered=0
+        )
+        rep = g05.evaluate_stage1_evidence(
+            _synthetic_mv149(), _synthetic_mv153(), g05_3_answers=tally_complete
+        )
+        self.assertTrue(rep['g05_3_supplied'])
+        self.assertEqual(rep['verdict_hint'], 'ready_for_operator_verdict')
+        g3 = rep['g05_3']
+        self.assertEqual(g3['n_useful'], 17)
+        self.assertEqual(g3['n_not_useful'], 2)
+        self.assertEqual(g3['n_false_alarm'], 1)
+        self.assertEqual(g3['n_unsure'], 0)
+        self.assertEqual(g3['n_total'], 20)
+        self.assertEqual(g3['unanswered'], 0)
+        self.assertEqual(g3['flags'], 20)
+        self.assertTrue(g3['complete'])
+        self.assertAlmostEqual(g3['precision'], 0.85, places=6)
+        self.assertAlmostEqual(g3['strict_precision'], 0.85, places=6)
+        self.assertAlmostEqual(g3['broad_precision'], 0.95, places=6)
+        self.assertEqual(g3['by_flag_type'], tally_complete['by_flag_type'])
+        self.assertEqual(g3['reviewer'], 'operator')
+        self.assertEqual(g3['provenance'], 'operator_review')
+        self.assertTrue(g3['clears_bar'])
+
+        # Partial answered tally (12/20 answered, 8 unanswered) with custom reviewer
+        tally_partial = _synthetic_read_answers_tally(
+            helpful_flag=10,
+            arguable_or_minor=1,
+            false_flag=1,
+            unanswered=8,
+            placement_counts={'helpful_flag': 2, 'arguable_or_minor': 0, 'false_flag': 0, 'unanswered': 1},
+            missing_move_counts={'helpful_flag': 8, 'arguable_or_minor': 1, 'false_flag': 1, 'unanswered': 7},
+            reviewer='operator-partial',
+        )
+        rep_p = g05.evaluate_stage1_evidence(
+            _synthetic_mv149(), _synthetic_mv153(), g05_3_answers=tally_partial
+        )
+        g3p = rep_p['g05_3']
+        self.assertEqual(g3p['n_total'], 12)
+        self.assertEqual(g3p['unanswered'], 8)
+        self.assertEqual(g3p['flags'], 20)
+        self.assertFalse(g3p['complete'])
+        self.assertAlmostEqual(g3p['strict_precision'], round(10 / 12, 6), places=6)
+        self.assertAlmostEqual(g3p['broad_precision'], round(11 / 12, 6), places=6)
+        self.assertEqual(g3p['by_flag_type'], tally_partial['by_flag_type'])
+        self.assertEqual(g3p['reviewer'], 'operator-partial')
+        self.assertTrue(g3p['clears_bar'])
+
+        # Failing precision in counts-only format (10/20 = 0.50 < 0.80)
+        tally_fail = _synthetic_read_answers_tally(
+            helpful_flag=10, arguable_or_minor=5, false_flag=5, unanswered=0
+        )
+        rep_f = g05.evaluate_stage1_evidence(
+            _synthetic_mv149(), _synthetic_mv153(), g05_3_answers=tally_fail
+        )
+        self.assertEqual(rep_f['verdict_hint'], 'failed')
+        self.assertFalse(rep_f['g05_3']['clears_bar'])
+        self.assertAlmostEqual(rep_f['g05_3']['broad_precision'], 0.75, places=6)
+
+        # Minimal counts dict without optional keys
+        minimal = {'counts': {'helpful_flag': 8, 'arguable_or_minor': 1, 'false_flag': 1}}
+        rep_m = g05.evaluate_stage1_evidence(
+            _synthetic_mv149(), _synthetic_mv153(), g05_3_answers=minimal
+        )
+        self.assertEqual(rep_m['g05_3']['n_total'], 10)
+        self.assertEqual(rep_m['g05_3']['unanswered'], 0)
+        self.assertEqual(rep_m['g05_3']['flags'], 10)
+        self.assertTrue(rep_m['g05_3']['complete'])
+        self.assertEqual(rep_m['g05_3']['reviewer'], 'operator')
+
+    def test_g05_3_per_flag_list_accepts_read_answers_verdict_tokens(self):
+        items = (
+            [{'flag_id': f'q{i:02d}', 'verdict': 'helpful_flag'} for i in range(1, 17)]
+            + [{'flag_id': f'q{i:02d}', 'verdict': 'arguable_or_minor'} for i in range(17, 19)]
+            + [{'flag_id': f'q{i:02d}', 'verdict': 'false_flag'} for i in range(19, 21)]
+        )
+        rep = g05.evaluate_stage1_evidence(
+            _synthetic_mv149(), _synthetic_mv153(), g05_3_answers=items
+        )
+        g3 = rep['g05_3']
+        self.assertEqual(g3['n_useful'], 16)
+        self.assertEqual(g3['n_not_useful'], 2)
+        self.assertEqual(g3['n_false_alarm'], 2)
+        self.assertEqual(g3['n_unsure'], 0)
+        self.assertEqual(g3['n_total'], 20)
+        self.assertAlmostEqual(g3['precision'], 0.80, places=6)
+        self.assertTrue(g3['clears_bar'])
+        self.assertEqual(rep['verdict_hint'], 'ready_for_operator_verdict')
+
+        # Also via {"reviewer": ..., "answers": [...]}
+        rep_wrapped = g05.evaluate_stage1_evidence(
+            _synthetic_mv149(),
+            _synthetic_mv153(),
+            g05_3_answers={'reviewer': 'expert', 'answers': items},
+        )
+        self.assertEqual(rep_wrapped['g05_3']['reviewer'], 'expert')
+        self.assertEqual(rep_wrapped['g05_3']['n_useful'], 16)
+
+    def test_g05_3_counts_only_fail_closed_rejections(self):
+        bad_cases = [
+            # bool counts
+            {'counts': {'helpful_flag': True, 'arguable_or_minor': 0, 'false_flag': 0}},
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': False, 'false_flag': 0}},
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0, 'unanswered': False}},
+            {'counts': {'helpful_flag': 1, 'arguable_or_minor': 0, 'false_flag': 0}, 'answered': True},
+            {'counts': {'helpful_flag': 1, 'arguable_or_minor': 0, 'false_flag': 0}, 'flags': True},
+            # negative counts
+            {'counts': {'helpful_flag': -1, 'arguable_or_minor': 2, 'false_flag': 0}},
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': -1, 'false_flag': 0}},
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': -1}},
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0, 'unanswered': -1}},
+            # float / string counts
+            {'counts': {'helpful_flag': 5.0, 'arguable_or_minor': 0, 'false_flag': 0}},
+            {'counts': {'helpful_flag': '5', 'arguable_or_minor': 0, 'false_flag': 0}},
+            # answered == 0
+            {'counts': {'helpful_flag': 0, 'arguable_or_minor': 0, 'false_flag': 0, 'unanswered': 20}},
+            # mismatched answered
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 1, 'false_flag': 1}, 'answered': 8},
+            # mismatched flags (with unanswered present)
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 1, 'false_flag': 1, 'unanswered': 3}, 'flags': 9},
+            # mismatched flags (without unanswered: flags < answered)
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 1, 'false_flag': 1}, 'flags': 6},
+            # invalid complete
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0, 'unanswered': 1}, 'complete': True},
+            {'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0}, 'complete': 'yes'},
+            # invalid by_flag_type
+            {
+                'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0},
+                'by_flag_type': {'placement': {'helpful_flag': True}},
+            },
+            {
+                'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0},
+                'by_flag_type': {'placement': {'helpful_flag': -1}},
+            },
+            {
+                'counts': {'helpful_flag': 5, 'arguable_or_minor': 0, 'false_flag': 0},
+                'by_flag_type': ['not', 'a', 'mapping'],
+            },
+            # missing both answers and counts
+            {'reviewer': 'operator'},
+            # non-mapping counts
+            {'counts': [1, 2, 3]},
+        ]
+        for idx, bad in enumerate(bad_cases):
+            with self.subTest(case=idx, bad=bad):
+                with self.assertRaises(ValueError):
+                    g05.evaluate_stage1_evidence(
+                        _synthetic_mv149(), _synthetic_mv153(), g05_3_answers=bad
+                    )
+
+    def test_g05_3_cli_and_markdown_roundtrip_with_read_answers_schema(self):
+        tally = _synthetic_read_answers_tally(
+            helpful_flag=17, arguable_or_minor=2, false_flag=1, unanswered=0
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            p149 = tmp_path / 'mv149.json'
+            p153 = tmp_path / 'mv153.json'
+            pans = tmp_path / 'g05_3_read_answers.json'
+            out_dir = tmp_path / 'out'
+            p149.write_text(json.dumps(_synthetic_mv149()), encoding='utf-8')
+            p153.write_text(json.dumps(_synthetic_mv153()), encoding='utf-8')
+            pans.write_text(json.dumps(tally), encoding='utf-8')
+
+            rc = g05.main([
+                '--mv149', str(p149),
+                '--mv153', str(p153),
+                '--g05-3-answers', str(pans),
+                '--out', str(out_dir),
+            ])
+            self.assertEqual(rc, 0)
+            draft_json = json.loads((out_dir / 'g05_draft.json').read_text(encoding='utf-8'))
+            draft_md = (out_dir / 'g05_draft.md').read_text(encoding='utf-8')
+            self.assertEqual(draft_json['verdict_hint'], 'ready_for_operator_verdict')
+            self.assertTrue(draft_json['g05_3_supplied'])
+            self.assertAlmostEqual(draft_json['g05_3']['broad_precision'], 0.95, places=6)
+            self.assertEqual(draft_json['g05_3']['by_flag_type'], tally['by_flag_type'])
+            self.assertEqual(lint_result_md(draft_md), [])
+            verdict_sec = draft_md.split('## Verdict', 1)[1].split('## ', 1)[0].strip()
+            self.assertTrue(verdict_sec.startswith('draft — ready_for_operator_verdict'))
+            self.assertNotIn('passed', verdict_sec.lower())
 
 
 if __name__ == '__main__':
