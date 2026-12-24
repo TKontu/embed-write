@@ -1,0 +1,60 @@
+{
+  "gate": "g04",
+  "threshold": "Visibility policy bands (D-191 Option A, 2026-12-24): disagreement <= 0.10 -> show_provisional (immediate); 0.10 < disagreement <= 0.30 -> cautious (show only above confidence cutoff); disagreement > 0.30 -> hide_provisional (hide until confirmed). Role head evaluated at frozen tau = 0.7302 (0.7301686230853879), T = 1.7188 (1.7187544612595582); 7 kept PASSING_MARKS evaluated at 0.50 and bundle thresholds; states_own_conclusion evaluated at threshold 0.50 (D-191 Option A). G-04.5 operator redundancy precision audit (~50 flags) is required before any passed verdict can be emitted; without it, draft status stays pending_g04_5_operator_audit.",
+  "metric": "Fast-vs-slow disagreement rate per signal (move/role, 7 kept PASSING_MARKS, states_own_conclusion, redundancy), role confidence-cutoff coverage and accepted error at frozen tau=0.7302/T=1.7188, redundancy OOD-06/OOD-07/OOD-08 transfer and fast-vs-slow disagreement, and G-04.5 operator precision audit.",
+  "confirmed_by": "Operator ruling D-191 Option A (2026-12-24, 'As recommended')",
+  "confirmed_at": "2026-12-24T00:00:00Z",
+  "recorded_commit": "6ed8ac04e4fba0d2491762875d7441bbb7524378",
+  "decision_refs": [
+    "D-191",
+    "D-190",
+    "D-170",
+    "D-161",
+    "D-100",
+    "D-069",
+    "D-081",
+    "D-002",
+    "D-010"
+  ],
+  "policy": {
+    "show_provisional_max": 0.1,
+    "cautious_max": 0.3,
+    "hide_provisional_above": 0.3,
+    "bands": {
+      "show_provisional": "disagreement <= 0.10",
+      "cautious": "0.10 < disagreement <= 0.30 (show only above confidence cutoff)",
+      "hide_provisional": "disagreement > 0.30 (hide until confirmed)"
+    },
+    "role_cutoff": {
+      "tau": 0.7301686230853879,
+      "tau_display": 0.7302,
+      "temperature": 1.7187544612595582,
+      "temperature_display": 1.7188
+    },
+    "passing_marks": [
+      "hedged",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "passing_marks_thresholds": [
+      "0.50",
+      "bundle"
+    ],
+    "states_own_conclusion_threshold": 0.5,
+    "g04_3_framing": "D-100 touchpoint (consistent with D-170), not a large expert ground-truth test set",
+    "g04_5_requirement": {
+      "required_for_passed_verdict": true,
+      "scope": "operator redundancy precision audit (~50 flags) on repaired doc-review template (D-079, D-080)",
+      "status_when_absent": "pending_g04_5_operator_audit"
+    },
+    "fail_closed": {
+      "require_i9_violations_zero": true,
+      "require_read_sentences_score_higher_bool": true,
+      "refuse_cli_write_to_experiments_results": true
+    }
+  }
+}
