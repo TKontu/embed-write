@@ -15,6 +15,7 @@ import numpy as np
 from analysis.classifier_head import LogisticRegression
 from analysis.entailment import EntailmentResult
 from analysis.fast_path import DirtyNode
+from analysis.fluff_pacing import SectionProfile, fit_pacing_envelope
 from analysis.onnx_export import export_onnx
 from analysis.signals import BANNED_WORDS, lint_non_directive_label, registered_kinds
 from service.contract import node_hash
@@ -25,12 +26,14 @@ from service.live_analysis_server import (
     SYNTHETIC_REPEAT_PAIR,
     build_live_analysis_service,
     build_parser,
+    load_pacing_envelope,
     main,
     make_contextual_density_detector,
     make_cross_section_consistency_detector,
     make_hash_stub_embedder,
     make_objective_redundancy_detector,
     make_onnx_move_classifier,
+    make_section_pacing_detector,
     run_benchmark,
     validate_safe_out_path,
 )
@@ -91,6 +94,8 @@ class ModuleLoadIsolationTest(unittest.TestCase):
                 "assert callable(m.make_objective_redundancy_detector)",
                 "assert callable(m.make_contextual_density_detector)",
                 "assert callable(m.make_cross_section_consistency_detector)",
+                "assert callable(m.make_section_pacing_detector)",
+                "assert callable(m.load_pacing_envelope)",
                 "assert callable(m.make_hash_stub_embedder)",
                 "assert callable(m.make_bge_m3_embedder)",
                 "assert callable(m.build_live_analysis_service)",
@@ -992,6 +997,312 @@ class D192BenchmarkOptInTest(unittest.TestCase):
             self.assertTrue(summary["gate_verification"]["cross_section_consistency_emitted"])
             self.assertIn("contextual_density_ms", summary["stage_breakdown_ms"])
             self.assertIn("cross_section_consistency_ms", summary["stage_breakdown_ms"])
+
+
+def _build_synthetic_pacing_envelope():
+    """Build a synthetic PacingEnvelope with supported (n_docs=6) and low-support (n_docs=2) types."""
+    profiles: list[SectionProfile] = []
+    # Supported 'methods' (n_docs=6): word_count in [15, 25], sentence_count in [2, 4]
+    for idx, (wc, sc) in enumerate(((15, 2), (17, 2), (19, 3), (21, 3), (23, 4), (25, 4))):
+        profiles.append(
+            SectionProfile(
+                doc_id=f"doc_m_{idx}",
+                section_id=f"sec_m_{idx}",
+                section_type="methods",
+                word_count=wc,
+                sentence_count=sc,
+                role_counts={},
+            )
+        )
+    # Supported 'results' (n_docs=6): word_count in [20, 30], sentence_count in [3, 5]
+    for idx, (wc, sc) in enumerate(((20, 3), (22, 3), (24, 4), (26, 4), (28, 5), (30, 5))):
+        profiles.append(
+            SectionProfile(
+                doc_id=f"doc_r_{idx}",
+                section_id=f"sec_r_{idx}",
+                section_type="results",
+                word_count=wc,
+                sentence_count=sc,
+                role_counts={},
+            )
+        )
+    # Low-support 'discussion' (n_docs=2 < 5): must emit nothing at default min_support=5
+    for idx, (wc, sc) in enumerate(((20, 3), (25, 4))):
+        profiles.append(
+            SectionProfile(
+                doc_id=f"doc_d_{idx}",
+                section_id=f"sec_d_{idx}",
+                section_type="discussion",
+                word_count=wc,
+                sentence_count=sc,
+                role_counts={},
+            )
+        )
+    return fit_pacing_envelope(profiles, min_support=5)
+
+
+class D192SectionPacingLiveWiringTest(unittest.TestCase):
+    def test_default_off_emits_zero_section_pacing_even_with_envelope(self):
+        envelope = _build_synthetic_pacing_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+                enable_section_pacing=False,
+                pacing_envelope=envelope,
+            )
+            with service:
+                host, port = service.address
+                # Short 1-sentence 'methods' section would trigger below_envelope if enabled
+                txt = "Calibration completed."
+                items = [{"id": "methods::s0", "text": txt, "hash": node_hash(txt)}]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                emitted_kinds = {
+                    sig["kind"]
+                    for entry in payload["results"]
+                    for sig in entry["result"]["signals"]
+                }
+                self.assertNotIn("section_pacing", emitted_kinds)
+                self.assertNotIn("move", emitted_kinds)
+            handler.shutdown()
+
+    def test_argument_validation_and_malformed_json(self):
+        envelope = _build_synthetic_pacing_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            env_path = tmp_dir / "envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+
+            # Non-bool enable_section_pacing rejected
+            for bad in (1, 0, "true", None):
+                with self.assertRaises(ValueError):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        embed_fn=make_hash_stub_embedder(dim=16),
+                        enable_section_pacing=bad,  # type: ignore[arg-type]
+                        pacing_envelope=envelope,
+                    )
+
+            # Enabled with none of pacing_fn / pacing_envelope / pacing_envelope_path
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=make_hash_stub_embedder(dim=16),
+                    enable_section_pacing=True,
+                )
+
+            # Enabled with both pacing_envelope and pacing_envelope_path
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=make_hash_stub_embedder(dim=16),
+                    enable_section_pacing=True,
+                    pacing_envelope=envelope,
+                    pacing_envelope_path=env_path,
+                )
+
+            # Invalid pacing_fn
+            with self.assertRaises(TypeError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=make_hash_stub_embedder(dim=16),
+                    enable_section_pacing=True,
+                    pacing_fn="not-callable",  # type: ignore[arg-type]
+                )
+
+            # Missing or malformed JSON file
+            with self.assertRaises(OSError):
+                load_pacing_envelope(tmp_dir / "does_not_exist.json")
+
+            bad_json = tmp_dir / "bad.json"
+            bad_json.write_text("{not valid json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_pacing_envelope(bad_json)
+
+            bad_schema = tmp_dir / "bad_schema.json"
+            bad_schema.write_text(json.dumps({"min_support": 5}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_pacing_envelope(bad_schema)
+
+            # Detector factory argument validation
+            with self.assertRaises(TypeError):
+                make_section_pacing_detector("not-an-envelope")  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                make_section_pacing_detector(envelope, low_quantile=True)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                make_section_pacing_detector(envelope, high_quantile=False)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                make_section_pacing_detector(envelope, low_quantile=0.9, high_quantile=0.1)
+            with self.assertRaises(ValueError):
+                make_section_pacing_detector(envelope, min_support=True)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                make_section_pacing_detector(envelope, min_support=0)
+            with self.assertRaises(TypeError):
+                make_section_pacing_detector(
+                    envelope, section_type_normalizer="not-callable"  # type: ignore[arg-type]
+                )
+            with self.assertRaises(ValueError):
+                make_section_pacing_detector(envelope, method_ref="   ")
+
+    def test_opt_in_section_pacing_loopback_batch_above_below_low_support_and_unknown(self):
+        envelope = _build_synthetic_pacing_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+            )
+            with service:
+                host, port = service.address
+                # 1. 'methods' (n_docs=6, word_count [15..25], sentence_count [2..4]):
+                #    6 sentences and 60 words -> above_envelope for both word_count and sentence_count
+                methods_items = [
+                    (
+                        f"methods::s{i}",
+                        f"Titanium manifold fixture trial {i} logged ten calibration readings accurately.",
+                    )
+                    for i in range(6)
+                ]
+                # 2. 'results' (n_docs=6, word_count [20..30], sentence_count [3..5]):
+                #    1 short sentence (3 words) -> below_envelope for both word_count and sentence_count
+                results_items = [
+                    ("results::s0", "Drift remained flat."),
+                ]
+                # 3. 'discussion' (n_docs=2 < 5): low-support -> must emit nothing
+                discussion_items = [
+                    ("discussion::s0", "Brief note."),
+                ]
+                # 4. 'appendix' (normalizes to 'other', absent from envelope): unknown -> must emit nothing
+                unknown_items = [
+                    ("appendix::s0", "Extra note."),
+                ]
+                raw_items = methods_items + results_items + discussion_items + unknown_items
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in raw_items
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+
+                by_id = {entry["id"]: entry["result"]["signals"] for entry in payload["results"]}
+
+                # Supported 'methods' signals attached ONLY to first node ('methods::s0')
+                m_sigs = [s for s in by_id["methods::s0"] if s["kind"] == "section_pacing"]
+                self.assertEqual(len(m_sigs), 2)
+                for i in range(1, 6):
+                    self.assertEqual(
+                        [s for s in by_id[f"methods::s{i}"] if s["kind"] == "section_pacing"],
+                        [],
+                    )
+                m_by_metric = {s["value"]["metric"]: s for s in m_sigs}
+                self.assertEqual(set(m_by_metric.keys()), {"word_count", "sentence_count"})
+                self.assertEqual(m_by_metric["word_count"]["value"]["direction"], "above_envelope")
+                self.assertEqual(m_by_metric["sentence_count"]["value"]["direction"], "above_envelope")
+                self.assertEqual(m_by_metric["sentence_count"]["value"]["observed"], 6.0)
+
+                # Supported 'results' signals attached to 'results::s0'
+                r_sigs = [s for s in by_id["results::s0"] if s["kind"] == "section_pacing"]
+                self.assertEqual(len(r_sigs), 2)
+                r_by_metric = {s["value"]["metric"]: s for s in r_sigs}
+                self.assertEqual(set(r_by_metric.keys()), {"word_count", "sentence_count"})
+                self.assertEqual(r_by_metric["word_count"]["value"]["direction"], "below_envelope")
+                self.assertEqual(r_by_metric["sentence_count"]["value"]["direction"], "below_envelope")
+                self.assertEqual(r_by_metric["sentence_count"]["value"]["observed"], 1.0)
+
+                # Low-support 'discussion' and unknown 'appendix' emit nothing
+                self.assertEqual(
+                    [s for s in by_id["discussion::s0"] if s["kind"] == "section_pacing"],
+                    [],
+                )
+                self.assertEqual(
+                    [s for s in by_id["appendix::s0"] if s["kind"] == "section_pacing"],
+                    [],
+                )
+
+                # Move remains gated off under I6
+                all_kinds = {
+                    s["kind"]
+                    for entry in payload["results"]
+                    for s in entry["result"]["signals"]
+                }
+                self.assertNotIn("move", all_kinds)
+
+                # I4 provenance + I8 + D-197 lint on all section_pacing signals
+                expected_value_keys = {
+                    "observation",
+                    "section_id",
+                    "section_type",
+                    "metric",
+                    "direction",
+                    "observed",
+                    "low_bound",
+                    "high_bound",
+                    "low_quantile",
+                    "high_quantile",
+                    "n_docs",
+                    "n_sections",
+                    "message",
+                }
+                for sig in m_sigs + r_sigs:
+                    self.assertEqual(sig["level"], "section")
+                    self.assertEqual(sig["kind"], "section_pacing")
+                    self.assertEqual(sig["layer"], "provisional")
+                    self.assertEqual(sig["confidence"], 1.0)
+                    self.assertTrue(isinstance(sig["method_ref"], str) and sig["method_ref"].strip())
+                    self.assertTrue(isinstance(sig["computed_at"], str) and sig["computed_at"].strip())
+                    val = sig["value"]
+                    self.assertEqual(set(val.keys()), expected_value_keys)
+                    self.assertEqual(val["observation"], "section_pacing_envelope")
+                    self.assertGreaterEqual(val["n_docs"], 5)
+                    lint_non_directive_label(sig["kind"])
+                    lint_non_directive_label(sig["method_ref"])
+                    lint_non_directive_label(sig["layer"])
+                    lint_non_directive_label(val["observation"])
+                    lint_non_directive_label(val["metric"])
+                    lint_non_directive_label(val["direction"])
+                    lint_non_directive_label(val["message"])
+                    blob = json.dumps(sig).lower()
+                    for banned in BANNED_WORDS:
+                        self.assertNotIn(banned, blob)
+            handler.shutdown()
+
+    def test_serve_cli_parser_section_pacing_flags(self):
+        parser = build_parser()
+        default_args = parser.parse_args(["serve", "--onnx-model", "tiny.onnx"])
+        self.assertIs(default_args.enable_section_pacing, False)
+        self.assertIsNone(default_args.pacing_envelope_json)
+
+        opt_in_args = parser.parse_args(
+            [
+                "serve",
+                "--onnx-model",
+                "tiny.onnx",
+                "--enable-section-pacing",
+                "--pacing-envelope-json",
+                "/tmp/envelope.json",
+            ]
+        )
+        self.assertIs(opt_in_args.enable_section_pacing, True)
+        self.assertEqual(opt_in_args.pacing_envelope_json, "/tmp/envelope.json")
 
 
 if __name__ == "__main__":

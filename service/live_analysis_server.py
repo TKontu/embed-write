@@ -56,13 +56,21 @@ from analysis.fast_path import DirtyNode
 from analysis.fluff_pacing import (
     DEFAULT_CONTEXT_WINDOW,
     DEFAULT_ENTAILMENT_THRESHOLD,
+    DEFAULT_HIGH_QUANTILE,
+    DEFAULT_LOW_QUANTILE,
     DEFAULT_MAX_CONCRETE_DENSITY,
     FLUFF_METHOD_REF,
+    PACING_METHOD_REF,
+    PacingEnvelope,
+    SectionProfile,
     SentenceInfo,
+    assess_section_pacing,
     count_concrete_entities,
     detect_fluff,
     fluff_candidates_to_signals,
+    pacing_hints_to_signals,
 )
+from analysis.live_context_ablation import normalize_section_type
 from analysis.onnx_export import OnnxClassifier
 from analysis.redundancy import Unit, redundant_pairs
 from analysis.signal_gates import DEFAULT_RESULTS_DIR, SignalFlag
@@ -835,6 +843,158 @@ def make_cross_section_consistency_detector(
     return consistency_fn
 
 
+def load_pacing_envelope(path: str | os.PathLike[str]) -> PacingEnvelope:
+    """Load an empirical PacingEnvelope from a local UTF-8 JSON file (offline, I9)."""
+    if isinstance(path, str) and not path.strip():
+        raise ValueError("pacing envelope path must be non-empty")
+    resolved = Path(path)
+    raw_text = resolved.read_text(encoding="utf-8")
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed pacing envelope JSON at {resolved}: {exc}") from exc
+    try:
+        return PacingEnvelope.from_dict(data)
+    except TypeError as exc:
+        raise ValueError(f"invalid pacing envelope at {resolved}: {exc}") from exc
+
+
+def make_section_pacing_detector(
+    envelope: PacingEnvelope,
+    *,
+    low_quantile: float = DEFAULT_LOW_QUANTILE,
+    high_quantile: float = DEFAULT_HIGH_QUANTILE,
+    min_support: int | None = None,
+    section_type_normalizer: Callable[[str], str] | None = None,
+    method_ref: str = PACING_METHOD_REF,
+) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
+    """Return a pure-CPU D-192 P1 empirical section pacing detector (I4, I6, I8, D-197, I9)."""
+    if not isinstance(envelope, PacingEnvelope):
+        raise TypeError(f"envelope must be a PacingEnvelope, got {type(envelope).__name__}")
+    if (
+        _is_bool(low_quantile)
+        or not isinstance(low_quantile, (int, float))
+        or not math.isfinite(float(low_quantile))
+        or not (0.0 <= float(low_quantile) <= 1.0)
+    ):
+        raise ValueError(
+            f"low_quantile must be a finite number in [0, 1], got {low_quantile!r}"
+        )
+    if (
+        _is_bool(high_quantile)
+        or not isinstance(high_quantile, (int, float))
+        or not math.isfinite(float(high_quantile))
+        or not (0.0 <= float(high_quantile) <= 1.0)
+    ):
+        raise ValueError(
+            f"high_quantile must be a finite number in [0, 1], got {high_quantile!r}"
+        )
+    lq = float(low_quantile)
+    hq = float(high_quantile)
+    if not lq < hq:
+        raise ValueError(
+            f"low_quantile ({lq}) must be strictly less than high_quantile ({hq})"
+        )
+    if min_support is not None and (
+        _is_bool(min_support) or not isinstance(min_support, int) or min_support < 1
+    ):
+        raise ValueError(f"min_support must be None or an int >= 1, got {min_support!r}")
+    if section_type_normalizer is not None and not callable(section_type_normalizer):
+        raise TypeError("section_type_normalizer must be callable or None")
+    if not isinstance(method_ref, str) or not method_ref.strip():
+        raise ValueError(f"method_ref must be a non-empty string, got {method_ref!r}")
+
+    clean_ref = lint_non_directive_label(method_ref.strip())
+    normalizer = (
+        section_type_normalizer
+        if section_type_normalizer is not None
+        else normalize_section_type
+    )
+    active_flag = SignalFlag("section_pacing", ("G-04",), enabled=True)
+    observation = lint_non_directive_label("section_pacing_envelope")
+
+    def pacing_fn(nodes: tuple[DirtyNode, ...]) -> tuple[dict[str, Any], ...]:
+        if not nodes:
+            return ()
+
+        grouped: dict[str, list[DirtyNode]] = {}
+        for node in nodes:
+            sec_id = _resolve_section_id(node)
+            grouped.setdefault(sec_id, []).append(node)
+
+        computed_at = _utc_now_iso()
+        emitted: list[dict[str, Any]] = []
+
+        for sec_id, sec_nodes in grouped.items():
+            sec_type = normalizer(sec_id)
+            profile = SectionProfile(
+                doc_id="live",
+                section_id=sec_id,
+                section_type=sec_type,
+                word_count=sum(len(n.text.split()) for n in sec_nodes),
+                sentence_count=len(sec_nodes),
+                role_counts={},
+            )
+            hints = assess_section_pacing(
+                profile,
+                envelope,
+                low_quantile=lq,
+                high_quantile=hq,
+                min_support=min_support,
+            )
+            if not hints:
+                continue
+
+            diag_signals = pacing_hints_to_signals(
+                hints,
+                flag=active_flag,
+                computed_at=computed_at,
+                layer="provisional",
+                method_ref=clean_ref,
+            )
+            first_node_id = sec_nodes[0].node_id
+
+            for hint, diag in zip(hints, diag_signals, strict=True):
+                lint_non_directive_label(diag.kind)
+                lint_non_directive_label(diag.method_ref)
+                lint_non_directive_label(diag.layer)
+                lint_non_directive_label(observation)
+                lint_non_directive_label(hint.metric)
+                lint_non_directive_label(hint.direction)
+                lint_non_directive_label(hint.message)
+
+                emitted.append(
+                    {
+                        "node_id": first_node_id,
+                        "level": "section",
+                        "kind": diag.kind,
+                        "value": {
+                            "observation": observation,
+                            "section_id": hint.section_id,
+                            "section_type": hint.section_type,
+                            "metric": hint.metric,
+                            "direction": hint.direction,
+                            "observed": hint.observed,
+                            "low_bound": hint.low_bound,
+                            "high_bound": hint.high_bound,
+                            "low_quantile": hint.low_quantile,
+                            "high_quantile": hint.high_quantile,
+                            "n_docs": hint.n_docs,
+                            "n_sections": hint.n_sections,
+                            "message": hint.message,
+                        },
+                        "confidence": max(0.0, min(1.0, float(diag.confidence))),
+                        "method_ref": diag.method_ref,
+                        "layer": diag.layer,
+                        "computed_at": diag.computed_at,
+                    }
+                )
+
+        return tuple(emitted)
+
+    return pacing_fn
+
+
 def build_live_analysis_service(
     *,
     onnx_path: str | os.PathLike[str],
@@ -859,6 +1019,10 @@ def build_live_analysis_service(
     enable_cross_section_consistency: bool = False,
     contextual_density_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
     consistency_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
+    enable_section_pacing: bool = False,
+    pacing_envelope: PacingEnvelope | None = None,
+    pacing_envelope_path: str | os.PathLike[str] | None = None,
+    pacing_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
@@ -874,10 +1038,30 @@ def build_live_analysis_service(
             "enable_cross_section_consistency must be a bool, "
             f"got {enable_cross_section_consistency!r}"
         )
+    if type(enable_section_pacing) is not bool:
+        raise ValueError(
+            f"enable_section_pacing must be a bool, got {enable_section_pacing!r}"
+        )
     if contextual_density_fn is not None and not callable(contextual_density_fn):
         raise TypeError("contextual_density_fn must be callable or None")
     if consistency_fn is not None and not callable(consistency_fn):
         raise TypeError("consistency_fn must be callable or None")
+    if pacing_fn is not None and not callable(pacing_fn):
+        raise TypeError("pacing_fn must be callable or None")
+    if enable_section_pacing:
+        if pacing_envelope is not None and pacing_envelope_path is not None:
+            raise ValueError(
+                "provide at most one of pacing_envelope or pacing_envelope_path"
+            )
+        if (
+            pacing_fn is None
+            and pacing_envelope is None
+            and pacing_envelope_path is None
+        ):
+            raise ValueError(
+                "enable_section_pacing=True requires pacing_fn, "
+                "pacing_envelope, or pacing_envelope_path"
+            )
 
     resolved_classify = (
         classify_fn
@@ -908,7 +1092,11 @@ def build_live_analysis_service(
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
 
-    if not enable_contextual_density and not enable_cross_section_consistency:
+    if (
+        not enable_contextual_density
+        and not enable_cross_section_consistency
+        and not enable_section_pacing
+    ):
         return create_analysis_service(
             embed_fn=resolved_embed,
             classify_fn=resolved_classify,
@@ -941,6 +1129,17 @@ def build_live_analysis_service(
         if enable_cross_section_consistency
         else None
     )
+    resolved_pacing = None
+    if enable_section_pacing:
+        if pacing_fn is not None:
+            resolved_pacing = pacing_fn
+        elif pacing_envelope is not None:
+            resolved_pacing = make_section_pacing_detector(pacing_envelope)
+        else:
+            assert pacing_envelope_path is not None
+            resolved_pacing = make_section_pacing_detector(
+                load_pacing_envelope(pacing_envelope_path)
+            )
 
     handler = TwoLayerAnalysisHandler(
         embed_fn=resolved_embed,
@@ -974,6 +1173,10 @@ def build_live_analysis_service(
                 extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
         if resolved_consistency is not None:
             for sig in resolved_consistency(nodes):
+                sig_dict = dict(sig)
+                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+        if resolved_pacing is not None:
+            for sig in resolved_pacing(nodes):
                 sig_dict = dict(sig)
                 extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
         if not extra_by_node:
@@ -1433,6 +1636,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         enforce_gates=True,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
+        enable_section_pacing=args.enable_section_pacing,
+        pacing_envelope_path=args.pacing_envelope_json,
     )
     stop_event = threading.Event()
 
@@ -1500,6 +1705,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--enable-section-pacing",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P1 empirical section pacing signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--pacing-envelope-json",
+        default=None,
+        help="Path to empirical PacingEnvelope JSON file (used with --enable-section-pacing)",
     )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
