@@ -407,3 +407,72 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 .order-note { display: block; margin-top: 0.25em; padding-left: 0.6em; border-left: 2px solid currentColor; }
 .order-note[hidden] { display: none; }
 .order-panel .order-line { font-size: 0.85em; margin: 0.75em 0 0; }
+
+/* LY-01 / D-198: opt-in paired passages comparison panel (hidden when live analysis is off or empty). */
+.paired-signals-panel[hidden] {
+  display: none;
+}
+
+.paired-signals-panel {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.8rem;
+}
+
+.paired-signals-heading {
+  font-size: 0.88rem;
+  margin: 0 0 0.45rem;
+}
+
+.paired-signal-card {
+  border: 1px solid var(--line, currentColor);
+  border-radius: 5px;
+  padding: 0.45rem 0.55rem;
+  margin-bottom: 0.55rem;
+  background: var(--panel-bg, transparent);
+}
+
+.paired-signal-meta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.85;
+  margin: 0 0 0.4rem;
+}
+
+.paired-signal-segments {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.4rem;
+}
+
+.paired-signal-segment {
+  border-left: 2px solid var(--line, currentColor);
+  padding-left: 0.45rem;
+}
+
+.paired-signal-jump {
+  display: inline-block;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.15rem;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.paired-signal-jump:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.paired-signal-text {
+  margin: 0;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}

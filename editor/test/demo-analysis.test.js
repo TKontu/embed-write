@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { startServer, validateAnalysisUrl } from '../demo/server.js';
 import {
+  buildPairedObservations,
   computeNodeHash,
   createLiveAnalysisClient,
   extractBatchItems,
@@ -649,5 +650,263 @@ test('real Python<->Node loopback integration: G-04 redundancy returns with I4, 
   } finally {
     await demo.close();
     await py.close();
+  }
+});
+
+test('buildPairedObservations deduplicates symmetric pairs deterministically and preserves both full texts', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'sec1', text: 'Introduction' },
+    { type: 'paragraph', id: 'sec1::s0', text: 'Calibration drift remained below two millivolts across four cycles.' },
+    { type: 'heading', id: 'sec3', text: 'Discussion' },
+    { type: 'paragraph', id: 'sec3::s1', text: 'Across four cycles, calibration drift stayed under two millivolts.' },
+  ]);
+
+  const sigAB = {
+    node_id: 'sec1::s0',
+    level: 'sentence',
+    kind: 'redundancy',
+    value: {
+      other_node_id: 'sec3::s1',
+      similarity: 0.9912,
+      section_a: 'sec1',
+      section_b: 'sec3',
+      self_text: 'Calibration drift remained below two millivolts across four cycles.',
+      other_text: 'Across four cycles, calibration drift stayed under two millivolts.',
+      observation: 'repeated_passage',
+    },
+    confidence: 0.9912,
+    method_ref: 'rd01-d194-cosine',
+    layer: /** @type {const} */ ('provisional'),
+  };
+  const sigBA = {
+    node_id: 'sec3::s1',
+    level: 'sentence',
+    kind: 'redundancy',
+    value: {
+      other_node_id: 'sec1::s0',
+      similarity: 0.9912,
+      section_a: 'sec3',
+      section_b: 'sec1',
+      self_text: 'Across four cycles, calibration drift stayed under two millivolts.',
+      other_text: 'Calibration drift remained below two millivolts across four cycles.',
+      observation: 'repeated_passage',
+    },
+    confidence: 0.9912,
+    method_ref: 'rd01-d194-cosine',
+    layer: /** @type {const} */ ('provisional'),
+  };
+
+  const pairsForward = buildPairedObservations([sigAB, sigBA], doc);
+  const pairsReverse = buildPairedObservations([sigBA, sigAB], doc);
+
+  assert.equal(pairsForward.length, 1);
+  assert.deepEqual(pairsReverse, pairsForward);
+
+  const pair = pairsForward[0];
+  assert.equal(pair.kind, 'redundancy');
+  assert.equal(pair.observation, 'repeated_passage');
+  assert.equal(pair.label, 'Repeated passage');
+  assert.equal(pair.meta, 'Repeated passage · cosine 0.99');
+  assert.equal(pair.segmentA.nodeId, 'sec1::s0');
+  assert.equal(pair.segmentA.sectionLabel, 'Introduction');
+  assert.equal(pair.segmentA.text, 'Calibration drift remained below two millivolts across four cycles.');
+  assert.equal(pair.segmentB.nodeId, 'sec3::s1');
+  assert.equal(pair.segmentB.sectionLabel, 'Discussion');
+  assert.equal(pair.segmentB.text, 'Across four cycles, calibration drift stayed under two millivolts.');
+});
+
+test('buildPairedObservations resolves segment texts and headings from ProseMirror doc fallback', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'h-methods', text: 'Methods' },
+    { type: 'paragraph', id: 'p-a', text: 'Samples were annealed at six hundred kelvin for two hours.' },
+    { type: 'heading', id: 'h-results', text: 'Results' },
+    { type: 'paragraph', id: 'p-b', text: 'Each sample underwent two hours of annealing at six hundred kelvin.' },
+  ]);
+
+  // Backend sends only other_node_id + similarity (no self_text / other_text / section_a / section_b)
+  const signals = [
+    {
+      node_id: 'p-a',
+      level: 'paragraph',
+      kind: 'redundancy',
+      value: { other_node_id: 'p-b', similarity: 0.94 },
+      confidence: 0.94,
+      method_ref: 'rd01-d194-cosine',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ];
+
+  const pairs = buildPairedObservations(signals, doc);
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].segmentA.sectionLabel, 'Methods');
+  assert.equal(pairs[0].segmentA.text, 'Samples were annealed at six hundred kelvin for two hours.');
+  assert.equal(pairs[0].segmentB.sectionLabel, 'Results');
+  assert.equal(pairs[0].segmentB.text, 'Each sample underwent two hours of annealing at six hundred kelvin.');
+  assert.equal(pairs[0].meta, 'Repeated passage · cosine 0.94');
+});
+
+test('buildPairedObservations enforces I8 and D-197 strictly objective non-directive labels', () => {
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p1', text: 'First technical statement.' },
+    { type: 'paragraph', id: 'p2', text: 'Second technical statement.' },
+  ]);
+  const signals = [
+    {
+      node_id: 'p1',
+      level: 'paragraph',
+      kind: 'consistency',
+      value: {
+        other_node_id: 'p2',
+        observation: 'cuttable_filler_trim_rewrite_quality',
+        similarity: 0.88,
+      },
+      confidence: 0.88,
+      method_ref: 'test/d197',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ];
+
+  const pairs = buildPairedObservations(signals, doc);
+  assert.equal(pairs.length, 1);
+  const metaBlob = JSON.stringify({
+    observation: pairs[0].observation,
+    label: pairs[0].label,
+    meta: pairs[0].meta,
+  }).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!metaBlob.includes(banned), `I8/D-197 violation: found ${banned} in ${metaBlob}`);
+  }
+});
+
+test('real Python build_live_analysis_service <-> Node server.js loopback round-trip returns D-198 paired texts', async () => {
+  const script = `
+import json, sys, tempfile
+from pathlib import Path
+import numpy as np
+from analysis.classifier_head import LogisticRegression
+from analysis.onnx_export import export_onnx
+from service.live_analysis_server import build_live_analysis_service
+
+tmp = tempfile.TemporaryDirectory()
+onnx_path = Path(tmp.name) / "tiny.onnx"
+rng = np.random.default_rng(7)
+labels = ["provide_background_or_context", "report_finding_or_observation", "state_limitation_or_caveat"]
+rows, vectors = [], {}
+idx_counter = 0
+for idx, label in enumerate(labels):
+    center = np.zeros(16, dtype=np.float64)
+    center[idx] = 1.0
+    for _ in range(6):
+        nid = f"n{idx_counter}"
+        idx_counter += 1
+        vec = center + rng.normal(0.0, 0.05, size=16)
+        vec = vec / np.linalg.norm(vec)
+        rows.append((nid, "doc0", label, "llm_consensus"))
+        vectors[nid] = vec.tolist()
+model = LogisticRegression(epochs=30, learning_rate=0.5, l2=1e-3, seed=0)
+model.fit(rows, vectors)
+export_onnx(model, onnx_path)
+
+service, handler = build_live_analysis_service(
+    onnx_path=onnx_path,
+    embedder="hash-stub",
+    device="cpu",
+    host="127.0.0.1",
+    port=0,
+)
+service.start()
+host, port = service.address
+print(json.dumps({"url": f"http://{host}:{port}"}), flush=True)
+try:
+    sys.stdin.read()
+finally:
+    service.stop()
+    handler.shutdown()
+    tmp.cleanup()
+`;
+  const proc = spawn(PYTHON_BIN, ['-u', '-c', script], {
+    cwd: REPO_DIR,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  proc.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+  const pyUrl = await new Promise((resolveUrl, rejectUrl) => {
+    let buf = '';
+    const timer = setTimeout(() => {
+      proc.kill('SIGTERM');
+      rejectUrl(new Error(`timed out waiting for build_live_analysis_service: ${stderr}`));
+    }, 15000);
+    proc.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const nl = buf.indexOf('\n');
+      if (nl >= 0) {
+        clearTimeout(timer);
+        try {
+          resolveUrl(JSON.parse(buf.slice(0, nl)).url);
+        } catch (err) {
+          rejectUrl(err);
+        }
+      }
+    });
+    proc.once('exit', (code) => {
+      clearTimeout(timer);
+      rejectUrl(new Error(`build_live_analysis_service exited early (${code}): ${stderr}`));
+    });
+  });
+
+  const demo = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: pyUrl });
+  try {
+    const repeated = 'Steady-state calibration drift remained below two millivolts across four cycles.';
+    const doc = fakeDoc([
+      { type: 'heading', id: 'sec1', text: 'Background' },
+      { type: 'paragraph', id: 'sec1::p0', text: repeated },
+      { type: 'heading', id: 'sec2', text: 'Apparatus' },
+      { type: 'paragraph', id: 'sec2::p0', text: 'Acoustic damping pads isolated floor vibrations below forty hertz.' },
+      { type: 'heading', id: 'sec3', text: 'Conclusion' },
+      { type: 'paragraph', id: 'sec3::p0', text: repeated },
+    ]);
+    const items = await extractBatchItems(doc);
+    const batchRes = await fetch(new URL('api/analysis/batch', demo.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(items),
+    });
+    assert.equal(batchRes.status, 200);
+    const payload = await batchRes.json();
+    const signals = normalizeAnalysisSignals(payload);
+    const pairs = buildPairedObservations(signals, doc);
+
+    assert.equal(pairs.length, 1);
+    assert.equal(pairs[0].kind, 'redundancy');
+    assert.equal(pairs[0].observation, 'repeated_passage');
+    assert.equal(pairs[0].label, 'Repeated passage');
+    assert.equal(pairs[0].segmentA.nodeId, 'sec1::p0');
+    assert.equal(pairs[0].segmentA.sectionLabel, 'Background');
+    assert.equal(pairs[0].segmentA.text, repeated);
+    assert.equal(pairs[0].segmentB.nodeId, 'sec3::p0');
+    assert.equal(pairs[0].segmentB.sectionLabel, 'Conclusion');
+    assert.equal(pairs[0].segmentB.text, repeated);
+
+    // G-01 move stays gated off under I6
+    assert.equal(signals.filter((s) => s.kind === 'move').length, 0);
+
+    // Verify I8 and D-197 cleanliness on the entire paired output
+    const blob = JSON.stringify(pairs).toLowerCase();
+    for (const banned of [
+      'quality', 'score', 'coherence', 'correct',
+      'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+    ]) {
+      assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned}`);
+    }
+  } finally {
+    await demo.close();
+    await new Promise((done) => {
+      proc.once('exit', () => done(undefined));
+      proc.stdin.end();
+      setTimeout(() => { if (proc.exitCode === null) proc.kill('SIGTERM'); }, 1500);
+    });
   }
 });

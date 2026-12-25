@@ -4,7 +4,7 @@ import { createEditor } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
-import { createLiveAnalysisClient } from './live-analysis.js';
+import { buildPairedObservations, createLiveAnalysisClient } from './live-analysis.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
 import { blockEvidence, moveSequence, mountComparison, transitionStats } from '../src/comparison.js';
@@ -78,6 +78,7 @@ const ui = {
   root: byId('editor'),
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
+  pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
   bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
@@ -332,12 +333,107 @@ function liveAnalysisPlugin() {
   });
 }
 
-/** @param {Array<{ node_id: string, kind: string, level: string, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
+/**
+ * Locate the document position of a block node by its `attrs.id`, or -1 if absent.
+ * @param {import('prosemirror-model').Node} doc
+ * @param {string} nodeId
+ * @returns {number}
+ */
+function findNodePosById(doc, nodeId) {
+  let found = -1;
+  doc.descendants((node, pos) => {
+    if (found >= 0) return false;
+    if (typeof node.attrs?.id === 'string' && node.attrs.id.trim() === nodeId) {
+      found = pos;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+/**
+ * Non-mutating jump to a paired segment's block in the editor.
+ * @param {NonNullable<typeof state.editor>} editor
+ * @param {string} nodeId
+ */
+function scrollToPairedSegment(editor, nodeId) {
+  const pos = findNodePosById(editor.view.state.doc, nodeId);
+  if (pos < 0) return;
+  try {
+    const dom = editor.view.nodeDOM(pos);
+    if (dom instanceof Element) {
+      revealBelowHeader(dom.getBoundingClientRect());
+      return;
+    }
+    const coords = editor.view.coordsAtPos(pos + 1);
+    revealBelowHeader({ top: coords.top, bottom: coords.bottom });
+  } catch { /* no layout (jsdom) */ }
+}
+
+/**
+ * LY-01 / D-198 / D-197: render both paired segments together inside `#paired-signals-panel`
+ * so the writer never needs to scroll back and forth across sections to compare them.
+ * Stays hidden whenever live analysis is off or zero paired observations exist.
+ * @param {ReturnType<typeof buildPairedObservations>} pairs
+ * @param {typeof state.editor} editor
+ */
+function renderPairedSignalsPanel(pairs, editor) {
+  const mount = ui.pairedSignals;
+  if (!mount) return;
+  if (!liveAnalysisEnabled || !editor || !pairs.length) {
+    mount.replaceChildren();
+    mount.hidden = true;
+    return;
+  }
+  const heading = document.createElement('h3');
+  heading.className = 'paired-signals-heading';
+  heading.textContent = `Paired passages (${pairs.length})`;
+  const cards = pairs.map((pair) => {
+    const card = document.createElement('article');
+    card.className = 'paired-signal-card';
+    card.dataset.pairId = pair.id;
+
+    const meta = document.createElement('p');
+    meta.className = 'paired-signal-meta';
+    meta.textContent = pair.meta;
+
+    const segs = document.createElement('div');
+    segs.className = 'paired-signal-segments';
+
+    for (const [tag, seg] of /** @type {const} */ ([['Passage A', pair.segmentA], ['Passage B', pair.segmentB]])) {
+      const box = document.createElement('div');
+      box.className = 'paired-signal-segment';
+
+      const jump = document.createElement('button');
+      jump.type = 'button';
+      jump.className = 'paired-signal-jump';
+      jump.textContent = `${tag} — ${seg.sectionLabel}`;
+      jump.addEventListener('click', () => scrollToPairedSegment(editor, seg.nodeId));
+
+      const body = document.createElement('p');
+      body.className = 'paired-signal-text';
+      body.textContent = seg.text || '(passage text unavailable)';
+
+      box.append(jump, body);
+      segs.append(box);
+    }
+
+    card.append(meta, segs);
+    return card;
+  });
+  mount.replaceChildren(heading, ...cards);
+  mount.hidden = false;
+}
+
+/** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
 function applyLiveSignals(signals) {
   const editor = state.editor;
   if (!editor || !editor.parsed) return;
   if (!liveAnalysisKey.getState(editor.view.state)) return;
   editor.view.dispatch(editor.view.state.tr.setMeta(liveAnalysisKey, signals));
+  const pairs = buildPairedObservations(signals, editor.view.state.doc);
+  renderPairedSignalsPanel(pairs, editor);
   if (signals.length > 0) {
     const kinds = [...new Set(signals.map((s) => s.kind))].sort().join(', ');
     setStatus(`Live analysis: ${signals.length} signal${signals.length === 1 ? '' : 's'} (${kinds})`);
@@ -368,6 +464,7 @@ async function probeLiveAnalysis() {
 async function load(name) {
   const token = ++loadToken;
   liveAnalysisClient?.cancel();
+  renderPairedSignalsPanel([], null);
   // ED-05: the old document's pending edit goes to the old file (or nowhere), never the new one.
   const closing = autosave;
   autosave = null;

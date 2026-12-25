@@ -5,6 +5,8 @@
 const VALID_LAYERS = new Set(['provisional', 'confirmed']);
 // I8: banned quality/coherence/score vocabulary (matches analysis/signals.py BANNED_WORDS).
 const FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
+// D-197: banned judgmental/prescriptive vocabulary for objective signal labels.
+const FORBIDDEN_D197_RE = /filler|fluff|cuttable|trim|keep|delete|remove|rewrite/i;
 
 /**
  * Compute SHA-256 hex digest of UTF-8 text, matching `service.contract.node_hash`.
@@ -258,4 +260,208 @@ export function createLiveAnalysisClient(opts = {}) {
   }
 
   return { schedule, analyzeNow, cancel };
+}
+
+/**
+ * Sanitize an observation identifier to enforce I8 and D-197 (strictly objective, non-directive).
+ * @param {unknown} rawObservation
+ * @param {string} kind
+ * @returns {string}
+ */
+function sanitizeObservation(rawObservation, kind) {
+  if (typeof rawObservation === 'string') {
+    const trimmed = rawObservation.trim();
+    if (trimmed && !FORBIDDEN_I8_RE.test(trimmed) && !FORBIDDEN_D197_RE.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  if (kind === 'redundancy') return 'repeated_passage';
+  return 'paired_passage';
+}
+
+/**
+ * Convert a sanitized observation token into a strictly descriptive human label (I8, D-197).
+ * @param {string} observation
+ * @returns {string}
+ */
+function formatObservationLabel(observation) {
+  if (observation === 'repeated_passage') return 'Repeated passage';
+  if (observation === 'paired_passage') return 'Paired passage';
+  const words = observation
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!words || FORBIDDEN_I8_RE.test(words) || FORBIDDEN_D197_RE.test(words)) {
+    return 'Paired passage';
+  }
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Build a lookup table of block texts, heading titles, and document order from a ProseMirror doc.
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ */
+function indexDocBlocks(doc) {
+  /** @type {Map<string, { text: string, sectionId: string, sectionTitle: string, order: number }>} */
+  const blocks = new Map();
+  /** @type {Map<string, string>} */
+  const headings = new Map();
+  if (!doc || typeof doc.descendants !== 'function') return { blocks, headings };
+
+  let currentSectionId = 'doc';
+  let currentSectionTitle = 'Document';
+  let order = 0;
+
+  doc.descendants((node) => {
+    const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+    const text = typeof node.textContent === 'string' ? node.textContent.trim() : '';
+    if (node.type?.name === 'heading') {
+      if (id) {
+        currentSectionId = id;
+        if (text) headings.set(id, text);
+      }
+      if (text) currentSectionTitle = text;
+    }
+    if (node.isTextblock) {
+      if (id && !blocks.has(id)) {
+        blocks.set(id, {
+          text,
+          sectionId: currentSectionId,
+          sectionTitle: currentSectionTitle,
+          order,
+        });
+        order += 1;
+      }
+      return false;
+    }
+    return true;
+  });
+
+  return { blocks, headings };
+}
+
+/**
+ * Resolve a segment's full text and human-readable section label from signal payload or ProseMirror doc fallback.
+ * @param {string} nodeId
+ * @param {unknown} payloadText
+ * @param {unknown} payloadSection
+ * @param {Map<string, { text: string, sectionId: string, sectionTitle: string, order: number }>} blocks
+ * @param {Map<string, string>} headings
+ */
+function resolveSegment(nodeId, payloadText, payloadSection, blocks, headings) {
+  const docBlock = blocks.get(nodeId);
+  const textFromPayload = typeof payloadText === 'string' ? payloadText.trim() : '';
+  const text = textFromPayload || docBlock?.text || '';
+  const sectionFromPayload = typeof payloadSection === 'string' ? payloadSection.trim() : '';
+  const sectionId = sectionFromPayload || docBlock?.sectionId || '';
+  const sectionLabel =
+    (sectionId && headings.get(sectionId))
+    || (docBlock && (!sectionFromPayload || sectionFromPayload === docBlock.sectionId) ? docBlock.sectionTitle : '')
+    || sectionId
+    || 'Document';
+  return { nodeId, sectionId, sectionLabel, text };
+}
+
+/**
+ * D-198 / D-197 / D-194 / I8: Extract unique, deterministically ordered paired observations
+ * from normalized live signals so both paired segments can be rendered together without scrolling.
+ * @param {Array<{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
+ * @param {import('prosemirror-model').Node | null} [doc]
+ */
+export function buildPairedObservations(signals, doc = null) {
+  if (!Array.isArray(signals) || signals.length === 0) return [];
+  const { blocks, headings } = indexDocBlocks(doc);
+
+  /**
+   * @type {Map<string, {
+   *   id: string,
+   *   kind: string,
+   *   observation: string,
+   *   label: string,
+   *   meta: string,
+   *   similarity: number | null,
+   *   confidence: number,
+   *   methodRef: string,
+   *   layer: 'provisional' | 'confirmed',
+   *   segmentA: { nodeId: string, sectionId: string, sectionLabel: string, text: string },
+   *   segmentB: { nodeId: string, sectionId: string, sectionLabel: string, text: string },
+   *   sortOrder: [number, number, string, string],
+   * }>}
+   */
+  const byPairKey = new Map();
+
+  for (const sig of signals) {
+    if (!sig || typeof sig !== 'object') continue;
+    if (!sig.value || typeof sig.value !== 'object' || Array.isArray(sig.value)) continue;
+    const val = /** @type {Record<string, unknown>} */ (sig.value);
+    const rawOther = typeof val.other_node_id === 'string' && val.other_node_id.trim()
+      ? val.other_node_id.trim()
+      : (typeof val.paired_node_id === 'string' && val.paired_node_id.trim() ? val.paired_node_id.trim() : '');
+    const selfId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    if (!selfId || !rawOther || selfId === rawOther) continue;
+
+    const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
+    if (!kind || FORBIDDEN_I8_RE.test(kind)) continue;
+
+    const selfSeg = resolveSegment(selfId, val.self_text, val.section_a, blocks, headings);
+    const otherSeg = resolveSegment(rawOther, val.other_text, val.section_b, blocks, headings);
+
+    const selfOrder = blocks.get(selfId)?.order ?? Number.POSITIVE_INFINITY;
+    const otherOrder = blocks.get(rawOther)?.order ?? Number.POSITIVE_INFINITY;
+    const swap = otherOrder < selfOrder || (otherOrder === selfOrder && rawOther < selfId);
+    const segmentA = swap ? otherSeg : selfSeg;
+    const segmentB = swap ? selfSeg : otherSeg;
+
+    const pairKey = `${segmentA.nodeId}\0${segmentB.nodeId}\0${kind}`;
+    const existing = byPairKey.get(pairKey);
+    if (existing) {
+      if (!existing.segmentA.text && segmentA.text) existing.segmentA.text = segmentA.text;
+      if (!existing.segmentB.text && segmentB.text) existing.segmentB.text = segmentB.text;
+      if (!existing.segmentA.sectionId && segmentA.sectionId) {
+        existing.segmentA.sectionId = segmentA.sectionId;
+        existing.segmentA.sectionLabel = segmentA.sectionLabel;
+      }
+      if (!existing.segmentB.sectionId && segmentB.sectionId) {
+        existing.segmentB.sectionId = segmentB.sectionId;
+        existing.segmentB.sectionLabel = segmentB.sectionLabel;
+      }
+      continue;
+    }
+
+    const observation = sanitizeObservation(val.observation, kind);
+    const label = formatObservationLabel(observation);
+    const similarity = typeof val.similarity === 'number' && Number.isFinite(val.similarity)
+      ? val.similarity
+      : null;
+    const meta = similarity !== null ? `${label} · cosine ${similarity.toFixed(2)}` : label;
+
+    byPairKey.set(pairKey, {
+      id: `${segmentA.nodeId}<->${segmentB.nodeId}:${kind}`,
+      kind,
+      observation,
+      label,
+      meta,
+      similarity,
+      confidence: sig.confidence,
+      methodRef: sig.method_ref,
+      layer: sig.layer,
+      segmentA,
+      segmentB,
+      sortOrder: [
+        Math.min(selfOrder, otherOrder),
+        Math.max(selfOrder, otherOrder),
+        segmentA.nodeId,
+        segmentB.nodeId,
+      ],
+    });
+  }
+
+  return [...byPairKey.values()]
+    .sort((x, y) => (
+      x.sortOrder[0] - y.sortOrder[0]
+      || x.sortOrder[1] - y.sortOrder[1]
+      || x.sortOrder[2].localeCompare(y.sortOrder[2])
+      || x.sortOrder[3].localeCompare(y.sortOrder[3])
+    ))
+    .map(({ sortOrder: _sortOrder, ...entry }) => entry);
 }
