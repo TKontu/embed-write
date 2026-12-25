@@ -19,6 +19,10 @@ from analysis.onnx_export import export_onnx
 from analysis.signals import BANNED_WORDS, lint_non_directive_label, registered_kinds
 from service.contract import node_hash
 from service.live_analysis_server import (
+    SYNTHETIC_BENCH_ITEMS,
+    SYNTHETIC_D192_BENCH_ITEMS,
+    SYNTHETIC_D192_REPEAT_PAIR,
+    SYNTHETIC_REPEAT_PAIR,
     build_live_analysis_service,
     build_parser,
     main,
@@ -27,6 +31,7 @@ from service.live_analysis_server import (
     make_hash_stub_embedder,
     make_objective_redundancy_detector,
     make_onnx_move_classifier,
+    run_benchmark,
     validate_safe_out_path,
 )
 from service.network_guard import NetworkGuardError
@@ -808,6 +813,185 @@ class D192OptInLiveWiringTest(unittest.TestCase):
 
     def test_i6_registered_kinds_remain_six(self):
         self.assertEqual(len(registered_kinds()), 6)
+
+
+class D192BenchmarkOptInTest(unittest.TestCase):
+    def test_default_off_benchmark_preserves_i6_and_synthetic_bench_items(self):
+        self.assertEqual(len(SYNTHETIC_BENCH_ITEMS), 9)
+        self.assertEqual(SYNTHETIC_REPEAT_PAIR, ("sec1::s0", "sec3::s1"))
+        self.assertEqual(len(SYNTHETIC_D192_BENCH_ITEMS), 12)
+        self.assertEqual(len(SYNTHETIC_D192_REPEAT_PAIR), 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            out_path = tmp_dir / "bench_default.json"
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=3,
+                enable_contextual_density=False,
+                enable_cross_section_consistency=False,
+            )
+            self.assertEqual(summary["synthetic_sentences"], 9)
+            self.assertEqual(summary["enabled_kinds"], ["redundancy"])
+            self.assertEqual(summary["gate_verification"]["emitted_kinds"], ["redundancy"])
+            self.assertNotIn("contextual_density", summary["gate_verification"]["emitted_kinds"])
+            self.assertNotIn("cross_section_consistency", summary["gate_verification"]["emitted_kinds"])
+            self.assertEqual(
+                set(summary["stage_breakdown_ms"].keys()),
+                {"embed_ms", "classify_ms", "redundancy_ms"},
+            )
+
+    def test_opt_in_d192_benchmark_hash_stub_emits_all_three_and_verifies_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            out_path = tmp_dir / "bench_d192.json"
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=2,
+                repeats=4,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+            )
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertEqual(summary["synthetic_sentences"], 12)
+            self.assertEqual(summary["synthetic_sections"], 3)
+            self.assertIs(summary["enable_contextual_density"], True)
+            self.assertIs(summary["enable_cross_section_consistency"], True)
+
+            gv = summary["gate_verification"]
+            self.assertTrue(gv["redundancy_emitted_for_repeat_pair"])
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertTrue(gv["i4_fields_valid"])
+            self.assertTrue(gv["i8_clean"])
+            self.assertTrue(gv["contextual_density_emitted"])
+            self.assertGreaterEqual(gv["contextual_density_count"], 1)
+            self.assertTrue(gv["contextual_density_d197_clean"])
+            self.assertTrue(gv["cross_section_consistency_emitted"])
+            self.assertGreaterEqual(gv["cross_section_consistency_count"], 2)
+            self.assertTrue(gv["cross_section_consistency_d198_symmetric"])
+            self.assertTrue(gv["cross_section_consistency_d197_clean"])
+            self.assertEqual(
+                set(gv["emitted_kinds"]),
+                {"redundancy", "contextual_density", "cross_section_consistency"},
+            )
+            self.assertNotIn("move", gv["emitted_kinds"])
+
+            stages = summary["stage_breakdown_ms"]
+            self.assertEqual(
+                set(stages.keys()),
+                {
+                    "embed_ms",
+                    "classify_ms",
+                    "redundancy_ms",
+                    "contextual_density_ms",
+                    "cross_section_consistency_ms",
+                },
+            )
+            for stage_stats in stages.values():
+                self.assertIn("mean_ms", stage_stats)
+                self.assertIn("median_ms", stage_stats)
+                self.assertIn("p95_ms", stage_stats)
+                self.assertIn("max_ms", stage_stats)
+
+            # Counts-only JSON: zero raw text, passes I8 + D-197
+            raw_json = out_path.read_text(encoding="utf-8")
+            lint_non_directive_label(raw_json)
+            low = raw_json.lower()
+            self.assertNotIn("self_text", low)
+            self.assertNotIn("other_text", low)
+            self.assertNotIn("manifold", low)
+            self.assertNotIn("general approach", low)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, low)
+
+    def test_run_benchmark_rejects_non_bool_d192_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            out_path = tmp_dir / "bench_bad.json"
+            for bad in (1, 0, "true", None):
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=out_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_contextual_density=bad,  # type: ignore[arg-type]
+                    )
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=out_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_cross_section_consistency=bad,  # type: ignore[arg-type]
+                    )
+
+    def test_bench_cli_parser_and_execution_with_d192_flags(self):
+        parser = build_parser()
+        default_args = parser.parse_args(
+            ["bench", "--onnx-model", "tiny.onnx", "--out", "/tmp/out.json"]
+        )
+        self.assertIs(default_args.enable_contextual_density, False)
+        self.assertIs(default_args.enable_cross_section_consistency, False)
+
+        opt_in_args = parser.parse_args(
+            [
+                "bench",
+                "--onnx-model",
+                "tiny.onnx",
+                "--out",
+                "/tmp/out.json",
+                "--enable-contextual-density",
+                "--enable-cross-section-consistency",
+            ]
+        )
+        self.assertIs(opt_in_args.enable_contextual_density, True)
+        self.assertIs(opt_in_args.enable_cross_section_consistency, True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            out_path = tmp_dir / "cli_bench_d192.json"
+            rc = main(
+                [
+                    "bench",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--out",
+                    str(out_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--warmup",
+                    "1",
+                    "--repeats",
+                    "3",
+                    "--enable-contextual-density",
+                    "--enable-cross-section-consistency",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            summary = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertTrue(summary["gate_verification"]["contextual_density_emitted"])
+            self.assertTrue(summary["gate_verification"]["cross_section_consistency_emitted"])
+            self.assertIn("contextual_density_ms", summary["stage_breakdown_ms"])
+            self.assertIn("cross_section_consistency_ms", summary["stage_breakdown_ms"])
 
 
 if __name__ == "__main__":

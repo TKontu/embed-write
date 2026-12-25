@@ -1,0 +1,70 @@
+# LY-01 Opt-In D-192 P1/P2 Live RTX 3090 Loopback Benchmark (R313/A749)
+
+- **Round / Assignment:** R313 / A749 (`LY-01-d192-live-bench`)
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — newly invented synthetic multi-section technical sentences (`SYNTHETIC_D192_BENCH_ITEMS`: 3 sections, 12 sentences, 1 intentional cross-section repeated pair, 1 low-concrete-density metadiscourse sentence, 1 cross-section quantity conflict pair); zero private corpus text and zero expert judgments.
+- **Cost:** `$0.00` USD (strictly local offline compute, invariant `I9`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary.json`
+
+## 1. Opt-In Benchmark Extension
+
+`service/live_analysis_server.py` (`run_benchmark` and `bench` CLI) now supports opt-in, default-OFF (`I6`) `--enable-contextual-density` (`D-192` P1 / `D-197`) and `--enable-cross-section-consistency` (`D-192` P2 / `D-198`) flags:
+
+- **Default-OFF preservation (`I6`):** With both flags `False` (default), `run_benchmark` runs unchanged on `SYNTHETIC_BENCH_ITEMS` (9 sentences, `enabled_kinds: ["redundancy"]`, zero P1/P2 signals).
+- **Opt-in `D-192` fixture:** With either flag `True`, `run_benchmark` runs on `SYNTHETIC_D192_BENCH_ITEMS` (12 synthetic sentences across 3 sections), records per-stage timings (`contextual_density_ms`, `cross_section_consistency_ms`) alongside `embed_ms`, `classify_ms`, and `redundancy_ms`, verifies `I4`/`I6`/`I8`/`D-197`/`D-198` on every HTTP `200` response, and enforces `lint_non_directive_label` + `BANNED_WORDS` hygiene on the counts-only summary JSON before atomic write.
+- **Strict validation:** Non-bool values for `enable_contextual_density` / `enable_cross_section_consistency` raise `ValueError`.
+
+## 2. Live RTX 3090 Loopback Benchmark (`POST /v1/batch`)
+
+- **`gq` lease:** `f8597ad668` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 1m used of 8m estimated)
+- **GPU:** `NVIDIA GeForce RTX 3090`
+- **Embedder:** `BAAI/bge-m3` (`bf16`, `local_files_only=True`, load time `4.6778 s`, peak CUDA VRAM **`2191.56 MiB`**)
+- **ONNX head:** `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, `CPUExecutionProvider`, `intra_op_num_threads=1`)
+- **Active stack:** `BAAI/bge-m3` (`bf16`) + `OnnxClassifier` (`CPUExecutionProvider`) + `RD-01`/`D-194` `redundancy` + opt-in `D-192` P1 `contextual_density` + opt-in `D-192` P2 `cross_section_consistency`
+- **Workload:** 5 warmup + 20 timed loopback HTTP `POST /v1/batch` requests over 12 synthetic sentences across 3 sections.
+
+### End-to-End Warm HTTP `/v1/batch` Latency (Target `< 100.0 ms`)
+
+| Metric | Measured (ms) | Target (ms) | Status |
+| --- | ---: | ---: | --- |
+| Mean | `125.2435` | `< 100.0` | Exceeds target |
+| Median (p50) | `113.8016` | `< 100.0` | Exceeds target (`under_100ms_median=false`) |
+| p95 | `182.9202` | `< 100.0` | Exceeds target (`under_100ms_p95=false`) |
+| Max | `202.9222` | `< 100.0` | Exceeds target |
+
+### Per-Stage Breakdown (12-Sentence Batch)
+
+| Stage | Mean (ms) | Median (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `embed_ms` (`BAAI/bge-m3`, RTX 3090 `bf16`) | `45.5043` | `46.8537` | `66.2617` | `69.6734` |
+| `classify_ms` (`OnnxClassifier`, CPU 1-thread) | `4.7799` | `3.9894` | `7.4243` | `9.5567` |
+| `redundancy_ms` (`RD-01` pure-Python cosine) | `69.6245` | `62.9806` | `102.7955` | `121.0095` |
+| `contextual_density_ms` (`D-192` P1 pure-CPU) | `0.9510` | `0.7502` | `1.4115` | `3.9589` |
+| `cross_section_consistency_ms` (`D-192` P2 pure-CPU) | `1.0491` | `0.7556` | `2.7201` | `4.0938` |
+
+**Key finding:** Both `D-192` P1 (`contextual_density_ms`, median **`0.75 ms`**, p95 **`1.41 ms`**) and `D-192` P2 (`cross_section_consistency_ms`, median **`0.76 ms`**, p95 **`2.72 ms`**) add negligible overhead (~`1.51 ms` combined median, `< 1.4%` of warm end-to-end latency). The `100 ms` budget overrun on 12 sentences is driven by pure-Python `RD-01` cosine similarity (`62.98 ms` median, `102.80 ms` p95 — ~`55%` of total warm latency, scaling O(n²·d) from `32.29 ms` on 9 sentences in `A741` under concurrent host CPU load) and `BAAI/bge-m3` embedding (`46.85 ms` median).
+
+## 3. Gate & Invariant Verification (Live HTTP 200 Responses)
+
+- **HTTP status:** `200` on all warmup and timed requests (`batch_size=12`, `total_signals_per_request=7`).
+- **Emitted kinds:** `["contextual_density", "cross_section_consistency", "redundancy"]` (2 `redundancy` signals for `SYNTHETIC_D192_REPEAT_PAIR`, 2 `redundancy` signals for the near-identical cooling-manifold sentences under BGE-M3 cosine `>= 0.85`, 1 `contextual_density` signal, 2 symmetric `cross_section_consistency` signals).
+- **`I6` signal-gate enforcement (`enforce_gates=True`):**
+  - `enabled_kinds`: `["redundancy"]` (`G-04` passed).
+  - `redundancy_emitted_for_repeat_pair`: `true`.
+  - `move_gated_off_under_i6`: `true` (`move` classified on fast path, suppressed from emission while `G-01` is pending).
+  - Default-OFF verified in unit tests (`enable_contextual_density=False`, `enable_cross_section_consistency=False` emits zero P1/P2 signals).
+- **`I4` provenance:** `i4_fields_valid=true` (`confidence` in `[0, 1]`, non-empty `method_ref`, `layer="provisional"` on all emitted `contextual_density` and `redundancy`/`cross_section_consistency` signals).
+- **`I8` + `D-197` naming hygiene:** `i8_clean=true`, `contextual_density_d197_clean=true`, `cross_section_consistency_d197_clean=true`; counts-only summary JSON passed `lint_non_directive_label` and `BANNED_WORDS` checks with zero raw passage text.
+- **`D-198` paired payloads:** `cross_section_consistency_d198_symmetric=true` — both sides emitted with non-empty symmetric `other_node_id`, `section_a`, `section_b`, `self_text`, `other_text`, `observation`.
+- **`I9` offline & isolation:** `local_files_only=True`, loopback `127.0.0.1` only, zero top-level `torch`/`transformers` imports verified in Gate Python.
+
+## 4. Verification Summary
+
+- Targeted unit tests (`tests/test_live_analysis_server.py`): 22/22 passed in Gate Python (TDD red confirmed prior to implementation).
+- Signal gates (`python -m analysis.signal_gates`): `6 kinds, 6 gates, 1 passed, 0 violation(s)` (exit 0).
+- Full Python gate (`gq` lease `5e1b115933`, `cpu:8`, `OPENBLAS/OMP/MKL_NUM_THREADS=8`, child math threads 1): `Ran 8919 tests in 965.8 s, skipped=64: OK` (473 files, 0 failures, 0 errors, peak child RSS 2098 MiB).
+
+## 5. Residuals
+
+- **Pure-Python `RD-01` latency bottleneck:** On 12×1024-dim vectors, pure-Python `RD-01` (`analysis/redundancy.py`) took `62.98 ms` median (`102.80 ms` p95), pushing the 12-sentence warm e2e median (`113.80 ms`) and p95 (`182.92 ms`) above the `100 ms` LY-01 target; vectorizing `RD-01` cosine computation with NumPy is a high-leverage follow-up.
+- **Synthetic workload:** Benchmark used 12 newly invented synthetic sentences across 3 sections (zero private corpus documents or expert annotations); NLI-backed `D-192` P1/P2 modes were not enabled in this pure-CPU fast-path benchmark.
+- **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.

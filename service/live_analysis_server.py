@@ -112,6 +112,28 @@ SYNTHETIC_BENCH_ITEMS: tuple[tuple[str, str], ...] = (
 )
 SYNTHETIC_REPEAT_PAIR: tuple[str, str] = ("sec1::s0", "sec3::s1")
 
+# Newly invented synthetic multi-section technical sentences for opt-in D-192 P1/P2
+# loopback benchmarking (12 sentences across 3 sections; zero private or corpus text).
+# Deterministically triggers:
+# - redundancy (D-194/D-198): sec1::s0 <-> sec3::s1
+# - contextual_density (D-192 P1 / D-197): sec1::s3 (low-concrete-density metadiscourse)
+# - cross_section_consistency (D-192 P2 / D-198): sec2::s3 <-> sec3::s3 (quantity conflict)
+SYNTHETIC_D192_BENCH_ITEMS: tuple[tuple[str, str], ...] = (
+    ("sec1::s0", _SYNTHETIC_REPEAT_SENTENCE),
+    ("sec1::s1", "Optical interferometers recorded axial displacement at ten kilohertz without aliasing."),
+    ("sec1::s2", "Each titanium fixture was annealed for six hours prior to baseline mounting."),
+    ("sec1::s3", "In this section, we will discuss the general approach in general terms."),
+    ("sec2::s0", "Acoustic damping pads isolated floor vibrations below forty hertz during acquisition."),
+    ("sec2::s1", "Differential pressure gauges sampled the manifold every fifty milliseconds."),
+    ("sec2::s2", "Flow velocity profiles flattened once the upstream diffuser mesh was installed."),
+    ("sec2::s3", "The cooling manifold pressure drop measured 18.5 kPa during steady-state operation."),
+    ("sec3::s0", "Power dissipation scaled quadratically with coil current across the test envelope."),
+    ("sec3::s1", _SYNTHETIC_REPEAT_SENTENCE),
+    ("sec3::s2", "Post-run inspection confirmed zero delamination along the ceramic insulator seams."),
+    ("sec3::s3", "The cooling manifold pressure drop measured 31.2 kPa during steady-state operation."),
+)
+SYNTHETIC_D192_REPEAT_PAIR: tuple[str, str] = ("sec1::s0", "sec3::s1")
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1010,6 +1032,9 @@ def _verify_batch_response(
     payload: Mapping[str, Any],
     expected_ids: Sequence[str],
     repeat_pair: tuple[str, str],
+    *,
+    enable_contextual_density: bool = False,
+    enable_cross_section_consistency: bool = False,
 ) -> dict[str, Any]:
     if status != 200:
         raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
@@ -1019,6 +1044,8 @@ def _verify_batch_response(
 
     by_id: dict[str, list[dict[str, Any]]] = {}
     all_kinds: set[str] = set()
+    cd_signals: list[dict[str, Any]] = []
+    csc_signals: list[dict[str, Any]] = []
     i4_ok = True
     i8_clean = True
     total_signals = 0
@@ -1033,6 +1060,10 @@ def _verify_batch_response(
             kind = sig.get("kind")
             if isinstance(kind, str):
                 all_kinds.add(kind)
+            if kind == "contextual_density":
+                cd_signals.append(sig)
+            elif kind == "cross_section_consistency":
+                csc_signals.append(sig)
             conf = sig.get("confidence")
             mref = sig.get("method_ref")
             layer = sig.get("layer")
@@ -1074,8 +1105,12 @@ def _verify_batch_response(
         )
     if not move_gated_off:
         raise RuntimeError("I6 verification failed: move signal emitted while G-01 is pending")
+    if not enable_contextual_density and cd_signals:
+        raise RuntimeError("I6 verification failed: contextual_density emitted while disabled")
+    if not enable_cross_section_consistency and csc_signals:
+        raise RuntimeError("I6 verification failed: cross_section_consistency emitted while disabled")
 
-    return {
+    verification: dict[str, Any] = {
         "http_status": status,
         "batch_size": len(results),
         "total_signals_per_request": total_signals,
@@ -1085,6 +1120,77 @@ def _verify_batch_response(
         "i4_fields_valid": i4_ok,
         "i8_clean": i8_clean,
     }
+
+    if enable_contextual_density:
+        if not cd_signals:
+            raise RuntimeError("D-192 P1 verification failed: expected contextual_density signals")
+        for sig in cd_signals:
+            if sig.get("layer") != "provisional":
+                raise RuntimeError(
+                    f"D-192 P1 verification failed: expected provisional layer, got {sig.get('layer')!r}"
+                )
+            val = sig.get("value")
+            if not isinstance(val, dict):
+                raise RuntimeError("D-192 P1 verification failed: signal value must be a dict")
+            lint_non_directive_label(str(sig.get("kind", "")))
+            lint_non_directive_label(str(sig.get("method_ref", "")))
+            lint_non_directive_label(str(sig.get("layer", "")))
+            lint_non_directive_label(str(val.get("observation", "")))
+            for reason in val.get("reasons", ()):
+                lint_non_directive_label(str(reason))
+            for pat in val.get("matched_patterns", ()):
+                lint_non_directive_label(str(pat))
+        verification["contextual_density_emitted"] = True
+        verification["contextual_density_count"] = len(cd_signals)
+        verification["contextual_density_d197_clean"] = True
+
+    if enable_cross_section_consistency:
+        if len(csc_signals) < 2:
+            raise RuntimeError(
+                "D-192 P2 verification failed: expected paired cross_section_consistency signals"
+            )
+        required_str_fields = (
+            "other_node_id",
+            "section_a",
+            "section_b",
+            "self_text",
+            "other_text",
+            "observation",
+        )
+        pair_map: dict[tuple[str, str], dict[str, Any]] = {}
+        for sig in csc_signals:
+            val = sig.get("value")
+            if not isinstance(val, dict):
+                raise RuntimeError("D-192 P2 verification failed: signal value must be a dict")
+            for field in required_str_fields:
+                field_val = val.get(field)
+                if not isinstance(field_val, str) or not field_val.strip():
+                    raise RuntimeError(
+                        f"D-198 verification failed: missing or empty {field!r} in consistency payload"
+                    )
+            lint_non_directive_label(str(sig.get("kind", "")))
+            lint_non_directive_label(str(sig.get("method_ref", "")))
+            lint_non_directive_label(str(sig.get("layer", "")))
+            lint_non_directive_label(val["observation"])
+            pair_map[(str(sig.get("node_id", "")), val["other_node_id"])] = val
+        for (src_id, dst_id), val_a in pair_map.items():
+            val_b = pair_map.get((dst_id, src_id))
+            if (
+                val_b is None
+                or val_a["section_a"] != val_b["section_b"]
+                or val_a["section_b"] != val_b["section_a"]
+                or val_a["self_text"] != val_b["other_text"]
+                or val_a["other_text"] != val_b["self_text"]
+            ):
+                raise RuntimeError(
+                    f"D-198 verification failed: asymmetric consistency pair ({src_id!r}, {dst_id!r})"
+                )
+        verification["cross_section_consistency_emitted"] = True
+        verification["cross_section_consistency_count"] = len(csc_signals)
+        verification["cross_section_consistency_d198_symmetric"] = True
+        verification["cross_section_consistency_d197_clean"] = True
+
+    return verification
 
 
 def run_benchmark(
@@ -1097,6 +1203,8 @@ def run_benchmark(
     repeats: int = 20,
     redundancy_threshold: float = 0.85,
     intra_op_num_threads: int = 1,
+    enable_contextual_density: bool = False,
+    enable_cross_section_consistency: bool = False,
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
@@ -1104,9 +1212,22 @@ def run_benchmark(
         raise ValueError(f"warmup must be an int >= 0, got {warmup!r}")
     if _is_bool(repeats) or not isinstance(repeats, int) or repeats < 1:
         raise ValueError(f"repeats must be an int >= 1, got {repeats!r}")
+    if type(enable_contextual_density) is not bool:
+        raise ValueError(
+            f"enable_contextual_density must be a bool, got {enable_contextual_density!r}"
+        )
+    if type(enable_cross_section_consistency) is not bool:
+        raise ValueError(
+            "enable_cross_section_consistency must be a bool, "
+            f"got {enable_cross_section_consistency!r}"
+        )
 
     base_classify = make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
     base_redundancy = make_objective_redundancy_detector(threshold=redundancy_threshold)
+    base_density = make_contextual_density_detector() if enable_contextual_density else None
+    base_consistency = (
+        make_cross_section_consistency_detector() if enable_cross_section_consistency else None
+    )
     if embedder == "bge-m3":
         base_embed = make_bge_m3_embedder(
             model_id=DEFAULT_BGE_M3_MODEL_ID,
@@ -1118,7 +1239,13 @@ def run_benchmark(
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
 
-    stage_state: dict[str, float] = {"embed_ms": 0.0, "classify_ms": 0.0, "redundancy_ms": 0.0}
+    stage_state: dict[str, float] = {
+        "embed_ms": 0.0,
+        "classify_ms": 0.0,
+        "redundancy_ms": 0.0,
+        "contextual_density_ms": 0.0,
+        "cross_section_consistency_ms": 0.0,
+    }
 
     def timed_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
         t0 = time.perf_counter()
@@ -1138,6 +1265,22 @@ def run_benchmark(
         stage_state["redundancy_ms"] = (time.perf_counter() - t0) * 1000.0
         return out
 
+    timed_density = None
+    if base_density is not None:
+        def timed_density(nodes: tuple[DirtyNode, ...]) -> tuple[dict[str, Any], ...]:
+            t0 = time.perf_counter()
+            out = base_density(nodes)
+            stage_state["contextual_density_ms"] = (time.perf_counter() - t0) * 1000.0
+            return out
+
+    timed_consistency = None
+    if base_consistency is not None:
+        def timed_consistency(nodes: tuple[DirtyNode, ...]) -> tuple[dict[str, Any], ...]:
+            t0 = time.perf_counter()
+            out = base_consistency(nodes)
+            stage_state["cross_section_consistency_ms"] = (time.perf_counter() - t0) * 1000.0
+            return out
+
     service, handler = build_live_analysis_service(
         onnx_path=onnx_path,
         embedder=embedder,
@@ -1150,18 +1293,28 @@ def run_benchmark(
         embed_fn=timed_embed,
         classify_fn=timed_classify,
         redundancy_fn=timed_redundancy,
+        enable_contextual_density=enable_contextual_density,
+        enable_cross_section_consistency=enable_cross_section_consistency,
+        contextual_density_fn=timed_density,
+        consistency_fn=timed_consistency,
     )
+
+    use_d192_fixture = enable_contextual_density or enable_cross_section_consistency
+    bench_items = SYNTHETIC_D192_BENCH_ITEMS if use_d192_fixture else SYNTHETIC_BENCH_ITEMS
+    repeat_pair = SYNTHETIC_D192_REPEAT_PAIR if use_d192_fixture else SYNTHETIC_REPEAT_PAIR
 
     items = [
         {"id": nid, "text": txt, "hash": node_hash(txt)}
-        for nid, txt in SYNTHETIC_BENCH_ITEMS
+        for nid, txt in bench_items
     ]
-    expected_ids = [nid for nid, _ in SYNTHETIC_BENCH_ITEMS]
+    expected_ids = [nid for nid, _ in bench_items]
 
     e2e_samples: list[float] = []
     embed_samples: list[float] = []
     classify_samples: list[float] = []
     redundancy_samples: list[float] = []
+    contextual_density_samples: list[float] = []
+    cross_section_consistency_samples: list[float] = []
     gate_verification: dict[str, Any] = {}
 
     try:
@@ -1170,7 +1323,12 @@ def run_benchmark(
             for _ in range(warmup):
                 status, payload = _post_loopback_batch(host, port, items)
                 gate_verification = _verify_batch_response(
-                    status, payload, expected_ids, SYNTHETIC_REPEAT_PAIR
+                    status,
+                    payload,
+                    expected_ids,
+                    repeat_pair,
+                    enable_contextual_density=enable_contextual_density,
+                    enable_cross_section_consistency=enable_cross_section_consistency,
                 )
 
             for _ in range(repeats):
@@ -1178,18 +1336,41 @@ def run_benchmark(
                 status, payload = _post_loopback_batch(host, port, items)
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 gate_verification = _verify_batch_response(
-                    status, payload, expected_ids, SYNTHETIC_REPEAT_PAIR
+                    status,
+                    payload,
+                    expected_ids,
+                    repeat_pair,
+                    enable_contextual_density=enable_contextual_density,
+                    enable_cross_section_consistency=enable_cross_section_consistency,
                 )
                 e2e_samples.append(elapsed_ms)
                 embed_samples.append(stage_state["embed_ms"])
                 classify_samples.append(stage_state["classify_ms"])
                 redundancy_samples.append(stage_state["redundancy_ms"])
+                if enable_contextual_density:
+                    contextual_density_samples.append(stage_state["contextual_density_ms"])
+                if enable_cross_section_consistency:
+                    cross_section_consistency_samples.append(
+                        stage_state["cross_section_consistency_ms"]
+                    )
     finally:
         handler.shutdown()
 
     e2e_stats = _summarize_ms(e2e_samples)
     peak_vram_fn = getattr(base_embed, "peak_vram_mb", None)
     peak_vram = peak_vram_fn() if callable(peak_vram_fn) else None
+
+    stage_breakdown_ms: dict[str, dict[str, float]] = {
+        "embed_ms": _summarize_ms(embed_samples),
+        "classify_ms": _summarize_ms(classify_samples),
+        "redundancy_ms": _summarize_ms(redundancy_samples),
+    }
+    if enable_contextual_density:
+        stage_breakdown_ms["contextual_density_ms"] = _summarize_ms(contextual_density_samples)
+    if enable_cross_section_consistency:
+        stage_breakdown_ms["cross_section_consistency_ms"] = _summarize_ms(
+            cross_section_consistency_samples
+        )
 
     summary: dict[str, Any] = {
         "schema": "ly01-live-onnx-service-bench/1",
@@ -1209,6 +1390,8 @@ def run_benchmark(
         "onnx_calibrator": getattr(base_classify, "calibrator_method", None),
         "redundancy_threshold": redundancy_threshold,
         "enabled_kinds": sorted(k for k, f in handler.flags.items() if f.enabled),
+        "enable_contextual_density": enable_contextual_density,
+        "enable_cross_section_consistency": enable_cross_section_consistency,
         "warmup": warmup,
         "repeats": repeats,
         "synthetic_sections": 3,
@@ -1222,19 +1405,17 @@ def run_benchmark(
             "under_100ms_median": e2e_stats["median_ms"] < TARGET_WARM_LATENCY_MS,
             "under_100ms_p95": e2e_stats["p95_ms"] < TARGET_WARM_LATENCY_MS,
         },
-        "stage_breakdown_ms": {
-            "embed_ms": _summarize_ms(embed_samples),
-            "classify_ms": _summarize_ms(classify_samples),
-            "redundancy_ms": _summarize_ms(redundancy_samples),
-        },
+        "stage_breakdown_ms": stage_breakdown_ms,
         "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
         "computed_at": _utc_now_iso(),
     }
 
-    # Final I8 self-check on counts-only JSON payload before persisting.
-    blob = json.dumps(summary).lower()
+    # Final I8 + D-197 self-check on counts-only JSON payload before persisting.
+    blob = json.dumps(summary, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    lint_non_directive_label(blob)
+    low_blob = blob.lower()
     for banned in BANNED_WORDS:
-        if banned in blob:
+        if banned in low_blob:
             raise RuntimeError(f"I8 violation: banned word {banned!r} in benchmark summary")
 
     _write_json_atomic(safe_out, summary)
@@ -1289,6 +1470,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         warmup=args.warmup,
         repeats=args.repeats,
         redundancy_threshold=args.redundancy_threshold,
+        enable_contextual_density=args.enable_contextual_density,
+        enable_cross_section_consistency=args.enable_cross_section_consistency,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
@@ -1327,6 +1510,18 @@ def build_parser() -> argparse.ArgumentParser:
     bench_p.add_argument("--warmup", type=int, default=5)
     bench_p.add_argument("--repeats", type=int, default=20)
     bench_p.add_argument("--redundancy-threshold", type=float, default=0.85)
+    bench_p.add_argument(
+        "--enable-contextual-density",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P1 contextual density/restatement signals (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--enable-cross-section-consistency",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
     return parser
 
 
