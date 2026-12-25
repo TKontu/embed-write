@@ -8,7 +8,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -20,6 +23,7 @@ from analysis.onnx_export import export_onnx
 from analysis.signals import BANNED_WORDS, lint_non_directive_label, registered_kinds
 from service.contract import node_hash
 from service.live_analysis_server import (
+    DEFAULT_NLI_MODEL_ID,
     SYNTHETIC_BENCH_ITEMS,
     SYNTHETIC_D192_BENCH_ITEMS,
     SYNTHETIC_D192_REPEAT_PAIR,
@@ -28,6 +32,7 @@ from service.live_analysis_server import (
     build_live_analysis_service,
     build_parser,
     embed_source_facts,
+    load_local_nli_scorer,
     load_pacing_envelope,
     load_source_facts_specs,
     main,
@@ -1926,6 +1931,401 @@ class D192SourceCoverageLiveWiringTest(unittest.TestCase):
             self.assertTrue(summary["gate_verification"]["source_coverage_emitted"])
             self.assertTrue(summary["gate_verification"]["source_coverage_d197_clean"])
             self.assertIn("source_coverage_ms", summary["stage_breakdown_ms"])
+
+
+class D192LiveNLIWiringTest(unittest.TestCase):
+    def test_default_off_never_loads_nli_and_keeps_source_coverage_provisional(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=32)
+            embed_fn = make_hash_stub_embedder(dim=32)
+            facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embed_fn)
+
+            with mock.patch(
+                "service.live_analysis_server.load_local_nli_scorer",
+                side_effect=AssertionError("load_local_nli_scorer must not be called when enable_nli=False"),
+            ) as mocked_loader:
+                service, handler = build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    host="127.0.0.1",
+                    port=0,
+                    enable_contextual_density=True,
+                    enable_cross_section_consistency=True,
+                    enable_source_coverage=True,
+                    source_facts=facts,
+                    enable_nli=False,
+                )
+                with service:
+                    host, port = service.address
+                    items = [
+                        {"id": nid, "text": txt, "hash": node_hash(txt)}
+                        for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+                    ]
+                    status, payload = _post_batch(host, port, items)
+                    self.assertEqual(status, 200)
+                    sc_sigs = [
+                        s
+                        for entry in payload["results"]
+                        for s in entry["result"]["signals"]
+                        if s["kind"] == "source_coverage"
+                    ]
+                    self.assertGreaterEqual(len(sc_sigs), 1)
+                    for sig in sc_sigs:
+                        self.assertEqual(sig["layer"], "provisional")
+                handler.shutdown()
+
+                out_path = tmp_dir / "bench_nli_off.json"
+                summary = run_benchmark(
+                    onnx_path=onnx_path,
+                    out_path=out_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    warmup=1,
+                    repeats=2,
+                    enable_source_coverage=True,
+                    enable_nli=False,
+                )
+                self.assertIs(summary["enable_nli"], False)
+                self.assertIsNone(summary["nli_model_id"])
+                self.assertEqual(summary["nli_load_s"], 0.0)
+                self.assertFalse(
+                    summary["gate_verification"].get("source_coverage_confirmed_layer", False)
+                )
+                mocked_loader.assert_not_called()
+
+    def test_strict_enable_nli_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            embed_fn = make_hash_stub_embedder(dim=16)
+
+            for bad in (1, 0, "true", None):
+                with self.assertRaises((TypeError, ValueError)):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        embed_fn=embed_fn,
+                        enable_nli=bad,  # type: ignore[arg-type]
+                    )
+                with self.assertRaises((TypeError, ValueError)):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=tmp_dir / "bad_nli.json",
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_nli=bad,  # type: ignore[arg-type]
+                    )
+
+            with self.assertRaises(TypeError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    enable_nli=True,
+                    nli_fn="not-callable",  # type: ignore[arg-type]
+                )
+
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    enable_nli=True,
+                    nli_model="   ",
+                )
+
+    def test_injected_shared_nli_fn_feeds_all_three_detectors_over_loopback(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            embed_fn = make_hash_stub_embedder(dim=64)
+            facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embed_fn)
+
+            calls: list[tuple[str, str]] = []
+
+            def stub_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                calls.append((premise, hypothesis))
+                # Trigger factual contradiction on cooling manifold pair
+                if "18.5 kPa" in premise and "31.2 kPa" in hypothesis:
+                    return EntailmentResult(
+                        label="contradicts",
+                        entailment_prob=0.05,
+                        neutral_prob=0.10,
+                        contradiction_prob=0.85,
+                    )
+                if "31.2 kPa" in premise and "18.5 kPa" in hypothesis:
+                    return EntailmentResult(
+                        label="contradicts",
+                        entailment_prob=0.05,
+                        neutral_prob=0.10,
+                        contradiction_prob=0.85,
+                    )
+                # Entail exact verbatim matches (e.g. fact_01 vs sec1::s1)
+                if premise.strip() == hypothesis.strip():
+                    return EntailmentResult(
+                        label="entails",
+                        entailment_prob=0.95,
+                        neutral_prob=0.04,
+                        contradiction_prob=0.01,
+                    )
+                # Entail metadiscourse restatement if preceded by context
+                if "general approach" in hypothesis:
+                    return EntailmentResult(
+                        label="entails",
+                        entailment_prob=0.90,
+                        neutral_prob=0.08,
+                        contradiction_prob=0.02,
+                    )
+                return EntailmentResult(
+                    label="neutral",
+                    entailment_prob=0.05,
+                    neutral_prob=0.90,
+                    contradiction_prob=0.05,
+                )
+
+            with mock.patch(
+                "service.live_analysis_server.load_local_nli_scorer",
+                side_effect=AssertionError("load_local_nli_scorer must not be called when nli_fn is injected"),
+            ):
+                service, handler = build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    host="127.0.0.1",
+                    port=0,
+                    enable_contextual_density=True,
+                    enable_cross_section_consistency=True,
+                    enable_section_pacing=True,
+                    pacing_envelope=envelope,
+                    enable_source_coverage=True,
+                    source_facts=facts,
+                    enable_nli=True,
+                    nli_fn=stub_nli,
+                )
+                with service:
+                    host, port = service.address
+                    items = [
+                        {"id": nid, "text": txt, "hash": node_hash(txt)}
+                        for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+                    ]
+                    status, payload = _post_batch(host, port, items)
+                    self.assertEqual(status, 200)
+
+                    all_sigs = [
+                        sig
+                        for entry in payload["results"]
+                        for sig in entry["result"]["signals"]
+                    ]
+                    emitted_kinds = {sig["kind"] for sig in all_sigs}
+                    self.assertEqual(
+                        emitted_kinds,
+                        {
+                            "contextual_density",
+                            "cross_section_consistency",
+                            "redundancy",
+                            "section_pacing",
+                            "source_coverage",
+                        },
+                    )
+                    self.assertNotIn("move", emitted_kinds)
+
+                    # Verify all 3 NLI-capable detectors invoked stub_nli:
+                    # 1. contextual_density saw entailment_prob on sec1::s3
+                    cd_sigs = [s for s in all_sigs if s["kind"] == "contextual_density"]
+                    self.assertTrue(
+                        any(
+                            s["value"].get("entailment_prob") is not None
+                            and "contextual_restatement" in s["value"].get("reasons", [])
+                            for s in cd_sigs
+                        ),
+                        f"expected contextual_density to invoke shared NLI scorer; got {cd_sigs}",
+                    )
+                    # 2. cross_section_consistency emitted factual_contradiction (layer=confirmed)
+                    csc_sigs = [s for s in all_sigs if s["kind"] == "cross_section_consistency"]
+                    self.assertTrue(
+                        any(
+                            s["value"].get("observation") == "factual_contradiction"
+                            and s["layer"] == "confirmed"
+                            for s in csc_sigs
+                        ),
+                        f"expected cross_section_consistency factual_contradiction; got {csc_sigs}",
+                    )
+                    # 3. source_coverage emitted layer="confirmed"
+                    sc_sigs = [s for s in all_sigs if s["kind"] == "source_coverage"]
+                    self.assertGreaterEqual(len(sc_sigs), 1)
+                    for sig in sc_sigs:
+                        self.assertEqual(sig["layer"], "confirmed")
+
+                    # Verify I4 / I8 / D-197 on every signal
+                    for sig in all_sigs:
+                        self.assertGreaterEqual(sig["confidence"], 0.0)
+                        self.assertLessEqual(sig["confidence"], 1.0)
+                        self.assertTrue(isinstance(sig["method_ref"], str) and sig["method_ref"].strip())
+                        self.assertIn(sig["layer"], ("provisional", "confirmed"))
+                        blob = json.dumps(sig).lower()
+                        for banned in BANNED_WORDS:
+                            self.assertNotIn(banned, blob)
+
+                    # Confirm stub_nli was called for all 3 detectors (context, cross-section, facts)
+                    self.assertGreater(len(calls), 0)
+                    self.assertTrue(any("general approach" in hyp for _, hyp in calls))
+                    self.assertTrue(any("31.2 kPa" in hyp for _, hyp in calls))
+                    self.assertTrue(any("interferometers" in hyp or "Helium" in hyp for _, hyp in calls))
+                handler.shutdown()
+
+    def test_load_local_nli_scorer_is_thread_safe_under_concurrent_calls(self):
+        active = 0
+        max_active = 0
+        total_calls = 0
+        counter_lock = threading.Lock()
+
+        def fake_raw_scorer(premise: str, hypothesis: str) -> EntailmentResult:
+            nonlocal active, max_active, total_calls
+            with counter_lock:
+                active += 1
+                if active > max_active:
+                    max_active = active
+            time.sleep(0.015)
+            with counter_lock:
+                active -= 1
+                total_calls += 1
+            return EntailmentResult(
+                label="neutral",
+                entailment_prob=0.1,
+                neutral_prob=0.8,
+                contradiction_prob=0.1,
+            )
+
+        with mock.patch(
+            "service.review_consistency._build_deberta_nli_fn",
+            return_value=(fake_raw_scorer, {"device": "cpu", "calls": 0, "elapsed_s": 0.0}),
+        ) as mocked_builder:
+            scorer, stats = load_local_nli_scorer(DEFAULT_NLI_MODEL_ID)
+            mocked_builder.assert_called_once_with(DEFAULT_NLI_MODEL_ID)
+            self.assertEqual(stats["device"], "cpu")
+            self.assertIn("load_s", stats)
+
+            n_threads = 6
+            barrier = threading.Barrier(n_threads)
+            results: list[EntailmentResult] = []
+            res_lock = threading.Lock()
+
+            def worker(idx: int) -> None:
+                barrier.wait()
+                res = scorer(f"premise {idx}", f"hypothesis {idx}")
+                with res_lock:
+                    results.append(res)
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10.0)
+
+            self.assertEqual(len(results), n_threads)
+            self.assertEqual(total_calls, n_threads)
+            self.assertEqual(max_active, 1, "load_local_nli_scorer must serialize concurrent calls")
+
+    def test_run_benchmark_with_enable_nli_and_cli_flags_and_i9_isolation(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_5layer_nli.json"
+
+            def stub_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                if premise.strip() == hypothesis.strip():
+                    return EntailmentResult(
+                        label="entails",
+                        entailment_prob=0.95,
+                        neutral_prob=0.04,
+                        contradiction_prob=0.01,
+                    )
+                return EntailmentResult(
+                    label="neutral",
+                    entailment_prob=0.05,
+                    neutral_prob=0.90,
+                    contradiction_prob=0.05,
+                )
+
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=2,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+                enable_source_coverage=True,
+                enable_nli=True,
+                nli_fn=stub_nli,
+            )
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertIs(summary["enable_nli"], True)
+            self.assertEqual(summary["nli_model_id"], DEFAULT_NLI_MODEL_ID)
+            self.assertIsInstance(summary["nli_load_s"], float)
+            self.assertGreaterEqual(summary["nli_load_s"], 0.0)
+
+            gv = summary["gate_verification"]
+            self.assertTrue(gv["source_coverage_emitted"])
+            self.assertTrue(gv["source_coverage_confirmed_layer"])
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertTrue(gv["i4_fields_valid"])
+            self.assertTrue(gv["i8_clean"])
+
+            # Registry untouched (6 kinds)
+            self.assertEqual(len(registered_kinds()), 6)
+
+        # CLI parser flags for both serve and bench
+        parser = build_parser()
+        for subcmd, extra in (
+            ("serve", ["--onnx-model", "tiny.onnx"]),
+            ("bench", ["--onnx-model", "tiny.onnx", "--out", "/tmp/out.json"]),
+        ):
+            default_args = parser.parse_args([subcmd, *extra])
+            self.assertIs(default_args.enable_nli, False)
+            self.assertEqual(default_args.nli_model, DEFAULT_NLI_MODEL_ID)
+
+            opt_in_args = parser.parse_args(
+                [
+                    subcmd,
+                    *extra,
+                    "--enable-nli",
+                    "--nli-model",
+                    "local/custom-nli",
+                ]
+            )
+            self.assertIs(opt_in_args.enable_nli, True)
+            self.assertEqual(opt_in_args.nli_model, "local/custom-nli")
+
+        # I9 subprocess check: importing service.live_analysis_server loads zero torch/transformers
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys, service.live_analysis_server; "
+                    "bad = [m for m in ('torch', 'transformers') if m in sys.modules]; "
+                    "assert not bad, f'unexpected top-level ML imports: {bad}'"
+                ),
+            ],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"I9 import check failed: {proc.stderr}")
 
 
 if __name__ == "__main__":

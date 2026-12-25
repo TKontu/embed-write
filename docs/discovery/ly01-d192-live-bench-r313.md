@@ -222,3 +222,42 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 
 - **Concurrent host CPU contention during `31ab6ee413`:** Warm e2e median (`146.6435 ms`) and p95 (`255.4870 ms`) exceeded `100.0 ms` in this run due to concurrent host CPU saturation inflating unchanged CPU stages (`embed_ms` median `105.7556 ms`, `classify_ms` median `10.2977 ms`, `redundancy_ms` median `5.4369 ms`); an unloaded re-run would show both `source_coverage_ms` and warm e2e well below `R313/A761`'s `63.76 ms` median.
 - **Retrieval-only `source_coverage` (`provisional`) & synthetic workload (`expert_count = 0`):** Live benchmark remains on `12` synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations); `G-01` `move` remains gated off under `I6`.
+
+## 5-Layer + Live DeBERTa-NLI Confirmed Benchmark (R313/A765)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections, 3 warmup + 10 timed loopback `POST /v1/batch` requests) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` newly invented synthetic technical source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, fitted on `40` public open-license docs), `expert_count = 0`, `$0.00` USD (strictly local offline compute per `I9`), zero private corpus text and zero expert judgments.
+- **`gq` lease:** `7430a77691` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 1m23s wall time of 8m estimated; executed via `/opt/venv/bin/python3`).
+- **GPU / Co-Resident VRAM:** `NVIDIA GeForce RTX 3090`, co-resident peak CUDA VRAM **`3030.88 MiB`** (`BAAI/bge-m3` `bf16` + `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` `fp16` — `+829.41 MiB` over `2201.47 MiB` for `BGE-M3` alone, `3.3 / 24 GB` total process GPU memory).
+- **Model load times:** `BAAI/bge-m3` (`bf16`, `local_files_only=True`): `12.0392 s`; `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`fp16`, `local_files_only=True`, thread-safe lock-wrapped shared scorer): **`4.6472 s`**.
+- **ONNX head:** `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, `CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_5layer_nli.json` (SHA-256: `319aac6cf62a4ade5ebfa4a56070832b46e172ecc44535d1449ed7fb640d5d7c`).
+
+### Fast-Path 5-Layer Retrieval-Only (`R313/A761`) vs 5-Layer + Live DeBERTa-NLI (`R313/A765`)
+
+| Stage / Metric | `R313/A761` Retrieval-Only Median (ms) | `R313/A765` + DeBERTa-NLI Mean (ms) | `R313/A765` + DeBERTa-NLI Median (ms) | `R313/A765` + DeBERTa-NLI p95 (ms) | `R313/A765` + DeBERTa-NLI Max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `embed_ms` (BGE-M3 `bf16`, RTX 3090) | `37.0989` | `85.6303` | `87.9356` | `106.1943` | `108.4435` |
+| `classify_ms` (ONNX MLP, CPU 1-thread) | `4.0589` | `8.5559` | `8.3933` | `10.3634` | `10.5328` |
+| `redundancy_ms` (RD-01 NumPy vectorized) | `2.3817` | `4.9677` | `5.5870` | `7.4477` | `8.5585` |
+| `section_pacing_ms` (D-192 P1 envelope) | `0.4495` | `0.4677` | `0.4705` | `0.5042` | `0.5091` |
+| `contextual_density_ms` (D-192 P1 + NLI) | `0.8693` | `1370.8462` | `1344.2915` | `2146.4297` | `2172.8744` |
+| `cross_section_consistency_ms` (D-192 P2 + NLI) | `0.8417` | `540.0231` | `611.6894` | `779.4375` | `795.1795` |
+| `source_coverage_ms` (D-192 P3 + NLI) | `12.9617` | `1206.5711` | `1282.9046` | `1602.5432` | `1644.1283` |
+| **Warm e2e HTTP `/v1/batch`** | **`63.7587`** | **`3224.8457`** | **`3323.2773`** | **`4438.0579`** | **`4638.5009`** |
+
+**Key findings:**
+1. **Co-resident VRAM fits easily:** Running `BGE-M3 bf16` and `DeBERTa-v3-large fp16` together on one RTX 3090 peaks at **`3030.88 MiB`** (`12.6%` of 24 GB), with a `4.6472 s` one-time offline NLI load.
+2. **Confirmed-layer promotion & live NLI detections:** Enabling `--enable-nli` raised emitted signals per request from `14` to **`17`**: `source_coverage` promoted from `layer="provisional"` to `layer="confirmed"` (`source_coverage_confirmed_layer=true`, `source_coverage_count=2`), and `cross_section_consistency` emitted **`4`** symmetric signals (`quantity_conflict` + live DeBERTa-NLI `factual_contradiction` on the cooling-manifold pressure pair).
+3. **Fast-path vs slow-path latency separation:** Synchronous per-pair DeBERTa-NLI inference across all three detectors (`contextual_density` `1344 ms` + `source_coverage` `1283 ms` + `cross_section_consistency` `612 ms`) brings warm `/v1/batch` median latency to `3323.28 ms` (`under_100ms_median=false`, `under_100ms_p95=false`). Keeping `--enable-nli` strictly default-OFF (`I6`) preserves the `< 100 ms` fast path while enabling opt-in confirmed NLI evaluation on demand.
+
+### Gate & Invariant Verification (5-Layer + Live DeBERTa-NLI HTTP 200 Responses)
+
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=17`, `emitted_kinds=["contextual_density", "cross_section_consistency", "redundancy", "section_pacing", "source_coverage"]`.
+- **Confirmed layer & `I6` enforcement:** `enable_nli=true`, `source_coverage_confirmed_layer=true`, `enabled_kinds=["redundancy"]`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`; `analysis.signals._REGISTRY` remains untouched at 6 pre-registered kinds (`0` violations).
+- **`I4` / `I8` / `D-197` / `D-198` / `I9` flags:** `i4_fields_valid=true`, `i8_clean=true`, `contextual_density_emitted=true` (`count=1`), `contextual_density_d197_clean=true`, `cross_section_consistency_emitted=true` (`count=4`), `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`, `section_pacing_emitted=true` (`count=6`), `section_pacing_d197_clean=true`, `section_pacing_zero_role_share_hints=true`, `source_coverage_emitted=true` (`count=2`), `source_coverage_d197_clean=true`, `offline=true` (zero top-level `torch`/`transformers` imports in Gate Python).
+
+### Updated Residuals (5-Layer + Live DeBERTa-NLI)
+
+- **Synchronous unbatched NLI latency (~`3.3 s` median):** Each detector currently invokes the lock-serialized NLI scorer one pair at a time synchronously inside `POST /v1/batch`; batching NLI pairs on GPU or routing NLI confirmation to the async slow path is a high-leverage follow-up if sub-second confirmed NLI is needed interactively.
+- **Synthetic workload & public-OOD pacing envelope (`expert_count = 0`):** Live benchmark remains on `12` newly invented synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations); `G-01` `move` remains gated off under `I6`.
+- **Optional `pysbd` dependency in `/opt/venv/bin/python3`:** `load_local_nli_scorer` lazily imports `service.review_consistency._build_deberta_nli_fn` first and falls back to an identical standalone offline DeBERTa-NLI builder when `service.review_consistency`'s transitive `pysbd` dependency is absent from the CUDA venv.
