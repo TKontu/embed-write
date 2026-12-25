@@ -68,3 +68,31 @@
 - **Pure-Python `RD-01` latency bottleneck:** On 12×1024-dim vectors, pure-Python `RD-01` (`analysis/redundancy.py`) took `62.98 ms` median (`102.80 ms` p95), pushing the 12-sentence warm e2e median (`113.80 ms`) and p95 (`182.92 ms`) above the `100 ms` LY-01 target; vectorizing `RD-01` cosine computation with NumPy is a high-leverage follow-up.
 - **Synthetic workload:** Benchmark used 12 newly invented synthetic sentences across 3 sections (zero private corpus documents or expert annotations); NLI-backed `D-192` P1/P2 modes were not enabled in this pure-CPU fast-path benchmark.
 - **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
+
+## Post-RD-01 NumPy Vectorization Comparison (R313/A751)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — identical 12-sentence, 3-section `SYNTHETIC_D192_BENCH_ITEMS` workload (5 warmup + 20 timed loopback `POST /v1/batch` requests), `$0.00` USD (strictly local offline compute, `I9`), zero private corpus text and zero expert judgments.
+- **`gq` lease:** `fcb53232db` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 17s wall time of 8m estimated)
+- **GPU / VRAM / Embedder:** `NVIDIA GeForce RTX 3090`, peak CUDA VRAM **`2191.56 MiB`**, `BAAI/bge-m3` (`bf16`, `local_files_only=True`, load time `4.2782 s`), `r313-mlp-candidate.onnx` (`CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_vec.json`
+
+### Before (`A749`, pure-Python `RD-01`) vs After (`A751`, NumPy-vectorized `RD-01`)
+
+| Metric | `A749` Pure-Python (ms) | `A751` NumPy Vectorized (ms) | Speedup / Target (`< 100.0 ms`) |
+| --- | ---: | ---: | --- |
+| `redundancy_ms` mean | `69.6245` | `2.2888` | **30.4× faster** |
+| `redundancy_ms` median | `62.9806` | `2.2633` | **27.8× faster** |
+| `redundancy_ms` p95 | `102.7955` | `2.5625` | **40.1× faster** |
+| `redundancy_ms` max | `121.0095` | `2.5959` | **46.6× faster** |
+| Warm e2e mean | `125.2435` | `38.6582` | **3.2× faster** (under `< 100.0 ms`) |
+| Warm e2e median (p50) | `113.8016` | `36.5671` | `under_100ms_median=true` (was `false`) |
+| Warm e2e p95 | `182.9202` | `49.0711` | `under_100ms_p95=true` (was `false`) |
+| Warm e2e max | `202.9222` | `60.1945` | Under `< 100.0 ms` |
+
+Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 ms` (p95 `37.1789 ms`), `classify_ms` median `3.8982 ms` (p95 `4.7763 ms`), `redundancy_ms` median `2.2633 ms` (p95 `2.5625 ms`), `contextual_density_ms` median `0.7737 ms` (p95 `1.1110 ms`), `cross_section_consistency_ms` median `0.7859 ms` (p95 `0.9808 ms`). All HTTP `200` gate and invariant checks remained identical and green (`total_signals_per_request=7`, `emitted_kinds=["contextual_density", "cross_section_consistency", "redundancy"]`, `i4_fields_valid=true`, `i8_clean=true`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`, `contextual_density_d197_clean=true`, `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`).
+
+### Updated Residuals
+
+- **Pure-Python `RD-01` bottleneck resolved:** `redundancy_ms` dropped from `62.9806 ms` median (`102.7955 ms` p95) to `2.2633 ms` median (`2.5625 ms` p95), bringing warm e2e latency to `36.5671 ms` median and `49.0711 ms` p95 (both well under the `100 ms` `LY-01` target).
+- **Synthetic workload & large-document scaling:** Benchmark remains on 12 synthetic sentences across 3 sections (zero private corpus documents or expert annotations) with pure-CPU `D-192` P1/P2 modes (NLI-backed modes not enabled); `analysis/redundancy.py` chunks similarity blocks at 512 rows (`O(n * d)` matrix + `O(min(n, 512) * n)` block memory), though multi-thousand-sentence live latency is untested.
+- **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
