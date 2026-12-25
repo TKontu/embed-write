@@ -210,7 +210,7 @@ class ReviewConsistencyTests(unittest.TestCase):
 
     def test_pinned_template_sha_and_page_id(self):
         self.assertEqual(TEMPLATE_SHA, PINNED_TEMPLATE_SHA)
-        self.assertEqual(rc.PAGE, 'd192-consistency-r313')
+        self.assertEqual(rc.PAGE, 'd192-consistency-r313-v2')
         self.assertEqual(rc.SAMPLE_SIZE, 30)
 
     def test_score_freeze_verify_and_build_are_deterministic_and_paired_inplace(self):
@@ -268,6 +268,12 @@ class ReviewConsistencyTests(unittest.TestCase):
             self.assertEqual(blocks[la['block']]['type'], 'p')
             self.assertIn(la['quote'], blocks[la['block']]['text'])
             self.assertNotEqual(ra['block'], la['block'])
+
+            # D-198: right-margin bubble displays both paired segments and their section headings together
+            self.assertIn(la['quote'], ra['body'])
+            self.assertIn(ra['quote'], ra['body'])
+            self.assertIn(ra['fields']['Paired section'], ra['body'])
+            self.assertIn(la['fields']['Flagged section'], ra['body'])
 
         # Zero give-aways and zero leaked doc IDs
         forbidden_docs = {f'synth_doc_{i:02d}' for i in range(6)}
@@ -338,6 +344,53 @@ class ReviewConsistencyTests(unittest.TestCase):
             bad_i8 = mutate(lambda d, w=banned: d.__setitem__('subtitle', f'Checking {w} here.'))
             hits = rc.give_aways(bad_i8)
             self.assertTrue(any('I8' in h or w in h.lower() for h in hits), msg=f'missed banned word {banned!r}: {hits}')
+
+        # D-197: banned judgmental/prescriptive words in chrome, options, and bubble template text
+        for banned in ('filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite'):
+            bad_d197 = mutate(lambda d, w=banned: d.__setitem__('subtitle', f'Labeling {w} passages.'))
+            hits = rc.give_aways(bad_d197)
+            self.assertTrue(any('D-197' in h or w in h.lower() for h in hits), msg=f'missed D-197 word {banned!r}: {hits}')
+
+        bad_opt = mutate(lambda d: d['annotations'][0]['options'].__setitem__(0, 'Trim passage'))
+        self.assertTrue(any('D-197' in h or 'trim' in h.lower() for h in rc.give_aways(bad_opt)))
+
+        # D-198: give_aways catches right-margin bubble missing either paired passage or heading
+        bad_missing_a = mutate(
+            lambda d: d['annotations'][0].__setitem__(
+                'body',
+                f'Flagged passage (Conclusion): {d["annotations"][0]["quote"]}',
+            )
+        )
+        self.assertTrue(
+            any('D-198' in h or 'paired' in h.lower() for h in rc.give_aways(bad_missing_a)),
+            msg=f'missed missing earlier passage: {rc.give_aways(bad_missing_a)}',
+        )
+
+        bad_missing_b = mutate(
+            lambda d: d['annotations'][0].__setitem__(
+                'body',
+                f'Earlier passage (Results): {d["annotations"][1]["quote"]}',
+            )
+        )
+        self.assertTrue(
+            any('D-198' in h or 'paired' in h.lower() for h in rc.give_aways(bad_missing_b)),
+            msg=f'missed missing flagged passage: {rc.give_aways(bad_missing_b)}',
+        )
+
+        # Paper prose containing I8/D-197 words inside quoted text_a/text_b does not false-positive
+        def inject_prose_word(d):
+            q_ann = d['annotations'][0]
+            s_ann = d['annotations'][1]
+            new_q = q_ann['quote'] + ' The quality score should keep rising.'
+            for blk in d['blocks']:
+                if blk['id'] == q_ann['block']:
+                    blk['text'] = blk['text'].replace(q_ann['quote'], new_q, 1)
+            q_ann['body'] = q_ann['body'].replace(q_ann['quote'], new_q, 1)
+            q_ann['quote'] = new_q
+            self.assertIn(s_ann['quote'], q_ann['body'])
+
+        ok_prose = mutate(inject_prose_word)
+        self.assertEqual(rc.give_aways(ok_prose), [])
 
     def test_read_answers_exact_precision_counts_and_fail_closed(self):
         got, _, doc = self.built()

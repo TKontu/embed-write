@@ -45,7 +45,7 @@ from service import review_placement as rp
 from service.review_calibration import Refusal, _root
 from service.review_pages import _register
 
-PAGE = 'd192-consistency-r313'
+PAGE = 'd192-consistency-r313-v2'
 TEMPLATE = rp.TEMPLATE
 TEMPLATE_SHA = 'dae68dc7dc986552f6c8f5cdad56a16198ca6e09e1a2a2549241a475fce1544a'  # shared doc-review template (D-080)
 TEMPLATE_COPY = 'doc-review-template.html'
@@ -117,7 +117,8 @@ KIND_LABELS = {
 TITLE = 'Cross-section consistency review (D-192)'
 SUBTITLE = (
     'Machine-flagged cross-section sentence pairs from 40 public OOD-01 documents (no test_half). '
-    'Each pair highlights the earlier passage (left margin) and the flagged passage (right margin) in place.'
+    'Both paired passages appear together in each right-margin bubble for direct comparison, '
+    'and both are highlighted in place in the document text.'
 )
 QUESTION = 'Real cross-section conflict?'
 NO_HEADING = 'Section without a heading'
@@ -129,6 +130,11 @@ _TELLING = re.compile(
 _RAW_SECTION_KEY = re.compile(r'(?:\.md#[A-Za-z0-9_-]+|#[0-9a-fA-F]{6,}\b|\bsec-\d+\b)')
 _BANNED_I8 = re.compile(
     r'\b(?:quality|score|scores|scored|scoring|correct|correctly|correctness|coherence|coherent)\b',
+    re.IGNORECASE,
+)
+_BANNED_D197 = re.compile(
+    r'\b(?:filler|fluff|cuttable|trim|trimmed|trimming|keep|keeping|delete|deleted|deleting|'
+    r'remove|removed|removing|rewrite|rewriting|rewritten)\b',
     re.IGNORECASE,
 )
 
@@ -814,7 +820,8 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
             detail = f'Quantity discrepancy: "{item["mention_a_text"]}" vs "{item["mention_b_text"]}".'
 
         right_body = (
-            f'Paired earlier passage ({item["heading_a"]}): see {pair_label} highlight in the left margin.\n'
+            f'Earlier passage ({item["heading_a"]}): “{item["text_a"]}”\n'
+            f'Flagged passage ({item["heading_b"]}): “{item["text_b"]}”\n'
             f'{detail}'
         )
         left_body = (
@@ -836,6 +843,7 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
                 'Pair': pair_tag,
                 'Kind': kind_label,
                 'Paired section': item['heading_a'],
+                'Flagged section': item['heading_b'],
             },
             'options': list(option_labels),
         })
@@ -910,6 +918,7 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
     say([a['id'] for a in left] == [f's{i:02d}' for i in range(1, len(left) + 1)], 'non-sequential left annotation ids')
 
     expected_opts = [CHOICE_LABELS[c] for c in CHOICES]
+    body_chrome: list[str] = []
     for idx, (ra, la) in enumerate(zip(right, left), 1):
         tag = f'#{idx:02d}'
         say(
@@ -926,6 +935,35 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
             and (la.get('fields') or {}).get('Linked') == f'Flag {tag}',
             f'unexpected left annotation shape on {la.get("id")}',
         )
+        quote_a = la.get('quote', '')
+        quote_b = ra.get('quote', '')
+        heading_a = str((ra.get('fields') or {}).get('Paired section', ''))
+        heading_b = str((la.get('fields') or {}).get('Flagged section', ''))
+        body_r = ra.get('body', '')
+        say(
+            bool(quote_a) and quote_a in body_r,
+            f'D-198: right annotation {ra.get("id")} body missing earlier paired passage',
+        )
+        say(
+            bool(quote_b) and quote_b in body_r,
+            f'D-198: right annotation {ra.get("id")} body missing flagged passage',
+        )
+        say(
+            bool(heading_a) and heading_a in body_r,
+            f'D-198: right annotation {ra.get("id")} body missing earlier section heading',
+        )
+        say(
+            bool(heading_b) and heading_b in body_r,
+            f'D-198: right annotation {ra.get("id")} body missing flagged section heading',
+        )
+        stripped_r = body_r
+        for paper_text in (quote_a, quote_b, heading_a, heading_b):
+            if paper_text:
+                stripped_r = stripped_r.replace(paper_text, '')
+        stripped_l = la.get('body', '')
+        if heading_b:
+            stripped_l = stripped_l.replace(heading_b, '')
+        body_chrome.extend((stripped_r, stripped_l))
 
     for a in ann:
         blk = block_by_id.get(a.get('block'))
@@ -935,7 +973,7 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
         if _resolve_quote(blk['text'], a.get('quote', ''), a.get('occurrence', 0)) is None:
             found.append(f'annotation {a.get("id")} quote does not resolve in block {a.get("block")}')
 
-    chrome = [
+    chrome_copy = [
         data.get('id', ''),
         data['title'],
         data['subtitle'],
@@ -945,28 +983,42 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
         *(b['id'] for b in blocks),
         *(a['id'] for a in ann),
         *(a['title'] for a in ann),
-        *(a['body'] for a in ann),
+        *body_chrome,
         *(opt for a in ann for opt in (a.get('options') or [])),
-        *(f'{k}: {v}' for a in ann for k, v in (a.get('fields') or {}).items()),
+        *(
+            f'{k}: {v}'
+            for a in ann
+            for k, v in (a.get('fields') or {}).items()
+            if k not in ('Paired section', 'Flagged section')
+        ),
+        *(k for a in ann for k in (a.get('fields') or {})),
+    ]
+    chrome_all = [
+        *chrome_copy,
+        *(a['body'] for a in ann),
+        *(str(v) for a in ann for v in (a.get('fields') or {}).values()),
     ]
     headings = [
         *(b['text'] for b in blocks if b['type'] == 'h2'),
         *(str(v) for a in ann for v in (a.get('fields') or {}).values()),
         *(a['body'] for a in ann),
     ]
-    for text in chrome:
+    for text in chrome_all:
         for hit in _TELLING.finditer(text):
             if hit.group().lower() == 'test_half' and 'no test_half' in text.lower():
                 continue
             found.append(f'telling token {hit.group()!r}')
+    for text in chrome_copy:
         for hit in _BANNED_I8.finditer(text):
             found.append(f'banned I8 word {hit.group()!r}')
+        for hit in _BANNED_D197.finditer(text):
+            found.append(f'banned D-197 word {hit.group()!r}')
     for text in headings:
         if _RAW_SECTION_KEY.search(text):
             found.append('raw section key leaked into heading or field')
             break
     if forbidden_docs:
-        checked = '\n'.join((*chrome, *headings))
+        checked = '\n'.join((*chrome_all, *headings))
         for doc_id in sorted(forbidden_docs):
             if doc_id and doc_id in checked:
                 found.append('document id leaked into page chrome or heading')
