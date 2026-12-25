@@ -141,3 +141,50 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 - **Synthetic workload & large-document scaling:** Benchmark remains on `12` synthetic sentences across `3` sections (zero private corpus documents or expert annotations) with pure-CPU `D-192` P1/P2 modes (NLI-backed modes not enabled); multi-thousand-sentence live latency remains untested.
 - **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
 - **Python runtime split:** Gate Python (`/work/embed-write/.venv/bin/python`) intentionally omits `torch`/`transformers` (`I9` isolation), so live CUDA `bge-m3` benchmarks run under `/opt/venv/bin/python3`.
+
+## 5-Layer D-192 P1+P2+P3 Live RTX 3090 Benchmark (R313/A761)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections, 5 warmup + 20 timed loopback `POST /v1/batch` requests) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` newly invented synthetic technical source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, fitted on `40` public open-license docs), `expert_count = 0`, `$0.00` USD (strictly local offline compute per `I9`), zero private corpus text and zero expert judgments.
+- **`gq` lease:** `fea4076f56` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 18s wall time of 8m estimated; executed via `/opt/venv/bin/python3` which hosts CUDA `torch`/`transformers` alongside `onnxruntime`).
+- **GPU / VRAM / Embedder:** `NVIDIA GeForce RTX 3090`, peak CUDA VRAM **`2201.47 MiB`**, `BAAI/bge-m3` (`bf16`, `local_files_only=True`, load time `4.4074 s`).
+- **ONNX head:** `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, `CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Active 5-layer signal stack:** `BAAI/bge-m3` (`bf16`) + `r313-mlp-candidate.onnx` + `G-04` NumPy-vectorized `RD-01` `redundancy` + opt-in `D-192` P1 `contextual_density` + opt-in `D-192` P1 `section_pacing` (length-only public-OOD envelope) + opt-in `D-192` P2 `cross_section_consistency` + opt-in `D-192` P3 `source_coverage` (retrieval-only, reusing batch embeddings with zero duplicate embedder calls per request; `G-01` `move` gated off under `I6`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_5layer.json`
+
+### End-to-End Warm HTTP `/v1/batch` Latency (5-Layer Stack, Target `< 100.0 ms`)
+
+| Metric | Measured (ms) | Target (ms) | Status |
+| --- | ---: | ---: | --- |
+| Mean | `67.4108` | `< 100.0` | Under target |
+| Median (p50) | `63.7587` | `< 100.0` | Under target (`under_100ms_median=true`) |
+| p95 | `88.7328` | `< 100.0` | Under target (`under_100ms_p95=true`) |
+| Max | `98.2242` | `< 100.0` | Under target |
+
+### Full 7-Stage Breakdown (12-Sentence, 3-Section, 3-Fact Batch)
+
+| Stage | Mean (ms) | Median (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `embed_ms` (5-layer BGE-M3 `bf16`, RTX 3090) | `40.9851` | `37.0989` | `58.5512` | `60.5614` |
+| `classify_ms` (5-layer ONNX MLP, CPU 1-thread) | `4.2944` | `4.0589` | `5.1597` | `7.0122` |
+| `redundancy_ms` (5-layer RD-01 NumPy vectorized) | `2.8215` | `2.3817` | `4.1752` | `10.3405` |
+| `contextual_density_ms` (5-layer D-192 P1, CPU) | `1.0041` | `0.8693` | `2.2521` | `2.5537` |
+| `cross_section_consistency_ms` (5-layer D-192 P2, CPU) | `1.1561` | `0.8417` | `3.7480` | `3.9673` |
+| `section_pacing_ms` (5-layer D-192 P1 pacing envelope) | `0.5567` | `0.4495` | `1.1824` | `1.6434` |
+| `source_coverage_ms` (5-layer D-192 P3 retrieval, reused vectors) | `13.2188` | `12.9617` | `17.3472` | `19.6011` |
+
+**Key finding:** With all five active/opt-in signal layers enabled (`redundancy`, `contextual_density`, `cross_section_consistency`, `section_pacing`, `source_coverage`) and `source_coverage` reusing the already-computed batch embeddings (zero duplicate embedder calls per request), warm end-to-end HTTP `/v1/batch` latency stays under the `< 100.0 ms` `LY-01` target across mean (`67.4108 ms`), median (`63.7587 ms`), p95 (`88.7328 ms`), and max (`98.2242 ms`). The `source_coverage_ms` stage (`12.9617 ms` median, `17.3472 ms` p95) reflects per-request pure-Python vector validation and L2 normalization over 12×1024-dim `DraftUnit`s inside `analysis/source_coverage.py`.
+
+### Gate & Invariant Verification (5-Layer Live HTTP 200 Responses)
+
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=14`.
+- **Emitted kinds (5 layers):** `["contextual_density", "cross_section_consistency", "redundancy", "section_pacing", "source_coverage"]` (`4` `redundancy` signals, `1` `contextual_density` signal, `2` symmetric `cross_section_consistency` signals, `6` `section_pacing` signals across the 3 sections, `1` document-level `source_coverage` signal attached to `sec1::s0`).
+- **`I6` signal-gate enforcement (`enforce_gates=True`):** `enabled_kinds=["redundancy"]`, `redundancy_emitted_for_repeat_pair=true`, `move_gated_off_under_i6=true`; `analysis.signals._REGISTRY` remains untouched at 6 pre-registered kinds; default-OFF `enable_source_coverage=False` verified in unit tests (zero `source_coverage` signals emitted and `source_coverage_ms` omitted).
+- **`I4` / `I8` / `D-197` / `D-198` flags:** `i4_fields_valid=true`, `i8_clean=true`, `contextual_density_emitted=true`, `contextual_density_count=1`, `contextual_density_d197_clean=true`, `cross_section_consistency_emitted=true`, `cross_section_consistency_count=2`, `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`, `section_pacing_emitted=true`, `section_pacing_count=6`, `section_pacing_d197_clean=true`, `section_pacing_zero_role_share_hints=true`, `source_coverage_emitted=true`, `source_coverage_count=1`, `source_coverage_d197_clean=true`.
+
+### Updated Residuals (5-Layer Stack)
+
+- **Pure-Python vector validation/normalization in `analysis/source_coverage.py`:** On 12×1024-dim vectors + 3 source facts, `source_coverage_ms` took `12.9617 ms` median (`17.3472 ms` p95) due to pure-Python per-element vector validation/normalization in `DraftUnit.__post_init__` / `check_source_coverage`; larger draft batches or larger fact banks would benefit from vectorizing `analysis/source_coverage.py` normalization in a follow-up.
+- **Retrieval-only `source_coverage` (`provisional`):** This live benchmark exercised retrieval-only `source_coverage` (`entailment_fn=None`, `layer="provisional"`); NLI-confirmed `source_coverage` (`layer="confirmed"`) was unit-tested with an injected `entailment_fn` only.
+- **Synthetic workload & public-OOD pacing envelope (`expert_count = 0`):** Benchmark remains on `12` newly invented synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations).
+- **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
+- **Python runtime split:** Gate Python (`/work/embed-write/.venv/bin/python`) intentionally omits `torch`/`transformers` (`I9` isolation), so live CUDA `bge-m3` benchmarks run under `/opt/venv/bin/python3`.

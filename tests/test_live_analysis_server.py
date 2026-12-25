@@ -23,10 +23,13 @@ from service.live_analysis_server import (
     SYNTHETIC_BENCH_ITEMS,
     SYNTHETIC_D192_BENCH_ITEMS,
     SYNTHETIC_D192_REPEAT_PAIR,
+    SYNTHETIC_D192_SOURCE_FACTS,
     SYNTHETIC_REPEAT_PAIR,
     build_live_analysis_service,
     build_parser,
+    embed_source_facts,
     load_pacing_envelope,
+    load_source_facts_specs,
     main,
     make_contextual_density_detector,
     make_cross_section_consistency_detector,
@@ -34,6 +37,7 @@ from service.live_analysis_server import (
     make_objective_redundancy_detector,
     make_onnx_move_classifier,
     make_section_pacing_detector,
+    make_source_coverage_detector,
     run_benchmark,
     validate_safe_out_path,
 )
@@ -96,6 +100,10 @@ class ModuleLoadIsolationTest(unittest.TestCase):
                 "assert callable(m.make_cross_section_consistency_detector)",
                 "assert callable(m.make_section_pacing_detector)",
                 "assert callable(m.load_pacing_envelope)",
+                "assert callable(m.load_source_facts_specs)",
+                "assert callable(m.embed_source_facts)",
+                "assert callable(m.make_source_coverage_detector)",
+                "assert len(m.SYNTHETIC_D192_SOURCE_FACTS) == 3",
                 "assert callable(m.make_hash_stub_embedder)",
                 "assert callable(m.make_bge_m3_embedder)",
                 "assert callable(m.build_live_analysis_service)",
@@ -1528,6 +1536,396 @@ class D192FullStackPacingBenchTest(unittest.TestCase):
             self.assertTrue(summary["gate_verification"]["section_pacing_d197_clean"])
             self.assertTrue(summary["gate_verification"]["section_pacing_zero_role_share_hints"])
             self.assertIn("section_pacing_ms", summary["stage_breakdown_ms"])
+
+
+class D192SourceCoverageLiveWiringTest(unittest.TestCase):
+    def test_default_off_emits_zero_source_coverage_and_omits_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            facts_path = tmp_dir / "facts.json"
+            facts_path.write_text(
+                json.dumps(list(SYNTHETIC_D192_SOURCE_FACTS)),
+                encoding="utf-8",
+            )
+
+            embed_fn = make_hash_stub_embedder(dim=64)
+            embedded_facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embed_fn)
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=embed_fn,
+                host="127.0.0.1",
+                port=0,
+                enable_source_coverage=False,
+                source_facts=embedded_facts,
+            )
+            with service:
+                host, port = service.address
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in SYNTHETIC_D192_BENCH_ITEMS[:3]
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                emitted_kinds = {
+                    sig["kind"]
+                    for entry in payload["results"]
+                    for sig in entry["result"]["signals"]
+                }
+                self.assertNotIn("source_coverage", emitted_kinds)
+                self.assertNotIn("move", emitted_kinds)
+            handler.shutdown()
+
+            out_path = tmp_dir / "bench_sc_off.json"
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=2,
+                enable_source_coverage=False,
+                source_facts_path=facts_path,
+            )
+            self.assertEqual(summary["http_status"], 200)
+            self.assertEqual(summary["synthetic_sentences"], 9)
+            self.assertIs(summary["enable_source_coverage"], False)
+            self.assertIsNone(summary["source_facts_path"])
+            self.assertNotIn("source_coverage", summary["gate_verification"]["emitted_kinds"])
+            self.assertNotIn("source_coverage_ms", summary["stage_breakdown_ms"])
+            self.assertNotIn("source_coverage_emitted", summary["gate_verification"])
+
+    def test_strict_validation_and_malformed_source_facts_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            embed_fn = make_hash_stub_embedder(dim=16)
+            embedded_facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embed_fn)
+
+            list_path = tmp_dir / "facts_list.json"
+            list_path.write_text(json.dumps(list(SYNTHETIC_D192_SOURCE_FACTS)), encoding="utf-8")
+            wrapped_path = tmp_dir / "facts_wrapped.json"
+            wrapped_path.write_text(
+                json.dumps({"facts": list(SYNTHETIC_D192_SOURCE_FACTS)}),
+                encoding="utf-8",
+            )
+            self.assertEqual(len(load_source_facts_specs(list_path)), 3)
+            self.assertEqual(len(load_source_facts_specs(wrapped_path)), 3)
+
+            # Non-bool enable_source_coverage rejected in service and benchmark
+            for bad in (1, 0, "true", None):
+                with self.assertRaises(ValueError):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        embed_fn=embed_fn,
+                        enable_source_coverage=bad,  # type: ignore[arg-type]
+                        source_facts=embedded_facts,
+                    )
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=tmp_dir / "bad_bench.json",
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_source_coverage=bad,  # type: ignore[arg-type]
+                    )
+
+            # enable_source_coverage=True without facts or fn raises ValueError
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    enable_source_coverage=True,
+                )
+
+            # Both source_facts and source_facts_path raises ValueError
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    enable_source_coverage=True,
+                    source_facts=embedded_facts,
+                    source_facts_path=list_path,
+                )
+
+            # Non-callable source_coverage_fn raises TypeError
+            with self.assertRaises(TypeError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    enable_source_coverage=True,
+                    source_coverage_fn="not-callable",  # type: ignore[arg-type]
+                )
+
+            # Malformed source-facts-json payloads raise ValueError
+            bad_payloads = [
+                "{not-json",
+                json.dumps({"wrong_key": []}),
+                json.dumps("not-a-list"),
+                json.dumps([{"fact_id": "", "text": "Valid text."}]),
+                json.dumps([{"fact_id": "f1", "text": "   "}]),
+                json.dumps([{"fact_id": "f1"}]),
+                json.dumps([{"fact_id": "f1", "text": "A."}, {"fact_id": "f1", "text": "B."}]),
+                json.dumps([{"fact_id": "f1", "text": "A.", "source_id": 123}]),
+                json.dumps([{"fact_id": "f1", "text": "A.", "heading": ["bad"]}]),
+            ]
+            for idx, raw in enumerate(bad_payloads):
+                p = tmp_dir / f"bad_facts_{idx}.json"
+                p.write_text(raw, encoding="utf-8")
+                with self.assertRaises(ValueError, msg=f"bad payload {idx} did not raise"):
+                    load_source_facts_specs(p)
+
+    def test_zero_duplicate_embedding_and_entailment_layer_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=32)
+            facts_path = tmp_dir / "facts.json"
+            facts_path.write_text(
+                json.dumps({"facts": list(SYNTHETIC_D192_SOURCE_FACTS)}),
+                encoding="utf-8",
+            )
+
+            base_embed = make_hash_stub_embedder(dim=32)
+            embed_calls = 0
+
+            def counting_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+                nonlocal embed_calls
+                embed_calls += 1
+                return base_embed(nodes)
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=counting_embed,
+                host="127.0.0.1",
+                port=0,
+                enable_source_coverage=True,
+                source_facts_path=facts_path,
+            )
+            # Facts were embedded exactly once at startup.
+            self.assertEqual(embed_calls, 1)
+
+            with service:
+                host, port = service.address
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                # Exactly 1 additional embed call for the batch (zero duplicate embedding).
+                self.assertEqual(embed_calls, 2)
+
+                by_id = {entry["id"]: entry["result"]["signals"] for entry in payload["results"]}
+                first_id = SYNTHETIC_D192_BENCH_ITEMS[0][0]
+                sc_sigs = [s for s in by_id[first_id] if s["kind"] == "source_coverage"]
+                self.assertGreaterEqual(len(sc_sigs), 1)
+                # Attached only to nodes[0].node_id
+                for nid, _ in SYNTHETIC_D192_BENCH_ITEMS[1:]:
+                    self.assertEqual(
+                        [s for s in by_id[nid] if s["kind"] == "source_coverage"],
+                        [],
+                    )
+                for sig in sc_sigs:
+                    self.assertEqual(sig["node_id"], first_id)
+                    self.assertEqual(sig["level"], "document")
+                    self.assertEqual(sig["kind"], "source_coverage")
+                    self.assertEqual(sig["layer"], "provisional")
+                    self.assertGreaterEqual(sig["confidence"], 0.0)
+                    self.assertLessEqual(sig["confidence"], 1.0)
+                    val = sig["value"]
+                    self.assertEqual(
+                        set(val.keys()),
+                        {
+                            "observation",
+                            "fact_id",
+                            "source_id",
+                            "heading",
+                            "best_similarity",
+                            "best_match_unit_id",
+                        },
+                    )
+                    self.assertIn(
+                        val["observation"],
+                        ("unaddressed_source_item", "partial_source_coverage"),
+                    )
+                    lint_non_directive_label(sig["kind"])
+                    lint_non_directive_label(sig["method_ref"])
+                    lint_non_directive_label(sig["layer"])
+                    lint_non_directive_label(val["observation"])
+            handler.shutdown()
+
+            # Confirmed layer when entailment_fn is supplied to make_source_coverage_detector
+            facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, base_embed)
+            detector = make_source_coverage_detector(
+                facts,
+                entailment_fn=lambda premise, hypothesis: 0.9 if premise == hypothesis else 0.1,
+            )
+            nodes = tuple(
+                DirtyNode(node_id=nid, text=txt, content_hash=node_hash(txt))
+                for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+            )
+            sigs = detector(nodes, base_embed(nodes))
+            self.assertGreaterEqual(len(sigs), 1)
+            for sig in sigs:
+                self.assertEqual(sig["layer"], "confirmed")
+                self.assertEqual(sig["level"], "document")
+                self.assertEqual(sig["node_id"], nodes[0].node_id)
+
+    def test_opt_in_5layer_full_stack_benchmark_hash_stub(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_5layer.json"
+
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=3,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+                enable_source_coverage=True,
+            )
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertEqual(summary["synthetic_sentences"], 12)
+            self.assertIs(summary["enable_source_coverage"], True)
+            self.assertIsNone(summary["source_facts_path"])
+
+            gv = summary["gate_verification"]
+            self.assertEqual(
+                gv["emitted_kinds"],
+                [
+                    "contextual_density",
+                    "cross_section_consistency",
+                    "redundancy",
+                    "section_pacing",
+                    "source_coverage",
+                ],
+            )
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertNotIn("move", gv["emitted_kinds"])
+            self.assertTrue(gv["i4_fields_valid"])
+            self.assertTrue(gv["i8_clean"])
+            self.assertTrue(gv["source_coverage_emitted"])
+            self.assertGreaterEqual(gv["source_coverage_count"], 1)
+            self.assertTrue(gv["source_coverage_d197_clean"])
+
+            stages = summary["stage_breakdown_ms"]
+            self.assertEqual(
+                set(stages.keys()),
+                {
+                    "embed_ms",
+                    "classify_ms",
+                    "redundancy_ms",
+                    "contextual_density_ms",
+                    "cross_section_consistency_ms",
+                    "section_pacing_ms",
+                    "source_coverage_ms",
+                },
+            )
+            for stage_stats in stages.values():
+                self.assertIn("mean_ms", stage_stats)
+                self.assertIn("median_ms", stage_stats)
+                self.assertIn("p95_ms", stage_stats)
+                self.assertIn("max_ms", stage_stats)
+
+            # Counts-only JSON hygiene: zero passage or fact text, I8 + D-197 clean
+            raw_json = out_path.read_text(encoding="utf-8")
+            lint_non_directive_label(raw_json)
+            low = raw_json.lower()
+            for forbidden_snippet in (
+                "self_text",
+                "other_text",
+                "manifold",
+                "general approach",
+                "calibration drift",
+                "helium",
+                "sapphire",
+                "interferometer",
+            ):
+                self.assertNotIn(forbidden_snippet, low)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, low)
+
+            # Registry remains untouched (I6: 6 pre-registered kinds)
+            self.assertEqual(len(registered_kinds()), 6)
+
+    def test_cli_parser_serve_and_bench_source_coverage_flags(self):
+        parser = build_parser()
+        for subcmd, extra in (
+            ("serve", ["--onnx-model", "tiny.onnx"]),
+            ("bench", ["--onnx-model", "tiny.onnx", "--out", "/tmp/out.json"]),
+        ):
+            default_args = parser.parse_args([subcmd, *extra])
+            self.assertIs(default_args.enable_source_coverage, False)
+            self.assertIsNone(default_args.source_facts_json)
+
+            opt_in_args = parser.parse_args(
+                [
+                    subcmd,
+                    *extra,
+                    "--enable-source-coverage",
+                    "--source-facts-json",
+                    "/tmp/facts.json",
+                ]
+            )
+            self.assertIs(opt_in_args.enable_source_coverage, True)
+            self.assertEqual(opt_in_args.source_facts_json, "/tmp/facts.json")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            facts_path = tmp_dir / "custom_facts.json"
+            facts_path.write_text(
+                json.dumps({"facts": list(SYNTHETIC_D192_SOURCE_FACTS)}),
+                encoding="utf-8",
+            )
+            out_path = tmp_dir / "cli_bench_sc.json"
+            rc = main(
+                [
+                    "bench",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--out",
+                    str(out_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--warmup",
+                    "1",
+                    "--repeats",
+                    "2",
+                    "--enable-source-coverage",
+                    "--source-facts-json",
+                    str(facts_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            summary = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(summary["synthetic_sentences"], 12)
+            self.assertIs(summary["enable_source_coverage"], True)
+            self.assertEqual(summary["source_facts_path"], str(facts_path))
+            self.assertTrue(summary["gate_verification"]["source_coverage_emitted"])
+            self.assertTrue(summary["gate_verification"]["source_coverage_d197_clean"])
+            self.assertIn("source_coverage_ms", summary["stage_breakdown_ms"])
 
 
 if __name__ == "__main__":
