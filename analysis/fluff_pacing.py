@@ -60,58 +60,13 @@ from typing import Any
 
 from analysis.numbers import extract_quantities
 from analysis.signal_gates import SignalFlag
-from analysis.signals import BANNED_WORDS, LAYERS, lint_display_name
-
-NON_DIRECTIVE_BANNED_TERMS: tuple[str, ...] = (
-    *BANNED_WORDS,
-    "filler",
-    "fluff",
-    "cuttable",
-    "trim",
-    "keep",
-    "cut",
-    "delete",
-    "remove",
-    "rewrite",
-    "throat_clearing",
-    "throat-clearing",
-    "throat clearing",
-    "empty_metadiscourse",
-    "empty-metadiscourse",
-    "empty metadiscourse",
+from analysis.signals import (
+    BANNED_WORDS,
+    LAYERS,
+    NON_DIRECTIVE_BANNED_TERMS,
+    lint_display_name,
+    lint_non_directive_label,
 )
-
-_NON_DIRECTIVE_WORD_RE = re.compile(
-    r"(?<![A-Za-z])(?:"
-    r"qualities|coherent|"
-    r"fillers?|fluffy?|cuttable|"
-    r"trims?|trimmed|trimming|"
-    r"keeps?|keeping|"
-    r"cuts?|cutting|"
-    r"deletes?|deleted|deleting|"
-    r"removes?|removed|removing|"
-    r"rewrites?|rewritten|rewriting|"
-    r"throat[_ -]clearing|"
-    r"empty[_ -]metadiscourse"
-    r")(?![A-Za-z])",
-    re.IGNORECASE,
-)
-
-
-def lint_non_directive_label(text: str) -> str:
-    """Return ``text`` if strictly objective and non-directive (I8 + D-197).
-
-    Rejects empty strings, all I8 ``BANNED_WORDS`` (case-insensitive substring),
-    and all D-197 judgmental or prescriptive terms (word-level, treating ``_``
-    and ``-`` as separators so snake_case/kebab-case identifiers are checked).
-    """
-    lint_display_name(text)
-    hits = sorted({m.group(0).lower() for m in _NON_DIRECTIVE_WORD_RE.finditer(text)})
-    if hits:
-        raise ValueError(
-            f"label {text!r} contains banned non-directive term(s) {hits} (D-197 / invariant I8)"
-        )
-    return text
 
 
 SUBSTANTIVE_MARKS = frozenset({

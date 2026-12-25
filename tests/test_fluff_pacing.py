@@ -8,6 +8,7 @@ import math
 import sys
 import unittest
 
+from analysis import fluff_pacing, signals
 from analysis.fluff_pacing import (
     DEFAULT_FLUFF_FLAG,
     DEFAULT_PACING_FLAG,
@@ -67,6 +68,10 @@ class ModuleInvariantsTest(unittest.TestCase):
         self.assertFalse(DEFAULT_FLUFF_FLAG.enabled)
         self.assertFalse(DEFAULT_PACING_FLAG.enabled)
         self.assertEqual(len(registered_kinds()), 6)
+
+    def test_non_directive_lint_reexported_from_signals(self) -> None:
+        self.assertIs(fluff_pacing.lint_non_directive_label, signals.lint_non_directive_label)
+        self.assertIs(fluff_pacing.NON_DIRECTIVE_BANNED_TERMS, signals.NON_DIRECTIVE_BANNED_TERMS)
 
     def test_display_names_pass_i8_and_d197_lint(self) -> None:
         self.assertEqual(lint_display_name(FLUFF_DISPLAY_NAME), FLUFF_DISPLAY_NAME)

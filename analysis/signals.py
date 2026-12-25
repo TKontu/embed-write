@@ -1,18 +1,55 @@
-"""Signal type, signal-kind registry and naming lint (SF-01..SF-03).
+"""Signal type, signal-kind registry and naming lint (SF-01..SF-03, D-197).
 
 Invariants (docs/architecture.md): I4 every signal carries confidence,
-method_ref and layer; I8 no display name implies a quality judgement.
+method_ref and layer; I8 no display name implies a quality judgement; D-197
+strictly objective, non-directive signal labels across the workbench.
 Consumed by analysis.signal_gates (SF-04 CI check); runtime wiring absent by design.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any
 
 LAYERS = ("provisional", "confirmed")
 BANNED_WORDS = ("quality", "score", "correct", "coherence")
+
+NON_DIRECTIVE_BANNED_TERMS: tuple[str, ...] = (
+    *BANNED_WORDS,
+    "filler",
+    "fluff",
+    "cuttable",
+    "trim",
+    "keep",
+    "cut",
+    "delete",
+    "remove",
+    "rewrite",
+    "throat_clearing",
+    "throat-clearing",
+    "throat clearing",
+    "empty_metadiscourse",
+    "empty-metadiscourse",
+    "empty metadiscourse",
+)
+
+_NON_DIRECTIVE_WORD_RE = re.compile(
+    r"(?<![A-Za-z])(?:"
+    r"qualities|coherent|"
+    r"fillers?|fluffy?|cuttable|"
+    r"trims?|trimmed|trimming|"
+    r"keeps?|keeping|"
+    r"cuts?|cutting|"
+    r"deletes?|deleted|deleting|"
+    r"removes?|removed|removing|"
+    r"rewrites?|rewritten|rewriting|"
+    r"throat[_ -]clearing|"
+    r"empty[_ -]metadiscourse"
+    r")(?![A-Za-z])",
+    re.IGNORECASE,
+)
 
 
 def lint_display_name(name: str) -> str:
@@ -29,6 +66,22 @@ def lint_display_name(name: str) -> str:
             f"display name {name!r} contains banned word(s) {hits} (invariant I8)"
         )
     return name
+
+
+def lint_non_directive_label(text: str) -> str:
+    """Return ``text`` if strictly objective and non-directive (I8 + D-197).
+
+    Rejects empty strings, all I8 ``BANNED_WORDS`` (case-insensitive substring),
+    and all D-197 judgmental or prescriptive terms (word-level, treating ``_``
+    and ``-`` as separators so snake_case/kebab-case identifiers are checked).
+    """
+    lint_display_name(text)
+    hits = sorted({m.group(0).lower() for m in _NON_DIRECTIVE_WORD_RE.finditer(text)})
+    if hits:
+        raise ValueError(
+            f"label {text!r} contains banned non-directive term(s) {hits} (D-197 / invariant I8)"
+        )
+    return text
 
 
 @dataclass(frozen=True)
@@ -54,7 +107,7 @@ def register_kind(kind: SignalKind) -> SignalKind:
         value = getattr(kind, field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"kind {kind.name!r} must declare {field}")
-    lint_display_name(kind.display_name)
+    lint_non_directive_label(kind.display_name)
     _REGISTRY[kind.name] = kind
     return kind
 
