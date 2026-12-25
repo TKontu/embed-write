@@ -73,3 +73,65 @@ All `8` individual heads (`0.2100–0.3215 ms` median, `0.2469–1.8361 ms` p95)
 3. **Combined 8-mark max latency outlier:** One call in the 200-sentence combined loop hit `19.9041 ms` (OS scheduling jitter), while median (`2.4498 ms`) and p95 (`3.4614 ms`) stayed well below the `5.0 ms/sent` budget.
 4. **Unwired by design (`I6`):** All `8` exported ONNX mark heads remain unwired in `service/live_analysis_server.py` and the editor shell; all product flags remain OFF.
 5. **GPU `prepare` CPU-thread accounting:** Lease `c5c6176cc7` claimed `gpu.3090:1` only and used `1.9` average CPU threads (peak `6.6`); future GPU `prepare` invocations should pair `gpu.3090:1` with `cpu:2` or explicit thread caps.
+
+---
+
+# R313 / A769 — MLP (`h=32`) + Train-Calibrated Threshold Sweep vs `A767` `logreg` Baseline (2026-12-25)
+
+## Basis, provenance, and execution environment
+
+- **Attribution:** **LLM-built provisional** (`mv135p-r313/bundle` on public open-license OOD docs with `BAAI/bge-m3` embeddings, no expert judgment; `reference_provenance = "llm_built"`, `expert_count = 0`, `$0.00` USD).
+- **Population & split:** Identical `40` public open-license OOD documents (`7,581` sentences; `31` train / `9` held-out docs, `5,694` train / `1,887` held-out sentences, `seed=0`, `held_out_fraction=0.2`). Zero private corpus text, zero `test_half`. Both `/work/embed-write/output/distill-r313/` and `/work/embed-write/output/distill-marks-r313/` were mounted read-only and verified unchanged (`prepare_marks_summary.json` and `distill_marks_summary.json` SHA-256 hashes identical before and after the run).
+- **DS-03 regression gating & train-only threshold calibration:** Each mark trained a vectorized PT-02 `MLP` (`hidden_size=32`, `epochs=30`, `lr=0.1`, `l2=1e-4`, `batch_size=32`, `seed=0`) gated directly against its `A767` `logreg` ONNX head (`--baseline-dir /work/embed-write/output/distill-marks-r313 --baseline-prefix r313-marks`, `max_f1_drop=0.0`). Binary threshold `tau_present` was selected strictly inside the `31` training documents via deterministic `25` inner-train / `6` inner-val (`1,154` sents) cross-fitting (`sha256(f"thresh:{seed}:{doc_id}")`) over `[0.10..0.85]` maximizing inner-val `present` F1 (tie-breaking closest to `0.50`), with zero held-out leakage.
+- **`gq` lease & runtime:**
+  - **Lease ID:** `7da8f9991e` (`cpu:4`, `OPENBLAS_NUM_THREADS=4`, `OMP_NUM_THREADS=4`, `MKL_NUM_THREADS=4`; observed `2.2` avg / `2.5` peak threads).
+  - **Wall time:** `74.1954 s` (`1m17s` end-to-end including 8-mark training, DS-03 gating, train-only threshold cross-fit, ONNX export, and benchmarks).
+  - **Output directory (gitignored):** `/work/embed-write/output/distill-marks-mlp-r313/`
+  - **`distill_marks_summary.json` SHA-256:** `345585764bf591cac92601c05ae04181b2a25efecd4720e88b09ff03c81d7bfc`
+
+## Before (`A767` `logreg`) vs After (`A769` `mlp` `h=32`, `0.50` and train-calibrated `tau_present`)
+
+DS-03 adopted **`7 / 8`** `MLP` heads and cleanly kept the `A767` `logreg` baseline for `states_own_conclusion` (`f1_delta = -0.001069`):
+
+| Mark | DS-03 Status (`f1_delta`) | `A767` `logreg` Macro-F1 / `present` P·R·F1 | `A769` Active @ `0.50` Macro-F1 / `present` P·R·F1 | `tau_present` | `A769` Active @ `tau` Macro-F1 / `present` P·R·F1 | ECE Before -> After (`T_cal`) | ONNX CPU Med / P95 (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `hedged` | **adopted** (`+0.2185`) | `0.5014` / `0.6667·0.0174·0.0339` | `0.7199` / `0.6721·0.3565·0.4659` | `0.25` | `0.7395` / `0.4710·0.5652·0.5138` | `0.0089 -> 0.0073` (`1.0651`) | `0.2061` / `0.2455` |
+| `cites_source` | **adopted** (`+0.0736`) | `0.7670` / `0.9619·0.4122·0.5771` | `0.8405` / `0.8289·0.6327·0.7176` | `0.40` | `0.8585` / `0.7892·0.7184·0.7521` | `0.0147 -> 0.0074` (`1.1270`) | `0.2031` / `0.2349` |
+| `quantified` | **adopted** (`+0.1118`) | `0.7290` / `0.8876·0.3511·0.5032` | `0.8409` / `0.8718·0.6044·0.7139` | `0.25` | `0.8220` / `0.6412·0.7467·0.6899` | `0.0195 -> 0.0108` (`1.2170`) | `0.2762` / `3.2996` |
+| `evaluative` | **adopted** (`+0.0324`) | `0.7596` / `0.8571·0.4381·0.5798` | `0.7920` / `0.7818·0.5460·0.6430` | `0.50` | `0.7920` / `0.7818·0.5460·0.6430` | `0.0325 -> 0.0115` (`1.3600`) | `0.2076` / `0.2517` |
+| `comparative_or_contrastive` | **adopted** (`+0.1291`) | `0.6211` / `0.8095·0.1762·0.2894` | `0.7502` / `0.7900·0.4093·0.5392` | `0.35` | `0.7609` / `0.6250·0.5181·0.5666` | `0.0131 -> 0.0103` (`1.1104`) | `0.3028` / `0.3371` |
+| `causal_or_explanatory` | **adopted** (`+0.0075`) | `0.7571` / `0.7178·0.5342·0.6126` | `0.7647` / `0.7437·0.5365·0.6233` | `0.45` | `0.7702` / `0.7075·0.5799·0.6374` | `0.0292 -> 0.0028` (`1.2354`) | `0.2710` / `0.3385` |
+| `signposting_or_metadiscourse` | **adopted** (`+0.0570`) | `0.8033` / `0.8968·0.5110·0.6511` | `0.8603` / `0.8233·0.7022·0.7579` | `0.30` | `0.8537` / `0.7115·0.7978·0.7522` | `0.0060 -> 0.0034` (`1.0696`) | `0.2104` / `0.2681` |
+| `states_own_conclusion` | kept `A767` baseline (`-0.0011`) | `0.8232` / `0.7898·0.7268·0.7570` | `0.8232` / `0.7898·0.7268·0.7570` | `0.30` | `0.8103` / `0.6883·0.8439·0.7582` | `0.0216 -> 0.0154` (`0.8125`) | `0.2062` / `0.2196` |
+
+## Combined 8-mark active CPU ONNX latency (`A769`: 7 `MLP` `h=32` + 1 `logreg` baseline)
+
+Measured sequentially over the `8` active `OnnxClassifier` heads (`CPUExecutionProvider`, `intra_op_num_threads=1`, `warmup=20`, `n_sentences=200` real `1024`-dim `BAAI/bge-m3` vectors, budget `< 5.0 ms/sent`):
+
+| Metric | `A767` (`8 logreg`, ms/sent) | `A769` (`7 MLP + 1 logreg`, ms/sent) | `< 5.0 ms` Budget |
+|---|---:|---:|---|
+| Median (`combined_8mark_median_ms`) | `2.4498` | `1.8274` | **PASSED** (`under_5ms_median = true`) |
+| P95 (`combined_8mark_p95_ms`) | `3.4614` | `2.1382` | **PASSED** (`under_5ms_p95 = true`) |
+| Mean (`combined_8mark_mean_ms`) | `2.7943` | `1.8460` | — |
+| Min (`combined_8mark_min_ms`) | `2.2842` | `1.6416` | — |
+| Max (`combined_8mark_max_ms`) | `19.9041` | `2.6066` | — |
+
+## Active ONNX artifact SHA-256 digests (`A769`)
+
+| Mark | Active Source | ONNX Path (`~130 KB` MLP / `8.7 KB` baseline) | SHA-256 |
+|---|---|---|---|
+| `hedged` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-hedged.onnx` | `965157e757fa70e7979f2b3ffb15898363ed99f1e98ea17246f15857e9ba0844` |
+| `cites_source` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-cites_source.onnx` | `b0283113c0254fbbba21d13f66cdc4f8b59f4095fb080607f838f040fe34106b` |
+| `quantified` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-quantified.onnx` | `3442ccea4f55206983540bf538430a361025cd6d44432ad1759e685de84d0bb5` |
+| `evaluative` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-evaluative.onnx` | `44e81a67498e8b0fd014af6f6f0707dd5339cd7658bb5a68963fe9fb29ecb0c5` |
+| `comparative_or_contrastive` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-comparative_or_contrastive.onnx` | `4bab2fdd7a31311492485b8c487a9da04635ee71c9fe6cf395bfa4e781e627f6` |
+| `causal_or_explanatory` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-causal_or_explanatory.onnx` | `f39c6d75fb21bc680ac5fef487af76b54ba5a45edaa912e779c49127e55bb3d7` |
+| `signposting_or_metadiscourse` | candidate (`mlp`) | `/work/embed-write/output/distill-marks-mlp-r313/r313-marks-mlp-signposting_or_metadiscourse.onnx` | `0ef060ae2e8792c62bafee14d15d14ac12aff63c054ba76d1ae6622e0f774400` |
+| `states_own_conclusion` | baseline (`logreg`) | `/work/embed-write/output/distill-marks-r313/r313-marks-states_own_conclusion.onnx` | `7e23d54efdc33ede999a0fb0925fcb4a689791986b0c309b5d7005870d33ec06` |
+
+## Limits and residuals (`A769`)
+
+1. **Provisional LLM-built public-OOD labels only (`D-170`):** All labels remain LLM-built (`mv135p-r313/bundle` on `40` public OOD papers, `expert_count = 0`); no private corpus or `test_half` evaluation was run.
+2. **Unwired by design (`I6`):** All `8` active ONNX heads and tuned thresholds remain unwired in `service/live_analysis_server.py` and the editor shell; all product flags remain OFF.
+3. **`states_own_conclusion` not adopted:** The `MLP` (`h=32`, `30` epochs) scored `0.8221` vs `0.8232` baseline (`-0.0011`), so DS-03 kept the `A767` `logreg` ONNX head. Note that `tau_present = 0.30` for `states_own_conclusion` was tuned via inner-train `MLP` cross-fit and applied to the surviving `logreg` head (raising recall `0.7268 -> 0.8439` and `present` F1 `0.7570 -> 0.7582`, while lowering macro-F1 `0.8232 -> 0.8103`).
+4. **Rare-mark recall and train-vs-held-out threshold variance:** `MLP` + train-calibrated thresholds substantially lifted rare-mark recall (`hedged` `present` F1 `0.0339 -> 0.5138`, recall `0.0174 -> 0.5652`; `comparative_or_contrastive` `present` F1 `0.2894 -> 0.5666`, recall `0.1762 -> 0.5181`), though `hedged` (`0.5138` F1) and `comparative_or_contrastive` (`0.5666` F1) still trail higher-prevalence marks. For `quantified` (`0.7139 -> 0.6899`) and `signposting_or_metadiscourse` (`0.7579 -> 0.7522`), the lower train-selected `tau_present` (`0.25`, `0.30`) increased held-out recall (`+0.1422`, `+0.0956`) at a slight precision/F1 trade-off relative to `0.50` on the `9` held-out docs.
