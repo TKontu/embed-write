@@ -1,0 +1,865 @@
+"""LY-01 live offline loopback analysis server (BGE-M3 + PT-05 ONNX + D-194 RD-01).
+
+Wires ``service.analysis_handler.create_analysis_service`` with:
+- ``BAAI/bge-m3`` sentence embeddings (lazy-imported ``torch``/``transformers``,
+  ``local_files_only=True``, ``bf16`` on CUDA / ``float32`` on CPU, CLS+L2 pooling
+  matching ``analysis.live_distill._embed_bge_m3_cuda``),
+- ``analysis.onnx_export.OnnxClassifier`` (``CPUExecutionProvider``,
+  ``intra_op_num_threads=1``) serving distilled ONNX move heads, and
+- ``analysis.redundancy.redundant_pairs`` (RD-01 / D-194 objective paired repetition
+  surfacing without judging intentionality vs redundancy).
+
+Production caller of ``service.analysis_handler.create_analysis_service``,
+``analysis.onnx_export.OnnxClassifier``, and ``analysis.redundancy.redundant_pairs``;
+consumable by ``editor/demo/server.js --analysis-url ...`` over loopback HTTP.
+
+Invariants upheld:
+- I2: sentence-level embeddings only.
+- I4: every emitted ``Signal`` carries finite ``confidence`` in ``[0, 1]``, non-empty
+  ``method_ref``, and ``layer="provisional"``.
+- I6: preserves ``enforce_gates=True`` default (``redundancy`` live via passed G-04;
+  ``move`` gated off while G-01 is pending).
+- I8: zero aggregate quality, coherence, or evaluation words in payloads.
+- I9: strictly offline (``local_files_only=True``, loopback ``127.0.0.1`` only, zero
+  top-level ``torch``/``transformers`` imports so Gate Python imports cleanly).
+
+Scale: per-request batch memory is bounded by ``max_batch``; BGE-M3 encodes in fixed
+``batch_size`` chunks; RD-01 operates per request batch only.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Mapping, Sequence
+import contextlib
+from datetime import datetime, timezone
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import signal
+import sys
+import tempfile
+import threading
+import time
+from typing import Any, Callable
+
+import numpy as np
+
+from analysis.fast_path import DirtyNode
+from analysis.onnx_export import OnnxClassifier
+from analysis.redundancy import Unit, redundant_pairs
+from analysis.signal_gates import DEFAULT_RESULTS_DIR, SignalFlag
+from analysis.signals import BANNED_WORDS, Signal
+from analysis.visibility import VisibilityPolicy
+from service.analysis_handler import TwoLayerAnalysisHandler, create_analysis_service
+from service.contract import node_hash
+from service.network_guard import NetworkGuardError
+from service.server import AnalysisService
+from service.vectors import Level, LevelVector
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MAIN_REPO_ROOT = Path("/work/embed-write")
+DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
+DEFAULT_REDUNDANCY_METHOD_REF = "rd01-d194-cosine"
+TARGET_WARM_LATENCY_MS = 100.0
+
+FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
+
+_SECTION_DELIMITERS: tuple[str, ...] = ("::", "__", "/", ":")
+
+# Newly invented synthetic multi-section technical sentences for loopback benchmarking.
+# Contains 1 intentional cross-section repeated sentence pair (sec1::s0 <-> sec3::s1)
+# and 7 distinct non-repeated sentences across 3 sections; zero private or corpus text.
+_SYNTHETIC_REPEAT_SENTENCE = (
+    "Steady-state calibration drift remained below two millivolts across all four thermal cycles."
+)
+SYNTHETIC_BENCH_ITEMS: tuple[tuple[str, str], ...] = (
+    ("sec1::s0", _SYNTHETIC_REPEAT_SENTENCE),
+    ("sec1::s1", "Optical interferometers recorded axial displacement at ten kilohertz without aliasing."),
+    ("sec1::s2", "Each titanium fixture was annealed for six hours prior to baseline mounting."),
+    ("sec2::s0", "Acoustic damping pads isolated floor vibrations below forty hertz during acquisition."),
+    ("sec2::s1", "Differential pressure gauges sampled the manifold every fifty milliseconds."),
+    ("sec2::s2", "Flow velocity profiles flattened once the upstream diffuser mesh was installed."),
+    ("sec3::s0", "Power dissipation scaled quadratically with coil current across the test envelope."),
+    ("sec3::s1", _SYNTHETIC_REPEAT_SENTENCE),
+    ("sec3::s2", "Post-run inspection confirmed zero delamination along the ceramic insulator seams."),
+)
+SYNTHETIC_REPEAT_PAIR: tuple[str, str] = ("sec1::s0", "sec3::s1")
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _is_bool(value: Any) -> bool:
+    return isinstance(value, (bool, np.bool_))
+
+
+def _has_forbidden_path_token(path: Path) -> str | None:
+    for part in path.parts:
+        low = part.lower()
+        for token in FORBIDDEN_PATH_TOKENS:
+            if token in low:
+                return token
+    return None
+
+
+def validate_safe_out_path(out_path: Path | str) -> Path:
+    """Refuse writes into tracked repository paths outside output/ or private corpus paths."""
+    resolved = Path(out_path).resolve()
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"refused output path {out_path}: contains forbidden private token {bad_tok!r}"
+        )
+    for root in (REPO_ROOT.resolve(), MAIN_REPO_ROOT.resolve()):
+        if resolved == root or resolved.is_relative_to(root):
+            output_root = (root / "output").resolve()
+            if not (resolved == output_root or resolved.is_relative_to(output_root)):
+                raise ValueError(
+                    f"refused: output path {out_path} lies inside tracked repository {root} "
+                    "outside output/"
+                )
+    return resolved
+
+
+def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encoded = (
+        json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False)
+        + "\n"
+    ).encode("utf-8")
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".ly01_bench_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(encoded)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _resolve_section_id(node: DirtyNode) -> str:
+    """Resolve section_id from DirtyNode or structured node_id prefix for HTTP /v1/batch."""
+    if node.section_id:
+        return node.section_id
+    for delim in _SECTION_DELIMITERS:
+        if delim in node.node_id:
+            prefix = node.node_id.split(delim, 1)[0].strip()
+            if prefix:
+                return prefix
+    return node.node_id
+
+
+def make_hash_stub_embedder(dim: int = 1024) -> Callable[[tuple[DirtyNode, ...]], list[list[float]]]:
+    """Return a deterministic offline unit-vector embedder for zero-GPU tests and smoke runs."""
+    if _is_bool(dim) or not isinstance(dim, int) or dim < 1:
+        raise ValueError(f"dim must be a positive int, got {dim!r}")
+
+    def embed_fn(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for node in nodes:
+            key = node.text.strip().encode("utf-8")
+            digest = hashlib.sha256(key).digest()
+            seed = int.from_bytes(digest[:16], "big")
+            rng = np.random.default_rng(seed)
+            vec = rng.standard_normal(dim, dtype=np.float64)
+            norm = float(np.linalg.norm(vec))
+            if norm <= 0.0 or not math.isfinite(norm):
+                vec = np.zeros(dim, dtype=np.float64)
+                vec[0] = 1.0
+            else:
+                vec = vec / norm
+            vectors.append(vec.astype(np.float32).tolist())
+        return vectors
+
+    embed_fn.model_id = "hash-stub"  # type: ignore[attr-defined]
+    embed_fn.device_name = "cpu"  # type: ignore[attr-defined]
+    embed_fn.precision = "fp32"  # type: ignore[attr-defined]
+    embed_fn.load_s = 0.0  # type: ignore[attr-defined]
+    embed_fn.dim = dim  # type: ignore[attr-defined]
+    return embed_fn
+
+
+def make_bge_m3_embedder(
+    model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    *,
+    device: str = "cuda",
+    batch_size: int = 32,
+    max_length: int = 512,
+    local_files_only: bool = True,
+) -> Callable[[tuple[DirtyNode, ...]], list[list[float]]]:
+    """Return an offline BGE-M3 CLS+L2 sentence embedder with lazy torch/transformers imports."""
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ValueError(f"model_id must be a non-empty string, got {model_id!r}")
+    if device not in ("cuda", "cpu"):
+        raise ValueError(f"device must be 'cuda' or 'cpu', got {device!r}")
+    if _is_bool(batch_size) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError(f"batch_size must be a positive int, got {batch_size!r}")
+    if _is_bool(max_length) or not isinstance(max_length, int) or max_length < 1:
+        raise ValueError(f"max_length must be a positive int, got {max_length!r}")
+    if local_files_only is not True:
+        raise ValueError("local_files_only must be True to enforce offline invariant I9")
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    # Lazy-import torch and transformers inside the factory body only (Gate Python stays clean).
+    import torch
+    import torch.nn.functional as F
+    from transformers import AutoModel, AutoTokenizer
+
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU requested for BGE-M3 embedder, but CUDA is not available")
+
+    torch_device = torch.device(device)
+    device_name = (
+        torch.cuda.get_device_name(torch_device) if device == "cuda" else "cpu"
+    )
+    if device == "cuda":
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(torch_device)
+
+    t0 = time.perf_counter()
+    tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+    model = AutoModel.from_pretrained(model_id, local_files_only=True)
+    model = model.to(torch_device)
+    model.eval()
+    load_s = round(time.perf_counter() - t0, 4)
+
+    use_bf16 = device == "cuda"
+    lock = threading.Lock()
+
+    def embed_fn(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+        if not nodes:
+            return []
+        texts = [node.text for node in nodes]
+        vectors: list[list[float]] = []
+        with lock, torch.inference_mode():
+            for start in range(0, len(texts), batch_size):
+                batch_texts = texts[start : start + batch_size]
+                encoded = tokenizer(
+                    batch_texts,
+                    padding=True,
+                    truncation=True,
+                    max_length=max_length,
+                    return_tensors="pt",
+                )
+                encoded = {k: v.to(torch_device, non_blocking=use_bf16) for k, v in encoded.items()}
+                cast_ctx = (
+                    torch.autocast("cuda", dtype=torch.bfloat16)
+                    if use_bf16
+                    else contextlib.nullcontext()
+                )
+                with cast_ctx:
+                    outputs = model(**encoded)
+                # Match analysis/live_distill._embed_bge_m3_cuda: CLS pooling + L2 normalization.
+                cls_emb = outputs.last_hidden_state[:, 0].float()
+                norm_emb = F.normalize(cls_emb, p=2, dim=-1)
+                vectors.extend(norm_emb.cpu().tolist())
+        return vectors
+
+    def peak_vram_mb() -> float | None:
+        if device != "cuda":
+            return None
+        return round(float(torch.cuda.max_memory_allocated(torch_device)) / (1024.0 ** 2), 2)
+
+    embed_fn.model_id = model_id  # type: ignore[attr-defined]
+    embed_fn.device_name = device_name  # type: ignore[attr-defined]
+    embed_fn.precision = "bf16" if use_bf16 else "fp32"  # type: ignore[attr-defined]
+    embed_fn.load_s = load_s  # type: ignore[attr-defined]
+    embed_fn.peak_vram_mb = peak_vram_mb  # type: ignore[attr-defined]
+    return embed_fn
+
+
+def make_onnx_move_classifier(
+    onnx_path: str | os.PathLike[str],
+    *,
+    method_ref: str | None = None,
+    intra_op_num_threads: int = 1,
+) -> Callable[[tuple[DirtyNode, ...], Sequence[Sequence[float]]], tuple[Signal, ...]]:
+    """Load an offline CPU OnnxClassifier and return a fast-path provisional move classify_fn."""
+    resolved_path = Path(onnx_path)
+    clf = OnnxClassifier.load(resolved_path, intra_op_num_threads=intra_op_num_threads)
+    if method_ref is None:
+        resolved_ref = f"onnx/{resolved_path.name}"
+    elif isinstance(method_ref, str) and method_ref.strip():
+        resolved_ref = method_ref.strip()
+    else:
+        raise ValueError(f"method_ref must be None or a non-empty string, got {method_ref!r}")
+
+    def classify_fn(
+        nodes: tuple[DirtyNode, ...],
+        embeddings: Sequence[Sequence[float]],
+    ) -> tuple[Signal, ...]:
+        if not nodes:
+            if len(embeddings) != 0:
+                raise ValueError(f"expected 0 embeddings for 0 nodes, got {len(embeddings)}")
+            return ()
+        if len(embeddings) != len(nodes):
+            raise ValueError(
+                f"embedding count {len(embeddings)} does not match node count {len(nodes)}"
+            )
+        probs_batch = clf.predict_proba(embeddings, level="sentence")
+        computed_at = _utc_now_iso()
+        signals: list[Signal] = []
+        for node, probs in zip(nodes, probs_batch, strict=True):
+            best_idx = max(range(len(probs)), key=probs.__getitem__)
+            top_prob = max(0.0, min(1.0, float(probs[best_idx])))
+            signals.append(
+                Signal(
+                    node_id=node.node_id,
+                    level="sentence",
+                    kind="move",
+                    value=clf.labels[best_idx],
+                    confidence=top_prob,
+                    method_ref=resolved_ref,
+                    layer="provisional",
+                    computed_at=computed_at,
+                )
+            )
+        return tuple(signals)
+
+    classify_fn.onnx_kind = clf.kind  # type: ignore[attr-defined]
+    classify_fn.onnx_dim = clf.dim  # type: ignore[attr-defined]
+    classify_fn.onnx_labels = clf.labels  # type: ignore[attr-defined]
+    classify_fn.calibrator_method = clf.calibrator_method  # type: ignore[attr-defined]
+    classify_fn.method_ref = resolved_ref  # type: ignore[attr-defined]
+    return classify_fn
+
+
+def make_objective_redundancy_detector(
+    *,
+    threshold: float = 0.85,
+    limit: int = 25,
+    min_chars: int = 20,
+    method_ref: str = DEFAULT_REDUNDANCY_METHOD_REF,
+) -> Callable[[tuple[DirtyNode, ...], Sequence[Sequence[float]]], tuple[Signal, ...]]:
+    """Return a D-194 objective paired repetition detector backed by RD-01 redundant_pairs."""
+    if _is_bool(threshold) or not isinstance(threshold, (int, float)) or not (-1.0 < float(threshold) <= 1.0):
+        raise ValueError(f"threshold must be in (-1, 1], got {threshold!r}")
+    if limit is not None and (_is_bool(limit) or not isinstance(limit, int) or limit < 1):
+        raise ValueError(f"limit must be None or a positive int, got {limit!r}")
+    if _is_bool(min_chars) or not isinstance(min_chars, int) or min_chars < 0:
+        raise ValueError(f"min_chars must be an int >= 0, got {min_chars!r}")
+    if not isinstance(method_ref, str) or not method_ref.strip():
+        raise ValueError(f"method_ref must be a non-empty string, got {method_ref!r}")
+
+    clean_ref = method_ref.strip()
+    thresh = float(threshold)
+
+    def redundancy_fn(
+        nodes: tuple[DirtyNode, ...],
+        embeddings: Sequence[Sequence[float]],
+    ) -> tuple[Signal, ...]:
+        if len(embeddings) != len(nodes):
+            raise ValueError(
+                f"embedding count {len(embeddings)} does not match node count {len(nodes)}"
+            )
+        if len(nodes) < 2:
+            return ()
+
+        units: list[Unit] = []
+        for idx, (node, emb) in enumerate(zip(nodes, embeddings, strict=True)):
+            if len(node.text.strip()) < min_chars:
+                continue
+            units.append(
+                Unit(
+                    node_id=node.node_id,
+                    section_id=_resolve_section_id(node),
+                    index=idx,
+                    vector=LevelVector(Level.SENTENCE, emb),
+                )
+            )
+        if len(units) < 2:
+            return ()
+
+        pairs = redundant_pairs(units, threshold=thresh, limit=limit)
+        if not pairs:
+            return ()
+
+        computed_at = _utc_now_iso()
+        signals: list[Signal] = []
+        for pair in pairs:
+            conf = max(0.0, min(1.0, float(pair.score)))
+            sim_val = round(float(pair.score), 4)
+            # D-194: surface both sides of every repeated pair objectively; never judge
+            # intentionality vs redundancy.
+            signals.append(
+                Signal(
+                    node_id=pair.first,
+                    level="sentence",
+                    kind="redundancy",
+                    value={
+                        "other_node_id": pair.second,
+                        "similarity": sim_val,
+                        "section_a": pair.first_section,
+                        "section_b": pair.second_section,
+                    },
+                    confidence=conf,
+                    method_ref=clean_ref,
+                    layer="provisional",
+                    computed_at=computed_at,
+                )
+            )
+            signals.append(
+                Signal(
+                    node_id=pair.second,
+                    level="sentence",
+                    kind="redundancy",
+                    value={
+                        "other_node_id": pair.first,
+                        "similarity": sim_val,
+                        "section_a": pair.second_section,
+                        "section_b": pair.first_section,
+                    },
+                    confidence=conf,
+                    method_ref=clean_ref,
+                    layer="provisional",
+                    computed_at=computed_at,
+                )
+            )
+        return tuple(signals)
+
+    return redundancy_fn
+
+
+def build_live_analysis_service(
+    *,
+    onnx_path: str | os.PathLike[str],
+    embedder: str = "bge-m3",
+    device: str = "cuda",
+    host: str = "127.0.0.1",
+    port: int = 0,
+    redundancy_threshold: float = 0.85,
+    redundancy_limit: int = 25,
+    redundancy_min_chars: int = 20,
+    intra_op_num_threads: int = 1,
+    enforce_gates: bool = True,
+    signal_flags: Mapping[str, SignalFlag] | None = None,
+    visibility: VisibilityPolicy | None = None,
+    results_dir: Path | str = DEFAULT_RESULTS_DIR,
+    show_cautious: bool = False,
+    max_batch: int = 256,
+    embed_fn: Callable[[tuple[DirtyNode, ...]], Any] | None = None,
+    classify_fn: Callable[[tuple[DirtyNode, ...], Any], Sequence[Signal]] | None = None,
+    redundancy_fn: Callable[[tuple[DirtyNode, ...], Any], Sequence[Signal]] | None = None,
+) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
+    """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
+    if host != "127.0.0.1":
+        raise NetworkGuardError(
+            f"live analysis server is loopback-only (I9); refused host={host!r} (expected '127.0.0.1')"
+        )
+
+    resolved_classify = (
+        classify_fn
+        if classify_fn is not None
+        else make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
+    )
+    resolved_redundancy = (
+        redundancy_fn
+        if redundancy_fn is not None
+        else make_objective_redundancy_detector(
+            threshold=redundancy_threshold,
+            limit=redundancy_limit,
+            min_chars=redundancy_min_chars,
+        )
+    )
+
+    if embed_fn is not None:
+        resolved_embed = embed_fn
+    elif embedder == "bge-m3":
+        resolved_embed = make_bge_m3_embedder(
+            model_id=DEFAULT_BGE_M3_MODEL_ID,
+            device=device,
+            local_files_only=True,
+        )
+    elif embedder == "hash-stub":
+        stub_dim = int(getattr(resolved_classify, "onnx_dim", 1024))
+        resolved_embed = make_hash_stub_embedder(dim=stub_dim)
+    else:
+        raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
+
+    return create_analysis_service(
+        embed_fn=resolved_embed,
+        classify_fn=resolved_classify,
+        redundancy_fn=resolved_redundancy,
+        signal_flags=signal_flags,
+        enforce_gates=enforce_gates,
+        visibility=visibility,
+        results_dir=results_dir,
+        show_cautious=show_cautious,
+        host=host,
+        port=port,
+        max_batch=max_batch,
+    )
+
+
+def _post_loopback_batch(host: str, port: int, items: Sequence[Mapping[str, Any]]) -> tuple[int, dict[str, Any]]:
+    body = json.dumps({"items": list(items)}).encode("utf-8")
+    conn = http.client.HTTPConnection(host, port, timeout=30.0)
+    try:
+        conn.request(
+            "POST",
+            "/v1/batch",
+            body=body,
+            headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+        )
+        resp = conn.getresponse()
+        raw = resp.read()
+        return resp.status, json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+
+
+def _summarize_ms(samples: Sequence[float]) -> dict[str, float]:
+    arr = np.asarray(samples, dtype=np.float64)
+    return {
+        "mean_ms": round(float(np.mean(arr)), 4),
+        "median_ms": round(float(np.median(arr)), 4),
+        "p95_ms": round(float(np.percentile(arr, 95)), 4),
+        "max_ms": round(float(np.max(arr)), 4),
+    }
+
+
+def _verify_batch_response(
+    status: int,
+    payload: Mapping[str, Any],
+    expected_ids: Sequence[str],
+    repeat_pair: tuple[str, str],
+) -> dict[str, Any]:
+    if status != 200:
+        raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
+    results = payload.get("results")
+    if not isinstance(results, list) or len(results) != len(expected_ids):
+        raise RuntimeError("invalid /v1/batch results length")
+
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    all_kinds: set[str] = set()
+    i4_ok = True
+    i8_clean = True
+    total_signals = 0
+
+    for entry in results:
+        nid = entry.get("id")
+        inner = entry.get("result", {})
+        sigs = inner.get("signals", [])
+        by_id[nid] = sigs
+        for sig in sigs:
+            total_signals += 1
+            kind = sig.get("kind")
+            if isinstance(kind, str):
+                all_kinds.add(kind)
+            conf = sig.get("confidence")
+            mref = sig.get("method_ref")
+            layer = sig.get("layer")
+            if (
+                _is_bool(conf)
+                or not isinstance(conf, (int, float))
+                or not math.isfinite(float(conf))
+                or not (0.0 <= float(conf) <= 1.0)
+                or not isinstance(mref, str)
+                or not mref.strip()
+                or layer not in ("provisional", "confirmed")
+            ):
+                i4_ok = False
+            sig_blob = json.dumps(sig).lower()
+            if any(word in sig_blob for word in BANNED_WORDS):
+                i8_clean = False
+
+    a_id, b_id = repeat_pair
+    a_others = {
+        s.get("value", {}).get("other_node_id")
+        for s in by_id.get(a_id, [])
+        if s.get("kind") == "redundancy" and isinstance(s.get("value"), dict)
+    }
+    b_others = {
+        s.get("value", {}).get("other_node_id")
+        for s in by_id.get(b_id, [])
+        if s.get("kind") == "redundancy" and isinstance(s.get("value"), dict)
+    }
+    repeat_emitted = (b_id in a_others) and (a_id in b_others)
+    move_gated_off = "move" not in all_kinds
+
+    if not i4_ok:
+        raise RuntimeError("I4 verification failed: signal missing valid confidence/method_ref/layer")
+    if not i8_clean:
+        raise RuntimeError("I8 verification failed: banned word found in signal payload")
+    if not repeat_emitted:
+        raise RuntimeError(
+            f"G-04 verification failed: expected paired redundancy signals for {repeat_pair}"
+        )
+    if not move_gated_off:
+        raise RuntimeError("I6 verification failed: move signal emitted while G-01 is pending")
+
+    return {
+        "http_status": status,
+        "batch_size": len(results),
+        "total_signals_per_request": total_signals,
+        "emitted_kinds": sorted(all_kinds),
+        "redundancy_emitted_for_repeat_pair": repeat_emitted,
+        "move_gated_off_under_i6": move_gated_off,
+        "i4_fields_valid": i4_ok,
+        "i8_clean": i8_clean,
+    }
+
+
+def run_benchmark(
+    *,
+    onnx_path: Path | str,
+    out_path: Path | str,
+    embedder: str = "bge-m3",
+    device: str = "cuda",
+    warmup: int = 5,
+    repeats: int = 20,
+    redundancy_threshold: float = 0.85,
+    intra_op_num_threads: int = 1,
+) -> dict[str, Any]:
+    """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
+    safe_out = validate_safe_out_path(out_path)
+    if _is_bool(warmup) or not isinstance(warmup, int) or warmup < 0:
+        raise ValueError(f"warmup must be an int >= 0, got {warmup!r}")
+    if _is_bool(repeats) or not isinstance(repeats, int) or repeats < 1:
+        raise ValueError(f"repeats must be an int >= 1, got {repeats!r}")
+
+    base_classify = make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
+    base_redundancy = make_objective_redundancy_detector(threshold=redundancy_threshold)
+    if embedder == "bge-m3":
+        base_embed = make_bge_m3_embedder(
+            model_id=DEFAULT_BGE_M3_MODEL_ID,
+            device=device,
+            local_files_only=True,
+        )
+    elif embedder == "hash-stub":
+        base_embed = make_hash_stub_embedder(dim=int(getattr(base_classify, "onnx_dim", 1024)))
+    else:
+        raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
+
+    stage_state: dict[str, float] = {"embed_ms": 0.0, "classify_ms": 0.0, "redundancy_ms": 0.0}
+
+    def timed_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+        t0 = time.perf_counter()
+        out = base_embed(nodes)
+        stage_state["embed_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    def timed_classify(nodes: tuple[DirtyNode, ...], embs: Any) -> tuple[Signal, ...]:
+        t0 = time.perf_counter()
+        out = base_classify(nodes, embs)
+        stage_state["classify_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    def timed_redundancy(nodes: tuple[DirtyNode, ...], embs: Any) -> tuple[Signal, ...]:
+        t0 = time.perf_counter()
+        out = base_redundancy(nodes, embs)
+        stage_state["redundancy_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    service, handler = build_live_analysis_service(
+        onnx_path=onnx_path,
+        embedder=embedder,
+        device=device,
+        host="127.0.0.1",
+        port=0,
+        redundancy_threshold=redundancy_threshold,
+        intra_op_num_threads=intra_op_num_threads,
+        enforce_gates=True,
+        embed_fn=timed_embed,
+        classify_fn=timed_classify,
+        redundancy_fn=timed_redundancy,
+    )
+
+    items = [
+        {"id": nid, "text": txt, "hash": node_hash(txt)}
+        for nid, txt in SYNTHETIC_BENCH_ITEMS
+    ]
+    expected_ids = [nid for nid, _ in SYNTHETIC_BENCH_ITEMS]
+
+    e2e_samples: list[float] = []
+    embed_samples: list[float] = []
+    classify_samples: list[float] = []
+    redundancy_samples: list[float] = []
+    gate_verification: dict[str, Any] = {}
+
+    try:
+        with service:
+            host, port = service.address
+            for _ in range(warmup):
+                status, payload = _post_loopback_batch(host, port, items)
+                gate_verification = _verify_batch_response(
+                    status, payload, expected_ids, SYNTHETIC_REPEAT_PAIR
+                )
+
+            for _ in range(repeats):
+                t0 = time.perf_counter()
+                status, payload = _post_loopback_batch(host, port, items)
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                gate_verification = _verify_batch_response(
+                    status, payload, expected_ids, SYNTHETIC_REPEAT_PAIR
+                )
+                e2e_samples.append(elapsed_ms)
+                embed_samples.append(stage_state["embed_ms"])
+                classify_samples.append(stage_state["classify_ms"])
+                redundancy_samples.append(stage_state["redundancy_ms"])
+    finally:
+        handler.shutdown()
+
+    e2e_stats = _summarize_ms(e2e_samples)
+    peak_vram_fn = getattr(base_embed, "peak_vram_mb", None)
+    peak_vram = peak_vram_fn() if callable(peak_vram_fn) else None
+
+    summary: dict[str, Any] = {
+        "schema": "ly01-live-onnx-service-bench/1",
+        "basis": "LLM-built / synthetic benchmark (provisional)",
+        "offline": True,
+        "embedder": embedder,
+        "embed_model_id": getattr(base_embed, "model_id", embedder),
+        "device": device,
+        "gpu_name": getattr(base_embed, "device_name", device),
+        "precision": getattr(base_embed, "precision", "fp32"),
+        "embed_load_s": getattr(base_embed, "load_s", 0.0),
+        "peak_vram_mb": peak_vram,
+        "onnx_model": str(Path(onnx_path)),
+        "onnx_kind": getattr(base_classify, "onnx_kind", None),
+        "onnx_dim": getattr(base_classify, "onnx_dim", None),
+        "onnx_num_labels": len(getattr(base_classify, "onnx_labels", ())),
+        "onnx_calibrator": getattr(base_classify, "calibrator_method", None),
+        "redundancy_threshold": redundancy_threshold,
+        "enabled_kinds": sorted(k for k, f in handler.flags.items() if f.enabled),
+        "warmup": warmup,
+        "repeats": repeats,
+        "synthetic_sections": 3,
+        "synthetic_sentences": len(items),
+        "synthetic_repeat_pairs": 1,
+        "http_status": gate_verification["http_status"],
+        "gate_verification": gate_verification,
+        "latency_ms": {
+            **e2e_stats,
+            "target_ms": TARGET_WARM_LATENCY_MS,
+            "under_100ms_median": e2e_stats["median_ms"] < TARGET_WARM_LATENCY_MS,
+            "under_100ms_p95": e2e_stats["p95_ms"] < TARGET_WARM_LATENCY_MS,
+        },
+        "stage_breakdown_ms": {
+            "embed_ms": _summarize_ms(embed_samples),
+            "classify_ms": _summarize_ms(classify_samples),
+            "redundancy_ms": _summarize_ms(redundancy_samples),
+        },
+        "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
+        "computed_at": _utc_now_iso(),
+    }
+
+    # Final I8 self-check on counts-only JSON payload before persisting.
+    blob = json.dumps(summary).lower()
+    for banned in BANNED_WORDS:
+        if banned in blob:
+            raise RuntimeError(f"I8 violation: banned word {banned!r} in benchmark summary")
+
+    _write_json_atomic(safe_out, summary)
+    return summary
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    service, handler = build_live_analysis_service(
+        onnx_path=args.onnx_model,
+        embedder=args.embedder,
+        device=args.device,
+        host=args.host,
+        port=args.port,
+        redundancy_threshold=args.redundancy_threshold,
+        enforce_gates=True,
+    )
+    stop_event = threading.Event()
+
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        stop_event.set()
+
+    prev_int = signal.signal(signal.SIGINT, _handle_signal)
+    prev_term = signal.signal(signal.SIGTERM, _handle_signal)
+    try:
+        with service:
+            host, port = service.address
+            ready = {
+                "url": f"http://{host}:{port}",
+                "onnx_model": str(args.onnx_model),
+                "embedder": args.embedder,
+                "enabled_kinds": sorted(k for k, f in handler.flags.items() if f.enabled),
+            }
+            sys.stdout.write(json.dumps(ready, sort_keys=True) + "\n")
+            sys.stdout.flush()
+            while not stop_event.is_set():
+                stop_event.wait(timeout=0.5)
+    finally:
+        signal.signal(signal.SIGINT, prev_int)
+        signal.signal(signal.SIGTERM, prev_term)
+        handler.shutdown()
+    return 0
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    summary = run_benchmark(
+        onnx_path=args.onnx_model,
+        out_path=args.out,
+        embedder=args.embedder,
+        device=args.device,
+        warmup=args.warmup,
+        repeats=args.repeats,
+        redundancy_threshold=args.redundancy_threshold,
+    )
+    sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python3 -m service.live_analysis_server")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    serve_p = sub.add_parser("serve", help="Start loopback live analysis HTTP server")
+    serve_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
+    serve_p.add_argument("--embedder", choices=("bge-m3", "hash-stub"), default="bge-m3")
+    serve_p.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    serve_p.add_argument("--host", default="127.0.0.1")
+    serve_p.add_argument("--port", type=int, default=0)
+    serve_p.add_argument("--redundancy-threshold", type=float, default=0.85)
+
+    bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
+    bench_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
+    bench_p.add_argument("--out", required=True, help="Destination counts-only JSON path")
+    bench_p.add_argument("--embedder", choices=("bge-m3", "hash-stub"), default="bge-m3")
+    bench_p.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    bench_p.add_argument("--warmup", type=int, default=5)
+    bench_p.add_argument("--repeats", type=int, default=20)
+    bench_p.add_argument("--redundancy-threshold", type=float, default=0.85)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "serve":
+        return _cmd_serve(args)
+    if args.command == "bench":
+        return _cmd_bench(args)
+    raise ValueError(f"unknown command {args.command!r}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
