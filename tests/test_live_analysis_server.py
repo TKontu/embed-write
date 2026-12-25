@@ -1305,5 +1305,230 @@ class D192SectionPacingLiveWiringTest(unittest.TestCase):
         self.assertEqual(opt_in_args.pacing_envelope_json, "/tmp/envelope.json")
 
 
+def _build_length_only_other_envelope():
+    """Build a length-only PacingEnvelope with supported 'other' (n_docs=6) and empty role_shares."""
+    profiles: list[SectionProfile] = []
+    # Supported 'other' (n_docs=6): word_count in [150, 300], sentence_count in [10, 20].
+    # SYNTHETIC_D192_BENCH_ITEMS has 3 'other' sections of 4 sentences (~45 words) -> below_envelope.
+    for idx, (wc, sc) in enumerate(
+        ((150, 10), (180, 12), (210, 14), (240, 16), (270, 18), (300, 20))
+    ):
+        profiles.append(
+            SectionProfile(
+                doc_id=f"doc_o_{idx}",
+                section_id=f"sec_o_{idx}",
+                section_type="other",
+                word_count=wc,
+                sentence_count=sc,
+                role_counts={},
+            )
+        )
+    return fit_pacing_envelope(profiles, min_support=5)
+
+
+class D192FullStackPacingBenchTest(unittest.TestCase):
+    def test_default_off_section_pacing_emits_zero_and_omits_stage(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_pacing_off.json"
+
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=2,
+                enable_section_pacing=False,
+                pacing_envelope_path=env_path,
+            )
+            self.assertEqual(summary["http_status"], 200)
+            self.assertEqual(summary["synthetic_sentences"], 9)
+            self.assertIs(summary["enable_section_pacing"], False)
+            self.assertIsNone(summary["pacing_envelope_path"])
+            self.assertNotIn("section_pacing", summary["gate_verification"]["emitted_kinds"])
+            self.assertNotIn("section_pacing_ms", summary["stage_breakdown_ms"])
+            self.assertNotIn("section_pacing_emitted", summary["gate_verification"])
+
+    def test_run_benchmark_strict_section_pacing_validation(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_bad_pacing.json"
+
+            for bad in (1, 0, "true", None):
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=out_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_section_pacing=bad,  # type: ignore[arg-type]
+                        pacing_envelope_path=env_path,
+                    )
+
+            for missing in (None, "", "   "):
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=out_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_section_pacing=True,
+                        pacing_envelope_path=missing,
+                    )
+
+    def test_opt_in_full_stack_d192_and_pacing_benchmark_hash_stub(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_full_stack.json"
+
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=3,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+            )
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertEqual(summary["synthetic_sentences"], 12)
+            self.assertEqual(summary["synthetic_sections"], 3)
+            self.assertIs(summary["enable_contextual_density"], True)
+            self.assertIs(summary["enable_cross_section_consistency"], True)
+            self.assertIs(summary["enable_section_pacing"], True)
+            self.assertEqual(summary["pacing_envelope_path"], str(env_path))
+
+            gv = summary["gate_verification"]
+            self.assertEqual(
+                gv["emitted_kinds"],
+                [
+                    "contextual_density",
+                    "cross_section_consistency",
+                    "redundancy",
+                    "section_pacing",
+                ],
+            )
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertNotIn("move", gv["emitted_kinds"])
+            self.assertTrue(gv["i4_fields_valid"])
+            self.assertTrue(gv["i8_clean"])
+            self.assertTrue(gv["section_pacing_emitted"])
+            self.assertGreaterEqual(gv["section_pacing_count"], 1)
+            self.assertTrue(gv["section_pacing_d197_clean"])
+            self.assertTrue(gv["section_pacing_zero_role_share_hints"])
+
+            stages = summary["stage_breakdown_ms"]
+            self.assertEqual(
+                set(stages.keys()),
+                {
+                    "embed_ms",
+                    "classify_ms",
+                    "redundancy_ms",
+                    "contextual_density_ms",
+                    "cross_section_consistency_ms",
+                    "section_pacing_ms",
+                },
+            )
+            for stage_stats in stages.values():
+                self.assertIn("mean_ms", stage_stats)
+                self.assertIn("median_ms", stage_stats)
+                self.assertIn("p95_ms", stage_stats)
+                self.assertIn("max_ms", stage_stats)
+
+            # Counts-only JSON hygiene: zero passage text, I8 + D-197 clean
+            raw_json = out_path.read_text(encoding="utf-8")
+            lint_non_directive_label(raw_json)
+            low = raw_json.lower()
+            self.assertNotIn("self_text", low)
+            self.assertNotIn("other_text", low)
+            self.assertNotIn("manifold", low)
+            self.assertNotIn("general approach", low)
+            self.assertNotIn("calibration drift", low)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, low)
+
+    def test_bench_cli_parser_and_execution_with_section_pacing_flags(self):
+        parser = build_parser()
+        default_args = parser.parse_args(
+            ["bench", "--onnx-model", "tiny.onnx", "--out", "/tmp/out.json"]
+        )
+        self.assertIs(default_args.enable_section_pacing, False)
+        self.assertIsNone(default_args.pacing_envelope_json)
+
+        opt_in_args = parser.parse_args(
+            [
+                "bench",
+                "--onnx-model",
+                "tiny.onnx",
+                "--out",
+                "/tmp/out.json",
+                "--enable-section-pacing",
+                "--pacing-envelope-json",
+                "/tmp/envelope.json",
+            ]
+        )
+        self.assertIs(opt_in_args.enable_section_pacing, True)
+        self.assertEqual(opt_in_args.pacing_envelope_json, "/tmp/envelope.json")
+
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "cli_bench_pacing.json"
+
+            rc = main(
+                [
+                    "bench",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--out",
+                    str(out_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--warmup",
+                    "1",
+                    "--repeats",
+                    "2",
+                    "--enable-section-pacing",
+                    "--pacing-envelope-json",
+                    str(env_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            summary = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(summary["synthetic_sentences"], 12)
+            self.assertIs(summary["enable_section_pacing"], True)
+            self.assertEqual(summary["pacing_envelope_path"], str(env_path))
+            self.assertTrue(summary["gate_verification"]["section_pacing_emitted"])
+            self.assertTrue(summary["gate_verification"]["section_pacing_d197_clean"])
+            self.assertTrue(summary["gate_verification"]["section_pacing_zero_role_share_hints"])
+            self.assertIn("section_pacing_ms", summary["stage_breakdown_ms"])
+
+
 if __name__ == "__main__":
     unittest.main()
