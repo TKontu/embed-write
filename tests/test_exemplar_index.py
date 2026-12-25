@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import math
 import os
+import random
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
+import analysis.exemplar_index as exemplar_index_mod
 from analysis.exemplar_index import (
     CrossLevelError,
     DEFAULT_PCA_DIMS,
@@ -584,6 +587,294 @@ class PcaProjectionTests(unittest.TestCase):
                 query_level="block",
                 current_document_id="current",
             )
+
+
+class VectorizedParityAndFallbackTests(unittest.TestCase):
+    """Parity (<= 1e-12), cache invalidation, and stdlib fallback tests."""
+
+    def _random_passages(
+        self,
+        *,
+        n_passages: int = 36,
+        dim: int = 24,
+        n_docs: int = 6,
+        seed: int = 123,
+    ) -> list[IndexedPassage]:
+        rng = random.Random(seed)
+        doc_shifts = {
+            f"doc_{d}": [rng.gauss(0.0, 1.5) for _ in range(dim)]
+            for d in range(n_docs)
+        }
+        passages: list[IndexedPassage] = []
+        for i in range(n_passages):
+            doc_id = f"doc_{i % n_docs}"
+            shift = doc_shifts[doc_id]
+            vec = tuple(shift[j] + rng.gauss(0.0, 0.7) for j in range(dim))
+            passages.append(
+                make_passage(
+                    pid=f"p_{i:03d}",
+                    document_id=doc_id,
+                    genre="technical_report",
+                    section_type="results",
+                    move="claim",
+                    level="sentence",
+                    vector=vec,
+                )
+            )
+        return passages
+
+    def test_get_numpy_respects_unavailable_numpy(self):
+        np_mod = exemplar_index_mod._get_numpy()
+        self.assertIsNotNone(np_mod)
+        with mock.patch.dict(sys.modules, {"numpy": None}):
+            self.assertIsNone(exemplar_index_mod._get_numpy())
+
+    def test_project_parity_between_numpy_and_stdlib_fallback(self):
+        passages = self._random_passages(n_passages=20, dim=16, n_docs=4, seed=7)
+        proj = fit_pca_projection(passages, n_components=6, center_by_document=True)
+        doc0_vecs = [p.vector for p in passages if p.document_id == "doc_0"]
+        doc0_mean = tuple(
+            math.fsum(v[j] for v in doc0_vecs) / len(doc0_vecs) for j in range(16)
+        )
+
+        for use_doc_mean in (False, True):
+            dm = doc0_mean if use_doc_mean else None
+            vec_np = proj.project(passages[0].vector, level="sentence", document_mean=dm)
+            with mock.patch.object(exemplar_index_mod, "_get_numpy", return_value=None):
+                vec_std = proj.project(passages[0].vector, level="sentence", document_mean=dm)
+
+            self.assertEqual(len(vec_np), 6)
+            self.assertTrue(all(type(v) is float for v in vec_np))
+            for a, b in zip(vec_np, vec_std):
+                self.assertLessEqual(abs(a - b), 1e-12)
+
+    def test_project_overflow_and_underflow_safe_normalization(self):
+        proj = PcaProjection(
+            level="sentence",
+            input_dim=3,
+            output_dim=2,
+            mean=(0.0, 0.0, 0.0),
+            components=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+            center_by_document=False,
+        )
+        for scale in (1e200, 1e-200):
+            vec = (3.0 * scale, 4.0 * scale, 5.0 * scale)
+            out_np = proj.project(vec, level="sentence")
+            with mock.patch.object(exemplar_index_mod, "_get_numpy", return_value=None):
+                out_std = proj.project(vec, level="sentence")
+            self.assertLessEqual(abs(out_np[0] - 0.6), 1e-12)
+            self.assertLessEqual(abs(out_np[1] - 0.8), 1e-12)
+            for a, b in zip(out_np, out_std):
+                self.assertLessEqual(abs(a - b), 1e-12)
+
+    def test_from_passages_and_retrieve_parity_pca_centered_and_uncentered(self):
+        passages = self._random_passages(n_passages=42, dim=20, n_docs=7, seed=99)
+        for center_by_document in (True, False):
+            with self.subTest(center_by_document=center_by_document):
+                proj = fit_pca_projection(
+                    passages, n_components=8, center_by_document=center_by_document
+                )
+                idx_np = ExemplarIndex.from_passages(passages, projection=proj)
+                with mock.patch.object(exemplar_index_mod, "_get_numpy", return_value=None):
+                    idx_std = ExemplarIndex.from_passages(passages, projection=proj)
+
+                self.assertEqual(len(idx_np), len(idx_std))
+                self.assertEqual(idx_np.dimension, idx_std.dimension)
+
+                doc0_vecs = [p.vector for p in passages if p.document_id == "doc_0"]
+                doc0_mean = (
+                    tuple(
+                        math.fsum(v[j] for v in doc0_vecs) / len(doc0_vecs)
+                        for j in range(20)
+                    )
+                    if center_by_document
+                    else None
+                )
+
+                for max_per_doc, min_sim, limit in (
+                    (None, -1.0, 10),
+                    (1, -1.0, 5),
+                    (2, 0.0, 6),
+                    (2, 0.99, 5),
+                ):
+                    res_np = idx_np.retrieve(
+                        genre="technical_report",
+                        section_type="results",
+                        move="claim",
+                        query_vector=passages[0].vector,
+                        query_level="sentence",
+                        current_document_id="doc_0",
+                        limit=limit,
+                        max_per_document=max_per_doc,
+                        min_similarity=min_sim,
+                        query_document_mean=doc0_mean,
+                    )
+                    with mock.patch.object(
+                        exemplar_index_mod, "_get_numpy", return_value=None
+                    ):
+                        res_std = idx_std.retrieve(
+                            genre="technical_report",
+                            section_type="results",
+                            move="claim",
+                            query_vector=passages[0].vector,
+                            query_level="sentence",
+                            current_document_id="doc_0",
+                            limit=limit,
+                            max_per_document=max_per_doc,
+                            min_similarity=min_sim,
+                            query_document_mean=doc0_mean,
+                        )
+                    self.assertEqual(
+                        [r.passage.id for r in res_np],
+                        [r.passage.id for r in res_std],
+                    )
+                    for r_np, r_std in zip(res_np, res_std):
+                        self.assertIs(type(r_np.similarity), float)
+                        self.assertIs(type(r_std.similarity), float)
+                        self.assertNotEqual(r_np.passage.document_id, "doc_0")
+                        self.assertLessEqual(
+                            abs(r_np.similarity - r_std.similarity), 1e-12
+                        )
+
+    def test_retrieve_parity_no_projection_ties_overflow_and_cross_level(self):
+        passages = [
+            make_passage("p_tie_b", "d1", vector=(2e200, 2e200, 0.0)),
+            make_passage("p_tie_a", "d2", vector=(1e-200, 1e-200, 0.0)),
+            make_passage("p_exact", "d3", vector=(5.0, 0.0, 0.0)),
+            make_passage("p_own", "current", vector=(1.0, 0.0, 0.0)),
+            make_passage("p_neg", "d4", vector=(-3.0, 0.0, 0.0)),
+        ]
+        idx_np = ExemplarIndex.from_passages(passages)
+        with mock.patch.object(exemplar_index_mod, "_get_numpy", return_value=None):
+            idx_std = ExemplarIndex.from_passages(passages)
+
+        res_np = idx_np.retrieve(
+            genre="technical_report",
+            section_type="results",
+            move="claim",
+            query_vector=(1e-200, 0.0, 0.0),
+            query_level="sentence",
+            current_document_id="current",
+            limit=5,
+        )
+        with mock.patch.object(exemplar_index_mod, "_get_numpy", return_value=None):
+            res_std = idx_std.retrieve(
+                genre="technical_report",
+                section_type="results",
+                move="claim",
+                query_vector=(1e-200, 0.0, 0.0),
+                query_level="sentence",
+                current_document_id="current",
+                limit=5,
+            )
+
+        self.assertEqual(
+            [r.passage.id for r in res_np],
+            ["p_exact", "p_tie_a", "p_tie_b", "p_neg"],
+        )
+        self.assertEqual(
+            [r.passage.id for r in res_np],
+            [r.passage.id for r in res_std],
+        )
+        for r_np, r_std in zip(res_np, res_std):
+            self.assertIs(type(r_np.similarity), float)
+            self.assertLessEqual(abs(r_np.similarity - r_std.similarity), 1e-12)
+
+        # CrossLevelError must still trigger in both paths even after cache warmup
+        idx_np.add(make_passage("p_block", "d5", level="block", vector=(0.0, 1.0, 0.0)))
+        with self.assertRaises(CrossLevelError):
+            idx_np.retrieve(
+                genre="technical_report",
+                section_type="results",
+                move="claim",
+                query_vector=(1.0, 0.0, 0.0),
+                query_level="sentence",
+                current_document_id="current",
+            )
+        with mock.patch.object(exemplar_index_mod, "_get_numpy", return_value=None):
+            with self.assertRaises(CrossLevelError):
+                idx_np.retrieve(
+                    genre="technical_report",
+                    section_type="results",
+                    move="claim",
+                    query_vector=(1.0, 0.0, 0.0),
+                    query_level="sentence",
+                    current_document_id="current",
+                )
+
+    def test_bucket_matrix_cache_populated_and_invalidated_on_add(self):
+        key_a = ("technical_report", "results", "claim")
+        key_b = ("technical_report", "methods", "procedure")
+        index = ExemplarIndex.from_passages([
+            make_passage("p1", "d1", "technical_report", "results", "claim", vector=(0.0, 1.0)),
+            make_passage("p2", "d2", "technical_report", "results", "claim", vector=(0.6, 0.8)),
+            make_passage("m1", "d3", "technical_report", "methods", "procedure", vector=(1.0, 0.0)),
+        ])
+        self.assertEqual(index._bucket_matrices, {})
+
+        # Warm caches for both buckets
+        res1 = index.retrieve(
+            genre="technical_report",
+            section_type="results",
+            move="claim",
+            query_vector=(1.0, 0.0),
+            query_level="sentence",
+            current_document_id="current",
+            limit=3,
+        )
+        index.retrieve(
+            genre="technical_report",
+            section_type="methods",
+            move="procedure",
+            query_vector=(1.0, 0.0),
+            query_level="sentence",
+            current_document_id="current",
+            limit=3,
+        )
+        self.assertEqual([r.passage.id for r in res1], ["p2", "p1"])
+        self.assertIn(key_a, index._bucket_matrices)
+        self.assertIn(key_b, index._bucket_matrices)
+        self.assertEqual(index._bucket_matrices[key_a].shape, (2, 2))
+        self.assertEqual(str(index._bucket_matrices[key_a].dtype), "float64")
+        cached_b = index._bucket_matrices[key_b]
+
+        # Adding to key_a invalidates key_a only, leaving key_b cached
+        index.add(
+            make_passage("p_new", "d4", "technical_report", "results", "claim", vector=(1.0, 0.0))
+        )
+        self.assertNotIn(key_a, index._bucket_matrices)
+        self.assertIs(index._bucket_matrices[key_b], cached_b)
+
+        # Next retrieve rebuilds key_a cache and returns p_new first
+        res2 = index.retrieve(
+            genre="technical_report",
+            section_type="results",
+            move="claim",
+            query_vector=(1.0, 0.0),
+            query_level="sentence",
+            current_document_id="current",
+            limit=3,
+        )
+        self.assertEqual([r.passage.id for r in res2], ["p_new", "p2", "p1"])
+        self.assertEqual(index._bucket_matrices[key_a].shape, (3, 2))
+
+    def test_stdlib_fallback_when_numpy_unavailable_in_sys_modules(self):
+        passages = self._random_passages(n_passages=12, dim=8, n_docs=3, seed=5)
+        proj = fit_pca_projection(passages, n_components=3, center_by_document=True)
+        with mock.patch.dict(sys.modules, {"numpy": None}):
+            index = ExemplarIndex.from_passages(passages, projection=proj)
+            res = index.retrieve(
+                genre="technical_report",
+                section_type="results",
+                move="claim",
+                query_vector=passages[0].vector,
+                query_level="sentence",
+                current_document_id="doc_0",
+                limit=3,
+            )
+        self.assertEqual(len(res), 3)
+        self.assertTrue(all(type(r.similarity) is float for r in res))
+        self.assertTrue(all(r.passage.document_id != "doc_0" for r in res))
 
 
 if __name__ == "__main__":
