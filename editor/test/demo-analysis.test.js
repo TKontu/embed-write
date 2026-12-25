@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { startServer, validateAnalysisUrl } from '../demo/server.js';
@@ -1212,6 +1213,19 @@ const demoOn = await bootApp('case=on', {
               layer: 'provisional',
             },
             {
+              node_id: 'p2',
+              level: 'paragraph',
+              kind: 'contextual_density',
+              value: {
+                observation: xssScript + ' ' + xssImg,
+                word_count: 14,
+                text: 'Second descriptive passage.',
+              },
+              confidence: 0.77,
+              method_ref: 'fp/d192',
+              layer: 'provisional',
+            },
+            {
               node_id: 'p1',
               level: 'paragraph',
               kind: 'cross_section_consistency',
@@ -1225,6 +1239,22 @@ const demoOn = await bootApp('case=on', {
                 shared_anchors: [xssImg],
               },
               confidence: 0.9,
+              method_ref: 'csc/d192',
+              layer: 'provisional',
+            },
+            {
+              node_id: 'p2',
+              level: 'paragraph',
+              kind: 'cross_section_consistency',
+              value: {
+                other_node_id: 'p3',
+                observation: xssImg + ' ' + xssScript,
+                mention_a: '2021',
+                mention_b: '2023',
+                self_text: 'Third passage.',
+                other_text: 'Fourth passage.',
+              },
+              confidence: 0.88,
               method_ref: 'csc/d192',
               layer: 'provisional',
             },
@@ -1243,8 +1273,11 @@ assert.equal(descOn.querySelectorAll('script, img').length, 0, 'XSS elements mus
 assert.equal(pairedOn.querySelectorAll('script, img').length, 0, 'XSS elements must never be injected into paired panel');
 assert.ok(descOn.textContent.includes(xssScript), 'XSS payload must render as inert text in descriptive panel');
 assert.ok(descOn.textContent.includes(xssImg), 'XSS reason payload must render as inert text in descriptive panel');
+assert.ok(descOn.textContent.includes('<script>window. xss=1</script>'), 'XSS observation script payload must render as inert text in descriptive panel');
+assert.ok(descOn.textContent.includes('<img src=x onerror="window. xss=2">'), 'XSS observation img payload must render as inert text in descriptive panel');
 assert.ok(pairedOn.textContent.includes(xssScript), 'XSS mention/text must render as inert text in paired panel');
 assert.ok(pairedOn.textContent.includes(xssImg), 'XSS anchor/text must render as inert text in paired panel');
+assert.ok(pairedOn.textContent.includes('<img src=x onerror="window. xss=2"> <script>window. xss=1</script>'), 'XSS observation payload must render as inert text in paired panel');
 const card = descOn.querySelector('.descriptive-signal-card');
 assert.ok(card, 'descriptive signal card must be rendered');
 card.click();
@@ -1259,4 +1292,394 @@ card.click();
     proc.on('exit', (code) => done({ code, stderr }));
   });
   assert.equal(result.code, 0, `jsdom demo test failed:\n${result.stderr}`);
+});
+
+/**
+ * Export a tiny 16-dim synthetic ONNX classifier in a temp dir for offline hash-stub E2E tests.
+ * @returns {Promise<{ tmpDir: string, onnxPath: string, cleanup: () => Promise<void> }>}
+ */
+async function createTinyOnnxFixture() {
+  const script = `
+import json, tempfile
+from pathlib import Path
+import numpy as np
+from analysis.classifier_head import LogisticRegression
+from analysis.onnx_export import export_onnx
+
+tmp_dir = Path(tempfile.mkdtemp(prefix="ly01-d192-e2e-"))
+onnx_path = tmp_dir / "tiny.onnx"
+rng = np.random.default_rng(7)
+labels = ["provide_background_or_context", "report_finding_or_observation", "state_limitation_or_caveat"]
+rows, vectors = [], {}
+idx_counter = 0
+for idx, label in enumerate(labels):
+    center = np.zeros(16, dtype=np.float64)
+    center[idx] = 1.0
+    for _ in range(6):
+        nid = f"n{idx_counter}"
+        idx_counter += 1
+        vec = center + rng.normal(0.0, 0.05, size=16)
+        vec = vec / np.linalg.norm(vec)
+        rows.append((nid, "doc0", label, "llm_consensus"))
+        vectors[nid] = vec.tolist()
+model = LogisticRegression(epochs=30, learning_rate=0.5, l2=1e-3, seed=0)
+model.fit(rows, vectors)
+export_onnx(model, onnx_path)
+print(json.dumps({"tmpDir": str(tmp_dir), "onnxPath": str(onnx_path)}), flush=True)
+`;
+  const out = await new Promise((resolveOut, rejectOut) => {
+    const proc = spawn(PYTHON_BIN, ['-u', '-c', script], {
+      cwd: REPO_DIR,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (c) => { stdout += c.toString('utf8'); });
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.once('exit', (code) => {
+      if (code !== 0) {
+        rejectOut(new Error(`failed to create tiny ONNX fixture (${code}): ${stderr}`));
+        return;
+      }
+      try {
+        resolveOut(JSON.parse(stdout.trim()));
+      } catch (err) {
+        rejectOut(err);
+      }
+    });
+  });
+  return {
+    tmpDir: out.tmpDir,
+    onnxPath: out.onnxPath,
+    cleanup: () => rm(out.tmpDir, { recursive: true, force: true }),
+  };
+}
+
+/**
+ * Terminate a spawned child process cleanly (SIGTERM then SIGKILL fallback).
+ * @param {import('node:child_process').ChildProcess} proc
+ */
+function stopChildProcess(proc) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+  return new Promise((done) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      done(undefined);
+    };
+    proc.once('exit', finish);
+    proc.kill('SIGTERM');
+    const killTimer = setTimeout(() => {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+      finish();
+    }, 3000);
+  });
+}
+
+/**
+ * Spawn real `python -m service.live_analysis_server serve` on 127.0.0.1:0 with `--embedder hash-stub`.
+ * @param {string} onnxPath
+ * @param {string[]} [extraArgs]
+ */
+async function startLiveAnalysisCli(onnxPath, extraArgs = []) {
+  const args = [
+    '-u', '-m', 'service.live_analysis_server', 'serve',
+    '--onnx-model', onnxPath,
+    '--embedder', 'hash-stub',
+    '--device', 'cpu',
+    '--host', '127.0.0.1',
+    '--port', '0',
+    ...extraArgs,
+  ];
+  const proc = spawn(PYTHON_BIN, args, {
+    cwd: REPO_DIR,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+  try {
+    const ready = await new Promise((resolveReady, rejectReady) => {
+      let buf = '';
+      const timer = setTimeout(() => {
+        rejectReady(new Error(`timed out waiting for service.live_analysis_server serve: ${stderr}`));
+      }, 15000);
+      proc.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        const nl = buf.indexOf('\n');
+        if (nl >= 0) {
+          clearTimeout(timer);
+          try {
+            resolveReady(JSON.parse(buf.slice(0, nl)));
+          } catch (err) {
+            rejectReady(err);
+          }
+        }
+      });
+      proc.once('exit', (code) => {
+        clearTimeout(timer);
+        rejectReady(new Error(`service.live_analysis_server serve exited early (${code}): ${stderr}`));
+      });
+    });
+    return { url: ready.url, ready, close: () => stopChildProcess(proc) };
+  } catch (err) {
+    await stopChildProcess(proc);
+    throw err;
+  }
+}
+
+/**
+ * Spawn real `node editor/demo/server.js --analysis-url <url>` on 127.0.0.1:0.
+ * @param {string} analysisUrl
+ */
+async function startDemoServerCli(analysisUrl) {
+  const proc = spawn(
+    process.execPath,
+    [SERVER_JS, '--dir', DEMO_DIR, '--port', '0', '--analysis-url', analysisUrl],
+    { cwd: REPO_DIR, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let stderr = '';
+  proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+  try {
+    const url = await new Promise((resolveUrl, rejectUrl) => {
+      let buf = '';
+      const timer = setTimeout(() => {
+        rejectUrl(new Error(`timed out waiting for editor/demo/server.js: ${stderr}`));
+      }, 15000);
+      proc.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        const match = /^Demo URL:\s*(http:\/\/\S+)\s*$/m.exec(buf);
+        if (match) {
+          clearTimeout(timer);
+          resolveUrl(match[1]);
+        }
+      });
+      proc.once('exit', (code) => {
+        clearTimeout(timer);
+        rejectUrl(new Error(`editor/demo/server.js exited early (${code}): ${stderr}`));
+      });
+    });
+    return { url, close: () => stopChildProcess(proc) };
+  } catch (err) {
+    await stopChildProcess(proc);
+    throw err;
+  }
+}
+
+test('real Python live_analysis_server <-> Node server.js E2E loopback for D-192 P1/P2 (I6, D-197, D-198, I8)', async () => {
+  const BANNED_I8 = ['quality', 'score', 'coherence', 'correct'];
+  const BANNED_D197 = ['filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite'];
+
+  const lowDensityText =
+    'It is important to note that this overview provides general context for the discussion that follows in this document.';
+  const conflictTextA =
+    'Reactor thermal efficiency reached 12% during the 2021 baseline campaign under steady load.';
+  const conflictTextB =
+    'Reactor thermal efficiency reached 18% during the 2023 baseline campaign under steady load.';
+  const repeatedText =
+    'Steady-state calibration drift remained below two millivolts across all four thermal cycles.';
+
+  const doc = fakeDoc([
+    { type: 'heading', id: 'sec1', text: 'Methods' },
+    { type: 'paragraph', id: 'sec1::p0', text: lowDensityText },
+    { type: 'paragraph', id: 'sec1::p1', text: conflictTextA },
+    { type: 'paragraph', id: 'sec1::p2', text: repeatedText },
+    { type: 'heading', id: 'sec2', text: 'Results' },
+    { type: 'paragraph', id: 'sec2::p0', text: conflictTextB },
+    { type: 'paragraph', id: 'sec2::p1', text: repeatedText },
+  ]);
+  const items = await extractBatchItems(doc);
+
+  const fixture = await createTinyOnnxFixture();
+  try {
+    // (a) Default flags (I6): only G-04 redundancy; zero P1/P2/move; zero I8 aggregate score keys.
+    const pyDefault = await startLiveAnalysisCli(fixture.onnxPath);
+    let nodeDefault = null;
+    try {
+      nodeDefault = await startDemoServerCli(pyDefault.url);
+      const statusRes = await fetch(new URL('api/analysis/status', nodeDefault.url));
+      assert.equal(statusRes.status, 200);
+      assert.deepEqual(await statusRes.json(), { enabled: true, url: pyDefault.url });
+
+      const batchRes = await fetch(new URL('api/analysis/batch', nodeDefault.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+      const defaultPayload = await batchRes.json();
+      const defaultSignals = normalizeAnalysisSignals(defaultPayload);
+
+      assert.equal(defaultSignals.length, 2, 'default flags must emit only symmetric G-04 redundancy pair');
+      assert.ok(defaultSignals.every((s) => s.kind === 'redundancy'));
+      assert.equal(defaultSignals.filter((s) => s.kind === 'contextual_density').length, 0);
+      assert.equal(defaultSignals.filter((s) => s.kind === 'contextual_restatement').length, 0);
+      assert.equal(defaultSignals.filter((s) => s.kind === 'cross_section_consistency').length, 0);
+      assert.equal(defaultSignals.filter((s) => s.kind === 'move').length, 0);
+
+      const defaultBlob = JSON.stringify({ defaultPayload, defaultSignals }).toLowerCase();
+      for (const banned of BANNED_I8) {
+        assert.ok(!defaultBlob.includes(banned), `I8 violation in default response: found ${banned}`);
+      }
+    } finally {
+      if (nodeDefault) await nodeDefault.close();
+      await pyDefault.close();
+    }
+
+    // (b) Opt-in D-192 P1 + P2 (--enable-contextual-density --enable-cross-section-consistency)
+    const pyOptIn = await startLiveAnalysisCli(fixture.onnxPath, [
+      '--enable-contextual-density',
+      '--enable-cross-section-consistency',
+    ]);
+    let nodeOptIn = null;
+    /** @type {any} */
+    let optInPayload = null;
+    try {
+      nodeOptIn = await startDemoServerCli(pyOptIn.url);
+      const batchRes = await fetch(new URL('api/analysis/batch', nodeOptIn.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+      optInPayload = await batchRes.json();
+    } finally {
+      if (nodeOptIn) await nodeOptIn.close();
+      await pyOptIn.close();
+    }
+
+    // (c) Full pipeline through editor/demo/live-analysis.js & jsdom DOM rendering
+    const optInSignals = normalizeAnalysisSignals(optInPayload);
+    const kinds = new Set(optInSignals.map((s) => s.kind));
+    assert.ok(kinds.has('redundancy'), 'expected G-04 redundancy signals');
+    assert.ok(kinds.has('contextual_density'), 'expected D-192 P1 contextual_density signals');
+    assert.ok(kinds.has('cross_section_consistency'), 'expected D-192 P2 cross_section_consistency signals');
+    assert.equal(optInSignals.filter((s) => s.kind === 'move').length, 0, 'G-01 move must stay gated off under I6');
+
+    const rawBlob = JSON.stringify({ optInPayload, optInSignals }).toLowerCase();
+    for (const banned of BANNED_I8) {
+      assert.ok(!rawBlob.includes(banned), `I8 violation in opt-in response: found ${banned}`);
+    }
+
+    const pairs = buildPairedObservations(optInSignals, doc);
+    assert.equal(pairs.length, 3, 'expected redundancy + quantity_conflict + date_conflict pairs');
+
+    const redPair = pairs.find((p) => p.kind === 'redundancy');
+    assert.ok(redPair, 'expected redundancy pair');
+    assert.equal(redPair.segmentA.nodeId, 'sec1::p2');
+    assert.equal(redPair.segmentA.sectionLabel, 'Methods');
+    assert.equal(redPair.segmentA.text, repeatedText);
+    assert.equal(redPair.segmentB.nodeId, 'sec2::p1');
+    assert.equal(redPair.segmentB.sectionLabel, 'Results');
+    assert.equal(redPair.segmentB.text, repeatedText);
+
+    const qtyPair = pairs.find((p) => p.kind === 'cross_section_consistency' && p.observation === 'quantity_conflict');
+    assert.ok(qtyPair, 'expected quantity_conflict pair');
+    assert.equal(qtyPair.segmentA.nodeId, 'sec1::p1');
+    assert.equal(qtyPair.segmentA.sectionLabel, 'Methods');
+    assert.equal(qtyPair.segmentA.text, conflictTextA);
+    assert.equal(qtyPair.segmentB.nodeId, 'sec2::p0');
+    assert.equal(qtyPair.segmentB.sectionLabel, 'Results');
+    assert.equal(qtyPair.segmentB.text, conflictTextB);
+    assert.match(qtyPair.meta, /Quantity conflict/);
+    assert.match(qtyPair.meta, /12% vs 18%/);
+
+    const datePair = pairs.find((p) => p.kind === 'cross_section_consistency' && p.observation === 'date_conflict');
+    assert.ok(datePair, 'expected date_conflict pair');
+    assert.equal(datePair.segmentA.nodeId, 'sec1::p1');
+    assert.equal(datePair.segmentA.sectionLabel, 'Methods');
+    assert.equal(datePair.segmentA.text, conflictTextA);
+    assert.equal(datePair.segmentB.nodeId, 'sec2::p0');
+    assert.equal(datePair.segmentB.sectionLabel, 'Results');
+    assert.equal(datePair.segmentB.text, conflictTextB);
+    assert.match(datePair.meta, /Date conflict/);
+    assert.match(datePair.meta, /2021 vs 2023/);
+
+    const descriptives = buildDescriptiveObservations(optInSignals, doc);
+    assert.equal(descriptives.length, 1, 'expected one P1 contextual_density observation');
+    assert.equal(descriptives[0].nodeId, 'sec1::p0');
+    assert.equal(descriptives[0].kind, 'contextual_density');
+    assert.equal(descriptives[0].sectionLabel, 'Methods');
+    assert.equal(descriptives[0].text, lowDensityText);
+    assert.equal(descriptives[0].label, 'Low concrete density');
+    assert.match(descriptives[0].meta, /Low concrete density/);
+
+    const uiBlob = JSON.stringify({ pairs, descriptives }).toLowerCase();
+    for (const banned of [...BANNED_I8, ...BANNED_D197]) {
+      assert.ok(!uiBlob.includes(banned), `I8/D-197 violation in UI observations: found ${banned}`);
+    }
+
+    // Render both panels in jsdom via editor/demo/app.js using the real /api/analysis/batch payload
+    const domScript = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const batchPayload = JSON.parse(process.env.E2E_BATCH_PAYLOAD);
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') return json(batchPayload);
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=d192-e2e');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const paired = document.getElementById('paired-signals-panel');
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(paired && desc, 'both signal panels must exist');
+assert.equal(paired.hidden, false, '#paired-signals-panel must be visible');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must be visible');
+assert.equal(paired.querySelectorAll('script, img').length, 0);
+assert.equal(desc.querySelectorAll('script, img').length, 0);
+assert.equal(paired.querySelectorAll('.paired-signal-card').length, 3);
+assert.equal(desc.querySelectorAll('.descriptive-signal-card').length, 1);
+
+const pairedText = paired.textContent ?? '';
+assert.match(pairedText, /Repeated passage/);
+assert.match(pairedText, /Quantity conflict/);
+assert.match(pairedText, /12% vs 18%/);
+assert.match(pairedText, /Date conflict/);
+assert.match(pairedText, /2021 vs 2023/);
+
+const descText = desc.textContent ?? '';
+assert.match(descText, /Low concrete density/);
+
+const combined = (pairedText + ' ' + descText).toLowerCase();
+for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite']) {
+  assert.ok(!combined.includes(banned), 'I8/D-197 violation in rendered DOM: ' + banned);
+}
+`;
+    const domResult = await new Promise((done) => {
+      const proc = spawn(process.execPath, ['--input-type=module', '-e', domScript], {
+        cwd: resolve(REPO_DIR, 'editor'),
+        env: { ...process.env, E2E_BATCH_PAYLOAD: JSON.stringify(optInPayload) },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      proc.on('exit', (code) => done({ code, stderr }));
+    });
+    assert.equal(domResult.code, 0, `jsdom E2E rendering failed:\n${domResult.stderr}`);
+  } finally {
+    await fixture.cleanup();
+  }
 });
