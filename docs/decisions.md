@@ -2863,3 +2863,14 @@ Mark-Dropped: states_a_limitation
   2. **Cold-load caveat accepted:** Warm RTX 3090 latency (`0.1987 s/1k` words, p95 `0.3270 s/1k`) and first forward pass (`1.7067 s/1k`) are both well under `2.0 s/1k`; the one-time model weight load (`17.2887 s`, total `18.9955 s`) is accepted for a persistent embedding service (`EM-*`).
   3. **Operator-authorized merge (`D-002`/`D-010`):** `experiments/results/G-03.md` and `D-193` landed on `main` directly on the operator's explicit approval; the planner reconciles `docs/todo.md` and `docs/todo-01-experiments.md` (`G-03` / `G-03.6`).
 - **Overturn:** the operator only.
+
+## D-194 — Repetition signal surfaces repeated pairs objectively; do not judge intentionality vs redundancy (2026-12-25, operator ruling via loop-manager; refines G-04.5, RD-02, and repetition overlay under D-191)
+
+- **Operator's words:** "i think the redundancy review is not sensemaking. it is important that the system shows repetitition. then based on that information intentional decision can be made if it is used or redundant. we should not try to judge if the repetition is ingentional or redundant."
+- **Decided:**
+  1. **Objective repetition surfacing only:** The repetition detector highlights both paired segments in-place to show *that* they repeat the same point, leaving the intentional-vs-redundant decision strictly to the writer (human or LLM). The system must **not** classify or suppress repetitions as "intentional" vs "redundant".
+  2. **Backlog & gate reconciliation (`RD-02`, `G-04.5`, `G-04`):**
+     - Close/supersede `RD-02` ("Slow layer separates repetition from an intentional recap") as out of scope by operator ruling (`RD-03` per-document user dismissal may remain optional).
+     - Retire the intentional-vs-redundant framing of `G-04.5` (`g04-5-redundancy-r313-v2`). Any repetition check asks only whether the two highlighted segments repeat the same point (`Yes / No`), or `G-04.5` may be satisfied/waived under `OOD-06`–`08` (`93.8%–95.6%` recall, `97.1%` topical specificity, `bal_acc = 0.964` at cutoff `5.5625`) if the operator approves passing `G-04` directly.
+     - Prepare `experiments/results/G-04.md` draft immediately (combining `MV-123` locked `test_half` + `OOD-06`–`08` fast repetition) so `G-04` can close and unlock `D-191` live distillation & layer wiring (`PT`/`LY`/`DS-03`/`DS-04`).
+- **Overturn:** the operator only.
