@@ -48,11 +48,25 @@ from typing import Any, Callable
 
 import numpy as np
 
+from analysis.cross_section_consistency import (
+    SectionSentence,
+    check_cross_section_consistency,
+)
 from analysis.fast_path import DirtyNode
+from analysis.fluff_pacing import (
+    DEFAULT_CONTEXT_WINDOW,
+    DEFAULT_ENTAILMENT_THRESHOLD,
+    DEFAULT_MAX_CONCRETE_DENSITY,
+    FLUFF_METHOD_REF,
+    SentenceInfo,
+    count_concrete_entities,
+    detect_fluff,
+    fluff_candidates_to_signals,
+)
 from analysis.onnx_export import OnnxClassifier
 from analysis.redundancy import Unit, redundant_pairs
 from analysis.signal_gates import DEFAULT_RESULTS_DIR, SignalFlag
-from analysis.signals import BANNED_WORDS, Signal
+from analysis.signals import BANNED_WORDS, Signal, lint_non_directive_label
 from analysis.visibility import VisibilityPolicy
 from service.analysis_handler import TwoLayerAnalysisHandler, create_analysis_service
 from service.contract import node_hash
@@ -454,6 +468,351 @@ def make_objective_redundancy_detector(
     return redundancy_fn
 
 
+def make_contextual_density_detector(
+    *,
+    min_chars: int = 20,
+    max_concrete_density: float = DEFAULT_MAX_CONCRETE_DENSITY,
+    entailment_fn: Callable[[str, str], float] | None = None,
+    entailment_threshold: float = DEFAULT_ENTAILMENT_THRESHOLD,
+    context_window: int = DEFAULT_CONTEXT_WINDOW,
+    method_ref: str = FLUFF_METHOD_REF,
+) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
+    """Return a pure-CPU D-192 P1 contextual density / restatement detector (I4, I8, D-197, I9)."""
+    if _is_bool(min_chars) or not isinstance(min_chars, int) or min_chars < 0:
+        raise ValueError(f"min_chars must be an int >= 0, got {min_chars!r}")
+    if (
+        _is_bool(max_concrete_density)
+        or not isinstance(max_concrete_density, (int, float))
+        or not math.isfinite(float(max_concrete_density))
+        or not (0.0 <= float(max_concrete_density) <= 1.0)
+    ):
+        raise ValueError(f"max_concrete_density must be in [0, 1], got {max_concrete_density!r}")
+    if entailment_fn is not None and not callable(entailment_fn):
+        raise TypeError("entailment_fn must be callable or None")
+    if (
+        _is_bool(entailment_threshold)
+        or not isinstance(entailment_threshold, (int, float))
+        or not math.isfinite(float(entailment_threshold))
+        or not (0.0 < float(entailment_threshold) <= 1.0)
+    ):
+        raise ValueError(f"entailment_threshold must be in (0, 1], got {entailment_threshold!r}")
+    if _is_bool(context_window) or not isinstance(context_window, int) or context_window < 1:
+        raise ValueError(f"context_window must be an int >= 1, got {context_window!r}")
+    if not isinstance(method_ref, str) or not method_ref.strip():
+        raise ValueError(f"method_ref must be a non-empty string, got {method_ref!r}")
+
+    clean_ref = lint_non_directive_label(method_ref.strip())
+    density_cap = float(max_concrete_density)
+    ent_thresh = float(entailment_threshold)
+    active_flag = SignalFlag("contextual_density", ("G-04",), enabled=True)
+
+    def contextual_density_fn(nodes: tuple[DirtyNode, ...]) -> tuple[dict[str, Any], ...]:
+        if not nodes:
+            return ()
+
+        grouped: dict[str, list[DirtyNode]] = {}
+        for node in nodes:
+            if len(node.text.strip()) < min_chars:
+                continue
+            sec_id = _resolve_section_id(node)
+            grouped.setdefault(sec_id, []).append(node)
+        if not grouped:
+            return ()
+
+        sentences: list[SentenceInfo] = []
+        sent_by_id: dict[str, SentenceInfo] = {}
+        for sec_id, sec_nodes in grouped.items():
+            for node in sec_nodes:
+                stripped = node.text.strip()
+                info = SentenceInfo(
+                    node_id=node.node_id,
+                    section_id=sec_id,
+                    section_type=sec_id,
+                    text=stripped,
+                    role="other",
+                    marks=(),
+                )
+                sentences.append(info)
+                sent_by_id[node.node_id] = info
+
+        candidates = detect_fluff(
+            sentences,
+            entailment_fn=entailment_fn,
+            entailment_threshold=ent_thresh,
+            max_concrete_density=density_cap,
+            context_window=context_window,
+        )
+        if not candidates:
+            return ()
+
+        computed_at = _utc_now_iso()
+        diag_signals = fluff_candidates_to_signals(
+            candidates,
+            flag=active_flag,
+            computed_at=computed_at,
+            layer="provisional",
+            method_ref=clean_ref,
+        )
+
+        emitted: list[dict[str, Any]] = []
+        for cand, diag in zip(candidates, diag_signals, strict=True):
+            sent = sent_by_id[cand.node_id]
+            n_qty, n_terms = count_concrete_entities(sent.text)
+            word_count = sent.word_count or 0
+            concrete_density = round((n_qty + n_terms) / max(word_count, 1), 4)
+            observation = (
+                "contextual_restatement"
+                if "contextual_restatement" in cand.reasons
+                else "low_contextual_density"
+            )
+
+            lint_non_directive_label(diag.kind)
+            lint_non_directive_label(diag.method_ref)
+            lint_non_directive_label(diag.layer)
+            lint_non_directive_label(observation)
+            for reason in cand.reasons:
+                lint_non_directive_label(reason)
+            for pat in cand.matched_patterns:
+                lint_non_directive_label(pat)
+
+            emitted.append(
+                {
+                    "node_id": diag.node_id,
+                    "level": "sentence",
+                    "kind": diag.kind,
+                    "value": {
+                        "observation": observation,
+                        "section_id": cand.section_id,
+                        "reasons": list(cand.reasons),
+                        "matched_patterns": list(cand.matched_patterns),
+                        "concrete_density": concrete_density,
+                        "word_count": word_count,
+                        "entailment_prob": cand.entailment_prob,
+                    },
+                    "confidence": max(0.0, min(1.0, float(diag.confidence))),
+                    "method_ref": diag.method_ref,
+                    "layer": diag.layer,
+                    "computed_at": diag.computed_at,
+                }
+            )
+        return tuple(emitted)
+
+    return contextual_density_fn
+
+
+def make_cross_section_consistency_detector(
+    *,
+    rel_tol: float = 0.005,
+    abs_tol: float = 0.0,
+    min_context_overlap: float = 0.34,
+    min_shared_anchors: int = 1,
+    max_pairs_numerical: int = 5000,
+    nli_fn: Callable[[str, str], Any] | None = None,
+    contradiction_threshold: float = 0.70,
+    min_similarity: float = 0.25,
+    max_pairs_factual: int = 200,
+) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
+    """Return a pure-CPU D-192 P2 cross-section consistency detector emitting D-198 paired signals."""
+    if _is_bool(rel_tol) or not isinstance(rel_tol, (int, float)) or not math.isfinite(float(rel_tol)) or float(rel_tol) < 0.0:
+        raise ValueError(f"rel_tol must be a finite number >= 0, got {rel_tol!r}")
+    if _is_bool(abs_tol) or not isinstance(abs_tol, (int, float)) or not math.isfinite(float(abs_tol)) or float(abs_tol) < 0.0:
+        raise ValueError(f"abs_tol must be a finite number >= 0, got {abs_tol!r}")
+    if (
+        _is_bool(min_context_overlap)
+        or not isinstance(min_context_overlap, (int, float))
+        or not math.isfinite(float(min_context_overlap))
+        or not (0.0 <= float(min_context_overlap) <= 1.0)
+    ):
+        raise ValueError(f"min_context_overlap must be in [0, 1], got {min_context_overlap!r}")
+    if _is_bool(min_shared_anchors) or not isinstance(min_shared_anchors, int) or min_shared_anchors < 1:
+        raise ValueError(f"min_shared_anchors must be an int >= 1, got {min_shared_anchors!r}")
+    if _is_bool(max_pairs_numerical) or not isinstance(max_pairs_numerical, int) or max_pairs_numerical < 0:
+        raise ValueError(f"max_pairs_numerical must be an int >= 0, got {max_pairs_numerical!r}")
+    if nli_fn is not None and not callable(nli_fn):
+        raise TypeError("nli_fn must be callable or None")
+    if (
+        _is_bool(contradiction_threshold)
+        or not isinstance(contradiction_threshold, (int, float))
+        or not math.isfinite(float(contradiction_threshold))
+        or not (0.0 <= float(contradiction_threshold) <= 1.0)
+    ):
+        raise ValueError(f"contradiction_threshold must be in [0, 1], got {contradiction_threshold!r}")
+    if (
+        _is_bool(min_similarity)
+        or not isinstance(min_similarity, (int, float))
+        or not math.isfinite(float(min_similarity))
+        or not (0.0 <= float(min_similarity) <= 1.0)
+    ):
+        raise ValueError(f"min_similarity must be in [0, 1], got {min_similarity!r}")
+    if _is_bool(max_pairs_factual) or not isinstance(max_pairs_factual, int) or max_pairs_factual < 0:
+        raise ValueError(f"max_pairs_factual must be an int >= 0, got {max_pairs_factual!r}")
+
+    signal_kind = lint_non_directive_label("cross_section_consistency")
+
+    def consistency_fn(nodes: tuple[DirtyNode, ...]) -> tuple[dict[str, Any], ...]:
+        if len(nodes) < 2:
+            return ()
+
+        grouped: dict[str, list[DirtyNode]] = {}
+        text_by_id: dict[str, str] = {}
+        for node in nodes:
+            stripped = node.text.strip()
+            if not stripped:
+                continue
+            sec_id = _resolve_section_id(node)
+            grouped.setdefault(sec_id, []).append(node)
+            text_by_id[node.node_id] = stripped
+
+        if len(grouped) < 2:
+            return ()
+
+        sentences: list[SectionSentence] = []
+        for sec_id, sec_nodes in grouped.items():
+            for node in sec_nodes:
+                sentences.append(
+                    SectionSentence(
+                        node_id=node.node_id,
+                        section_id=sec_id,
+                        section_type=sec_id,
+                        text=text_by_id[node.node_id],
+                        role="report_finding" if nli_fn is not None else "",
+                        marks=(),
+                    )
+                )
+
+        kwargs: dict[str, Any] = {
+            "nli_fn": nli_fn,
+            "rel_tol": float(rel_tol),
+            "abs_tol": float(abs_tol),
+            "min_context_overlap": float(min_context_overlap),
+            "min_shared_anchors": min_shared_anchors,
+            "max_pairs_numerical": max_pairs_numerical,
+            "contradiction_threshold": float(contradiction_threshold),
+            "min_similarity": float(min_similarity),
+            "max_pairs_factual": max_pairs_factual,
+        }
+        if nli_fn is not None:
+            kwargs["target_section_types"] = tuple(grouped.keys())
+
+        report = check_cross_section_consistency(sentences, **kwargs)
+        if not report.numerical_conflicts and not report.factual_contradictions:
+            return ()
+
+        computed_at = _utc_now_iso()
+        emitted: list[dict[str, Any]] = []
+
+        for conflict in report.numerical_conflicts:
+            obs = lint_non_directive_label(conflict.kind)
+            mref = lint_non_directive_label(conflict.method_ref)
+            layer = lint_non_directive_label(conflict.layer)
+            conf = max(0.0, min(1.0, float(conflict.context_overlap)))
+            text_a = text_by_id.get(conflict.node_id_a, "")
+            text_b = text_by_id.get(conflict.node_id_b, "")
+            mention_a = conflict.mention_a.to_payload()
+            mention_b = conflict.mention_b.to_payload()
+            shared = list(conflict.shared_anchors)
+
+            emitted.append(
+                {
+                    "node_id": conflict.node_id_a,
+                    "level": "sentence",
+                    "kind": signal_kind,
+                    "value": {
+                        "other_node_id": conflict.node_id_b,
+                        "section_a": conflict.section_id_a,
+                        "section_b": conflict.section_id_b,
+                        "self_text": text_a,
+                        "other_text": text_b,
+                        "observation": obs,
+                        "mention_a": mention_a,
+                        "mention_b": mention_b,
+                        "shared_anchors": shared,
+                    },
+                    "confidence": conf,
+                    "method_ref": mref,
+                    "layer": layer,
+                    "computed_at": computed_at,
+                }
+            )
+            emitted.append(
+                {
+                    "node_id": conflict.node_id_b,
+                    "level": "sentence",
+                    "kind": signal_kind,
+                    "value": {
+                        "other_node_id": conflict.node_id_a,
+                        "section_a": conflict.section_id_b,
+                        "section_b": conflict.section_id_a,
+                        "self_text": text_b,
+                        "other_text": text_a,
+                        "observation": obs,
+                        "mention_a": mention_b,
+                        "mention_b": mention_a,
+                        "shared_anchors": shared,
+                    },
+                    "confidence": conf,
+                    "method_ref": mref,
+                    "layer": layer,
+                    "computed_at": computed_at,
+                }
+            )
+
+        for contra in report.factual_contradictions:
+            obs = lint_non_directive_label("factual_contradiction")
+            mref = lint_non_directive_label(contra.method_ref)
+            layer = lint_non_directive_label(contra.layer)
+            conf = max(0.0, min(1.0, float(contra.contradiction_prob)))
+            c_prob = round(float(contra.contradiction_prob), 6)
+            sim_val = round(float(contra.similarity), 6)
+
+            emitted.append(
+                {
+                    "node_id": contra.node_id_a,
+                    "level": "sentence",
+                    "kind": signal_kind,
+                    "value": {
+                        "other_node_id": contra.node_id_b,
+                        "section_a": contra.section_id_a,
+                        "section_b": contra.section_id_b,
+                        "self_text": contra.text_a,
+                        "other_text": contra.text_b,
+                        "observation": obs,
+                        "contradiction_prob": c_prob,
+                        "similarity": sim_val,
+                    },
+                    "confidence": conf,
+                    "method_ref": mref,
+                    "layer": layer,
+                    "computed_at": computed_at,
+                }
+            )
+            emitted.append(
+                {
+                    "node_id": contra.node_id_b,
+                    "level": "sentence",
+                    "kind": signal_kind,
+                    "value": {
+                        "other_node_id": contra.node_id_a,
+                        "section_a": contra.section_id_b,
+                        "section_b": contra.section_id_a,
+                        "self_text": contra.text_b,
+                        "other_text": contra.text_a,
+                        "observation": obs,
+                        "contradiction_prob": c_prob,
+                        "similarity": sim_val,
+                    },
+                    "confidence": conf,
+                    "method_ref": mref,
+                    "layer": layer,
+                    "computed_at": computed_at,
+                }
+            )
+
+        return tuple(emitted)
+
+    return consistency_fn
+
+
 def build_live_analysis_service(
     *,
     onnx_path: str | os.PathLike[str],
@@ -474,12 +833,29 @@ def build_live_analysis_service(
     embed_fn: Callable[[tuple[DirtyNode, ...]], Any] | None = None,
     classify_fn: Callable[[tuple[DirtyNode, ...], Any], Sequence[Signal]] | None = None,
     redundancy_fn: Callable[[tuple[DirtyNode, ...], Any], Sequence[Signal]] | None = None,
+    enable_contextual_density: bool = False,
+    enable_cross_section_consistency: bool = False,
+    contextual_density_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
+    consistency_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
         raise NetworkGuardError(
             f"live analysis server is loopback-only (I9); refused host={host!r} (expected '127.0.0.1')"
         )
+    if type(enable_contextual_density) is not bool:
+        raise ValueError(
+            f"enable_contextual_density must be a bool, got {enable_contextual_density!r}"
+        )
+    if type(enable_cross_section_consistency) is not bool:
+        raise ValueError(
+            "enable_cross_section_consistency must be a bool, "
+            f"got {enable_cross_section_consistency!r}"
+        )
+    if contextual_density_fn is not None and not callable(contextual_density_fn):
+        raise TypeError("contextual_density_fn must be callable or None")
+    if consistency_fn is not None and not callable(consistency_fn):
+        raise TypeError("consistency_fn must be callable or None")
 
     resolved_classify = (
         classify_fn
@@ -510,7 +886,41 @@ def build_live_analysis_service(
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
 
-    return create_analysis_service(
+    if not enable_contextual_density and not enable_cross_section_consistency:
+        return create_analysis_service(
+            embed_fn=resolved_embed,
+            classify_fn=resolved_classify,
+            redundancy_fn=resolved_redundancy,
+            signal_flags=signal_flags,
+            enforce_gates=enforce_gates,
+            visibility=visibility,
+            results_dir=results_dir,
+            show_cautious=show_cautious,
+            host=host,
+            port=port,
+            max_batch=max_batch,
+        )
+
+    resolved_density = (
+        (
+            contextual_density_fn
+            if contextual_density_fn is not None
+            else make_contextual_density_detector()
+        )
+        if enable_contextual_density
+        else None
+    )
+    resolved_consistency = (
+        (
+            consistency_fn
+            if consistency_fn is not None
+            else make_cross_section_consistency_detector()
+        )
+        if enable_cross_section_consistency
+        else None
+    )
+
+    handler = TwoLayerAnalysisHandler(
         embed_fn=resolved_embed,
         classify_fn=resolved_classify,
         redundancy_fn=resolved_redundancy,
@@ -519,10 +929,53 @@ def build_live_analysis_service(
         visibility=visibility,
         results_dir=results_dir,
         show_cautious=show_cautious,
-        host=host,
-        port=port,
-        max_batch=max_batch,
     )
+
+    def wrapped_handler(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        base_outputs = handler(items)
+        if not base_outputs:
+            return base_outputs
+        nodes = tuple(
+            DirtyNode(
+                node_id=item["id"],
+                text=item["text"],
+                level=item.get("level") or "sentence",
+                section_id=item.get("section_id"),
+                content_hash=node_hash(item["text"]),
+            )
+            for item in items
+        )
+        extra_by_node: dict[str, list[dict[str, Any]]] = {}
+        if resolved_density is not None:
+            for sig in resolved_density(nodes):
+                sig_dict = dict(sig)
+                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+        if resolved_consistency is not None:
+            for sig in resolved_consistency(nodes):
+                sig_dict = dict(sig)
+                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+        if not extra_by_node:
+            return base_outputs
+        merged: list[dict[str, Any]] = []
+        for entry in base_outputs:
+            extras = extra_by_node.get(entry["node_id"])
+            if extras:
+                merged.append({**entry, "signals": [*entry["signals"], *extras]})
+            else:
+                merged.append(entry)
+        return merged
+
+    try:
+        service = AnalysisService(
+            wrapped_handler,
+            host=host,
+            port=port,
+            max_batch=max_batch,
+        )
+    except BaseException:
+        handler.shutdown()
+        raise
+    return service, handler
 
 
 def _post_loopback_batch(host: str, port: int, items: Sequence[Mapping[str, Any]]) -> tuple[int, dict[str, Any]]:
@@ -797,6 +1250,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         port=args.port,
         redundancy_threshold=args.redundancy_threshold,
         enforce_gates=True,
+        enable_contextual_density=args.enable_contextual_density,
+        enable_cross_section_consistency=args.enable_cross_section_consistency,
     )
     stop_event = threading.Event()
 
@@ -851,6 +1306,18 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p.add_argument("--host", default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=0)
     serve_p.add_argument("--redundancy-threshold", type=float, default=0.85)
+    serve_p.add_argument(
+        "--enable-contextual-density",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P1 contextual density/restatement signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--enable-cross-section-consistency",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
     bench_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")

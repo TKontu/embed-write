@@ -13,13 +13,17 @@ import unittest
 import numpy as np
 
 from analysis.classifier_head import LogisticRegression
+from analysis.entailment import EntailmentResult
 from analysis.fast_path import DirtyNode
 from analysis.onnx_export import export_onnx
-from analysis.signals import BANNED_WORDS
+from analysis.signals import BANNED_WORDS, lint_non_directive_label, registered_kinds
 from service.contract import node_hash
 from service.live_analysis_server import (
     build_live_analysis_service,
+    build_parser,
     main,
+    make_contextual_density_detector,
+    make_cross_section_consistency_detector,
     make_hash_stub_embedder,
     make_objective_redundancy_detector,
     make_onnx_move_classifier,
@@ -80,6 +84,8 @@ class ModuleLoadIsolationTest(unittest.TestCase):
                 "    assert banned not in sys.modules, f'{banned} imported at module load'",
                 "assert callable(m.make_onnx_move_classifier)",
                 "assert callable(m.make_objective_redundancy_detector)",
+                "assert callable(m.make_contextual_density_detector)",
+                "assert callable(m.make_cross_section_consistency_detector)",
                 "assert callable(m.make_hash_stub_embedder)",
                 "assert callable(m.make_bge_m3_embedder)",
                 "assert callable(m.build_live_analysis_service)",
@@ -481,6 +487,327 @@ class BenchCliAndPathGuardTest(unittest.TestCase):
                 if proc.stderr is not None:
                     proc.stderr.close()
             self.assertEqual(proc.returncode, 0)
+
+
+class D192OptInLiveWiringTest(unittest.TestCase):
+    def test_default_off_emits_zero_d192_signals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+            )
+            with service:
+                host, port = service.address
+                raw_items = [
+                    (
+                        "sec1::s0",
+                        "In this section, we will discuss the general approach in general terms.",
+                    ),
+                    (
+                        "sec1::s1",
+                        "The turbine fixture consumed 120 kg of titanium during baseline assembly.",
+                    ),
+                    (
+                        "sec2::s0",
+                        "The turbine fixture consumed 240 kg of titanium during baseline assembly.",
+                    ),
+                ]
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in raw_items
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                emitted_kinds = {
+                    sig["kind"]
+                    for entry in payload["results"]
+                    for sig in entry["result"]["signals"]
+                }
+                self.assertNotIn("contextual_density", emitted_kinds)
+                self.assertNotIn("cross_section_consistency", emitted_kinds)
+                self.assertNotIn("move", emitted_kinds)
+            handler.shutdown()
+
+    def test_opt_in_contextual_density_emits_valid_i4_i8_d197_signals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+                enable_contextual_density=True,
+            )
+            with service:
+                host, port = service.address
+                raw_items = [
+                    (
+                        "sec1::s0",
+                        "In this section, we will discuss the general approach in general terms.",
+                    ),
+                    (
+                        "sec1::s1",
+                        "Optical interferometers measured 12.5 mm axial drift across 4 thermal cycles.",
+                    ),
+                ]
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in raw_items
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                by_id = {entry["id"]: entry["result"]["signals"] for entry in payload["results"]}
+                cd_sigs = [s for s in by_id["sec1::s0"] if s["kind"] == "contextual_density"]
+                self.assertEqual(len(cd_sigs), 1)
+                self.assertEqual(
+                    [s for s in by_id["sec1::s1"] if s["kind"] == "contextual_density"],
+                    [],
+                )
+
+                sig = cd_sigs[0]
+                self.assertEqual(sig["node_id"], "sec1::s0")
+                self.assertEqual(sig["level"], "sentence")
+                self.assertEqual(sig["layer"], "provisional")
+                self.assertGreaterEqual(sig["confidence"], 0.0)
+                self.assertLessEqual(sig["confidence"], 1.0)
+                self.assertTrue(isinstance(sig["method_ref"], str) and sig["method_ref"].strip())
+                self.assertTrue(isinstance(sig["computed_at"], str) and sig["computed_at"].strip())
+                val = sig["value"]
+                self.assertIn("observation", val)
+                self.assertIn("reasons", val)
+                self.assertIn("concrete_density", val)
+                self.assertIn("word_count", val)
+                self.assertGreater(val["word_count"], 0)
+                # I8 + D-197 lint on all emitted label/constant strings
+                lint_non_directive_label(sig["kind"])
+                lint_non_directive_label(sig["method_ref"])
+                lint_non_directive_label(sig["layer"])
+                lint_non_directive_label(val["observation"])
+                for reason in val["reasons"]:
+                    lint_non_directive_label(reason)
+                for pat in val.get("matched_patterns", []):
+                    lint_non_directive_label(pat)
+            handler.shutdown()
+
+    def test_contextual_density_detector_with_entailment_fn_and_section_grouping(self):
+        detector = make_contextual_density_detector(
+            min_chars=15,
+            entailment_fn=lambda ctx, sent: 0.92 if "thermal" in ctx.lower() and "thermal" in sent.lower() else 0.1,
+        )
+        # Interleaved sections to verify grouping by _resolve_section_id
+        nodes = (
+            DirtyNode(node_id="sec1::s0", text="Thermal expansion altered the fixture gap by 2 mm."),
+            DirtyNode(node_id="sec2::s0", text="Acoustic dampers reduced background noise."),
+            DirtyNode(node_id="sec1::s1", text="Thermal expansion changed the gap spacing again."),
+        )
+        sigs = detector(nodes)
+        self.assertEqual(len(sigs), 1)
+        sig = sigs[0]
+        self.assertEqual(sig["node_id"], "sec1::s1")
+        self.assertEqual(sig["kind"], "contextual_density")
+        self.assertEqual(sig["value"]["observation"], "contextual_restatement")
+        self.assertIn("contextual_restatement", sig["value"]["reasons"])
+        self.assertAlmostEqual(sig["confidence"], 0.92, places=4)
+        lint_non_directive_label(sig["value"]["observation"])
+
+    def test_opt_in_cross_section_consistency_emits_symmetric_d198_paired_signals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+                enable_cross_section_consistency=True,
+            )
+            with service:
+                host, port = service.address
+                text_a = "The turbine fixture consumed 120 kg of titanium during baseline assembly."
+                text_b = "The turbine fixture consumed 240 kg of titanium during baseline assembly."
+                date_a = "The turbine baseline campaign started in 2021 for assembly calibration."
+                date_b = "The turbine baseline campaign started in 2024 for assembly calibration."
+                raw_items = [
+                    ("sec1::s0", text_a),
+                    ("sec1::s1", date_a),
+                    ("sec2::s0", text_b),
+                    ("sec2::s1", date_b),
+                ]
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in raw_items
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                by_id = {entry["id"]: entry["result"]["signals"] for entry in payload["results"]}
+
+                q_a = [
+                    s
+                    for s in by_id["sec1::s0"]
+                    if s["kind"] == "cross_section_consistency"
+                    and s["value"]["observation"] == "quantity_conflict"
+                ]
+                q_b = [
+                    s
+                    for s in by_id["sec2::s0"]
+                    if s["kind"] == "cross_section_consistency"
+                    and s["value"]["observation"] == "quantity_conflict"
+                ]
+                self.assertEqual(len(q_a), 1)
+                self.assertEqual(len(q_b), 1)
+
+                sig_a, sig_b = q_a[0], q_b[0]
+                self.assertEqual(sig_a["level"], "sentence")
+                self.assertEqual(sig_a["layer"], "provisional")
+                self.assertGreaterEqual(sig_a["confidence"], 0.0)
+                self.assertLessEqual(sig_a["confidence"], 1.0)
+                self.assertEqual(sig_a["value"]["other_node_id"], "sec2::s0")
+                self.assertEqual(sig_a["value"]["section_a"], "sec1")
+                self.assertEqual(sig_a["value"]["section_b"], "sec2")
+                self.assertEqual(sig_a["value"]["self_text"], text_a)
+                self.assertEqual(sig_a["value"]["other_text"], text_b)
+                self.assertIn("mention_a", sig_a["value"])
+                self.assertIn("mention_b", sig_a["value"])
+                self.assertIn("shared_anchors", sig_a["value"])
+
+                self.assertEqual(sig_b["value"]["other_node_id"], "sec1::s0")
+                self.assertEqual(sig_b["value"]["section_a"], "sec2")
+                self.assertEqual(sig_b["value"]["section_b"], "sec1")
+                self.assertEqual(sig_b["value"]["self_text"], text_b)
+                self.assertEqual(sig_b["value"]["other_text"], text_a)
+
+                # Date conflict pair
+                d_a = [
+                    s
+                    for s in by_id["sec1::s1"]
+                    if s["kind"] == "cross_section_consistency"
+                    and s["value"]["observation"] == "date_conflict"
+                ]
+                d_b = [
+                    s
+                    for s in by_id["sec2::s1"]
+                    if s["kind"] == "cross_section_consistency"
+                    and s["value"]["observation"] == "date_conflict"
+                ]
+                self.assertEqual(len(d_a), 1)
+                self.assertEqual(len(d_b), 1)
+                self.assertEqual(d_a[0]["value"]["other_node_id"], "sec2::s1")
+                self.assertEqual(d_b[0]["value"]["other_node_id"], "sec1::s1")
+
+                for sig in (sig_a, sig_b, d_a[0], d_b[0]):
+                    lint_non_directive_label(sig["kind"])
+                    lint_non_directive_label(sig["method_ref"])
+                    lint_non_directive_label(sig["layer"])
+                    lint_non_directive_label(sig["value"]["observation"])
+            handler.shutdown()
+
+    def test_opt_in_cross_section_consistency_with_injected_nli_fn(self):
+        def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(
+                entailment_prob=0.05,
+                neutral_prob=0.05,
+                contradiction_prob=0.90,
+                label="contradicts",
+                rationale="",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            detector = make_cross_section_consistency_detector(nli_fn=fake_nli)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+                enable_cross_section_consistency=True,
+                consistency_fn=detector,
+            )
+            with service:
+                host, port = service.address
+                text_a = "Acoustic damping pads eliminated vibration drift during thermal acquisition."
+                text_b = "Acoustic damping pads increased vibration drift during thermal acquisition."
+                items = [
+                    {"id": "results::s0", "text": text_a, "hash": node_hash(text_a)},
+                    {"id": "conclusion::s0", "text": text_b, "hash": node_hash(text_b)},
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                by_id = {entry["id"]: entry["result"]["signals"] for entry in payload["results"]}
+                fc_a = [
+                    s
+                    for s in by_id["results::s0"]
+                    if s["kind"] == "cross_section_consistency"
+                    and s["value"]["observation"] == "factual_contradiction"
+                ]
+                fc_b = [
+                    s
+                    for s in by_id["conclusion::s0"]
+                    if s["kind"] == "cross_section_consistency"
+                    and s["value"]["observation"] == "factual_contradiction"
+                ]
+                self.assertEqual(len(fc_a), 1)
+                self.assertEqual(len(fc_b), 1)
+                self.assertEqual(fc_a[0]["layer"], "confirmed")
+                self.assertAlmostEqual(fc_a[0]["confidence"], 0.90, places=4)
+                self.assertEqual(fc_a[0]["value"]["other_node_id"], "conclusion::s0")
+                self.assertEqual(fc_a[0]["value"]["self_text"], text_a)
+                self.assertEqual(fc_a[0]["value"]["other_text"], text_b)
+                self.assertIn("contradiction_prob", fc_a[0]["value"])
+                self.assertIn("similarity", fc_a[0]["value"])
+                self.assertEqual(fc_b[0]["value"]["other_node_id"], "results::s0")
+                self.assertEqual(fc_b[0]["value"]["self_text"], text_b)
+                self.assertEqual(fc_b[0]["value"]["other_text"], text_a)
+                for sig in (fc_a[0], fc_b[0]):
+                    lint_non_directive_label(sig["kind"])
+                    lint_non_directive_label(sig["method_ref"])
+                    lint_non_directive_label(sig["layer"])
+                    lint_non_directive_label(sig["value"]["observation"])
+            handler.shutdown()
+
+    def test_non_bool_flags_rejected_and_serve_cli_parser_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            for bad in (1, 0, "true", None):
+                with self.assertRaises(ValueError):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        embed_fn=make_hash_stub_embedder(dim=16),
+                        enable_contextual_density=bad,  # type: ignore[arg-type]
+                    )
+                with self.assertRaises(ValueError):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        embed_fn=make_hash_stub_embedder(dim=16),
+                        enable_cross_section_consistency=bad,  # type: ignore[arg-type]
+                    )
+
+        parser = build_parser()
+        default_args = parser.parse_args(["serve", "--onnx-model", "tiny.onnx"])
+        self.assertIs(default_args.enable_contextual_density, False)
+        self.assertIs(default_args.enable_cross_section_consistency, False)
+
+        opt_in_args = parser.parse_args(
+            [
+                "serve",
+                "--onnx-model",
+                "tiny.onnx",
+                "--enable-contextual-density",
+                "--enable-cross-section-consistency",
+            ]
+        )
+        self.assertIs(opt_in_args.enable_contextual_density, True)
+        self.assertIs(opt_in_args.enable_cross_section_consistency, True)
+
+    def test_i6_registered_kinds_remain_six(self):
+        self.assertEqual(len(registered_kinds()), 6)
 
 
 if __name__ == "__main__":
