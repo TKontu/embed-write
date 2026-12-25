@@ -34,11 +34,15 @@ class GateRegistryTest(unittest.TestCase):
         for needle in needles:
             self.assertIn(needle, str(ctx.exception))
 
-    def test_shipped_registry_has_eleven_pending_gates(self):
+    def test_shipped_registry_has_g03_g04_passed_and_nine_pending_gates(self):
         gates = load_registry(DEFAULT_PATH)
         self.assertEqual([g.id for g in gates], [f"G-{i:02d}" for i in range(1, 12)])
         self.assertTrue(all(isinstance(g, Gate) for g in gates))
-        self.assertTrue(all(g.status == "pending" for g in gates))
+        passed_ids = {g.id for g in gates if g.status == "passed"}
+        pending_ids = {g.id for g in gates if g.status == "pending"}
+        self.assertEqual(passed_ids, {"G-03", "G-04"})
+        self.assertEqual(len(pending_ids), 9)
+        self.assertEqual(passed_ids | pending_ids, {f"G-{i:02d}" for i in range(1, 12)})
         for g in gates:
             self.assertEqual(g.result_doc, f"experiments/results/{g.id}.md")
             self.assertEqual(g.flags_unlocked, ())

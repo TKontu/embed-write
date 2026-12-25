@@ -19,14 +19,14 @@ flags_unlocked = []
 [[gate]]
 id = "G-03"
 title = "Embedding model and chunking strategy"
-status = "pending"
+status = "passed"
 result_doc = "experiments/results/G-03.md"
 flags_unlocked = []
 
 [[gate]]
 id = "G-04"
 title = "Is the fast layer close enough to the slow layer?"
-status = "pending"
+status = "passed"
 result_doc = "experiments/results/G-04.md"
 flags_unlocked = []
 

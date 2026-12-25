@@ -417,6 +417,22 @@ class FastPathIntegrationTest(unittest.TestCase):
             self.assertEqual(sigs[0].value, "other")
             self.assertEqual(len(calls), 1)
 
+    def test_extract_batch_logits_rejects_zero_d_mark_array(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = _write_synthetic_bundle(Path(tmp))
+            meta = load_bundle_metadata(bdir)
+
+            def scalar_mark_score_fn(texts: list[str]):
+                role_logits = np.zeros((len(texts), len(ROLE_CLASSES)), dtype=np.float64)
+                return {"role": role_logits, "marks": {"hedged": 0.5}}
+
+            with self.assertRaises(ValueError):
+                predict_bundle_texts(
+                    ["Invented sentence."],
+                    scalar_mark_score_fn,
+                    metadata=meta,
+                )
+
 
 class BenchmarkPathGuardTest(unittest.TestCase):
     def test_refuses_tracked_repo_output_path(self):

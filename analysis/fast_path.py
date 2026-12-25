@@ -22,11 +22,12 @@ submit to the same ``slow_path``.
 
 LY-11 (D-154): both layers store a sentence under the sentence's own hash, so an
 unchanged sentence that is offered again keeps the confirmed result of a section
-review. The dirty nodes are named to the review here; name the other sentences of
-the section in ``EditedSection.sentence_hashes``, else their results are stored
-under the hash of the section and lost at the next offer. A host that submits
-section reviews itself passes the same hashes to ``SlowPath.submit``. This adds
-O(sentences named for the edited sections) time and memory per call.
+review. Dirty nodes are named to a section review when they share its
+``section_id`` or are listed in ``EditedSection.sentence_hashes``; name the other
+sentences of the section in ``EditedSection.sentence_hashes``, else their results
+are stored under the hash of the section and lost at the next offer. A host that
+submits section reviews itself passes the same hashes to ``SlowPath.submit``.
+This adds O(sentences named for the edited sections) time and memory per call.
 """
 
 from __future__ import annotations

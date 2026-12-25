@@ -402,9 +402,9 @@ def _extract_batch_logits(
             for m in metadata.marks:
                 if m in marks_src:
                     m_arr = np.asarray(marks_src[m], dtype=np.float64)
-                    if m_arr.shape[0] != n_items:
+                    if m_arr.ndim == 0 or m_arr.shape[0] != n_items:
                         raise ValueError(
-                            f"mark {m!r} logits length {m_arr.shape[0]} != expected {n_items}"
+                            f"mark {m!r} logits shape {m_arr.shape} incompatible with batch size {n_items}"
                         )
                     mark_arrays[m] = m_arr
         return role_arr, mark_arrays
@@ -660,8 +660,10 @@ def benchmark_bundle_gpu(
     net.eval()
 
     tok = tokenizers.Tokenizer.from_file(str(bdir / "tokenizer.json"))
-    cls_id = int(getattr(config, "cls_token_id", 50281))
-    sep_id = int(getattr(config, "sep_token_id", 50282))
+    raw_cls_id = getattr(config, "cls_token_id", None)
+    raw_sep_id = getattr(config, "sep_token_id", None)
+    cls_id = int(50281 if raw_cls_id is None else raw_cls_id)
+    sep_id = int(50282 if raw_sep_id is None else raw_sep_id)
     use_bf16 = precision == "bf16"
 
     batch_results: dict[str, dict[str, Any]] = {}
