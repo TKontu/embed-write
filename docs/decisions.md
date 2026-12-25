@@ -2901,3 +2901,11 @@ Mark-Dropped: states_a_limitation
   2. **Workbench-wide non-directive principle (extends D-194 & invariant I8):** There is no single "perfect" text outcome, so the system must **never** optimize text toward one ideal or issue prescriptive instructions to delete, trim, keep, or rewrite. Highlights and signals surface **objective, descriptive observations** (`repetition`, `metadiscourse`, `low_contextual_value`, `contextual_restatement`, etc.) — never judgmental labels (`"filler"`, `"fluff"`, `"cuttable"`, `"trim"`, `"keep"`) and never imperatives.
   3. **Code & UI reconciliation:** Rename/reframe `D-192` P1 signal labels, descriptions, and user-facing copy (and keep all future overlays/Stage-2 feedback signals) strictly descriptive and non-directive before live wiring.
 - **Overturn:** the operator only.
+
+## D-198 — Paired review pages and paired overlays must show both segments together without scrolling back and forth (2026-12-25, operator ruling via loop-manager; refines D-079/D-080 for cross-section pairs and D-192 P2 consistency review)
+
+- **Operator's words:** "The pair review. the usability is not good enough. I want to see the two segments together. not scroll/go back and forth between the pairs."
+- **Decided:**
+  1. **Both paired segments visible together:** Whenever a review page or product overlay compares two distant segments (e.g., cross-section consistency pairs in `D-192` P2 or cross-section repetition pairs), the margin bubble beside the highlighted segment must display **both paired segments together** (the full paired segment text with its section heading + brief surrounding context if needed, right next to the highlighted passage) so the reviewer never has to scroll back and forth across sections to compare them.
+  2. **Rebuild `d192-consistency-r313`:** Rebuild `D-192` P2's review page (`service/review_consistency.py` -> `d192-consistency-r313-v2`) with both paired segments shown together in the margin bubble (keeping objective, non-directive labels per D-197) and surface to loop-manager for browser check before asking the operator to review.
+- **Overturn:** the operator only.
