@@ -1096,6 +1096,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-193 operator verdict passing Gate G-03 (BAAI/bge-m3 1024-dim independent sentences + 128-dim PCA for EX-01; cold-load caveat accepted)",
     },
     {
+        "item": "D-194",
+        "covers": "G-04 passed",
+        "path": "experiments/results/G-04.md",
+        "beside": "docs/decisions.md",
+        "kind": "d194_g04_passed",
+        "gate": "G-04",
+        "lead": "Gate G-04 passed; G-05 parked, D-196 gq rules",
+        "limit": "LLM-built/provisional plus operator touchpoint, no expert ground-truth set, all live signal flags off",
+        "scope": "D-194/D-191 Option A operator verdict passing Gate G-04 (cautious move + show-provisional marks & objective repetition; RD-02 retired), D-195 G-05 parked, D-196 plain gq claims & no-lease unload",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -9475,6 +9486,116 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"({g03_load} s load accepted for persistent service, {g03_vram} MB VRAM); "
                 f"basis: {n_abs} crowd-labelled public abstracts ({n_pub_s}s) + {n_priv_docs} private LLM-built docs ({n_priv_s}s) "
                 f"+ 1,000-word synthetic GPU bench, 0 expert; G-04.5 (50-flag) & G-05.3 (20-flag) await check/marks, G-01 provisional"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "0/6 live signal flags enabled (I6)",
+        }
+
+    if kind == "d194_g04_passed":
+        rec = _Record(rel_path, text)
+        rec.fig(r"(> \*\*Status:\*\* `passed` \(`D-194` / `D-191 Option A`, operator verdict)")
+        rec.fig(r"(LLM-built, provisional, no expert judgment)")
+        rec.fig(r"(operator_touchpoint)")
+        rec.fig(r"(passed \(operator ruling D-194 / D-191 Option A)")
+        rec.fig(r"(Intentional-vs-redundant classification \(`RD-02`\) is retired per `D-194`)")
+        rec.fig(r"(`read_sentences_score_higher = false`)")
+
+        role_err = rec.fig(r"Primary `MV-123` role unfiltered disagreement: `([0-9.]+)`")
+        role_n = rec.fig(r"Primary `MV-123` role unfiltered disagreement: `[0-9.]+` \([^)]*, n=(\d+)\)")
+        role_tau = rec.fig(r"at frozen cutoff `tau = ([0-9.]+)`")
+        role_t = rec.fig(r"\(`T = ([0-9.]+)`\): accepted error")
+        role_acc_err = rec.fig(r"accepted error `([0-9.]+)`")
+        role_cov = rec.fig(r"coverage `([0-9.]+)`")
+        marks_lo, marks_hi = (
+            rec.fig(r"All `7` kept `PASSING_MARKS` have worst-case error `([0-9.]+)`–`([0-9.]+)`", g)
+            for g in (1, 2)
+        )
+        concl_err, concl_thr = (
+            rec.fig(r"`states_own_conclusion` has error `([0-9.]+)` at threshold `([0-9.]+)`", g)
+            for g in (1, 2)
+        )
+        red_cut = rec.fig(r"Public OOD fast repetition \(`OOD-06`–`08`, cutoff `([0-9.]+)`\)")
+        red_bal = rec.fig(r"`OOD-08` balanced accuracy `([0-9.]+)`")
+        red_err = rec.fig(r"fast-vs-slow disagreement `([0-9.]+)`")
+        n_priv_docs = rec.fig(r"population: (\d+) private test_half docs")
+        n_pub_docs, n_pub_pairs = (
+            rec.fig(r"and (\d+) public docs \(OOD-06\.\.08, n=(\d+) pairs\)", g)
+            for g in (1, 2)
+        )
+        rec.fig(r"\| move \| 0\.2107 \| (cautious) \|")
+        rec.fig(r"\| redundancy \| 0\.0236 \| (show_provisional) \|")
+        rec.fig(r"\| states_own_conclusion \| 0\.0988 \| (show_provisional) \|")
+
+        beside_path = repo_root / entry["beside"]
+        if not beside_path.is_file():
+            raise SystemExit(
+                f"dev-log: {entry['beside']}: wanted the decision record of {entry['item']}, found no such file. "
+                "The page claims to cover this record, so the build stops."
+            )
+        dec_rec = _Record(entry["beside"], sanitize_text(beside_path.read_text(encoding="utf-8")))
+        d194_sec = dec_rec.fig(r"(## D-194 —[\s\S]*?)(?=\n## D-|\Z)")
+        dec_rec.fig(r"(Objective repetition surfacing only)", within=d194_sec)
+        dec_rec.fig(r"(Close/supersede `RD-02`)", within=d194_sec)
+        dec_rec.fig(r"(satisfies `G-04\.5` as an operator touchpoint)", within=d194_sec)
+
+        d195_sec = dec_rec.fig(r"(## D-195 —[\s\S]*?)(?=\n## D-|\Z)")
+        dec_rec.fig(r"(Park `G-05` & `G-05\.3`)", within=d195_sec)
+        dec_rec.fig(r"(100% burning-mode focus)", within=d195_sec)
+        dec_rec.fig(r"(`PT-01`–`PT-05`)", within=d195_sec)
+        dec_rec.fig(r"(`LY-01`–`LY-08`)", within=d195_sec)
+        dec_rec.fig(r"(`DS-03`/`DS-04`)", within=d195_sec)
+        dec_rec.fig(r"(`D-192`)", within=d195_sec)
+
+        d196_sec = dec_rec.fig(r"(## D-196 —[\s\S]*?)(?=\n## D-|\Z)")
+        dec_rec.fig(r"(Plain claims)", within=d196_sec)
+        dec_rec.fig(r"(llm=<model>)", within=d196_sec)
+        dec_rec.fig(r"(\$GQ_MODEL)", within=d196_sec)
+        dec_rec.fig(r"(Unload without a lease)", within=d196_sec)
+        dec_rec.fig(r"(scripts/llm_unload\.py)", within=d196_sec)
+
+        g046_file, g04_6_text = parse_row_text(repo_root, "G-04.6")
+        g04_6_rec = _Record(g046_file, g04_6_text)
+        pr_g04_pass = g04_6_rec.fig(r"(PR #1811)")
+        g04_6_rec.fig(r"(Gate `G-04` reads `passed`)")
+        g04_6_rec.fig(r"(`experiments/results/G-04\.md`)")
+
+        return {
+            "item": entry["item"],
+            "covers": entry["covers"],
+            "status_cls": "pass",
+            "status_label": "Passed",
+            "gate_passed": "G-04",
+            "reading": (
+                f"{entry['scope']} ({pr_g04_pass}): second passed gate (2/12, D-194/D-191 Option A). "
+                f"move runs cautious (unfiltered disagreement {role_err}, accepted error {role_acc_err} at frozen tau={role_tau}/T={role_t}, coverage {role_cov}, read_sentences_score_higher=false); "
+                f"7 kept PASSING_MARKS ({marks_lo}–{marks_hi}), states_own_conclusion ({concl_err} @ {concl_thr}), "
+                f"and objective redundancy ({red_err}, OOD-08 bal_acc {red_bal} @ {red_cut}; G-04.5 satisfied by operator touchpoint, RD-02 retired) run show_provisional. "
+                f"Basis: {n_priv_docs} private test_half docs ({role_n} agreed roles) + {n_pub_docs} public docs ({n_pub_pairs} pairs), LLM-built + operator touchpoint. "
+                f"G-05 parked (D-195) until definitions sharpen; 100% burning-mode focus on live distillation (DS-03/DS-04/PT-01–PT-05), two-layer wiring (LY-01–LY-08), and D-192 diagnostic signals. "
+                f"D-196: plain gq model claims (llm=<model>, $GQ_MODEL) and no-lease unload (scripts/llm_unload.py)."
+            ),
+            "population": f"{n_priv_docs} private test_half docs ({role_n} agreed roles) and {n_pub_docs} public docs ({n_pub_pairs} pairs)",
+            "basis": "Operator ruling D-194 / D-191 Option A on MV-123 locked test_half + OOD-06..08 public repetition (LLM-built, provisional) + G-04.5 operator touchpoint; 0/6 live signal flags enabled per I6",
+            "source": rel_path,
+            "verdict": "passed (D-194/D-191A), 0/6 flags (I6) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"move cautious ({role_err}, {role_acc_err}@tau={role_tau}/T={role_t}, cov {role_cov}); "
+                f"7M ({marks_lo}–{marks_hi}), states_own_conclusion ({concl_err}@{concl_thr}), objective redundancy "
+                f"({red_err}, bal {red_bal}@{red_cut}, G-04.5 touchpoint, RD-02 retired) show_provisional; "
+                f"G-05 parked (D-195)→DS-03/04/PT/LY/D-192; D-196 plain gq + scripts/llm_unload.py"
+            ),
+            "tldr": (
+                f"second passed gate (2/12, D-194/D-191 Option A): move runs cautious "
+                f"(disagreement {role_err}, accepted error {role_acc_err} at tau {role_tau}/T {role_t}, cov {role_cov}); "
+                f"7 kept marks ({marks_lo}–{marks_hi}), own-conclusion mark ({concl_err} @ {concl_thr}), "
+                f"and objective repetition ({red_err}, OOD-08 bal acc {red_bal} @ {red_cut}; G-04.5 operator touchpoint, RD-02 retired) "
+                f"show provisional; basis: {n_priv_docs} private docs ({role_n} roles) + {n_pub_docs} public docs ({n_pub_pairs} pairs), "
+                f"LLM-built + touchpoint; G-05 parked (D-195, definitions sharpen later), 100% focus on live distillation "
+                f"(DS-03/DS-04/PT-01–PT-05), two-layer wiring (LY-01–LY-08) & D-192 signals; "
+                f"D-196 plain gq model claims & no-lease unload"
             ),
             "docs": "",
             "docs_said": "tracked",
