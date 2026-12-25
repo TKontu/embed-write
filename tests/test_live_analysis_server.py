@@ -197,13 +197,74 @@ class ObjectiveRedundancyDetectorTest(unittest.TestCase):
             self.assertLessEqual(sig.confidence, 1.0)
             self.assertEqual(
                 set(sig.value.keys()),
-                {"other_node_id", "similarity", "section_a", "section_b"},
+                {
+                    "other_node_id",
+                    "similarity",
+                    "section_a",
+                    "section_b",
+                    "self_text",
+                    "other_text",
+                    "observation",
+                },
             )
-            # D-194: no intentional/redundant judgment keys
+            self.assertEqual(sig.value["observation"], "repeated_passage")
+            self.assertEqual(sig.value["self_text"], repeated_text)
+            self.assertEqual(sig.value["other_text"], repeated_text)
+            # D-194 / D-197 / I8: no intentional/redundant judgment keys or prescriptive words
             serialized = json.dumps(sig.value).lower()
             for banned in BANNED_WORDS:
                 self.assertNotIn(banned, serialized)
-            self.assertNotIn("intentional", serialized)
+            for prescriptive in (
+                "intentional",
+                "filler",
+                "fluff",
+                "cuttable",
+                "trim",
+                "keep",
+                "delete",
+                "remove",
+                "rewrite",
+            ):
+                self.assertNotIn(prescriptive, serialized)
+
+    def test_d198_paired_payload_carries_distinct_self_and_other_texts(self):
+        detector = make_objective_redundancy_detector(threshold=0.85, limit=25, min_chars=20)
+        text_a = "Thermal cycling stabilized baseline voltage across four consecutive runs."
+        text_b = "Across four consecutive runs, thermal cycling stabilized the baseline voltage."
+        text_mid = "Optical interferometers logged axial displacement at ten kilohertz."
+        nodes = (
+            DirtyNode(node_id="sec1::s0", text=text_a, section_id="sec1"),
+            DirtyNode(node_id="sec2::s0", text=text_mid, section_id="sec2"),
+            DirtyNode(node_id="sec3::s0", text=text_b, section_id="sec3"),
+        )
+        # Deterministic unit vectors: sec1::s0 and sec3::s0 have cosine ~0.99; sec2::s0 orthogonal.
+        embs = [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.99, 0.0, float(np.sqrt(1.0 - 0.99 ** 2))],
+        ]
+        signals = detector(nodes, embs)
+        self.assertEqual(len(signals), 2)
+        by_id = {sig.node_id: sig for sig in signals}
+        self.assertEqual(set(by_id.keys()), {"sec1::s0", "sec3::s0"})
+
+        sig_a = by_id["sec1::s0"]
+        sig_b = by_id["sec3::s0"]
+        self.assertEqual(sig_a.value["other_node_id"], "sec3::s0")
+        self.assertEqual(sig_a.value["section_a"], "sec1")
+        self.assertEqual(sig_a.value["section_b"], "sec3")
+        self.assertEqual(sig_a.value["self_text"], text_a)
+        self.assertEqual(sig_a.value["other_text"], text_b)
+        self.assertEqual(sig_a.value["observation"], "repeated_passage")
+        self.assertAlmostEqual(sig_a.value["similarity"], 0.99, places=3)
+
+        self.assertEqual(sig_b.value["other_node_id"], "sec1::s0")
+        self.assertEqual(sig_b.value["section_a"], "sec3")
+        self.assertEqual(sig_b.value["section_b"], "sec1")
+        self.assertEqual(sig_b.value["self_text"], text_b)
+        self.assertEqual(sig_b.value["other_text"], text_a)
+        self.assertEqual(sig_b.value["observation"], "repeated_passage")
+        self.assertAlmostEqual(sig_b.value["similarity"], 0.99, places=3)
 
     def test_adjacent_cross_section_excluded(self):
         embed_fn = make_hash_stub_embedder(dim=32)
@@ -266,8 +327,18 @@ class LoopbackLiveServiceTest(unittest.TestCase):
                 sig2 = by_id["sec3::s0"][0]
                 self.assertEqual(sig0["kind"], "redundancy")
                 self.assertEqual(sig0["value"]["other_node_id"], "sec3::s0")
+                self.assertEqual(sig0["value"]["self_text"], rep)
+                self.assertEqual(sig0["value"]["other_text"], rep)
+                self.assertEqual(sig0["value"]["section_a"], "sec1")
+                self.assertEqual(sig0["value"]["section_b"], "sec3")
+                self.assertEqual(sig0["value"]["observation"], "repeated_passage")
                 self.assertEqual(sig2["kind"], "redundancy")
                 self.assertEqual(sig2["value"]["other_node_id"], "sec1::s0")
+                self.assertEqual(sig2["value"]["self_text"], rep)
+                self.assertEqual(sig2["value"]["other_text"], rep)
+                self.assertEqual(sig2["value"]["section_a"], "sec3")
+                self.assertEqual(sig2["value"]["section_b"], "sec1")
+                self.assertEqual(sig2["value"]["observation"], "repeated_passage")
 
                 # G-01 move is gated off by default under I6
                 all_kinds = {
@@ -353,6 +424,9 @@ class BenchCliAndPathGuardTest(unittest.TestCase):
             # Zero raw text in counts-only JSON
             serialized = json.dumps(summary).lower()
             self.assertNotIn("thermal", serialized)
+            self.assertNotIn("steady-state", serialized)
+            self.assertNotIn("self_text", serialized)
+            self.assertNotIn("other_text", serialized)
             for banned in BANNED_WORDS:
                 self.assertNotIn(banned, serialized)
 

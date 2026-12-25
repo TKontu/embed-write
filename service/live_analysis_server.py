@@ -378,9 +378,12 @@ def make_objective_redundancy_detector(
             return ()
 
         units: list[Unit] = []
+        text_by_id: dict[str, str] = {}
         for idx, (node, emb) in enumerate(zip(nodes, embeddings, strict=True)):
-            if len(node.text.strip()) < min_chars:
+            stripped = node.text.strip()
+            if len(stripped) < min_chars:
                 continue
+            text_by_id[node.node_id] = stripped
             units.append(
                 Unit(
                     node_id=node.node_id,
@@ -401,8 +404,11 @@ def make_objective_redundancy_detector(
         for pair in pairs:
             conf = max(0.0, min(1.0, float(pair.score)))
             sim_val = round(float(pair.score), 4)
-            # D-194: surface both sides of every repeated pair objectively; never judge
-            # intentionality vs redundancy.
+            first_text = text_by_id.get(pair.first, "")
+            second_text = text_by_id.get(pair.second, "")
+            # D-194 / D-197 / D-198: surface both sides of every repeated pair objectively
+            # with both passages carried together so UIs need not scroll back and forth;
+            # never judge intentionality vs redundancy or emit prescriptive labels.
             signals.append(
                 Signal(
                     node_id=pair.first,
@@ -413,6 +419,9 @@ def make_objective_redundancy_detector(
                         "similarity": sim_val,
                         "section_a": pair.first_section,
                         "section_b": pair.second_section,
+                        "self_text": first_text,
+                        "other_text": second_text,
+                        "observation": "repeated_passage",
                     },
                     confidence=conf,
                     method_ref=clean_ref,
@@ -430,6 +439,9 @@ def make_objective_redundancy_detector(
                         "similarity": sim_val,
                         "section_a": pair.second_section,
                         "section_b": pair.first_section,
+                        "self_text": second_text,
+                        "other_text": first_text,
+                        "observation": "repeated_passage",
                     },
                     confidence=conf,
                     method_ref=clean_ref,
