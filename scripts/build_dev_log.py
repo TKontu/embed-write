@@ -1107,6 +1107,21 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-194/D-191 Option A operator verdict passing Gate G-04 (cautious move + show-provisional marks & objective repetition; RD-02 retired), D-195 G-05 parked, D-196 plain gq claims & no-lease unload",
     },
     {
+        "item": "D-198",
+        "path": "docs/decisions.md",
+        "also": (
+            "docs/discovery/ds03-live-distillation-r313.md "
+            "docs/discovery/pt03-context-features-ablation-r313.md "
+            "docs/discovery/ex01-live-exemplar-index-r313.md "
+            "docs/discovery/ly01-live-onnx-service-bench-r313.md"
+        ),
+        "kind": "d198_live_layer",
+        "gate": "D-197/D-198",
+        "lead": "Live distillation, two-layer server & D-197/D-198",
+        "limit": "LLM-built or synthetic provisional runs, no expert labels, move gated off",
+        "scope": "DS-03/DS-04/PT-05 live distillation, PT-03 context ablation, EX-01/EX-02 PCA exemplar index, LY-01 live ONNX loopback server & paired overlay, and D-197/D-198 operator rulings",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -9600,6 +9615,157 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "tracked",
             "outcome": "0/6 live signal flags enabled (I6)",
+        }
+
+    if kind == "d198_live_layer":
+        rec = _Record(rel_path, text)
+        d197_sec = rec.fig(r"(## D-197 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(Operator validation of `D-192` P1 findings)", within=d197_sec)
+        rec.fig(r"(objective, descriptive observations)", within=d197_sec)
+        rec.fig(r"(never judgmental labels)", within=d197_sec)
+
+        d198_sec = rec.fig(r"(## D-198 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(Both paired segments visible together)", within=d198_sec)
+        rec.fig(r"(d192-consistency-r313-v2)", within=d198_sec)
+
+        also_rels = entry["also"].split()
+        also_recs: dict[str, _Record] = {}
+        for also_rel in also_rels:
+            also_path = repo_root / also_rel
+            if not also_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {also_rel}: wanted the results record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            also_recs[also_rel] = _Record(also_rel, sanitize_text(also_path.read_text(encoding="utf-8")))
+
+        def _q(val: str, places: str, *, signed: bool = False) -> str:
+            d = Decimal(val).quantize(Decimal(places), rounding=ROUND_HALF_UP)
+            return f"{d:+}" if signed else str(d)
+
+        ds_rec = also_recs["docs/discovery/ds03-live-distillation-r313.md"]
+        ds_rec.fig(r"(LLM-built)")
+        ds_rec.fig(r"(\$0\.00` USD)")
+        n_docs = ds_rec.fig(r"Population:\*\* `(\d+)` public open-license OOD documents")
+        n_sents = ds_rec.fig(r"; `([0-9,]+)` sentences\)")
+        ds_rec.fig(r"(BAAI/bge-m3)")
+        ds_rec.fig(r"(mv135p-r313/bundle)")
+        lr_f1 = _q(
+            ds_rec.fig(r"\| `r313-logreg-bootstrap` \|[^|]+\|[^|]+\| `([0-9.]+)` \|[^|]+\| \*\*adopted\*\* \|"),
+            "0.0001",
+        )
+        mlp_f1 = _q(
+            ds_rec.fig(r"\| `r313-mlp-candidate` \|[^|]+\|[^|]+\| `([0-9.]+)` \|[^|]+\| \*\*adopted\*\* \|"),
+            "0.0001",
+        )
+        onnx_med = _q(
+            ds_rec.fig(r"\| `r313-mlp-candidate` \| `\d+` \| `\d+` \| `([0-9.]+)` \| `[0-9.]+` \|[^|]+\|[^|]+\|[^|]+\| \*\*PASSED\*\* \|"),
+            "0.01",
+        )
+        onnx_p95 = _q(
+            ds_rec.fig(r"\| `r313-mlp-candidate` \| `\d+` \| `\d+` \| `[0-9.]+` \| `([0-9.]+)` \|[^|]+\|[^|]+\|[^|]+\| \*\*PASSED\*\* \|"),
+            "0.01",
+        )
+        drift = _q(
+            ds_rec.fig(r"\| `move` \| `[0-9.]+` \| `[0-9.]+` \| `([+-][0-9.]+)` \|"),
+            "0.0001",
+            signed=True,
+        )
+
+        pt_rec = also_recs["docs/discovery/pt03-context-features-ablation-r313.md"]
+        pt_rec.fig(r"(LLM-built \(provisional\))")
+        pt_rec.fig(r"(\$0\.00` USD)")
+        pt03_lr = _q(
+            pt_rec.fig(r"\| `logreg` \| `neighbours_only` \|[^|]+\|[^|]+\|[^|]+\| `[0-9.]+` \| `([+-][0-9.]+)` \| \*\*keep\*\* \|"),
+            "0.0001",
+            signed=True,
+        )
+        pt03_mlp = _q(
+            pt_rec.fig(r"\| `mlp` \| `both` \|[^|]+\|[^|]+\|[^|]+\| `[0-9.]+` \| `([+-][0-9.]+)` \| \*\*keep\*\* \|"),
+            "0.0001",
+            signed=True,
+        )
+
+        ex_rec = also_recs["docs/discovery/ex01-live-exemplar-index-r313.md"]
+        ex_rec.fig(r"(LLM-built \(provisional\))")
+        ex_rec.fig(r"(\$0\.00` USD)")
+        pca_dim = ex_rec.fig(r"Vector dimension \| `[0-9,]+` \| `(\d+)` \| `[0-9.]+x` compression")
+        comp = ex_rec.fig(r"Vector dimension \| `[0-9,]+` \| `\d+` \| `([0-9.]+)x` compression")
+        buckets = ex_rec.fig(r"Total buckets:\*\* `(\d+)`")
+        leaks = ex_rec.fig(r"Same-document leaks[^:]*:\*\* `(\d+) / \d+` queries \(\*\*PASSED\*\*\)")
+        pca_p95 = _q(
+            ex_rec.fig(r"\| `\d+`-dim document-centered PCA \| `[0-9.]+` \| `[0-9.]+` \| `([0-9.]+)` \|"),
+            "0.01",
+        )
+        full_p95 = _q(
+            ex_rec.fig(r"\| `\d+`-dim full vector \| `[0-9.]+` \| `[0-9.]+` \| `([0-9.]+)` \|"),
+            "0.01",
+        )
+        p95_x = ex_rec.fig(r"reduces p95 latency by \*\*([0-9.]+)x\*\*")
+
+        ly_rec = also_recs["docs/discovery/ly01-live-onnx-service-bench-r313.md"]
+        ly_rec.fig(r"(LLM-built / synthetic benchmark \(provisional\))")
+        ly_rec.fig(r"(\$0\.00` USD)")
+        ly_rec.fig(r"(TwoLayerAnalysisHandler)")
+        ly_rec.fig(r"(BAAI/bge-m3)")
+        ly_rec.fig(r"(OnnxClassifier)")
+        ly_rec.fig(r"(RD-01)")
+        ly_rec.fig(r"(D-194)")
+        srv_med = _q(ly_rec.fig(r"\| Median \(p50\) \| `([0-9.]+)` \| `< 100\.0` \| \*\*Pass\*\*"), "0.01")
+        srv_p95 = _q(ly_rec.fig(r"\| p95 \| `([0-9.]+)` \| `< 100\.0` \| \*\*Pass\*\*"), "0.01")
+        ly_rec.fig(r'(`enabled_kinds`: `\["redundancy"\]` \(`G-04` passed\))')
+        ly_rec.fig(r"(`move_gated_off_under_i6`: `true`)")
+
+        ly01_file, ly01_text = parse_row_text(repo_root, "LY-01")
+        ly01_rec = _Record(ly01_file, ly01_text)
+        pr_1813 = ly01_rec.fig(r"(PR #1813)")
+        pr_1820 = ly01_rec.fig(r"(PR #1820)")
+        pr_1824 = ly01_rec.fig(r"(PR #1824)")
+        pr_1828 = ly01_rec.fig(r"(PR #1828)")
+        ly01_rec.fig(r"(editor/demo/)")
+        ly01_rec.fig(r"(#paired-signals-panel)")
+
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']} ({pr_1813}, {pr_1820}, {pr_1824}, {pr_1828}): "
+                f"DS-03/DS-04/PT-05 on {n_docs} public OOD docs ({n_sents} sentences, LLM-built provisional, $0.00) "
+                f"adopted mlp over logreg ({mlp_f1} vs {lr_f1} F1, ONNX CPU {onnx_med}/{onnx_p95} ms <5 ms, drift {drift}); "
+                f"PT-03 context ablation: logreg {pt03_lr} neighbours, mlp {pt03_mlp} both; "
+                f"EX-01/EX-02 {pca_dim}-dim doc-centered PCA index ({buckets} buckets, {comp}x smaller, "
+                f"{p95_x}x faster p95 {pca_p95} vs {full_p95} ms, {leaks} same-doc leaks); "
+                f"LY-01 loopback server (TwoLayerAnalysisHandler, BAAI/bge-m3 + ONNX + RD-01/D-194, opt-in editor/demo/ #paired-signals-panel) "
+                f"ran {srv_med}/{srv_p95} ms med/p95 (<100 ms, synthetic benchmark; G-04 redundancy live, G-01 move gated off per I6); "
+                f"D-197 confirmed D-192 P1 detections & mandated strictly objective, descriptive, non-directive labels; "
+                f"D-198 shows both paired segments together without scrolling back and forth (d192-consistency-r313-v2 rebuilt)."
+            ),
+            "population": f"{n_docs} public OOD docs ({n_sents} sentences) + 9-sentence synthetic loopback bench",
+            "basis": "LLM-built provisional runs on public open-license OOD docs + synthetic loopback benchmark ($0.00 USD, 0 expert labels) + D-197/D-198 operator rulings",
+            "source": rel_path,
+            "verdict": "prov ($0.00), G-04 opt-in/G-01 off (I6) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"DS-03/04/PT-05 ({n_docs} pub OOD/{n_sents}s, LLM-built $0.00) mlp {mlp_f1} vs {lr_f1}, "
+                f"ONNX {onnx_med}/{onnx_p95}ms, drift {drift}; PT-03 lr {pt03_lr}/mlp {pt03_mlp}; "
+                f"EX-01/02 {pca_dim}d PCA ({buckets}b, {comp}x, p95 {pca_p95}/{full_p95}ms, {leaks} leaks); "
+                f"LY-01 {srv_med}/{srv_p95}ms synth+#paired-signals-panel; D-197 objective labels; D-198 paired together"
+            ),
+            "tldr": (
+                f"{n_docs} public OOD docs ({n_sents}s, LLM-built provisional, $0.00): "
+                f"DS-03/DS-04/PT-05 adopted mlp over logreg ({mlp_f1} vs {lr_f1} F1, ONNX CPU {onnx_med}/{onnx_p95} ms <5 ms, drift {drift}); "
+                f"PT-03 context: logreg {pt03_lr} neighbours, mlp {pt03_mlp} both; "
+                f"EX-01/EX-02 {pca_dim}d doc-centered PCA ({buckets} buckets, {comp}x smaller, {p95_x}x faster p95 {pca_p95} vs {full_p95} ms, {leaks} leaks); "
+                f"LY-01 loopback server (TwoLayerAnalysisHandler, BAAI/bge-m3+ONNX+RD-01/D-194, opt-in editor/demo/ #paired-signals-panel) "
+                f"{srv_med}/{srv_p95} ms med/p95 (<100 ms, synthetic); "
+                f"D-197 accepted D-192 P1 & mandated objective, non-directive labels; "
+                f"D-198 shows paired segments together (d192-consistency-r313-v2 rebuilt)"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "G-04 redundancy opt-in, G-01 move off (I6)",
         }
 
     if kind == "mv126_topup_effect":
