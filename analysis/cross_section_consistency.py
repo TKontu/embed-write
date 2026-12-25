@@ -27,11 +27,12 @@ from typing import Any
 
 from analysis.entailment import EntailmentResult
 from analysis.numbers import Quantity, extract_quantities
+from analysis.signals import lint_non_directive_label
 from service.support_check import _CITE, _MD_LINK, _URL
 
-METHOD_REF_NUMERICAL = "d192-cross-section-numerical"
-METHOD_REF_FACTUAL = "d192-cross-section-nli"
-METHOD_REF_REPORT = "d192-cross-section-consistency"
+METHOD_REF_NUMERICAL = lint_non_directive_label("d192-cross-section-numerical")
+METHOD_REF_FACTUAL = lint_non_directive_label("d192-cross-section-nli")
+METHOD_REF_REPORT = lint_non_directive_label("d192-cross-section-consistency")
 LAYER_PROVISIONAL = "provisional"
 LAYER_CONFIRMED = "confirmed"
 
@@ -407,6 +408,11 @@ class NumericalConflict:
     method_ref: str = METHOD_REF_NUMERICAL
     layer: str = LAYER_PROVISIONAL
 
+    def __post_init__(self) -> None:
+        lint_non_directive_label(self.kind)
+        lint_non_directive_label(self.method_ref)
+        lint_non_directive_label(self.layer)
+
     def to_payload(self) -> dict[str, Any]:
         return {
             "node_id_a": self.node_id_a,
@@ -443,6 +449,14 @@ class FactualContradiction:
     method_ref: str = METHOD_REF_FACTUAL
     layer: str = LAYER_CONFIRMED
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.rationale, str):
+            raise TypeError("rationale must be a string")
+        if self.rationale.strip():
+            lint_non_directive_label(self.rationale)
+        lint_non_directive_label(self.method_ref)
+        lint_non_directive_label(self.layer)
+
     def to_payload(self) -> dict[str, Any]:
         return {
             "node_id_a": self.node_id_a,
@@ -471,6 +485,9 @@ class CrossSectionReport:
     pairs_checked_factual: int
     truncated: bool
     method_ref: str = METHOD_REF_REPORT
+
+    def __post_init__(self) -> None:
+        lint_non_directive_label(self.method_ref)
 
     def to_payload(self) -> dict[str, Any]:
         return {

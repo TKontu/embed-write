@@ -9,6 +9,9 @@ from analysis.cross_section_consistency import (
     CrossSectionReport,
     DateMention,
     FactualContradiction,
+    METHOD_REF_FACTUAL,
+    METHOD_REF_NUMERICAL,
+    METHOD_REF_REPORT,
     NumericalConflict,
     QuantityMention,
     SectionSentence,
@@ -25,7 +28,7 @@ from analysis.entailment import (
     LABEL_ENTAILS,
     LABEL_NEUTRAL,
 )
-from analysis.signals import BANNED_WORDS
+from analysis.signals import BANNED_WORDS, lint_non_directive_label
 
 
 def _collect_strings(obj: object) -> list[str]:
@@ -477,7 +480,7 @@ class TestScaleBoundsAndInvariantI8(unittest.TestCase):
         self.assertGreaterEqual(len(payload["numerical_conflicts"]), 1)
         self.assertEqual(len(payload["factual_contradictions"]), 1)
 
-        # Invariant I8: none of the banned words appear in any key or emitted string.
+        # Invariant I8 & D-197: none of the banned words appear in any key or emitted string.
         all_strings = _collect_strings(payload)
         for text in all_strings:
             lowered = text.lower()
@@ -487,6 +490,118 @@ class TestScaleBoundsAndInvariantI8(unittest.TestCase):
                     lowered,
                     msg=f"Invariant I8 violation: banned word {banned!r} in {text!r}",
                 )
+            if text.strip():
+                lint_non_directive_label(text)
+
+    def test_d197_non_directive_enforcement_on_constants_and_dataclasses(self) -> None:
+        for const in (METHOD_REF_NUMERICAL, METHOD_REF_FACTUAL, METHOD_REF_REPORT):
+            self.assertEqual(lint_non_directive_label(const), const)
+
+        qm_a = QuantityMention(12.4, "%", "ratio", (0, 5), "12.4%", ("error",))
+        qm_b = QuantityMention(18.2, "%", "ratio", (0, 5), "18.2%", ("error",))
+
+        for bad_kind in ("filler_conflict", "cuttable_number", "quality_mismatch", "score_drift"):
+            with self.subTest(bad_kind=bad_kind), self.assertRaises(ValueError):
+                NumericalConflict(
+                    node_id_a="n1",
+                    section_id_a="s1",
+                    section_type_a="summary",
+                    mention_a=qm_a,
+                    node_id_b="n2",
+                    section_id_b="s2",
+                    section_type_b="results",
+                    mention_b=qm_b,
+                    shared_anchors=("error",),
+                    context_overlap=1.0,
+                    kind=bad_kind,
+                )
+
+        for bad_ref in ("d192-trim-numerical", "d192-fluff-check", "d192-quality-ref"):
+            with self.subTest(bad_ref=bad_ref), self.assertRaises(ValueError):
+                NumericalConflict(
+                    node_id_a="n1",
+                    section_id_a="s1",
+                    section_type_a="summary",
+                    mention_a=qm_a,
+                    node_id_b="n2",
+                    section_id_b="s2",
+                    section_type_b="results",
+                    mention_b=qm_b,
+                    shared_anchors=("error",),
+                    context_overlap=1.0,
+                    kind="quantity_conflict",
+                    method_ref=bad_ref,
+                )
+
+        for bad_rationale in (
+            "Trim this conflicting claim",
+            "Delete the earlier sentence",
+            "Rewrite for coherence",
+            "Keep only the second figure",
+            "Quality score drops here",
+        ):
+            with self.subTest(bad_rationale=bad_rationale), self.assertRaises(ValueError):
+                FactualContradiction(
+                    node_id_a="n1",
+                    section_id_a="s1",
+                    section_type_a="summary",
+                    text_a="Latency fell.",
+                    node_id_b="n2",
+                    section_id_b="s2",
+                    section_type_b="results",
+                    text_b="Latency rose.",
+                    contradiction_prob=0.85,
+                    entailment_prob=0.05,
+                    neutral_prob=0.10,
+                    similarity=0.8,
+                    rationale=bad_rationale,
+                )
+
+        with self.assertRaises(ValueError):
+            FactualContradiction(
+                node_id_a="n1",
+                section_id_a="s1",
+                section_type_a="summary",
+                text_a="Latency fell.",
+                node_id_b="n2",
+                section_id_b="s2",
+                section_type_b="results",
+                text_b="Latency rose.",
+                contradiction_prob=0.85,
+                entailment_prob=0.05,
+                neutral_prob=0.10,
+                similarity=0.8,
+                rationale="",
+                method_ref="d192-remove-nli",
+            )
+
+        # Empty rationale and document prose with banned words are allowed.
+        ok_fc = FactualContradiction(
+            node_id_a="n1",
+            section_id_a="s1",
+            section_type_a="summary",
+            text_a="The quality score will keep rising.",
+            node_id_b="n2",
+            section_id_b="s2",
+            section_type_b="results",
+            text_b="The quality score will not keep rising.",
+            contradiction_prob=0.85,
+            entailment_prob=0.05,
+            neutral_prob=0.10,
+            similarity=0.9,
+            rationale="",
+        )
+        self.assertEqual(ok_fc.rationale, "")
+
+        with self.assertRaises(ValueError):
+            CrossSectionReport(
+                numerical_conflicts=(),
+                factual_contradictions=(),
+                pairs_checked_numerical=0,
+                pairs_checked_factual=0,
+                truncated=False,
+                method_ref="d192-fluff-report",
+            )
 
     def test_priority_sections_checked_first_under_truncation(self) -> None:
         sents = [

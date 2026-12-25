@@ -6,10 +6,12 @@ import unittest
 from analysis import signals
 from analysis.signals import (
     BANNED_WORDS,
+    NON_DIRECTIVE_BANNED_TERMS,
     Signal,
     SignalKind,
     get_kind,
     lint_display_name,
+    lint_non_directive_label,
     register_kind,
     registered_kinds,
 )
@@ -114,6 +116,7 @@ class RegistryTest(unittest.TestCase):
         for k in registered_kinds():
             with self.subTest(kind=k.name):
                 lint_display_name(k.display_name)
+                lint_non_directive_label(k.display_name)
 
     def test_register_and_duplicate(self):
         k = SignalKind("x_kind", ("G-99",), "X", "def", "limits")
@@ -128,6 +131,14 @@ class RegistryTest(unittest.TestCase):
             register_kind(SignalKind("bad", ("G-1",), "Prose Quality", "d", "l"))
         with self.assertRaises(KeyError):
             get_kind("bad")
+
+    def test_register_runs_d197_non_directive_lint(self):
+        for bad_display in ("Filler", "Cuttable", "Trim suggestion", "Fluff density", "Rewrite cue"):
+            with self.subTest(display_name=bad_display):
+                with self.assertRaises(ValueError):
+                    register_kind(SignalKind("bad_d197", ("G-1",), bad_display, "d", "l"))
+                with self.assertRaises(KeyError):
+                    get_kind("bad_d197")
 
     def test_register_requires_declarations(self):
         for kw in ({"gate": ()}, {"definition": ""}, {"known_limits": " "}):
@@ -159,6 +170,60 @@ class NamingLintTest(unittest.TestCase):
 
     def test_clean_name_returns_name(self):
         self.assertEqual(lint_display_name("Register fit"), "Register fit")
+
+    def test_non_directive_banned_terms_and_lint(self):
+        for required in (
+            "quality",
+            "score",
+            "correct",
+            "coherence",
+            "filler",
+            "fluff",
+            "cuttable",
+            "trim",
+            "keep",
+            "delete",
+            "remove",
+            "rewrite",
+            "throat_clearing",
+            "empty_metadiscourse",
+        ):
+            self.assertIn(required, NON_DIRECTIVE_BANNED_TERMS)
+
+        for bad in (
+            "",
+            "   ",
+            "Prose quality",
+            "Coherence score",
+            "Incorrect phrasing",
+            "Filler",
+            "fluff_density",
+            "Cuttable passage",
+            "Trim or tighten",
+            "Keep (substantive)",
+            "Delete sentence",
+            "Remove redundancy",
+            "Rewrite section",
+            "throat_clearing",
+            "empty_metadiscourse",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                lint_non_directive_label(bad)
+
+        for clean in (
+            "Move",
+            "Sequence fit",
+            "Register fit",
+            "Support",
+            "Redundancy",
+            "Topic",
+            "Contextual density",
+            "Section pacing",
+            "quantity_conflict",
+            "date_conflict",
+        ):
+            with self.subTest(clean=clean):
+                self.assertEqual(lint_non_directive_label(clean), clean)
 
 
 if __name__ == "__main__":
