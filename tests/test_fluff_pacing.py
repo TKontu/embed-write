@@ -536,6 +536,57 @@ class PacingEnvelopeTest(unittest.TestCase):
                 rc2 = main(["--fluff", str(Path(td) / "missing.json")])
             self.assertEqual(rc2, 2)
 
+    def test_detect_fluff_score_batch_called_once_and_matches_per_pair(self) -> None:
+        sentences = [
+            SentenceInfo("s1", "sec-1", "intro", "Thermal drift stayed below 2 mV.", "report_finding"),
+            SentenceInfo("s2", "sec-1", "intro", "In this section, we will discuss the general approach.", "other"),
+            SentenceInfo("s3", "sec-1", "intro", "The drift remained low across cycles.", "other"),
+            SentenceInfo("s4", "sec-2", "results", "Pressure drop reached 18.5 kPa.", "report_finding"),
+            SentenceInfo("s5", "sec-2", "results", "The measured drop was 18.5 kPa.", "other"),
+        ]
+
+        def score_pair(ctx: str, hyp: str) -> float:
+            if "Thermal drift" in ctx and "remained low" in hyp:
+                return 0.91
+            if "18.5 kPa" in ctx and "18.5 kPa" in hyp:
+                return 0.94
+            return 0.12
+
+        # Plain lambda (no score_batch) baseline
+        per_pair_calls: list[tuple[str, str]] = []
+        plain_fn = lambda ctx, hyp: (per_pair_calls.append((ctx, hyp)), score_pair(ctx, hyp))[1]
+        expected = detect_fluff(sentences, entailment_fn=plain_fn)
+        # s1 and s4 are section-initial (no preceding context); s2, s3, s5 have preceding context
+        self.assertEqual(len(per_pair_calls), 3)
+        self.assertEqual([c.node_id for c in expected], ["s2", "s3", "s5"])
+
+        # Batched scorer: single-pair __call__ must NOT be invoked when score_batch exists
+        batch_calls: list[list[tuple[str, str]]] = []
+
+        class BatchedEntailment:
+            def __call__(self, ctx: str, hyp: str) -> float:
+                raise AssertionError("per-pair __call__ must not be used when score_batch exists")
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[float]:
+                batch_calls.append(list(pairs))
+                return [score_pair(ctx, hyp) for ctx, hyp in pairs]
+
+        batched = detect_fluff(sentences, entailment_fn=BatchedEntailment())
+        self.assertEqual(len(batch_calls), 1)
+        self.assertEqual(batch_calls[0], per_pair_calls)
+        self.assertEqual(batched, expected)
+
+        # Fail-closed when score_batch returns mismatched length
+        class BadLenEntailment:
+            def __call__(self, ctx: str, hyp: str) -> float:
+                return score_pair(ctx, hyp)
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[float]:
+                return []
+
+        with self.assertRaises(ValueError):
+            detect_fluff(sentences, entailment_fn=BadLenEntailment())
+
 
 if __name__ == "__main__":
     unittest.main()

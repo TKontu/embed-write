@@ -711,65 +711,82 @@ def check_source_coverage(
     partial_count = 0
     addressed_count = 0
 
+    score_batch = getattr(entailment_fn, "score_batch", None) if entailment_fn is not None else None
     fact_stream = itertools.islice(facts, max_facts) if max_facts is not None else facts
-    for fact in fact_stream:
-        if not isinstance(fact, SourceFact):
-            raise TypeError(f"facts must contain SourceFact, got {type(fact).__name__}")
-        if fact.fact_id in seen_fact_ids:
-            raise ValueError(f"duplicate fact_id: {fact.fact_id!r}")
-        seen_fact_ids.add(fact.fact_id)
 
-        if expected_level is None:
-            expected_level = fact.level
-        elif fact.level != expected_level:
-            raise CrossLevelError(
-                f"Cannot compare source fact level {fact.level!r} with {expected_level!r}"
-            )
-        dim = len(fact.vector)
-        if expected_dim is None:
-            expected_dim = dim
-        elif dim != expected_dim:
-            raise ValueError(
-                f"source fact {fact.fact_id!r} vector dimension {dim} != {expected_dim}"
-            )
+    if entailment_fn is not None and callable(score_batch):
+        staged: list[tuple[SourceFact, tuple[CandidateMatch, ...]]] = []
+        batch_pairs: list[tuple[str, str]] = []
+        for fact in fact_stream:
+            if not isinstance(fact, SourceFact):
+                raise TypeError(f"facts must contain SourceFact, got {type(fact).__name__}")
+            if fact.fact_id in seen_fact_ids:
+                raise ValueError(f"duplicate fact_id: {fact.fact_id!r}")
+            seen_fact_ids.add(fact.fact_id)
 
-        if not validated_drafts:
-            item = SourceCoverageItem(
-                fact_id=fact.fact_id,
-                category=fact.category,
-                source_ref=fact.source_ref,
-                fact_text=fact.text,
-                observation=OBSERVATION_UNADDRESSED,
-                top_matches=(),
-                best_similarity=0.0,
-                best_entailment=None,
-                confidence=1.0,
-                layer=report_layer,
-                method_ref=report_method_ref,
-                reason="no draft units available for comparison",
-            )
-        else:
-            if draft_matrix is not None:
-                norm_query_arr = _normalize_1d_numpy(
-                    _to_float64_1d(fact.vector, np=np), np=np
+            if expected_level is None:
+                expected_level = fact.level
+            elif fact.level != expected_level:
+                raise CrossLevelError(
+                    f"Cannot compare source fact level {fact.level!r} with {expected_level!r}"
                 )
-                matches = _top_k_matches_numpy(
-                    norm_query_arr, validated_drafts, draft_matrix, top_k, np=np
+            dim = len(fact.vector)
+            if expected_dim is None:
+                expected_dim = dim
+            elif dim != expected_dim:
+                raise ValueError(
+                    f"source fact {fact.fact_id!r} vector dimension {dim} != {expected_dim}"
                 )
+
+            if not validated_drafts:
+                staged.append((fact, ()))
             else:
-                norm_query = _normalize_vector(fact.vector)
-                matches = _top_k_matches_stdlib(
-                    norm_query, validated_drafts, norm_drafts, top_k
-                )
-            best_sim = matches[0].cosine_similarity
-
-            if entailment_fn is not None:
-                enriched: list[CandidateMatch] = []
+                if draft_matrix is not None:
+                    norm_query_arr = _normalize_1d_numpy(
+                        _to_float64_1d(fact.vector, np=np), np=np
+                    )
+                    matches = _top_k_matches_numpy(
+                        norm_query_arr, validated_drafts, draft_matrix, top_k, np=np
+                    )
+                else:
+                    norm_query = _normalize_vector(fact.vector)
+                    matches = _top_k_matches_stdlib(
+                        norm_query, validated_drafts, norm_drafts, top_k
+                    )
+                staged.append((fact, matches))
                 for match in matches:
                     # Directional NLI: premise = draft sentence, hypothesis = input fact.
-                    prob, verdict = _extract_entailment(
-                        entailment_fn(match.text, fact.text)
-                    )
+                    batch_pairs.append((match.text, fact.text))
+
+        batch_raw = score_batch(batch_pairs) if batch_pairs else []
+        if len(batch_raw) != len(batch_pairs):
+            raise ValueError(
+                f"entailment_fn.score_batch returned {len(batch_raw)} results for {len(batch_pairs)} pairs"
+            )
+
+        offset = 0
+        for fact, matches in staged:
+            if not matches:
+                item = SourceCoverageItem(
+                    fact_id=fact.fact_id,
+                    category=fact.category,
+                    source_ref=fact.source_ref,
+                    fact_text=fact.text,
+                    observation=OBSERVATION_UNADDRESSED,
+                    top_matches=(),
+                    best_similarity=0.0,
+                    best_entailment=None,
+                    confidence=1.0,
+                    layer=report_layer,
+                    method_ref=report_method_ref,
+                    reason="no draft units available for comparison",
+                )
+            else:
+                best_sim = matches[0].cosine_similarity
+                enriched: list[CandidateMatch] = []
+                for match in matches:
+                    prob, verdict = _extract_entailment(batch_raw[offset])
+                    offset += 1
                     enriched.append(
                         CandidateMatch(
                             node_id=match.node_id,
@@ -785,36 +802,133 @@ def check_source_coverage(
                 obs, conf, reason = _classify_entailment(
                     best_ent, ent_thr, part_ent_thr
                 )
-            else:
-                final_matches = matches
-                best_ent = None
-                obs, conf, reason = _classify_retrieval(
-                    best_sim, sim_thr, part_sim_thr
+                item = SourceCoverageItem(
+                    fact_id=fact.fact_id,
+                    category=fact.category,
+                    source_ref=fact.source_ref,
+                    fact_text=fact.text,
+                    observation=obs,
+                    top_matches=final_matches,
+                    best_similarity=best_sim,
+                    best_entailment=best_ent,
+                    confidence=conf,
+                    layer=report_layer,
+                    method_ref=report_method_ref,
+                    reason=reason,
                 )
 
-            item = SourceCoverageItem(
-                fact_id=fact.fact_id,
-                category=fact.category,
-                source_ref=fact.source_ref,
-                fact_text=fact.text,
-                observation=obs,
-                top_matches=final_matches,
-                best_similarity=best_sim,
-                best_entailment=best_ent,
-                confidence=conf,
-                layer=report_layer,
-                method_ref=report_method_ref,
-                reason=reason,
-            )
+            items.append(item)
+            if item.observation == OBSERVATION_UNADDRESSED:
+                unaddressed_count += 1
+                unaddressed_items.append(item)
+            elif item.observation == OBSERVATION_PARTIAL:
+                partial_count += 1
+            else:
+                addressed_count += 1
+    else:
+        for fact in fact_stream:
+            if not isinstance(fact, SourceFact):
+                raise TypeError(f"facts must contain SourceFact, got {type(fact).__name__}")
+            if fact.fact_id in seen_fact_ids:
+                raise ValueError(f"duplicate fact_id: {fact.fact_id!r}")
+            seen_fact_ids.add(fact.fact_id)
 
-        items.append(item)
-        if item.observation == OBSERVATION_UNADDRESSED:
-            unaddressed_count += 1
-            unaddressed_items.append(item)
-        elif item.observation == OBSERVATION_PARTIAL:
-            partial_count += 1
-        else:
-            addressed_count += 1
+            if expected_level is None:
+                expected_level = fact.level
+            elif fact.level != expected_level:
+                raise CrossLevelError(
+                    f"Cannot compare source fact level {fact.level!r} with {expected_level!r}"
+                )
+            dim = len(fact.vector)
+            if expected_dim is None:
+                expected_dim = dim
+            elif dim != expected_dim:
+                raise ValueError(
+                    f"source fact {fact.fact_id!r} vector dimension {dim} != {expected_dim}"
+                )
+
+            if not validated_drafts:
+                item = SourceCoverageItem(
+                    fact_id=fact.fact_id,
+                    category=fact.category,
+                    source_ref=fact.source_ref,
+                    fact_text=fact.text,
+                    observation=OBSERVATION_UNADDRESSED,
+                    top_matches=(),
+                    best_similarity=0.0,
+                    best_entailment=None,
+                    confidence=1.0,
+                    layer=report_layer,
+                    method_ref=report_method_ref,
+                    reason="no draft units available for comparison",
+                )
+            else:
+                if draft_matrix is not None:
+                    norm_query_arr = _normalize_1d_numpy(
+                        _to_float64_1d(fact.vector, np=np), np=np
+                    )
+                    matches = _top_k_matches_numpy(
+                        norm_query_arr, validated_drafts, draft_matrix, top_k, np=np
+                    )
+                else:
+                    norm_query = _normalize_vector(fact.vector)
+                    matches = _top_k_matches_stdlib(
+                        norm_query, validated_drafts, norm_drafts, top_k
+                    )
+                best_sim = matches[0].cosine_similarity
+
+                if entailment_fn is not None:
+                    enriched: list[CandidateMatch] = []
+                    for match in matches:
+                        # Directional NLI: premise = draft sentence, hypothesis = input fact.
+                        prob, verdict = _extract_entailment(
+                            entailment_fn(match.text, fact.text)
+                        )
+                        enriched.append(
+                            CandidateMatch(
+                                node_id=match.node_id,
+                                section_id=match.section_id,
+                                text=match.text,
+                                cosine_similarity=match.cosine_similarity,
+                                entailment_prob=prob,
+                                entailment_verdict=verdict,
+                            )
+                        )
+                    final_matches = tuple(enriched)
+                    best_ent = max(m.entailment_prob for m in final_matches if m.entailment_prob is not None)
+                    obs, conf, reason = _classify_entailment(
+                        best_ent, ent_thr, part_ent_thr
+                    )
+                else:
+                    final_matches = matches
+                    best_ent = None
+                    obs, conf, reason = _classify_retrieval(
+                        best_sim, sim_thr, part_sim_thr
+                    )
+
+                item = SourceCoverageItem(
+                    fact_id=fact.fact_id,
+                    category=fact.category,
+                    source_ref=fact.source_ref,
+                    fact_text=fact.text,
+                    observation=obs,
+                    top_matches=final_matches,
+                    best_similarity=best_sim,
+                    best_entailment=best_ent,
+                    confidence=conf,
+                    layer=report_layer,
+                    method_ref=report_method_ref,
+                    reason=reason,
+                )
+
+            items.append(item)
+            if item.observation == OBSERVATION_UNADDRESSED:
+                unaddressed_count += 1
+                unaddressed_items.append(item)
+            elif item.observation == OBSERVATION_PARTIAL:
+                partial_count += 1
+            else:
+                addressed_count += 1
 
     return SourceCoverageReport(
         items=tuple(items),

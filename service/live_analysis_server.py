@@ -411,13 +411,30 @@ def _adapt_nli_for_contextual_density(
 ) -> Callable[[str, str], float]:
     """Adapt an EntailmentResult-returning scorer to contextual_density's float entailment_fn."""
 
-    def _entailment_prob(premise: str, hypothesis: str) -> float:
-        res = nli_scorer(premise, hypothesis)
+    def _to_prob(res: Any) -> float:
         if isinstance(res, EntailmentResult):
             return float(res.entailment_prob)
         if hasattr(res, "entailment_prob"):
             return float(res.entailment_prob)
         return float(res)
+
+    def _entailment_prob(premise: str, hypothesis: str) -> float:
+        return _to_prob(nli_scorer(premise, hypothesis))
+
+    raw_batch = getattr(nli_scorer, "score_batch", None)
+    if callable(raw_batch):
+        def _score_batch(pairs: Sequence[tuple[str, str]]) -> list[float]:
+            pair_list = list(pairs)
+            if not pair_list:
+                return []
+            raw_results = raw_batch(pair_list)
+            if len(raw_results) != len(pair_list):
+                raise ValueError(
+                    f"score_batch returned {len(raw_results)} results for {len(pair_list)} pairs"
+                )
+            return [_to_prob(res) for res in raw_results]
+
+        _entailment_prob.score_batch = _score_batch  # type: ignore[attr-defined]
 
     return _entailment_prob
 
@@ -429,6 +446,21 @@ def _adapt_nli_for_entailment_result(
 
     def _score(premise: str, hypothesis: str) -> EntailmentResult:
         return _coerce_entailment_result(nli_scorer(premise, hypothesis))
+
+    raw_batch = getattr(nli_scorer, "score_batch", None)
+    if callable(raw_batch):
+        def _score_batch(pairs: Sequence[tuple[str, str]]) -> list[EntailmentResult]:
+            pair_list = list(pairs)
+            if not pair_list:
+                return []
+            raw_results = raw_batch(pair_list)
+            if len(raw_results) != len(pair_list):
+                raise ValueError(
+                    f"score_batch returned {len(raw_results)} results for {len(pair_list)} pairs"
+                )
+            return [_coerce_entailment_result(res) for res in raw_results]
+
+        _score.score_batch = _score_batch  # type: ignore[attr-defined]
 
     return _score
 
@@ -449,8 +481,13 @@ def _resolve_local_hf_model_path(model_id: str) -> str:
 
 def _build_standalone_deberta_nli_fn(
     model_id: str = DEFAULT_NLI_MODEL_ID,
+    *,
+    batch_size: int = 32,
 ) -> tuple[Callable[[str, str], EntailmentResult], dict[str, Any]]:
-    """Fallback local DeBERTa-NLI builder when review_consistency's optional deps (e.g. pysbd) are absent."""
+    """Offline local DeBERTa-NLI builder with batched GPU inference and lazy torch/transformers imports (I9)."""
+    if _is_bool(batch_size) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError(f"batch_size must be a positive int, got {batch_size!r}")
+
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -478,77 +515,129 @@ def _build_standalone_deberta_nli_fn(
 
     stats: dict[str, Any] = {"device": device, "calls": 0, "elapsed_s": 0.0}
 
-    def _score(premise: str, hypothesis: str) -> EntailmentResult:
+    def _score_batch(pairs: Sequence[tuple[str, str]]) -> list[EntailmentResult]:
+        pair_list = list(pairs)
+        if not pair_list:
+            return []
         t0 = time.perf_counter()
-        enc = tokenizer(
-            premise,
-            hypothesis,
-            truncation=True,
-            max_length=512,
-            return_tensors="pt",
-        )
-        enc = {k: v.to(device) for k, v in enc.items()}
+        results: list[EntailmentResult] = []
         with torch.inference_mode():
-            logits = model(**enc).logits[0].float()
-            probs = torch.softmax(logits, dim=-1).cpu().tolist()
-        p_ent = max(0.0, min(1.0, float(probs[entail_idx])))
-        p_neu = max(0.0, min(1.0, float(probs[neutral_idx])))
-        p_con = max(0.0, min(1.0, float(probs[contra_idx])))
-        total = p_ent + p_neu + p_con
-        if total > 0.0:
-            p_ent, p_neu, p_con = p_ent / total, p_neu / total, p_con / total
-        else:
-            p_ent, p_neu, p_con = 0.0, 1.0, 0.0
-        if p_con >= p_ent and p_con >= p_neu:
-            label = LABEL_CONTRADICTS
-        elif p_ent >= p_neu:
-            label = LABEL_ENTAILS
-        else:
-            label = LABEL_NEUTRAL
-        stats["calls"] += 1
+            for start in range(0, len(pair_list), batch_size):
+                chunk = pair_list[start : start + batch_size]
+                premises = [p for p, _ in chunk]
+                hypotheses = [h for _, h in chunk]
+                enc = tokenizer(
+                    premises,
+                    hypotheses,
+                    padding=True,
+                    truncation=True,
+                    max_length=512,
+                    return_tensors="pt",
+                )
+                enc = {k: v.to(device) for k, v in enc.items()}
+                logits = model(**enc).logits.float()
+                probs_batch = torch.softmax(logits, dim=-1).cpu().tolist()
+                for probs in probs_batch:
+                    p_ent = max(0.0, min(1.0, float(probs[entail_idx])))
+                    p_neu = max(0.0, min(1.0, float(probs[neutral_idx])))
+                    p_con = max(0.0, min(1.0, float(probs[contra_idx])))
+                    total = p_ent + p_neu + p_con
+                    if total > 0.0:
+                        p_ent, p_neu, p_con = p_ent / total, p_neu / total, p_con / total
+                    else:
+                        p_ent, p_neu, p_con = 0.0, 1.0, 0.0
+                    if p_con >= p_ent and p_con >= p_neu:
+                        label = LABEL_CONTRADICTS
+                    elif p_ent >= p_neu:
+                        label = LABEL_ENTAILS
+                    else:
+                        label = LABEL_NEUTRAL
+                    results.append(
+                        EntailmentResult(
+                            label=label,
+                            entailment_prob=p_ent,
+                            neutral_prob=p_neu,
+                            contradiction_prob=p_con,
+                            rationale="",
+                        )
+                    )
+        stats["calls"] += len(pair_list)
         stats["elapsed_s"] += time.perf_counter() - t0
-        return EntailmentResult(
-            label=label,
-            entailment_prob=p_ent,
-            neutral_prob=p_neu,
-            contradiction_prob=p_con,
-            rationale="",
-        )
+        return results
 
+    def _score(premise: str, hypothesis: str) -> EntailmentResult:
+        return _score_batch([(premise, hypothesis)])[0]
+
+    _score.score_batch = _score_batch  # type: ignore[attr-defined]
     return _score, stats
 
 
 def load_local_nli_scorer(
     model_id: str = DEFAULT_NLI_MODEL_ID,
+    *,
+    batch_size: int = 32,
 ) -> tuple[Callable[[str, str], EntailmentResult], dict[str, Any]]:
-    """Lazy-load an offline local DeBERTa-NLI scorer wrapped in a threading.Lock (I9)."""
+    """Lazy-load an offline local DeBERTa-NLI scorer with batched GPU scoring wrapped in a threading.Lock (I9)."""
     if not isinstance(model_id, str) or not model_id.strip():
         raise ValueError(f"model_id must be a non-empty string, got {model_id!r}")
+    if _is_bool(batch_size) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError(f"batch_size must be a positive int, got {batch_size!r}")
 
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["USE_HUB_KERNELS"] = "NO"
 
-    # Lazy-import strictly inside the loader body so Gate Python stays free of torch/transformers (I9).
-    try:
-        from service.review_consistency import _build_deberta_nli_fn
-    except ModuleNotFoundError:
-        _build_deberta_nli_fn = _build_standalone_deberta_nli_fn
-
+    # Use standalone offline builder directly so batched GPU score_batch is always available
+    # while keeping torch/transformers lazily imported inside the builder body (I9).
     t0 = time.perf_counter()
-    raw_scorer, raw_stats = _build_deberta_nli_fn(model_id)
+    raw_scorer, raw_stats = _build_standalone_deberta_nli_fn(model_id, batch_size=batch_size)
     load_s = round(time.perf_counter() - t0, 4)
 
-    stats: dict[str, Any] = dict(raw_stats)
-    stats["load_s"] = load_s
-    stats["model_id"] = model_id
+    stats: dict[str, Any] = {
+        "device": raw_stats.get("device", "unknown"),
+        "calls": int(raw_stats.get("calls", 0)),
+        "batches": 0,
+        "elapsed_s": float(raw_stats.get("elapsed_s", 0.0)),
+        "load_s": load_s,
+        "model_id": model_id,
+        "batch_size": batch_size,
+    }
 
     lock = threading.Lock()
+    raw_batch = getattr(raw_scorer, "score_batch", None)
 
     def thread_safe_scorer(premise: str, hypothesis: str) -> EntailmentResult:
         with lock:
-            return _coerce_entailment_result(raw_scorer(premise, hypothesis))
+            t_call = time.perf_counter()
+            res = _coerce_entailment_result(raw_scorer(premise, hypothesis))
+            stats["calls"] += 1
+            stats["elapsed_s"] += time.perf_counter() - t_call
+            return res
 
+    def thread_safe_score_batch(pairs: Sequence[tuple[str, str]]) -> list[EntailmentResult]:
+        pair_list = list(pairs)
+        if not pair_list:
+            return []
+        with lock:
+            t_call = time.perf_counter()
+            if callable(raw_batch):
+                raw_results = raw_batch(pair_list)
+                if len(raw_results) != len(pair_list):
+                    raise ValueError(
+                        f"score_batch returned {len(raw_results)} results for {len(pair_list)} pairs"
+                    )
+                coerced = [_coerce_entailment_result(res) for res in raw_results]
+            else:
+                coerced = [
+                    _coerce_entailment_result(raw_scorer(premise, hypothesis))
+                    for premise, hypothesis in pair_list
+                ]
+            stats["calls"] += len(pair_list)
+            stats["batches"] += 1
+            stats["elapsed_s"] += time.perf_counter() - t_call
+            return coerced
+
+    thread_safe_scorer.score_batch = thread_safe_score_batch  # type: ignore[attr-defined]
     thread_safe_scorer.model_id = model_id  # type: ignore[attr-defined]
     thread_safe_scorer.load_s = load_s  # type: ignore[attr-defined]
     thread_safe_scorer.device_name = stats.get("device", "unknown")  # type: ignore[attr-defined]

@@ -1067,34 +1067,76 @@ def _scan_factual_contradictions(
 
     selected = sorted(top_heap, key=lambda item: (-item[0], -item[1], -item[2]))
     contradictions: list[FactualContradiction] = []
-    for sim, neg_i, neg_j in selected:
-        sent_a = candidates[-neg_i][0]
-        sent_b = candidates[-neg_j][0]
-        res_ab = nli_fn(sent_a.text, sent_b.text)
-        res_ba = nli_fn(sent_b.text, sent_a.text)
-        if not isinstance(res_ab, EntailmentResult) or not isinstance(res_ba, EntailmentResult):
-            raise TypeError("nli_fn must return EntailmentResult instances")
-        best = res_ba if res_ba.contradiction_prob > res_ab.contradiction_prob else res_ab
-        if best.contradiction_prob >= threshold_f:
-            contradictions.append(
-                FactualContradiction(
-                    node_id_a=sent_a.node_id,
-                    section_id_a=sent_a.section_id,
-                    section_type_a=sent_a.section_type,
-                    text_a=sent_a.text,
-                    node_id_b=sent_b.node_id,
-                    section_id_b=sent_b.section_id,
-                    section_type_b=sent_b.section_type,
-                    text_b=sent_b.text,
-                    contradiction_prob=float(best.contradiction_prob),
-                    entailment_prob=float(best.entailment_prob),
-                    neutral_prob=float(best.neutral_prob),
-                    similarity=float(sim),
-                    rationale=best.rationale,
-                    method_ref=METHOD_REF_FACTUAL,
-                    layer=LAYER_CONFIRMED,
-                )
+    score_batch = getattr(nli_fn, "score_batch", None)
+    if selected and callable(score_batch):
+        pairs: list[tuple[str, str]] = []
+        for _sim, neg_i, neg_j in selected:
+            sent_a = candidates[-neg_i][0]
+            sent_b = candidates[-neg_j][0]
+            pairs.append((sent_a.text, sent_b.text))
+            pairs.append((sent_b.text, sent_a.text))
+        batch_results = score_batch(pairs)
+        if len(batch_results) != len(pairs):
+            raise ValueError(
+                f"nli_fn.score_batch returned {len(batch_results)} results for {len(pairs)} pairs"
             )
+        for idx, (sim, neg_i, neg_j) in enumerate(selected):
+            sent_a = candidates[-neg_i][0]
+            sent_b = candidates[-neg_j][0]
+            res_ab = batch_results[2 * idx]
+            res_ba = batch_results[2 * idx + 1]
+            if not isinstance(res_ab, EntailmentResult) or not isinstance(res_ba, EntailmentResult):
+                raise TypeError("nli_fn must return EntailmentResult instances")
+            best = res_ba if res_ba.contradiction_prob > res_ab.contradiction_prob else res_ab
+            if best.contradiction_prob >= threshold_f:
+                contradictions.append(
+                    FactualContradiction(
+                        node_id_a=sent_a.node_id,
+                        section_id_a=sent_a.section_id,
+                        section_type_a=sent_a.section_type,
+                        text_a=sent_a.text,
+                        node_id_b=sent_b.node_id,
+                        section_id_b=sent_b.section_id,
+                        section_type_b=sent_b.section_type,
+                        text_b=sent_b.text,
+                        contradiction_prob=float(best.contradiction_prob),
+                        entailment_prob=float(best.entailment_prob),
+                        neutral_prob=float(best.neutral_prob),
+                        similarity=float(sim),
+                        rationale=best.rationale,
+                        method_ref=METHOD_REF_FACTUAL,
+                        layer=LAYER_CONFIRMED,
+                    )
+                )
+    else:
+        for sim, neg_i, neg_j in selected:
+            sent_a = candidates[-neg_i][0]
+            sent_b = candidates[-neg_j][0]
+            res_ab = nli_fn(sent_a.text, sent_b.text)
+            res_ba = nli_fn(sent_b.text, sent_a.text)
+            if not isinstance(res_ab, EntailmentResult) or not isinstance(res_ba, EntailmentResult):
+                raise TypeError("nli_fn must return EntailmentResult instances")
+            best = res_ba if res_ba.contradiction_prob > res_ab.contradiction_prob else res_ab
+            if best.contradiction_prob >= threshold_f:
+                contradictions.append(
+                    FactualContradiction(
+                        node_id_a=sent_a.node_id,
+                        section_id_a=sent_a.section_id,
+                        section_type_a=sent_a.section_type,
+                        text_a=sent_a.text,
+                        node_id_b=sent_b.node_id,
+                        section_id_b=sent_b.section_id,
+                        section_type_b=sent_b.section_type,
+                        text_b=sent_b.text,
+                        contradiction_prob=float(best.contradiction_prob),
+                        entailment_prob=float(best.entailment_prob),
+                        neutral_prob=float(best.neutral_prob),
+                        similarity=float(sim),
+                        rationale=best.rationale,
+                        method_ref=METHOD_REF_FACTUAL,
+                        layer=LAYER_CONFIRMED,
+                    )
+                )
 
     return contradictions, len(selected), truncated
 

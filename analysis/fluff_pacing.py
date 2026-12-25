@@ -376,6 +376,81 @@ def detect_fluff(
     candidates: list[FluffCandidate] = []
     active_section: str | None = None
     preceding: deque[str] = deque(maxlen=window)
+    score_batch = getattr(entailment_fn, "score_batch", None) if entailment_fn is not None else None
+
+    if entailment_fn is not None and callable(score_batch):
+        staged: list[tuple[SentenceInfo, list[str], float, tuple[str, ...], int | None]] = []
+        nli_pairs: list[tuple[str, str]] = []
+        for sentence in sentences:
+            if not isinstance(sentence, SentenceInfo):
+                raise TypeError(f"expected SentenceInfo, got {type(sentence).__name__}")
+            if sentence.section_id != active_section:
+                active_section = sentence.section_id
+                preceding.clear()
+
+            has_substantive_mark = bool(set(sentence.marks) & SUBSTANTIVE_MARKS)
+            is_metadiscourse_role = sentence.role in METADISCOURSE_ROLES
+            n_qty, n_terms = count_concrete_entities(sentence.text)
+            denom = max(sentence.word_count or 0, 1)
+            concrete_density = (n_qty + n_terms) / denom
+            low_density = (n_qty == 0) and (concrete_density <= density_cap)
+            matched_patterns = match_framing_phrases(sentence.text)
+
+            reasons: list[str] = []
+            structural_conf = 0.0
+
+            if is_metadiscourse_role and not has_substantive_mark and low_density:
+                if matched_patterns:
+                    reasons.extend((
+                        "metadiscourse_role",
+                        "low_contextual_density",
+                        "framing_phrase",
+                    ))
+                    structural_conf = 0.85 if sentence.role == "signposting_or_metadiscourse" else 0.80
+                elif sentence.role == "signposting_or_metadiscourse":
+                    reasons.extend((
+                        "metadiscourse_role",
+                        "low_contextual_density",
+                    ))
+                    structural_conf = 0.65
+
+            pair_idx: int | None = None
+            if preceding:
+                pair_idx = len(nli_pairs)
+                nli_pairs.append((" ".join(preceding), sentence.text))
+
+            staged.append((sentence, reasons, structural_conf, matched_patterns, pair_idx))
+
+            if sentence.text.strip():
+                preceding.append(sentence.text.strip())
+
+        batch_probs = score_batch(nli_pairs) if nli_pairs else []
+        if len(batch_probs) != len(nli_pairs):
+            raise ValueError(
+                f"entailment_fn.score_batch returned {len(batch_probs)} results for {len(nli_pairs)} pairs"
+            )
+
+        for sentence, reasons, structural_conf, matched_patterns, pair_idx in staged:
+            entailment_prob: float | None = None
+            if pair_idx is not None:
+                entailment_prob = _require_unit_float("entailment_fn result", batch_probs[pair_idx])
+                if entailment_prob >= threshold:
+                    reasons.append("contextual_restatement")
+
+            if reasons:
+                conf = max(structural_conf, entailment_prob or 0.0)
+                candidates.append(
+                    FluffCandidate(
+                        node_id=sentence.node_id,
+                        section_id=sentence.section_id,
+                        reasons=tuple(reasons),
+                        confidence=conf,
+                        entailment_prob=entailment_prob,
+                        matched_patterns=matched_patterns,
+                    )
+                )
+
+        return tuple(candidates)
 
     for sentence in sentences:
         if not isinstance(sentence, SentenceInfo):
