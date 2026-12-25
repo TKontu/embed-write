@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unittest
 from typing import Any
+from unittest import mock
 
 from analysis.entailment import (
     EntailmentResult,
@@ -450,6 +451,172 @@ class TestInvariantsI4I6I8I9(unittest.TestCase):
             check=True,
         )
         self.assertEqual(proc.stdout.strip(), "")
+
+
+class TestVectorizedNumPyFastPathAndParity(unittest.TestCase):
+    """D-192 P3 lazy-NumPy vectorized validation/normalization/scoring and stdlib parity."""
+
+    def test_end_to_end_parity_including_extreme_magnitudes(self) -> None:
+        np = _try_import_numpy()
+        if np is None:
+            self.skipTest("numpy not installed in environment")
+
+        raw_draft_vecs = [
+            (1e200, 2e200, -3e200, 4e200, 0.5e200, -1e200, 2e200, 1e200),
+            (1e-200, -2e-200, 3e-200, 1e-200, 4e-200, 0.5e-200, -1e-200, 2e-200),
+            (0.2, 0.4, 0.6, 0.8, -0.2, -0.4, 0.1, 0.3),
+            (-0.5, 0.3, 0.7, -0.1, 0.9, 0.2, -0.4, 0.6),
+            (0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1),
+        ]
+        raw_fact_vecs = [
+            (3e200, -7e200, 2e200, 5e200, 8e200, -1e200, 4e200, -6e200),
+            (3e-200, 6e-200, -9e-200, 12e-200, 1.5e-200, -3e-200, 6e-200, 3e-200),
+            (0.3, -0.7, 0.2, 0.5, 0.8, -0.1, 0.4, -0.6),
+        ]
+
+        # NumPy path using ndarray inputs directly (zero Python float conversion).
+        np_drafts = [
+            _unit(f"d{i}", np.asarray(v, dtype=np.float64))
+            for i, v in enumerate(raw_draft_vecs)
+        ]
+        np_facts = [
+            _fact(f"f{i}", np.asarray(v, dtype=np.float64))
+            for i, v in enumerate(raw_fact_vecs)
+        ]
+        np_report = check_source_coverage(np_facts, np_drafts, top_k=4)
+
+        # Pure-stdlib fallback path via monkeypatching _try_import_numpy -> None.
+        with mock.patch("analysis.source_coverage._try_import_numpy", return_value=None):
+            std_drafts = [_unit(f"d{i}", v) for i, v in enumerate(raw_draft_vecs)]
+            std_facts = [_fact(f"f{i}", v) for i, v in enumerate(raw_fact_vecs)]
+            std_report = check_source_coverage(std_facts, std_drafts, top_k=4)
+
+        self.assertEqual(np_report.total_facts, std_report.total_facts)
+        self.assertEqual(np_report.total_draft_units, std_report.total_draft_units)
+        self.assertEqual(np_report.unaddressed_count, std_report.unaddressed_count)
+        self.assertEqual(np_report.partial_count, std_report.partial_count)
+        self.assertEqual(np_report.addressed_count, std_report.addressed_count)
+
+        for ni, si in zip(np_report.items, std_report.items):
+            self.assertEqual(ni.fact_id, si.fact_id)
+            self.assertEqual(ni.observation, si.observation)
+            self.assertLessEqual(abs(ni.best_similarity - si.best_similarity), 1e-12)
+            self.assertEqual(
+                [m.node_id for m in ni.top_matches],
+                [m.node_id for m in si.top_matches],
+            )
+            for nm, sm in zip(ni.top_matches, si.top_matches):
+                self.assertLessEqual(
+                    abs(nm.cosine_similarity - sm.cosine_similarity), 1e-12
+                )
+
+    def test_ndarray_vector_immutability_and_sequence_compat(self) -> None:
+        np = _try_import_numpy()
+        if np is None:
+            self.skipTest("numpy not installed in environment")
+
+        src = np.array([0.6, 0.8], dtype=np.float32)
+        unit = _unit("d1", src)
+        # Mutating caller's source array must not mutate unit.vector.
+        src[0] = 999.0
+        self.assertEqual(len(unit.vector), 2)
+        self.assertAlmostEqual(unit.vector[0], 0.6, places=6)
+        self.assertAlmostEqual(unit.vector[1], 0.8, places=6)
+        self.assertEqual(tuple(round(x, 6) for x in unit.vector), (0.6, 0.8))
+
+        fact = _fact("f1", np.array([0.6, 0.8], dtype=np.float64))
+        self.assertEqual(fact.vector, (0.6, 0.8))
+        self.assertEqual(hash(fact), hash(_fact("f1", (0.6, 0.8))))
+
+    def test_validation_parity_numpy_and_stdlib(self) -> None:
+        np = _try_import_numpy()
+        if np is None:
+            self.skipTest("numpy not installed in environment")
+
+        bad_python_inputs: list[Any] = [
+            [True, 1.0],
+            [1.0, False],
+            (True, False),
+            [float("nan"), 1.0],
+            [float("inf"), 1.0],
+            [float("-inf"), 1.0],
+            [0.0, 0.0],
+            [],
+            (),
+            "123",
+            b"123",
+            [1.0, "2.0"],
+            [1.0, None],
+            [[1.0], [2.0]],
+        ]
+        bad_numpy_inputs: list[Any] = [
+            np.array([True, False]),
+            np.array([1.0, True], dtype=object),
+            [np.bool_(True), 1.0],
+            np.array([float("nan"), 1.0]),
+            np.array([float("inf"), 1.0]),
+            np.zeros(4, dtype=np.float64),
+            np.array([], dtype=np.float64),
+            np.array(["1.0", "2.0"]),
+            np.ones((2, 2), dtype=np.float64),
+            np.array(1.0),
+        ]
+
+        # NumPy path rejects all bad Python and NumPy inputs with ValueError.
+        for bad in bad_python_inputs + bad_numpy_inputs:
+            with self.subTest(path="numpy", bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    _fact("f-bad", bad)
+                with self.assertRaises(ValueError):
+                    _unit("d-bad", bad)
+
+        # Stdlib path rejects all bad Python inputs with identical ValueError.
+        with mock.patch("analysis.source_coverage._try_import_numpy", return_value=None):
+            for bad in bad_python_inputs:
+                with self.subTest(path="stdlib", bad=repr(bad)):
+                    with self.assertRaises(ValueError):
+                        _fact("f-bad", bad)
+                    with self.assertRaises(ValueError):
+                        _unit("d-bad", bad)
+
+    def test_scale_200_drafts_20_facts_1024_dim_parity(self) -> None:
+        np = _try_import_numpy()
+        if np is None:
+            self.skipTest("numpy not installed in environment")
+
+        rng = np.random.default_rng(192313)
+        draft_mat = rng.standard_normal((200, 1024), dtype=np.float64)
+        fact_mat = rng.standard_normal((20, 1024), dtype=np.float64)
+
+        np_drafts = [_unit(f"d-{i:03d}", draft_mat[i]) for i in range(200)]
+        np_facts = [_fact(f"f-{i:02d}", fact_mat[i]) for i in range(20)]
+        np_report = check_source_coverage(np_facts, np_drafts, top_k=3)
+
+        # Compare against pure-stdlib fallback on the same 200x1024 + 20x1024 data.
+        draft_tuples = [tuple(row.tolist()) for row in draft_mat]
+        fact_tuples = [tuple(row.tolist()) for row in fact_mat]
+        with mock.patch("analysis.source_coverage._try_import_numpy", return_value=None):
+            std_drafts = [_unit(f"d-{i:03d}", draft_tuples[i]) for i in range(200)]
+            std_facts = [_fact(f"f-{i:02d}", fact_tuples[i]) for i in range(20)]
+            std_report = check_source_coverage(std_facts, std_drafts, top_k=3)
+
+        self.assertEqual(np_report.total_facts, 20)
+        self.assertEqual(np_report.total_draft_units, 200)
+        self.assertEqual(np_report.addressed_count, std_report.addressed_count)
+        self.assertEqual(np_report.partial_count, std_report.partial_count)
+        self.assertEqual(np_report.unaddressed_count, std_report.unaddressed_count)
+
+        for ni, si in zip(np_report.items, std_report.items):
+            self.assertEqual(ni.observation, si.observation)
+            self.assertEqual(
+                [m.node_id for m in ni.top_matches],
+                [m.node_id for m in si.top_matches],
+            )
+            self.assertLessEqual(abs(ni.best_similarity - si.best_similarity), 1e-12)
+            for nm, sm in zip(ni.top_matches, si.top_matches):
+                self.assertLessEqual(
+                    abs(nm.cosine_similarity - sm.cosine_similarity), 1e-12
+                )
 
 
 if __name__ == "__main__":

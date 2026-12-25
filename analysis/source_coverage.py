@@ -69,6 +69,66 @@ def _try_import_numpy() -> Any | None:
         return None
 
 
+class _FrozenVector(Sequence[float]):
+    """Immutable, hashable, Sequence-compatible wrapper around a read-only 1D float64 array."""
+
+    __slots__ = ("_arr", "_tuple_cache")
+
+    def __init__(self, arr: Any) -> None:
+        object.__setattr__(self, "_arr", arr)
+        object.__setattr__(self, "_tuple_cache", None)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError("_FrozenVector is immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("_FrozenVector is immutable")
+
+    def to_tuple(self) -> tuple[float, ...]:
+        cached = self._tuple_cache
+        if cached is None:
+            cached = tuple(self._arr.tolist())
+            object.__setattr__(self, "_tuple_cache", cached)
+        return cached
+
+    def __len__(self) -> int:
+        return int(self._arr.shape[0])
+
+    def __getitem__(self, index: int | slice) -> Any:
+        if isinstance(index, slice):
+            return tuple(self._arr[index].tolist())
+        return float(self._arr[index])
+
+    def __iter__(self) -> Any:
+        return iter(self._arr.tolist())
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> Any:
+        if dtype is None and not copy:
+            return self._arr
+        np = _try_import_numpy()
+        if np is None:
+            return self.to_tuple()
+        return np.array(self._arr, dtype=dtype, copy=bool(copy))
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _FrozenVector):
+            if self._arr.shape != other._arr.shape:
+                return False
+            np = _try_import_numpy()
+            if np is not None:
+                return bool(np.array_equal(self._arr, other._arr))
+            return self.to_tuple() == other.to_tuple()
+        if isinstance(other, tuple):
+            return self.to_tuple() == other
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(self.to_tuple())
+
+    def __repr__(self) -> str:
+        return repr(self.to_tuple())
+
+
 def _require_nonempty_str(name: str, value: object) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
@@ -96,9 +156,9 @@ def _require_positive_int(name: str, value: object) -> int:
     return value
 
 
-def _validate_vector(name: str, values: object) -> tuple[float, ...]:
-    """Validate a non-empty, finite, non-bool, non-zero-norm numeric vector."""
-    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+def _validate_vector_stdlib(name: str, values: object) -> tuple[float, ...]:
+    """Pure-stdlib validation of a non-empty, finite, non-bool, non-zero-norm vector."""
+    if isinstance(values, (str, bytes, bytearray)) or not isinstance(values, Sequence):
         raise ValueError(f"{name} must be a non-empty sequence of finite numbers")
     if len(values) == 0:
         raise ValueError(f"{name} must not be empty")
@@ -119,8 +179,94 @@ def _validate_vector(name: str, values: object) -> tuple[float, ...]:
     return tuple(out)
 
 
+def _validate_vector(name: str, values: object) -> Sequence[float]:
+    """Validate a non-empty, finite, non-bool, non-zero-norm numeric vector."""
+    if isinstance(values, _FrozenVector):
+        return values
+
+    np = _try_import_numpy()
+    if np is None:
+        return _validate_vector_stdlib(name, values)
+
+    if isinstance(values, np.ndarray):
+        if values.ndim != 1:
+            raise ValueError(f"{name} must be a 1D non-empty sequence of finite numbers")
+        if values.size == 0:
+            raise ValueError(f"{name} must not be empty")
+        if values.dtype.kind not in ("i", "u", "f"):
+            raise ValueError(f"{name} components must be finite non-bool numbers")
+        arr = np.array(values, dtype=np.float64, copy=True)
+    else:
+        if isinstance(values, (str, bytes, bytearray)) or not isinstance(values, Sequence):
+            raise ValueError(f"{name} must be a non-empty sequence of finite numbers")
+        if len(values) == 0:
+            raise ValueError(f"{name} must not be empty")
+        elem_types = set(map(type, values))
+        if bool in elem_types or np.bool_ in elem_types:
+            raise ValueError(f"{name} components must be finite non-bool numbers")
+        if elem_types <= {float, int}:
+            try:
+                arr = np.array(values, dtype=np.float64)
+            except (OverflowError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{name} components must be finite non-bool numbers"
+                ) from exc
+            if arr.ndim != 1:
+                raise ValueError(f"{name} components must be finite non-bool numbers")
+        else:
+            try:
+                raw = np.asarray(values)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{name} components must be finite non-bool numbers"
+                ) from exc
+            if raw.ndim != 1 or raw.size == 0 or raw.dtype.kind not in ("i", "u", "f"):
+                raise ValueError(f"{name} components must be finite non-bool numbers")
+            arr = np.array(raw, dtype=np.float64, copy=True)
+
+    if not bool(np.all(np.isfinite(arr))):
+        raise ValueError(f"{name} components must be finite")
+    if float(np.max(np.abs(arr))) == 0.0:
+        raise ValueError(f"{name} must have non-zero norm")
+    arr.flags.writeable = False
+    return _FrozenVector(arr)
+
+
+def _to_float64_1d(values: Sequence[float], *, np: Any) -> Any:
+    """Return a 1D float64 NumPy view/array for a validated vector."""
+    if isinstance(values, _FrozenVector):
+        return values._arr
+    return np.asarray(values, dtype=np.float64)
+
+
+def _normalize_1d_numpy(vec: Any, *, np: Any) -> Any:
+    """Overflow/underflow-safe float64 1D L2 normalization matching l2_normalize."""
+    scale = float(np.max(np.abs(vec)))
+    if scale == 0.0:
+        raise ValueError("vector must have non-zero norm")
+    scaled = vec / scale
+    norm = float(np.linalg.norm(scaled))
+    return scaled / norm
+
+
+def _normalize_rows_numpy(mat: Any, *, np: Any) -> Any:
+    """Overflow/underflow-safe float64 row L2 normalization matching l2_normalize."""
+    scales = np.max(np.abs(mat), axis=1, keepdims=True)
+    if bool(np.any(scales == 0.0)):
+        raise ValueError("vector must have non-zero norm")
+    scaled = mat / scales
+    norms = np.linalg.norm(scaled, axis=1, keepdims=True)
+    return scaled / norms
+
+
 def _normalize_vector(values: Sequence[float]) -> tuple[float, ...]:
     """Overflow/underflow-safe L2 normalization returning a tuple of floats."""
+    np = _try_import_numpy()
+    if np is not None:
+        arr = _to_float64_1d(values, np=np)
+        if arr.ndim != 1 or arr.size == 0 or not bool(np.all(np.isfinite(arr))):
+            return tuple(l2_normalize(values))
+        return tuple(_normalize_1d_numpy(arr, np=np).tolist())
     return tuple(l2_normalize(values))
 
 
@@ -369,7 +515,7 @@ def _top_k_matches_stdlib(
 
 
 def _top_k_matches_numpy(
-    norm_query: tuple[float, ...],
+    norm_query: Any,
     draft_units: Sequence[DraftUnit],
     draft_matrix: Any,
     top_k: int,
@@ -381,9 +527,10 @@ def _top_k_matches_numpy(
         return ()
     q_arr = np.asarray(norm_query, dtype=np.float64)
     raw_sims = draft_matrix @ q_arr
+    clamped = np.clip(raw_sims, -1.0, 1.0).tolist()
     scored = (
-        (-_clamp_cosine(float(raw_sims[idx])), draft_units[idx].node_id, idx)
-        for idx in range(len(draft_units))
+        (-sim, draft_units[idx].node_id, idx)
+        for idx, sim in enumerate(clamped)
     )
     best = heapq.nsmallest(min(top_k, len(draft_units)), scored)
     return tuple(
@@ -511,9 +658,9 @@ def check_source_coverage(
     if max_facts is not None:
         max_facts = _require_positive_int("max_facts", max_facts)
 
-    # Validate and pre-normalize draft_units once.
+    # Validate draft_units once; defer normalization to a single vectorized pass
+    # when NumPy is available, or pure-stdlib normalization otherwise.
     validated_drafts: list[DraftUnit] = []
-    norm_drafts: list[tuple[float, ...]] = []
     seen_node_ids: set[str] = set()
     expected_level: str | None = None
     expected_dim: int | None = None
@@ -538,14 +685,18 @@ def check_source_coverage(
                 f"draft unit {unit.node_id!r} vector dimension {dim} != {expected_dim}"
             )
         validated_drafts.append(unit)
-        norm_drafts.append(_normalize_vector(unit.vector))
 
     np = _try_import_numpy() if validated_drafts else None
-    draft_matrix = (
-        np.asarray(norm_drafts, dtype=np.float64)
-        if np is not None and validated_drafts
-        else None
-    )
+    draft_matrix: Any = None
+    norm_drafts: list[tuple[float, ...]] = []
+    if validated_drafts:
+        if np is not None:
+            raw_matrix = np.stack(
+                [_to_float64_1d(u.vector, np=np) for u in validated_drafts]
+            )
+            draft_matrix = _normalize_rows_numpy(raw_matrix, np=np)
+        else:
+            norm_drafts = [_normalize_vector(u.vector) for u in validated_drafts]
 
     use_entailment = entailment_fn is not None
     report_layer = LAYER_CONFIRMED if use_entailment else LAYER_PROVISIONAL
@@ -598,12 +749,15 @@ def check_source_coverage(
                 reason="no draft units available for comparison",
             )
         else:
-            norm_query = _normalize_vector(fact.vector)
             if draft_matrix is not None:
+                norm_query_arr = _normalize_1d_numpy(
+                    _to_float64_1d(fact.vector, np=np), np=np
+                )
                 matches = _top_k_matches_numpy(
-                    norm_query, validated_drafts, draft_matrix, top_k, np=np
+                    norm_query_arr, validated_drafts, draft_matrix, top_k, np=np
                 )
             else:
+                norm_query = _normalize_vector(fact.vector)
                 matches = _top_k_matches_stdlib(
                     norm_query, validated_drafts, norm_drafts, top_k
                 )

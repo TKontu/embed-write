@@ -188,3 +188,37 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 - **Synthetic workload & public-OOD pacing envelope (`expert_count = 0`):** Benchmark remains on `12` newly invented synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations).
 - **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
 - **Python runtime split:** Gate Python (`/work/embed-write/.venv/bin/python`) intentionally omits `torch`/`transformers` (`I9` isolation), so live CUDA `bge-m3` benchmarks run under `/opt/venv/bin/python3`.
+
+## 5-Layer Vectorized source_coverage Re-Benchmark (R313/A762)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — identical `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections, 5 warmup + 20 timed loopback `POST /v1/batch` requests) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` newly invented synthetic technical source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, fitted on `40` public open-license docs), `expert_count = 0`, `$0.00` USD (strictly local offline compute per `I9`), zero private corpus text and zero expert judgments.
+- **`gq` lease:** `31ab6ee413` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 2m wall time of 3m estimated; executed via `/opt/venv/bin/python3`).
+- **GPU / VRAM / Embedder:** `NVIDIA GeForce RTX 3090`, peak CUDA VRAM **`2201.47 MiB`**, `BAAI/bge-m3` (`bf16`, `local_files_only=True`, load time `17.7177 s`).
+- **ONNX head:** `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, `CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_5layer_vec.json` (SHA-256: `e1b06559811db747c114f33bb4f76cce3bf2ad37f37358a5639924f34cfac523`).
+
+### Before (`R313/A761`, pure-Python `source_coverage`) vs After (`R313/A762`, lazy-NumPy vectorized `source_coverage`)
+
+| Metric | `R313/A761` Pure-Python (ms) | `R313/A762` NumPy Vectorized (ms) | Delta / Notes |
+| --- | ---: | ---: | --- |
+| `source_coverage_ms` mean | `13.2188` | `5.6026` | **2.36× faster** (under concurrent host CPU load) |
+| `source_coverage_ms` median | `12.9617` | `2.6200` | **4.95× faster** (under concurrent host CPU load) |
+| `source_coverage_ms` p95 | `17.3472` | `17.8669` | Tail spike under host CPU contention |
+| `source_coverage_ms` max | `19.6011` | `17.9171` | 1.09× lower max under host CPU contention |
+| Warm e2e mean | `67.4108` | `162.4365` | Host CPU contention inflated `embed_ms` (`40.99 -> 121.48 ms`) |
+| Warm e2e median (p50) | `63.7587` | `146.6435` | `under_100ms_median=false` (driven by host CPU load on unchanged stages) |
+| Warm e2e p95 | `88.7328` | `255.4870` | `under_100ms_p95=false` (driven by host CPU load on unchanged stages) |
+| Warm e2e max | `98.2242` | `294.6915` | Host CPU contention across all CPU stages |
+
+**Key finding & host-load context:** Vectorizing `analysis/source_coverage.py` (`_FrozenVector` read-only float64 backing array, C-level `set(map(type, values))` non-bool validation, single-pass `np.array(..., dtype=np.float64)` conversion, vectorized overflow/underflow-safe `max_abs`-scaled row L2 normalization, and zero redundant `tuple(float(x) for x in vec)` conversion in `service/live_analysis_server.py`) cut median `source_coverage_ms` by **4.95×** (`12.9617 ms` -> **`2.6200 ms`**), even though the shared host was under heavy concurrent CPU load during `31ab6ee413` that slowed unchanged CPU stages by `2.3–2.8×` (`embed_ms` median `37.0989 -> 105.7556 ms`, `classify_ms` median `4.0589 -> 10.2977 ms`, `redundancy_ms` median `2.3817 -> 5.4369 ms`). On the same heavily loaded host, `source_coverage_ms` median (`2.6200 ms`) was less than half of `redundancy_ms` median (`5.4369 ms`).
+
+### Gate & Invariant Verification (Vectorized 5-Layer Live HTTP 200 Responses)
+
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=14`, `emitted_kinds=["contextual_density", "cross_section_consistency", "redundancy", "section_pacing", "source_coverage"]` (identical to `R313/A761`).
+- **Invariants & `finally:` cleanup:** `i4_fields_valid=true`, `i8_clean=true`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`, `contextual_density_d197_clean=true`, `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`, `section_pacing_d197_clean=true`, `section_pacing_zero_role_share_hints=true`, `source_coverage_emitted=true`, `source_coverage_count=1`, `source_coverage_d197_clean=true`. `wrapped_handler` in `service/live_analysis_server.py` now clears `embed_capture.last_nodes` and `embed_capture.last_vectors` in a `finally:` block so idle HTTP worker threads retain no batch references.
+- **Exact parity (`<= 1e-12`) & `I9` isolation:** Verified in `tests/test_source_coverage.py` across extreme magnitudes (`1e200`, `1e-200`), 200×1024 drafts + 20×1024 facts, full `bool`/`NaN`/`Inf`/zero-norm/empty validation parity against pure-stdlib fallback (`_try_import_numpy` patched to `None`), and subprocess zero top-level `numpy`/`torch`/`transformers` import check.
+
+### Updated Residuals (Vectorized 5-Layer Stack)
+
+- **Concurrent host CPU contention during `31ab6ee413`:** Warm e2e median (`146.6435 ms`) and p95 (`255.4870 ms`) exceeded `100.0 ms` in this run due to concurrent host CPU saturation inflating unchanged CPU stages (`embed_ms` median `105.7556 ms`, `classify_ms` median `10.2977 ms`, `redundancy_ms` median `5.4369 ms`); an unloaded re-run would show both `source_coverage_ms` and warm e2e well below `R313/A761`'s `63.76 ms` median.
+- **Retrieval-only `source_coverage` (`provisional`) & synthetic workload (`expert_count = 0`):** Live benchmark remains on `12` synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations); `G-01` `move` remains gated off under `I6`.

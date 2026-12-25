@@ -1134,7 +1134,7 @@ def embed_source_facts(
             SourceFact(
                 fact_id=spec["fact_id"],
                 text=spec["text"],
-                vector=tuple(float(x) for x in vec),
+                vector=vec,
                 level="sentence",
                 category=spec["heading"] or "note",
                 source_ref=spec["source_id"],
@@ -1202,7 +1202,7 @@ def make_source_coverage_detector(
                 node_id=node.node_id,
                 section_id=_resolve_section_id(node),
                 text=node.text.strip(),
-                vector=tuple(float(x) for x in vec),
+                vector=vec,
                 level="sentence",
             )
             for node, vec in zip(nodes, vectors, strict=True)
@@ -1466,55 +1466,60 @@ def build_live_analysis_service(
         if resolved_source_coverage is not None:
             embed_capture.last_nodes = None
             embed_capture.last_vectors = None
-        base_outputs = handler(items)
-        if not base_outputs:
-            return base_outputs
-        nodes = tuple(
-            DirtyNode(
-                node_id=item["id"],
-                text=item["text"],
-                level=item.get("level") or "sentence",
-                section_id=item.get("section_id"),
-                content_hash=node_hash(item["text"]),
+        try:
+            base_outputs = handler(items)
+            if not base_outputs:
+                return base_outputs
+            nodes = tuple(
+                DirtyNode(
+                    node_id=item["id"],
+                    text=item["text"],
+                    level=item.get("level") or "sentence",
+                    section_id=item.get("section_id"),
+                    content_hash=node_hash(item["text"]),
+                )
+                for item in items
             )
-            for item in items
-        )
-        extra_by_node: dict[str, list[dict[str, Any]]] = {}
-        if resolved_density is not None:
-            for sig in resolved_density(nodes):
-                sig_dict = dict(sig)
-                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-        if resolved_consistency is not None:
-            for sig in resolved_consistency(nodes):
-                sig_dict = dict(sig)
-                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-        if resolved_pacing is not None:
-            for sig in resolved_pacing(nodes):
-                sig_dict = dict(sig)
-                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-        if resolved_source_coverage is not None:
-            sc_nodes = getattr(embed_capture, "last_nodes", None)
-            sc_vectors = getattr(embed_capture, "last_vectors", None)
-            if (
-                sc_nodes is None
-                or sc_vectors is None
-                or len(sc_nodes) != len(nodes)
-            ):
-                sc_nodes = nodes
-                sc_vectors = resolved_embed(nodes)
-            for sig in resolved_source_coverage(sc_nodes, sc_vectors):
-                sig_dict = dict(sig)
-                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-        if not extra_by_node:
-            return base_outputs
-        merged: list[dict[str, Any]] = []
-        for entry in base_outputs:
-            extras = extra_by_node.get(entry["node_id"])
-            if extras:
-                merged.append({**entry, "signals": [*entry["signals"], *extras]})
-            else:
-                merged.append(entry)
-        return merged
+            extra_by_node: dict[str, list[dict[str, Any]]] = {}
+            if resolved_density is not None:
+                for sig in resolved_density(nodes):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+            if resolved_consistency is not None:
+                for sig in resolved_consistency(nodes):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+            if resolved_pacing is not None:
+                for sig in resolved_pacing(nodes):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+            if resolved_source_coverage is not None:
+                sc_nodes = getattr(embed_capture, "last_nodes", None)
+                sc_vectors = getattr(embed_capture, "last_vectors", None)
+                if (
+                    sc_nodes is None
+                    or sc_vectors is None
+                    or len(sc_nodes) != len(nodes)
+                ):
+                    sc_nodes = nodes
+                    sc_vectors = resolved_embed(nodes)
+                for sig in resolved_source_coverage(sc_nodes, sc_vectors):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+            if not extra_by_node:
+                return base_outputs
+            merged: list[dict[str, Any]] = []
+            for entry in base_outputs:
+                extras = extra_by_node.get(entry["node_id"])
+                if extras:
+                    merged.append({**entry, "signals": [*entry["signals"], *extras]})
+                else:
+                    merged.append(entry)
+            return merged
+        finally:
+            if resolved_source_coverage is not None:
+                embed_capture.last_nodes = None
+                embed_capture.last_vectors = None
 
     try:
         service = AnalysisService(
