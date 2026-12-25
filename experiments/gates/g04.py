@@ -11,8 +11,10 @@ Confirmed under operator ruling D-191 Option A (2026-12-24):
   - ``states_own_conclusion`` evaluated at threshold ``0.50`` (D-191 Option A).
   - ``G-04.3`` recorded as a ``D-100`` touchpoint (consistent with ``D-170``),
     not a large expert ground-truth test set.
-  - ``G-04.5`` operator redundancy precision audit (~50 flags) is required before
-    a ``passed`` verdict can be emitted; without it, ``verdict_hint`` stays
+  - ``G-04.5`` is satisfied either by an operator redundancy precision audit
+    (~50 flags, ``g04_5_answers``) or by an operator touchpoint ruling under
+    ``D-194`` (2026-12-25, ``g04_5_touchpoint``, retiring the intentional-vs-
+    redundant framing); without either, ``verdict_hint`` stays
     ``pending_g04_5_operator_audit``.
 
 Compatible with ``experiments.runner.run_gate`` (``run(rng, config)``) as well as
@@ -21,7 +23,7 @@ Stdlib-only. Refuses writing into ``experiments/results/`` from CLI (draft mode
 only writes under ``--out`` outside ``experiments/results/``).
 
 Unwired by design in product code; ``experiments/results/G-04.md`` is operator-only
-merge per D-002/D-010 and awaits G-04.5 operator audit and G-04.6 operator verdict.
+merge per D-002/D-010.
 """
 from __future__ import annotations
 
@@ -53,6 +55,7 @@ PASSING_MARKS: tuple[str, ...] = (
 
 PROVENANCE_LLM_PROVISIONAL = "LLM-built, provisional, no expert judgment"
 PROVENANCE_OPERATOR_AUDIT = "operator_audit"
+PROVENANCE_OPERATOR_TOUCHPOINT = "operator_touchpoint"
 G04_3_NOTE = (
     "G-04.3 is recorded as a D-100 touchpoint (consistent with D-170), "
     "not a large expert ground-truth test set (D-191 Option A)."
@@ -239,8 +242,12 @@ def _validate_mv123(mv: Mapping[str, Any]) -> dict[str, Any]:
             eval_threshold = STATES_OWN_CONCLUSION_THRESHOLD
             eval_basis = "D-191 Option A threshold 0.50"
         else:
-            eval_rate = max(err_050, err_thr)
-            eval_threshold = 0.50
+            if err_thr > err_050:
+                eval_rate = err_thr
+                eval_threshold = _r(bundle_thr)
+            else:
+                eval_rate = err_050
+                eval_threshold = 0.50
             eval_basis = "max(error@0.50, error@bundle_threshold)"
 
         mark_rows[mark_name] = {
@@ -551,6 +558,59 @@ def _extract_g04_5(raw: Any) -> dict[str, Any]:
     }
 
 
+def _extract_g04_5_touchpoint(raw: Any) -> dict[str, Any]:
+    """Parse optional G-04.5 operator touchpoint ruling (D-194)."""
+    if isinstance(raw, (str, Path)):
+        data = _load_json_input(raw, "g04_5_touchpoint", default_filename="touchpoint.json")
+    elif isinstance(raw, Mapping):
+        data = dict(raw)
+    else:
+        raise ValueError("g04_5_touchpoint must be a dict or JSON file path")
+
+    mode = data.get("mode", PROVENANCE_OPERATOR_TOUCHPOINT)
+    if mode != PROVENANCE_OPERATOR_TOUCHPOINT:
+        raise ValueError(
+            f"g04_5_touchpoint fail-closed: mode must be {PROVENANCE_OPERATOR_TOUCHPOINT!r}, got {mode!r}"
+        )
+
+    satisfied = data.get("satisfied")
+    if not isinstance(satisfied, bool) or satisfied is not True:
+        raise ValueError(
+            f"g04_5_touchpoint fail-closed: satisfied must be boolean True, got {satisfied!r}"
+        )
+
+    decision_ref = data.get("decision_ref")
+    if not isinstance(decision_ref, str) or not decision_ref.strip():
+        raise ValueError(
+            f"g04_5_touchpoint fail-closed: decision_ref must be a non-empty string, got {decision_ref!r}"
+        )
+
+    observation = data.get("observation")
+    if not isinstance(observation, str) or not observation.strip():
+        raise ValueError(
+            f"g04_5_touchpoint fail-closed: observation must be a non-empty string, got {observation!r}"
+        )
+
+    observed_at = data.get("observed_at")
+    if observed_at is not None and (not isinstance(observed_at, str) or not observed_at.strip()):
+        raise ValueError(f"g04_5_touchpoint fail-closed: invalid observed_at {observed_at!r}")
+
+    page = data.get("page")
+    if page is not None and (not isinstance(page, str) or not page.strip()):
+        raise ValueError(f"g04_5_touchpoint fail-closed: invalid page {page!r}")
+
+    return {
+        "mode": PROVENANCE_OPERATOR_TOUCHPOINT,
+        "decision_ref": decision_ref.strip(),
+        "observed_at": observed_at.strip() if isinstance(observed_at, str) else None,
+        "page": page.strip() if isinstance(page, str) else None,
+        "observation": observation.strip(),
+        "satisfied": True,
+        "auditor": str(data.get("auditor", "operator")),
+        "provenance": PROVENANCE_OPERATOR_TOUCHPOINT,
+    }
+
+
 def run(
     rng_or_config: random.Random | Mapping[str, Any],
     config: Mapping[str, Any] | None = None,
@@ -580,6 +640,12 @@ def run(
     ood08 = _extract_ood08(ood08_raw)
 
     g04_5_raw = cfg.get("g04_5_answers")
+    g04_5_tp_raw = cfg.get("g04_5_touchpoint")
+    if g04_5_raw is not None and g04_5_tp_raw is not None:
+        raise ValueError(
+            "g04_5 fail-closed: cannot supply both g04_5_answers and g04_5_touchpoint"
+        )
+
     if g04_5_raw is not None:
         g04_5 = _extract_g04_5(g04_5_raw)
         g04_5_supplied = True
@@ -590,6 +656,16 @@ def run(
             f"G-04.5 operator false-flag {g04_5['false_flag_rate']:.4f})"
         )
         g04_5_prov = PROVENANCE_OPERATOR_AUDIT
+    elif g04_5_tp_raw is not None:
+        g04_5 = _extract_g04_5_touchpoint(g04_5_tp_raw)
+        g04_5_supplied = True
+        verdict_hint = "ready_for_operator_verdict"
+        redundancy_rate = ood08["fast_vs_slow_disagreement"]
+        redundancy_basis = (
+            f"OOD-08 fast-vs-slow disagreement ({ood08['n_turned_by_slow_verifier']}/"
+            f"{ood08['total_pairs']}); G-04.5 satisfied by {g04_5['decision_ref']} operator touchpoint"
+        )
+        g04_5_prov = PROVENANCE_OPERATOR_TOUCHPOINT
     else:
         g04_5 = None
         g04_5_supplied = False
@@ -671,6 +747,12 @@ def _fmt_ci(ci: list[float] | None) -> str:
     return f"95% CI [{ci[0]:.4f}, {ci[1]:.4f}]"
 
 
+def _fmt_float(val: float | None, fmt: str = ".4f") -> str:
+    if val is None:
+        return "n/a"
+    return format(val, fmt)
+
+
 def render_markdown(result: Mapping[str, Any]) -> str:
     """Render a G-04 draft markdown report compatible with lint_result.py and analysis.visibility."""
     mv = result["mv123"]
@@ -683,14 +765,23 @@ def render_markdown(result: Mapping[str, Any]) -> str:
     ood08 = result["redundancy"]["ood08"]
     g04_5 = result["g04_5"]
     vis = result["visibility"]
+    mv_docs = mv["counts"]["documents"] if mv["counts"].get("documents") is not None else "n/a"
 
     if result["g04_5_supplied"] and g04_5 is not None:
-        verdict_line = (
-            f"pending_operator_verdict — G-04.5 operator audit supplied "
-            f"(precision {g04_5['precision']:.4f}, n={g04_5['n_audited']}); "
-            f"awaiting G-04.6 operator verdict"
-        )
-        built_by = "LLM-built (MV-123, OOD-06..08, provisional) + operator_audit (G-04.5)"
+        if g04_5.get("provenance") == PROVENANCE_OPERATOR_TOUCHPOINT:
+            verdict_line = (
+                f"pending_operator_verdict — G-04.5 satisfied by operator touchpoint "
+                f"({g04_5['decision_ref']}, {g04_5.get('observed_at') or 'date n/a'} on "
+                f"{g04_5.get('page') or 'review page'}); awaiting G-04.6 operator verdict"
+            )
+            built_by = "LLM-built (MV-123, OOD-06..08, provisional) + operator_touchpoint (G-04.5)"
+        else:
+            verdict_line = (
+                f"pending_operator_verdict — G-04.5 operator audit supplied "
+                f"(precision {g04_5['precision']:.4f}, n={g04_5['n_audited']}); "
+                f"awaiting G-04.6 operator verdict"
+            )
+            built_by = "LLM-built (MV-123, OOD-06..08, provisional) + operator_audit (G-04.5)"
     else:
         verdict_line = (
             "pending_g04_5_operator_audit — awaiting G-04.5 operator redundancy "
@@ -740,8 +831,8 @@ def render_markdown(result: Mapping[str, Any]) -> str:
             "`7` kept `PASSING_MARKS` evaluated at `0.50` and bundle thresholds; "
             "`states_own_conclusion` evaluated at threshold `0.50` (D-191 Option A). "
             f"{result['g04_3_note']} "
-            "A `passed` verdict requires `G-04.5` operator redundancy precision audit (~50 flags) "
-            "and `G-04.6` operator decision."
+            "A `passed` verdict requires `G-04.5` (operator redundancy precision audit ~50 flags "
+            "or operator touchpoint ruling under `D-194`) and `G-04.6` operator decision."
         ),
         "",
         "## Method",
@@ -772,7 +863,7 @@ def render_markdown(result: Mapping[str, Any]) -> str:
         ),
         "",
         (
-            f"Basis: population: 29 private test_half docs (MV-123, n={role['n_agreed']} agreed roles) "
+            f"Basis: population: {mv_docs} private test_half docs (MV-123, n={role['n_agreed']} agreed roles) "
             f"and 40 public docs (OOD-06..08, n={ood08['total_pairs']} pairs); "
             f"metric: fast-vs-slow disagreement rate, role cutoff error/coverage, and OOD recall/specificity; "
             f"reference: dual local LLM readers (MV-123) and public OOD paraphrase/recap/topical labels (OOD-06..08); "
@@ -814,8 +905,8 @@ def render_markdown(result: Mapping[str, Any]) -> str:
         c = mv["contrast"]
         lines.append(
             f"- **Exposure check (`read_minus_unread`, `read_sentences_score_higher = {rssh_str}`):** "
-            f"model role kappa diff `{c['model_role_kappa_diff']:+.4f}` ({_fmt_ci(c['model_role_kappa_ci'])}); "
-            f"reader role kappa diff `{c['reader_role_kappa_diff']:+.4f}` ({_fmt_ci(c['reader_role_kappa_ci'])})."
+            f"model role kappa diff `{_fmt_float(c['model_role_kappa_diff'], '+.4f')}` ({_fmt_ci(c['model_role_kappa_ci'])}); "
+            f"reader role kappa diff `{_fmt_float(c['reader_role_kappa_diff'], '+.4f')}` ({_fmt_ci(c['reader_role_kappa_ci'])})."
         )
 
     if mv["unread_by_mv42"] is not None:
@@ -823,8 +914,8 @@ def render_markdown(result: Mapping[str, Any]) -> str:
         lines.append(
             f"- **`unread_by_mv42` (beside `primary`, never governing; `read_sentences_score_higher = {rssh_str}`):** "
             f"`n = {u['n_sentences']}` sentences (`{u['n_documents']}` docs, `{u['n_agreed_roles']}` agreed roles), "
-            f"`role_kappa = {u['role_kappa']:.4f}`, unfiltered error `{u['role_error']:.4f}`, "
-            f"cutoff `error_accepted = {u['cutoff_error_accepted']:.4f}`."
+            f"`role_kappa = {_fmt_float(u['role_kappa'])}`, unfiltered error `{_fmt_float(u['role_error'])}`, "
+            f"cutoff `error_accepted = {_fmt_float(u['cutoff_error_accepted'])}`."
         )
 
     lines.extend([
@@ -848,18 +939,18 @@ def render_markdown(result: Mapping[str, Any]) -> str:
         f"- **`OOD-07` (`reading = {ood07['reading']}`, cutoff `{ood07['cutoff']}`):** "
         f"Gemma recall `{ood07['gemma']['recall']:.4f}` "
         f"({ood07['gemma']['numerator']}/{ood07['gemma']['denominator']}, "
-        f"{_fmt_ci(ood07['gemma']['recall_ci'])}, delta vs Qwen `{ood07['gemma']['delta_vs_qwen']:+.4f}`); "
+        f"{_fmt_ci(ood07['gemma']['recall_ci'])}, delta vs Qwen `{_fmt_float(ood07['gemma']['delta_vs_qwen'], '+.4f')}`); "
         + (
             f"Granite recall `{ood07['granite']['recall']:.4f}` "
             f"({ood07['granite']['numerator']}/{ood07['granite']['denominator']}, "
-            f"{_fmt_ci(ood07['granite']['recall_ci'])}, delta vs Qwen `{ood07['granite']['delta_vs_qwen']:+.4f}`)."
+            f"{_fmt_ci(ood07['granite']['recall_ci'])}, delta vs Qwen `{_fmt_float(ood07['granite']['delta_vs_qwen'], '+.4f')}`)."
             if ood07["granite"] is not None
             else "Granite not reported."
         ),
         f"- **`OOD-08` (`reading = {ood08['reading']}`, n={ood08['total_pairs']} pairs):** "
         f"fast score `F` balanced accuracy `{ood08['fast_bal_acc']:.4f}` ({_fmt_ci(ood08['fast_bal_acc_ci'])}) vs "
         f"band verifier `B` `{ood08['band_bal_acc']:.4f}` ({_fmt_ci(ood08['band_bal_acc_ci'])}), "
-        f"`B - F = {ood08['diff_bal_acc']:+.4f}` ({_fmt_ci(ood08['diff_bal_acc_ci'])}); "
+        f"`B - F = {_fmt_float(ood08['diff_bal_acc'], '+.4f')}` ({_fmt_ci(ood08['diff_bal_acc_ci'])}); "
         f"fast-vs-slow disagreement `{ood08['fast_vs_slow_disagreement']:.4f}` "
         f"({ood08['n_turned_by_slow_verifier']}/{ood08['total_pairs']}).",
         "",
@@ -868,12 +959,19 @@ def render_markdown(result: Mapping[str, Any]) -> str:
     ])
 
     if g04_5 is not None:
-        lines.append(
-            f"- **`G-04.5` (`{g04_5['provenance']}`, auditor `{g04_5['auditor']}`):** "
-            f"precision `{g04_5['precision']:.4f}` ({g04_5['n_true_positive']}/{g04_5['n_audited']}, "
-            f"{_fmt_ci(g04_5['precision_ci'])}), false-flag rate `{g04_5['false_flag_rate']:.4f}` "
-            f"({_fmt_ci(g04_5['false_flag_rate_ci'])})."
-        )
+        if g04_5.get("provenance") == PROVENANCE_OPERATOR_TOUCHPOINT:
+            lines.append(
+                f"- **`G-04.5` (`{g04_5['provenance']}`, `{g04_5['decision_ref']}`, auditor `{g04_5['auditor']}`):** "
+                f"satisfied on `{g04_5.get('page') or 'n/a'}` ({g04_5.get('observed_at') or 'n/a'}): "
+                f"\"{g04_5['observation']}\"."
+            )
+        else:
+            lines.append(
+                f"- **`G-04.5` (`{g04_5['provenance']}`, auditor `{g04_5['auditor']}`):** "
+                f"precision `{g04_5['precision']:.4f}` ({g04_5['n_true_positive']}/{g04_5['n_audited']}, "
+                f"{_fmt_ci(g04_5['precision_ci'])}), false-flag rate `{g04_5['false_flag_rate']:.4f}` "
+                f"({_fmt_ci(g04_5['false_flag_rate_ci'])})."
+            )
     else:
         lines.append(
             "- **`G-04.5`:** not supplied (`pending_g04_5_operator_audit`). "
@@ -912,6 +1010,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional path to G-04.5 operator redundancy precision audit JSON",
     )
     parser.add_argument(
+        "--g04-5-touchpoint",
+        default=None,
+        type=Path,
+        help="Optional path to G-04.5 operator touchpoint JSON (D-194)",
+    )
+    parser.add_argument(
         "--out",
         required=True,
         type=Path,
@@ -919,6 +1023,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--seed", default=0, type=int, help="Deterministic seed (default: 0)")
     args = parser.parse_args(argv)
+
+    if args.g04_5_answers is not None and args.g04_5_touchpoint is not None:
+        print(
+            "error: cannot pass both --g04-5-answers and --g04-5-touchpoint",
+            file=sys.stderr,
+        )
+        return 2
 
     if _is_forbidden_results_path(args.out):
         print(
@@ -935,6 +1046,8 @@ def main(argv: list[str] | None = None) -> int:
     }
     if args.g04_5_answers is not None:
         cfg["g04_5_answers"] = args.g04_5_answers
+    if args.g04_5_touchpoint is not None:
+        cfg["g04_5_touchpoint"] = args.g04_5_touchpoint
 
     try:
         result = run(random.Random(args.seed), cfg)

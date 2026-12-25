@@ -309,11 +309,12 @@ class TestAppDebugPanel(unittest.TestCase):
         panel_empty = build_debug_panel(disagreement=empty_monitor)
         self.assertEqual(panel_empty.disagreement, ())
 
-    def test_gate_integration_default_results_dir_g03_passed(self) -> None:
+    def test_gate_integration_default_results_dir_g03_and_g04_passed(self) -> None:
         panel = build_debug_panel()
-        self.assertEqual(panel.gates.passed_count, 1)
+        self.assertEqual(panel.gates.passed_count, 2)
         by_gate = {g.gate: g for g in panel.gates.gates}
         self.assertTrue(by_gate["G-03"].passed)
+        self.assertTrue(by_gate["G-04"].passed)
         self.assertEqual(panel.gates.violations, ())
 
     def test_gate_integration_temp_results_dir_passed_and_violation_i6(self) -> None:

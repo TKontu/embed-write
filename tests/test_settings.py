@@ -300,16 +300,38 @@ class InvariantI6SignalGateTest(unittest.TestCase):
     def _raw_defaults(self) -> dict:
         return settings_to_dict(default_settings())
 
+    def test_empty_results_dir_refuses_enabling_any_signal(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            empty_dir = Path(td)
+            for kind in sig_mod.registered_kinds():
+                raw = self._raw_defaults()
+                raw["overlay_defaults"]["signals"][kind.name] = True
+                with self.subTest(kind=kind.name), self.assertRaises(SettingsError) as ctx:
+                    validate_settings(raw, results_dir=empty_dir)
+                msg = str(ctx.exception)
+                self.assertIn(kind.name, msg)
+                for gate in kind.gate:
+                    self.assertIn(gate, msg)
+
     def test_real_results_dir_refuses_enabling_any_unpassed_signal(self) -> None:
+        all_gates = {g for kind in sig_mod.registered_kinds() for g in kind.gate}
+        passed = sg.passed_gates(all_gates, sg.DEFAULT_RESULTS_DIR)
+        self.assertIn("G-04", passed)
         for kind in sig_mod.registered_kinds():
             raw = self._raw_defaults()
             raw["overlay_defaults"]["signals"][kind.name] = True
-            with self.subTest(kind=kind.name), self.assertRaises(SettingsError) as ctx:
-                validate_settings(raw)
-            msg = str(ctx.exception)
-            self.assertIn(kind.name, msg)
-            for gate in kind.gate:
-                self.assertIn(gate, msg)
+            missing = [g for g in kind.gate if g not in passed]
+            with self.subTest(kind=kind.name):
+                if missing:
+                    with self.assertRaises(SettingsError) as ctx:
+                        validate_settings(raw)
+                    msg = str(ctx.exception)
+                    self.assertIn(kind.name, msg)
+                    for gate in missing:
+                        self.assertIn(gate, msg)
+                else:
+                    validated = validate_settings(raw)
+                    self.assertTrue(validated.overlay_defaults.signals[kind.name])
 
     def test_temp_results_dir_allows_enabling_when_all_gates_passed(self) -> None:
         # "move" requires ("G-01", "G-04")
