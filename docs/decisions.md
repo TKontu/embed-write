@@ -2863,3 +2863,23 @@ Mark-Dropped: states_a_limitation
   2. **Cold-load caveat accepted:** Warm RTX 3090 latency (`0.1987 s/1k` words, p95 `0.3270 s/1k`) and first forward pass (`1.7067 s/1k`) are both well under `2.0 s/1k`; the one-time model weight load (`17.2887 s`, total `18.9955 s`) is accepted for a persistent embedding service (`EM-*`).
   3. **Operator-authorized merge (`D-002`/`D-010`):** `experiments/results/G-03.md` and `D-193` landed on `main` directly on the operator's explicit approval; the planner reconciles `docs/todo.md` and `docs/todo-01-experiments.md` (`G-03` / `G-03.6`).
 - **Overturn:** the operator only.
+
+## D-194 — Repetition signal surfaces repeated pairs objectively; do not judge intentionality vs redundancy (2026-12-25, operator ruling via loop-manager; refines G-04.5, RD-02, and repetition overlay under D-191)
+
+- **Operator's words:** "i think the redundancy review is not sensemaking. it is important that the system shows repetitition. then based on that information intentional decision can be made if it is used or redundant. we should not try to judge if the repetition is ingentional or redundant."
+- **Decided:**
+  1. **Objective repetition surfacing only:** The repetition detector highlights both paired segments in-place to show *that* they repeat the same point, leaving the intentional-vs-redundant decision strictly to the writer (human or LLM). The system must **not** classify or suppress repetitions as "intentional" vs "redundant".
+  2. **Backlog & gate reconciliation (`RD-02`, `G-04.5`, `G-04`):**
+     - Close/supersede `RD-02` ("Slow layer separates repetition from an intentional recap") as out of scope by operator ruling (`RD-03` per-document user dismissal may remain optional).
+     - Retire the intentional-vs-redundant framing of `G-04.5` (`g04-5-redundancy-r313-v2`). Any repetition check asks only whether the two highlighted segments repeat the same point (`Yes / No`), or `G-04.5` may be satisfied/waived under `OOD-06`–`08` (`93.8%–95.6%` recall, `97.1%` topical specificity, `bal_acc = 0.964` at cutoff `5.5625`) if the operator approves passing `G-04` directly.
+     - **Operator direct observation on `g04-5-redundancy-r313-v2` (2026-12-25T05:46Z):** *"it recognizes repetition quite well"*. This satisfies `G-04.5` as an operator touchpoint (no rebuilt binary page needed).
+     - **Path to `G-04` pass:** Build/run the frozen `G-04` aggregator (`experiments/gates/g04.py`) combining `MV-123` locked `test_half` (`role_kappa = 0.7460`, `6.45%` accepted error at `tau = 0.7302`, all `7` kept marks `< 7%` error, `states_own_conclusion` `9.88%` at `0.50`, `read_sentences_score_higher = false`), `OOD-06`–`08` fast repetition (`bal_acc = 0.964` at `5.5625`), and the operator's `G-04.5` confirmation above, and open the `experiments/results/G-04.md` (`passed`) verdict PR for operator-authorized merge (`D-002`/`D-010`) so `D-191` live distillation & layer wiring (`PT`/`LY`/`DS-03`/`DS-04`) unlocks immediately.
+- **Overturn:** the operator only.
+
+## D-195 — Park Gate G-05 (sequence-fit alarms) until definitions are sharpened; focus 100% on G-04 → live distillation → D-192 concrete signals (2026-12-25, operator ruling via loop-manager; supersedes D-191 Option C1 under D-191 burning mode)
+
+- **Operator's words:** "i think these definitions are too ambiguous" / "yes, need to improve prior review" (after `G-05.3` real-draft review yielded `12/13` false flags and `0` helpful).
+- **Decided:**
+  1. **Park `G-05` & `G-05.3`:** Stop spending rounds or review pages on `G-05` sequence-fit ("missing move" / "placement") alarms until their definitions are sharpened later prior to any renewed human review. Do not wait on `g05-3-sequence-fit-r313-v2`.
+  2. **100% burning-mode focus:** Put full priority on closing **`G-04`** (`D-194`), wiring live distillation & two-layer analysis (`PT-01`–`PT-05`, `LY-01`–`LY-08`, `DS-03`/`DS-04`), and then executing **`D-192`**'s concrete diagnostic signals (Fluff/Conciseness + Move-Budget Pacing → Cross-Section Consistency → Stage-2 Source-Coverage).
+- **Overturn:** the operator only.
