@@ -104,6 +104,28 @@ DE-07 (D-050): `python -m service.demo_placement build` (repo root) writes a pri
 The legend says "synthetic" only for the shipped `examples/demo` folder; any other `--dir`/`DEMO_DIR`
 folder is labelled "unreviewed placeholders".
 
+## Live analysis bridge (LY-01, D-050, D-194)
+
+To display live signals from a local `service/analysis_handler.py` (`TwoLayerAnalysisHandler`)
+process while editing, pass its loopback URL with `--analysis-url` (or `DEMO_ANALYSIS_URL`):
+
+```sh
+npm run demo -- --analysis-url http://127.0.0.1:<port>
+```
+
+- **Loopback-only (`I9`):** `--analysis-url` accepts only `http:` on `127.0.0.1`, `localhost`, or
+  `[::1]` with a valid port, no credentials, no query or fragment, and no non-root path. Any other
+  address (remote hosts, `https:`, IPv4-mapped IPv6 `::ffff:127.0.0.1`, credentials) is refused at
+  startup with exit code `2`. No external network call is ever made.
+- **Opt-in:** when `--analysis-url` is omitted, `GET /api/analysis/status` returns
+  `{"enabled": false, "url": null}`, `POST /api/analysis/batch` returns `503`, and existing demo
+  behavior is unchanged.
+- **Non-blocking & non-mutating:** when enabled, `editor/demo/app.js` sends debounced block batches
+  to `POST /api/analysis/batch` (proxied to `${analysisUrl}/v1/batch`), discards stale responses on
+  rapid edits, validates `I4` provenance fields (`confidence`, `method_ref`, `layer`), strips or
+  rejects any forbidden aggregate quality/coherence score keys (`I8`), and draws decorations without
+  mutating the document Markdown.
+
 ## Sample folder
 
 The default folder is `examples/demo`. A real report folder is one argument or env var away:
