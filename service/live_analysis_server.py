@@ -52,6 +52,12 @@ from analysis.cross_section_consistency import (
     SectionSentence,
     check_cross_section_consistency,
 )
+from analysis.entailment import (
+    EntailmentResult,
+    LABEL_CONTRADICTS,
+    LABEL_ENTAILS,
+    LABEL_NEUTRAL,
+)
 from analysis.fast_path import DirtyNode
 from analysis.fluff_pacing import (
     DEFAULT_CONTEXT_WINDOW,
@@ -92,6 +98,7 @@ from service.vectors import Level, LevelVector
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
+DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 DEFAULT_REDUNDANCY_METHOD_REF = "rd01-d194-cosine"
 TARGET_WARM_LATENCY_MS = 100.0
 
@@ -364,6 +371,188 @@ def make_bge_m3_embedder(
     embed_fn.load_s = load_s  # type: ignore[attr-defined]
     embed_fn.peak_vram_mb = peak_vram_mb  # type: ignore[attr-defined]
     return embed_fn
+
+
+def _coerce_entailment_result(raw: Any) -> EntailmentResult:
+    """Ensure an NLI scorer output is an EntailmentResult instance."""
+    if isinstance(raw, EntailmentResult):
+        return raw
+    if (
+        hasattr(raw, "entailment_prob")
+        and hasattr(raw, "neutral_prob")
+        and hasattr(raw, "contradiction_prob")
+    ):
+        p_ent = float(raw.entailment_prob)
+        p_neu = float(raw.neutral_prob)
+        p_con = float(raw.contradiction_prob)
+        label = getattr(raw, "label", None)
+        if label not in (LABEL_ENTAILS, LABEL_NEUTRAL, LABEL_CONTRADICTS):
+            if p_con >= p_ent and p_con >= p_neu:
+                label = LABEL_CONTRADICTS
+            elif p_ent >= p_neu:
+                label = LABEL_ENTAILS
+            else:
+                label = LABEL_NEUTRAL
+        return EntailmentResult(
+            label=label,
+            entailment_prob=p_ent,
+            neutral_prob=p_neu,
+            contradiction_prob=p_con,
+            rationale=str(getattr(raw, "rationale", "")),
+        )
+    raise TypeError(
+        "nli_fn must return EntailmentResult (or object with entailment_prob, "
+        f"neutral_prob, contradiction_prob), got {type(raw).__name__}"
+    )
+
+
+def _adapt_nli_for_contextual_density(
+    nli_scorer: Callable[[str, str], Any],
+) -> Callable[[str, str], float]:
+    """Adapt an EntailmentResult-returning scorer to contextual_density's float entailment_fn."""
+
+    def _entailment_prob(premise: str, hypothesis: str) -> float:
+        res = nli_scorer(premise, hypothesis)
+        if isinstance(res, EntailmentResult):
+            return float(res.entailment_prob)
+        if hasattr(res, "entailment_prob"):
+            return float(res.entailment_prob)
+        return float(res)
+
+    return _entailment_prob
+
+
+def _adapt_nli_for_entailment_result(
+    nli_scorer: Callable[[str, str], Any],
+) -> Callable[[str, str], EntailmentResult]:
+    """Adapt an NLI scorer so cross_section_consistency and source_coverage always receive EntailmentResult."""
+
+    def _score(premise: str, hypothesis: str) -> EntailmentResult:
+        return _coerce_entailment_result(nli_scorer(premise, hypothesis))
+
+    return _score
+
+
+def _resolve_local_hf_model_path(model_id: str) -> str:
+    """Resolve a HuggingFace repo ID to its locally cached snapshot directory if present."""
+    direct = Path(model_id)
+    if direct.is_dir():
+        return str(direct)
+    cache_root = Path.home() / ".cache" / "huggingface" / "hub"
+    repo_dir = cache_root / f"models--{model_id.replace('/', '--')}" / "snapshots"
+    if repo_dir.is_dir():
+        for snap in sorted(repo_dir.iterdir()):
+            if snap.is_dir() and (snap / "config.json").is_file():
+                return str(snap)
+    return model_id
+
+
+def _build_standalone_deberta_nli_fn(
+    model_id: str = DEFAULT_NLI_MODEL_ID,
+) -> tuple[Callable[[str, str], EntailmentResult], dict[str, Any]]:
+    """Fallback local DeBERTa-NLI builder when review_consistency's optional deps (e.g. pysbd) are absent."""
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    resolved = _resolve_local_hf_model_path(model_id)
+    tokenizer = AutoTokenizer.from_pretrained(resolved, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(resolved, local_files_only=True)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device == "cuda":
+        model = model.to(device=device, dtype=torch.float16)
+    else:
+        model = model.to(device=device)
+    model.eval()
+
+    id2label = getattr(model.config, "id2label", None) or {}
+    entail_idx, neutral_idx, contra_idx = 0, 1, 2
+    for idx_raw, lbl in id2label.items():
+        idx = int(idx_raw)
+        low = str(lbl).lower()
+        if "entail" in low:
+            entail_idx = idx
+        elif "neutral" in low:
+            neutral_idx = idx
+        elif "contra" in low:
+            contra_idx = idx
+
+    stats: dict[str, Any] = {"device": device, "calls": 0, "elapsed_s": 0.0}
+
+    def _score(premise: str, hypothesis: str) -> EntailmentResult:
+        t0 = time.perf_counter()
+        enc = tokenizer(
+            premise,
+            hypothesis,
+            truncation=True,
+            max_length=512,
+            return_tensors="pt",
+        )
+        enc = {k: v.to(device) for k, v in enc.items()}
+        with torch.inference_mode():
+            logits = model(**enc).logits[0].float()
+            probs = torch.softmax(logits, dim=-1).cpu().tolist()
+        p_ent = max(0.0, min(1.0, float(probs[entail_idx])))
+        p_neu = max(0.0, min(1.0, float(probs[neutral_idx])))
+        p_con = max(0.0, min(1.0, float(probs[contra_idx])))
+        total = p_ent + p_neu + p_con
+        if total > 0.0:
+            p_ent, p_neu, p_con = p_ent / total, p_neu / total, p_con / total
+        else:
+            p_ent, p_neu, p_con = 0.0, 1.0, 0.0
+        if p_con >= p_ent and p_con >= p_neu:
+            label = LABEL_CONTRADICTS
+        elif p_ent >= p_neu:
+            label = LABEL_ENTAILS
+        else:
+            label = LABEL_NEUTRAL
+        stats["calls"] += 1
+        stats["elapsed_s"] += time.perf_counter() - t0
+        return EntailmentResult(
+            label=label,
+            entailment_prob=p_ent,
+            neutral_prob=p_neu,
+            contradiction_prob=p_con,
+            rationale="",
+        )
+
+    return _score, stats
+
+
+def load_local_nli_scorer(
+    model_id: str = DEFAULT_NLI_MODEL_ID,
+) -> tuple[Callable[[str, str], EntailmentResult], dict[str, Any]]:
+    """Lazy-load an offline local DeBERTa-NLI scorer wrapped in a threading.Lock (I9)."""
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ValueError(f"model_id must be a non-empty string, got {model_id!r}")
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    # Lazy-import strictly inside the loader body so Gate Python stays free of torch/transformers (I9).
+    try:
+        from service.review_consistency import _build_deberta_nli_fn
+    except ModuleNotFoundError:
+        _build_deberta_nli_fn = _build_standalone_deberta_nli_fn
+
+    t0 = time.perf_counter()
+    raw_scorer, raw_stats = _build_deberta_nli_fn(model_id)
+    load_s = round(time.perf_counter() - t0, 4)
+
+    stats: dict[str, Any] = dict(raw_stats)
+    stats["load_s"] = load_s
+    stats["model_id"] = model_id
+
+    lock = threading.Lock()
+
+    def thread_safe_scorer(premise: str, hypothesis: str) -> EntailmentResult:
+        with lock:
+            return _coerce_entailment_result(raw_scorer(premise, hypothesis))
+
+    thread_safe_scorer.model_id = model_id  # type: ignore[attr-defined]
+    thread_safe_scorer.load_s = load_s  # type: ignore[attr-defined]
+    thread_safe_scorer.device_name = stats.get("device", "unknown")  # type: ignore[attr-defined]
+    return thread_safe_scorer, stats
 
 
 def make_onnx_move_classifier(
@@ -1291,6 +1480,9 @@ def build_live_analysis_service(
         Iterable[Mapping[str, Any]],
     ]
     | None = None,
+    enable_nli: bool = False,
+    nli_model: str = DEFAULT_NLI_MODEL_ID,
+    nli_fn: Callable[[str, str], Any] | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
@@ -1314,6 +1506,12 @@ def build_live_analysis_service(
         raise ValueError(
             f"enable_source_coverage must be a bool, got {enable_source_coverage!r}"
         )
+    if type(enable_nli) is not bool:
+        raise ValueError(f"enable_nli must be a bool, got {enable_nli!r}")
+    if not isinstance(nli_model, str) or not nli_model.strip():
+        raise ValueError(f"nli_model must be a non-empty string, got {nli_model!r}")
+    if nli_fn is not None and not callable(nli_fn):
+        raise TypeError("nli_fn must be callable or None")
     if contextual_density_fn is not None and not callable(contextual_density_fn):
         raise TypeError("contextual_density_fn must be callable or None")
     if consistency_fn is not None and not callable(consistency_fn):
@@ -1400,11 +1598,34 @@ def build_live_analysis_service(
             max_batch=max_batch,
         )
 
+    resolved_nli: Callable[[str, str], Any] | None = None
+    needs_nli_detector = (
+        (enable_contextual_density and contextual_density_fn is None)
+        or (enable_cross_section_consistency and consistency_fn is None)
+        or (enable_source_coverage and source_coverage_fn is None)
+    )
+    if enable_nli and needs_nli_detector:
+        if nli_fn is not None:
+            resolved_nli = nli_fn
+        else:
+            resolved_nli, _ = load_local_nli_scorer(nli_model)
+
+    density_entailment_fn = (
+        _adapt_nli_for_contextual_density(resolved_nli)
+        if resolved_nli is not None
+        else None
+    )
+    shared_entailment_result_fn = (
+        _adapt_nli_for_entailment_result(resolved_nli)
+        if resolved_nli is not None
+        else None
+    )
+
     resolved_density = (
         (
             contextual_density_fn
             if contextual_density_fn is not None
-            else make_contextual_density_detector()
+            else make_contextual_density_detector(entailment_fn=density_entailment_fn)
         )
         if enable_contextual_density
         else None
@@ -1413,7 +1634,7 @@ def build_live_analysis_service(
         (
             consistency_fn
             if consistency_fn is not None
-            else make_cross_section_consistency_detector()
+            else make_cross_section_consistency_detector(nli_fn=shared_entailment_result_fn)
         )
         if enable_cross_section_consistency
         else None
@@ -1434,12 +1655,18 @@ def build_live_analysis_service(
         if source_coverage_fn is not None:
             resolved_source_coverage = source_coverage_fn
         elif source_facts is not None:
-            resolved_source_coverage = make_source_coverage_detector(source_facts)
+            resolved_source_coverage = make_source_coverage_detector(
+                source_facts,
+                entailment_fn=shared_entailment_result_fn,
+            )
         else:
             assert source_facts_path is not None
             specs = load_source_facts_specs(source_facts_path)
             embedded_facts = embed_source_facts(specs, resolved_embed)
-            resolved_source_coverage = make_source_coverage_detector(embedded_facts)
+            resolved_source_coverage = make_source_coverage_detector(
+                embedded_facts,
+                entailment_fn=shared_entailment_result_fn,
+            )
 
     embed_capture = threading.local()
     if resolved_source_coverage is not None:
@@ -1572,6 +1799,7 @@ def _verify_batch_response(
     enable_section_pacing: bool = False,
     pacing_envelope: PacingEnvelope | None = None,
     enable_source_coverage: bool = False,
+    enable_nli: bool = False,
 ) -> dict[str, Any]:
     if status != 200:
         raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
@@ -1704,7 +1932,7 @@ def _verify_batch_response(
             "other_text",
             "observation",
         )
-        pair_map: dict[tuple[str, str], dict[str, Any]] = {}
+        pair_map: dict[tuple[str, str, str], dict[str, Any]] = {}
         for sig in csc_signals:
             val = sig.get("value")
             if not isinstance(val, dict):
@@ -1719,9 +1947,9 @@ def _verify_batch_response(
             lint_non_directive_label(str(sig.get("method_ref", "")))
             lint_non_directive_label(str(sig.get("layer", "")))
             lint_non_directive_label(val["observation"])
-            pair_map[(str(sig.get("node_id", "")), val["other_node_id"])] = val
-        for (src_id, dst_id), val_a in pair_map.items():
-            val_b = pair_map.get((dst_id, src_id))
+            pair_map[(str(sig.get("node_id", "")), val["other_node_id"], val["observation"])] = val
+        for (src_id, dst_id, obs_key), val_a in pair_map.items():
+            val_b = pair_map.get((dst_id, src_id, obs_key))
             if (
                 val_b is None
                 or val_a["section_a"] != val_b["section_b"]
@@ -1777,10 +2005,16 @@ def _verify_batch_response(
     if enable_source_coverage:
         if len(sc_signals) < 1:
             raise RuntimeError("D-192 P3 verification failed: expected source_coverage signals")
+        expected_sc_layer = "confirmed" if enable_nli else "provisional"
         for sig in sc_signals:
             if sig.get("level") != "document":
                 raise RuntimeError(
                     f"D-192 P3 verification failed: expected document level, got {sig.get('level')!r}"
+                )
+            if sig.get("layer") != expected_sc_layer:
+                raise RuntimeError(
+                    f"D-192 P3 verification failed: expected layer={expected_sc_layer!r}, "
+                    f"got {sig.get('layer')!r}"
                 )
             val = sig.get("value")
             if not isinstance(val, dict):
@@ -1797,6 +2031,8 @@ def _verify_batch_response(
         verification["source_coverage_emitted"] = True
         verification["source_coverage_count"] = len(sc_signals)
         verification["source_coverage_d197_clean"] = True
+        if enable_nli:
+            verification["source_coverage_confirmed_layer"] = True
 
     return verification
 
@@ -1817,6 +2053,9 @@ def run_benchmark(
     pacing_envelope_path: Path | str | None = None,
     enable_source_coverage: bool = False,
     source_facts_path: Path | str | None = None,
+    enable_nli: bool = False,
+    nli_model: str = DEFAULT_NLI_MODEL_ID,
+    nli_fn: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
@@ -1841,6 +2080,12 @@ def run_benchmark(
         raise ValueError(
             f"enable_source_coverage must be a bool, got {enable_source_coverage!r}"
         )
+    if type(enable_nli) is not bool:
+        raise ValueError(f"enable_nli must be a bool, got {enable_nli!r}")
+    if not isinstance(nli_model, str) or not nli_model.strip():
+        raise ValueError(f"nli_model must be a non-empty string, got {nli_model!r}")
+    if nli_fn is not None and not callable(nli_fn):
+        raise TypeError("nli_fn must be callable or None")
 
     envelope: PacingEnvelope | None = None
     base_pacing = None
@@ -1865,10 +2110,6 @@ def run_benchmark(
 
     base_classify = make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
     base_redundancy = make_objective_redundancy_detector(threshold=redundancy_threshold)
-    base_density = make_contextual_density_detector() if enable_contextual_density else None
-    base_consistency = (
-        make_cross_section_consistency_detector() if enable_cross_section_consistency else None
-    )
     if embedder == "bge-m3":
         base_embed = make_bge_m3_embedder(
             model_id=DEFAULT_BGE_M3_MODEL_ID,
@@ -1880,12 +2121,47 @@ def run_benchmark(
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
 
+    resolved_nli: Callable[[str, str], Any] | None = None
+    nli_load_s = 0.0
+    if enable_nli:
+        if nli_fn is not None:
+            resolved_nli = nli_fn
+            nli_load_s = float(getattr(nli_fn, "load_s", 0.0))
+        else:
+            resolved_nli, nli_stats = load_local_nli_scorer(nli_model)
+            nli_load_s = float(nli_stats.get("load_s", 0.0))
+
+    density_entailment_fn = (
+        _adapt_nli_for_contextual_density(resolved_nli)
+        if resolved_nli is not None
+        else None
+    )
+    shared_entailment_result_fn = (
+        _adapt_nli_for_entailment_result(resolved_nli)
+        if resolved_nli is not None
+        else None
+    )
+
+    base_density = (
+        make_contextual_density_detector(entailment_fn=density_entailment_fn)
+        if enable_contextual_density
+        else None
+    )
+    base_consistency = (
+        make_cross_section_consistency_detector(nli_fn=shared_entailment_result_fn)
+        if enable_cross_section_consistency
+        else None
+    )
+
     embedded_source_facts: tuple[SourceFact, ...] | None = None
     base_source_coverage = None
     if enable_source_coverage:
         assert fact_specs is not None
         embedded_source_facts = embed_source_facts(fact_specs, base_embed)
-        base_source_coverage = make_source_coverage_detector(embedded_source_facts)
+        base_source_coverage = make_source_coverage_detector(
+            embedded_source_facts,
+            entailment_fn=shared_entailment_result_fn,
+        )
 
     stage_state: dict[str, float] = {
         "embed_ms": 0.0,
@@ -1972,6 +2248,9 @@ def run_benchmark(
         enable_source_coverage=enable_source_coverage,
         source_facts=embedded_source_facts,
         source_coverage_fn=timed_source_coverage,
+        enable_nli=enable_nli,
+        nli_model=nli_model,
+        nli_fn=resolved_nli,
     )
 
     use_d192_fixture = (
@@ -2014,6 +2293,7 @@ def run_benchmark(
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
+                    enable_nli=enable_nli,
                 )
 
             for _ in range(repeats):
@@ -2030,6 +2310,7 @@ def run_benchmark(
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
+                    enable_nli=enable_nli,
                 )
                 e2e_samples.append(elapsed_ms)
                 embed_samples.append(stage_state["embed_ms"])
@@ -2096,6 +2377,9 @@ def run_benchmark(
             if (enable_source_coverage and source_facts_path is not None)
             else None
         ),
+        "enable_nli": enable_nli,
+        "nli_model_id": nli_model if enable_nli else None,
+        "nli_load_s": round(nli_load_s, 4),
         "warmup": warmup,
         "repeats": repeats,
         "synthetic_sections": 3,
@@ -2141,6 +2425,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         pacing_envelope_path=args.pacing_envelope_json,
         enable_source_coverage=args.enable_source_coverage,
         source_facts_path=args.source_facts_json,
+        enable_nli=args.enable_nli,
+        nli_model=args.nli_model,
     )
     stop_event = threading.Event()
 
@@ -2184,6 +2470,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         pacing_envelope_path=args.pacing_envelope_json,
         enable_source_coverage=args.enable_source_coverage,
         source_facts_path=args.source_facts_json,
+        enable_nli=args.enable_nli,
+        nli_model=args.nli_model,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
@@ -2235,6 +2523,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Path to source facts JSON file (used with --enable-source-coverage)",
     )
+    serve_p.add_argument(
+        "--enable-nli",
+        action="store_true",
+        default=False,
+        help="Opt-in shared local DeBERTa-NLI scorer for D-192 P1/P2/P3 detectors (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--nli-model",
+        default=DEFAULT_NLI_MODEL_ID,
+        help="Local NLI model identifier (used with --enable-nli)",
+    )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
     bench_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
@@ -2277,6 +2576,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--source-facts-json",
         default=None,
         help="Path to source facts JSON file (used with --enable-source-coverage)",
+    )
+    bench_p.add_argument(
+        "--enable-nli",
+        action="store_true",
+        default=False,
+        help="Opt-in shared local DeBERTa-NLI scorer for D-192 P1/P2/P3 detectors (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--nli-model",
+        default=DEFAULT_NLI_MODEL_ID,
+        help="Local NLI model identifier (used with --enable-nli)",
     )
     return parser
 
