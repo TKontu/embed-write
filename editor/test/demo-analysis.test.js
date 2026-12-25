@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { startServer, validateAnalysisUrl } from '../demo/server.js';
@@ -1679,6 +1679,384 @@ for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'flu
       proc.on('exit', (code) => done({ code, stderr }));
     });
     assert.equal(domResult.code, 0, `jsdom E2E rendering failed:\n${domResult.stderr}`);
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
+test('buildDescriptiveObservations handles D-192 P1 section_pacing multi-metric signals without collision', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'h-methods', text: 'Methods' },
+    { type: 'paragraph', id: 'p-m1', text: 'Calibration fixtures were mounted on isolated optical benches.' },
+  ]);
+
+  const wordSig = {
+    node_id: 'p-m1',
+    level: 'section',
+    kind: 'section_pacing',
+    value: {
+      observation: 'section_pacing_envelope',
+      section_id: 'h-methods',
+      section_type: 'methods',
+      metric: 'word_count',
+      direction: 'above_envelope',
+      observed: 120,
+      low_bound: 20,
+      high_bound: 80,
+      low_quantile: 0.1,
+      high_quantile: 0.9,
+      n_docs: 12,
+      n_sections: 12,
+      message: "Section word_count (120) is above corpus p90 (80) for 'methods' (n_docs=12, n_sections=12).",
+    },
+    confidence: 1.0,
+    method_ref: 'fp-pacing/empirical-v1',
+    layer: /** @type {const} */ ('provisional'),
+  };
+
+  const sentSig = {
+    node_id: 'p-m1',
+    level: 'section',
+    kind: 'section_pacing',
+    value: {
+      observation: 'section_pacing_envelope',
+      section_id: 'h-methods',
+      section_type: 'methods',
+      metric: 'sentence_count',
+      direction: 'below_envelope',
+      observed: 1,
+      low_bound: 3,
+      high_bound: 10,
+      low_quantile: 0.1,
+      high_quantile: 0.9,
+      n_docs: 12,
+      n_sections: 12,
+      reasons: ["Section sentence_count (1) is below corpus p10 (3) for 'methods' (n_docs=12, n_sections=12)."],
+      message: "Section sentence_count (1) is below corpus p10 (3) for 'methods' (n_docs=12, n_sections=12).",
+    },
+    confidence: 0.95,
+    method_ref: 'fp-pacing/empirical-v1',
+    layer: /** @type {const} */ ('provisional'),
+  };
+
+  const forward = buildDescriptiveObservations([wordSig, sentSig], doc);
+  const reverse = buildDescriptiveObservations([sentSig, wordSig], doc);
+
+  assert.equal(forward.length, 2, 'both section_pacing metrics on the same node_id must survive without collision');
+  assert.deepEqual(reverse, forward, 'multi-metric section_pacing ordering must be deterministic');
+
+  const [sentObs, wordObs] = forward;
+  assert.equal(sentObs.id, 'p-m1:section_pacing:section_pacing_envelope:sentence_count:below_envelope');
+  assert.equal(wordObs.id, 'p-m1:section_pacing:section_pacing_envelope:word_count:above_envelope');
+
+  assert.equal(sentObs.kind, 'section_pacing');
+  assert.equal(sentObs.label, 'Section pacing');
+  assert.equal(sentObs.meta, 'Section pacing · sentence_count below envelope (observed 1 vs 3–10, n=12 docs)');
+  assert.deepEqual(sentObs.reasons, [
+    "Section sentence_count (1) is below corpus p10 (3) for 'methods' (n_docs=12, n_sections=12).",
+  ]);
+  assert.equal(sentObs.sectionLabel, 'Methods');
+  assert.equal(sentObs.confidence, 0.95);
+  assert.equal(sentObs.methodRef, 'fp-pacing/empirical-v1');
+  assert.equal(sentObs.layer, 'provisional');
+
+  assert.equal(wordObs.kind, 'section_pacing');
+  assert.equal(wordObs.label, 'Section pacing');
+  assert.equal(wordObs.meta, 'Section pacing · word_count above envelope (observed 120 vs 20–80, n=12 docs)');
+  assert.deepEqual(wordObs.reasons, [
+    "Section word_count (120) is above corpus p90 (80) for 'methods' (n_docs=12, n_sections=12).",
+  ]);
+  assert.equal(wordObs.confidence, 1.0);
+  assert.equal(wordObs.methodRef, 'fp-pacing/empirical-v1');
+  assert.equal(wordObs.layer, 'provisional');
+
+  const blob = JSON.stringify(forward).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('buildDescriptiveObservations enforces I8 and D-197 fail-closed sanitization on section_pacing fields', () => {
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p-1', text: 'Apparatus operated within nominal thermal limits.' },
+  ]);
+
+  const signals = [
+    {
+      node_id: 'p-1',
+      level: 'section',
+      kind: 'section_pacing',
+      value: {
+        observation: 'cuttable_quality_pacing',
+        section_type: 'fluff_methods',
+        metric: 'coherence_score',
+        direction: 'trim_above',
+        observed: 95,
+        low_bound: 20,
+        high_bound: 60,
+        n_docs: 8,
+        message: 'Rewrite this filler section to improve quality score.',
+      },
+      confidence: 0.9,
+      method_ref: 'fp-pacing/test',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ];
+
+  const items = buildDescriptiveObservations(signals, doc);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].observation, 'section_pacing_envelope');
+  assert.equal(items[0].label, 'Section pacing');
+  assert.deepEqual(items[0].reasons, []);
+  assert.equal(items[0].sectionLabel, 'Document');
+
+  const blob = JSON.stringify(items).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('demo DOM: #descriptive-signals-panel renders section_pacing XSS payloads safely via textContent', async () => {
+  const script = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const xssScript = '<script>window.__pacingXss=1</script>';
+const xssImg = '<img src=x onerror="window.__pacingXss=2">';
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') {
+    return json({
+      results: [
+        {
+          id: 'unmatched-sec-node',
+          result: {
+            node_id: 'unmatched-sec-node',
+            signals: [
+              {
+                node_id: 'unmatched-sec-node',
+                level: 'section',
+                kind: 'section_pacing',
+                value: {
+                  observation: 'section_pacing_envelope',
+                  section_type: xssImg,
+                  metric: 'word_count',
+                  direction: 'above_envelope',
+                  observed: 140,
+                  low_bound: 20,
+                  high_bound: 80,
+                  n_docs: 9,
+                  message: xssScript + ' observed pacing detail',
+                },
+                confidence: 1.0,
+                method_ref: 'fp-pacing/empirical-v1',
+                layer: 'provisional',
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=pacing-xss');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc, '#descriptive-signals-panel must exist');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must show for section_pacing');
+assert.equal(desc.querySelectorAll('script, img').length, 0, 'XSS elements must never be injected');
+const text = desc.textContent ?? '';
+assert.ok(text.includes(xssScript), 'XSS message payload must render as inert text');
+assert.ok(text.includes(xssImg), 'XSS section_type payload must render as inert text');
+assert.ok(text.includes('Section pacing · word_count above envelope (observed 140 vs 20–80, n=9 docs)'));
+`;
+  const result = await new Promise((done) => {
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: resolve(REPO_DIR, 'editor'),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(result.code, 0, `jsdom section_pacing XSS test failed:\n${result.stderr}`);
+});
+
+test('real Python live_analysis_server --enable-section-pacing <-> Node server.js E2E loopback (D-192 P1, I4, I6, I8, D-197)', async () => {
+  const BANNED_I8 = ['quality', 'score', 'coherence', 'correct'];
+  const BANNED_D197 = ['filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite'];
+
+  const longMethodsParagraph =
+    'Each titanium calibration fixture was annealed at six hundred kelvin for four hours before mounting on the granite optical table, '
+    + 'after which dual interferometers sampled axial displacement at ten kilohertz across twelve thermal soak intervals while differential '
+    + 'pressure transducers logged manifold stability without aliasing across all four instrumentation channels during steady operation.';
+
+  const doc = fakeDoc([
+    { type: 'heading', id: 'methods', text: 'Methods' },
+    { type: 'paragraph', id: 'methods::p0', text: longMethodsParagraph },
+  ]);
+  const items = await extractBatchItems(doc);
+
+  const fixture = await createTinyOnnxFixture();
+  const envelopePath = resolve(fixture.tmpDir, 'pacing-envelope.json');
+  const syntheticEnvelope = {
+    schema_version: 1,
+    min_support: 5,
+    sections: {
+      methods: {
+        section_type: 'methods',
+        n_docs: 12,
+        n_sections: 12,
+        word_count: {
+          count: 12,
+          quantiles: { '0.1': 15.0, '0.25': 20.0, '0.5': 25.0, '0.75': 30.0, '0.9': 35.0 },
+          min_value: 10.0,
+          max_value: 40.0,
+        },
+        sentence_count: {
+          count: 12,
+          quantiles: { '0.1': 4.0, '0.25': 5.0, '0.5': 6.0, '0.75': 7.0, '0.9': 9.0 },
+          min_value: 3.0,
+          max_value: 10.0,
+        },
+        role_shares: {},
+      },
+    },
+  };
+  await writeFile(envelopePath, JSON.stringify(syntheticEnvelope, null, 2), 'utf8');
+
+  try {
+    const py = await startLiveAnalysisCli(fixture.onnxPath, [
+      '--enable-section-pacing',
+      '--pacing-envelope-json',
+      envelopePath,
+    ]);
+    let nodeDemo = null;
+    /** @type {any} */
+    let batchPayload = null;
+    try {
+      nodeDemo = await startDemoServerCli(py.url);
+      const batchRes = await fetch(new URL('api/analysis/batch', nodeDemo.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+      batchPayload = await batchRes.json();
+    } finally {
+      if (nodeDemo) await nodeDemo.close();
+      await py.close();
+    }
+
+    const signals = normalizeAnalysisSignals(batchPayload);
+    const pacingSignals = signals.filter((s) => s.kind === 'section_pacing');
+    assert.equal(pacingSignals.length, 2, 'expected word_count above_envelope and sentence_count below_envelope signals');
+    assert.equal(signals.filter((s) => s.kind === 'move').length, 0, 'G-01 move must stay gated off under I6');
+
+    const descriptives = buildDescriptiveObservations(signals, doc);
+    assert.equal(descriptives.length, 2, 'both section_pacing metrics must appear without collision');
+
+    const sentObs = descriptives.find((d) => d.id.includes(':sentence_count:below_envelope'));
+    const wordObs = descriptives.find((d) => d.id.includes(':word_count:above_envelope'));
+    assert.ok(sentObs, 'expected sentence_count below_envelope observation');
+    assert.ok(wordObs, 'expected word_count above_envelope observation');
+    assert.match(sentObs.meta, /^Section pacing · sentence_count below envelope \(observed 2 vs 4–9, n=12 docs\)$/);
+    assert.match(wordObs.meta, /^Section pacing · word_count above envelope \(observed \d+ vs 15–35, n=12 docs\)$/);
+    assert.equal(sentObs.reasons.length, 1);
+    assert.equal(wordObs.reasons.length, 1);
+    assert.equal(sentObs.layer, 'provisional');
+    assert.equal(wordObs.layer, 'provisional');
+
+    const uiBlob = JSON.stringify({ batchPayload, signals, descriptives }).toLowerCase();
+    for (const banned of [...BANNED_I8, ...BANNED_D197]) {
+      assert.ok(!uiBlob.includes(banned), `I8/D-197 violation in section_pacing E2E: found ${banned}`);
+    }
+
+    const domScript = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const batchPayload = JSON.parse(process.env.E2E_PACING_PAYLOAD);
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') return json(batchPayload);
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=pacing-e2e');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc, '#descriptive-signals-panel must exist');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must be visible');
+assert.equal(desc.querySelectorAll('script, img').length, 0);
+assert.equal(desc.querySelectorAll('.descriptive-signal-card').length, 2);
+
+const text = desc.textContent ?? '';
+assert.match(text, /Section pacing · sentence_count below envelope/);
+assert.match(text, /Section pacing · word_count above envelope/);
+const lower = text.toLowerCase();
+for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite']) {
+  assert.ok(!lower.includes(banned), 'I8/D-197 violation in rendered DOM: ' + banned);
+}
+`;
+    const domResult = await new Promise((done) => {
+      const proc = spawn(process.execPath, ['--input-type=module', '-e', domScript], {
+        cwd: resolve(REPO_DIR, 'editor'),
+        env: { ...process.env, E2E_PACING_PAYLOAD: JSON.stringify(batchPayload) },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      proc.on('exit', (code) => done({ code, stderr }));
+    });
+    assert.equal(domResult.code, 0, `jsdom section_pacing E2E rendering failed:\n${domResult.stderr}`);
   } finally {
     await fixture.cleanup();
   }
