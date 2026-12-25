@@ -1,0 +1,75 @@
+# DS-03 Live Distillation of All 8 G-04 Passed Marks (`show_provisional`) to CPU ONNX Heads (R313 / A767)
+
+## Basis and provenance
+
+- **Attribution:** **LLM-built provisional** (`mv135p-r313/bundle` on public open-license OOD docs with `BAAI/bge-m3` embeddings, no expert judgment; `reference_provenance = "llm_built"`, `expert_count = 0`, `$0.00` USD).
+- **Population:** `40` public open-license OOD documents (`259` sections: `188` arXiv across 6 areas + `71` Project Gutenberg across 2 areas; `1,920` paragraphs; `7,581` sentences) from gitignored `output/moves/mv136-r313/public.jsonl`. Zero private corpus text, zero private corpus document IDs, zero `test_half`, zero `MV-33`.
+- **PT-01 document-level split (`seed=0`, `held_out_fraction=0.2`):** `31` train documents (`5,694` sentences) and `9` held-out documents (`1,887` sentences).
+- **Reused embeddings (read-only, G-03 passed default, D-193):** Existing `1024`-dim `BAAI/bge-m3` sentence vectors in `/work/embed-write/output/distill-r313/` (`documents.jsonl`, `vectors.jsonl`), verified for exact ordered `(node_id, document_id)` alignment (`7,581 / 7,581`) and never modified.
+- **Reference labels (G-04 passed `show_provisional`, D-194 / D-191 Option A, D-170):** `mv135p-r313/bundle` (`ModernBERT-large`, `bf16` on CUDA, `bundle_sha256=0ac18493de0589100b3ffea8b30e9424ccc74eea4a8e65e337c671c47910454c`) with `D-191` threshold override `states_own_conclusion = 0.50`. Emitted into per-mark DS-01 `CandidateLabelStore` JSONL files (`labels_<mark>.jsonl`) with `label` in `{"present", "absent"}`, `source = "llm_consensus"`, `model_version = "mv135p-r313-bundle:0ac18493de05"`, `consensus_count = 1,887`, `expert_count = 0`.
+- **Metrics:** Per-mark held-out 2-class `macro_f1` (DS-03 `evaluate_retrain`), positive-class (`present`) precision/recall/F1/support, 10-bin Expected Calibration Error (ECE) before and after PT-04 `TemperatureScaling`, PT-05 `OnnxClassifier` single-sentence and combined 8-mark sequential CPU latency (`CPUExecutionProvider`, `intra_op_num_threads=1`, `warmup=20`, `n_sentences=200`, `< 5.0 ms/sent` budget), and DS-04 `DriftReport` disagreement rate (`before` untrained all-`absent` baseline -> `after` adopted ONNX head on `1,887` held-out sentences).
+- **Invariants:** Strictly offline (`I9`, zero top-level `torch`/`transformers`/`safetensors`/`onnxruntime`/`numpy` imports in `analysis/live_mark_distill.py`), sentence-level vectors only (`I2`), I4 signals without mutating `analysis.signals._REGISTRY`, all product flags remain OFF (`I6`), and no aggregate rating across marks (`I8`).
+
+## Execution environment and `gq` leases
+
+| Stage | Lease ID | Claim | Thread Caps (D-081) | Hardware / Runtime | Wall Time | Peak VRAM |
+|---|---|---|---|---|---:|---:|
+| GPU `prepare` | `c5c6176cc7` | `gpu.3090:1` | none (note: 1.9 avg / 6.6 peak CPU threads) | NVIDIA GeForce RTX 3090 (`CUDA_VISIBLE_DEVICES=0`), `/opt/venv/bin/python3`, `bf16` | `81.97 s` | `1,579.57 MB` |
+| CPU `run` | `431091fa78` | `cpu:4` | `OPENBLAS=4`, `OMP=4`, `MKL=4` | CPU (`CPUExecutionProvider`, `intra_op_num_threads=1`), `/work/embed-write/.venv/bin/python` | `261.49 s` | n/a |
+
+### Stage 1 (`prepare`) breakdown
+
+- **`mv135p-r313/bundle` (`1,920` paragraph windows, `7,581` sentences):** `load_s = 19.4870 s`, `infer_s = 53.4440 s`, `peak_vram_mb = 1,579.57 MB`, total `elapsed_s = 81.9739 s`.
+- **Output directory (gitignored):** `/work/embed-write/output/distill-marks-r313/`
+  - `prepare_marks_summary.json`: `bc34c128a44aad8b87d4ccc8f9036ecaae6ca8e6aa2133ffaf4834052c4054b5`
+  - `distill_marks_summary.json`: `b24b6444135365686ae2c3d31b2e6bb1d2a316bbd8702399b9f13da238b9ef17`
+
+## Stage 2 (`run`) 8-mark distillation results (`logreg`, 15 epochs, `lr=0.5`, `l2=1e-4`, `seed=0`)
+
+All 8 marks adopted via DS-03 `run_distillation_cycle` (`reference_provenance = "llm_built"`, `consensus_count = 1,887`, `expert_count = 0`, `31` train / `9` held-out docs):
+
+| Mark | Thr (`T_bundle`) | Pos Rate (All / Held-out) | Held-out Macro-F1 | `present` P / R / F1 (Support) | ECE Before -> After (`T_cal`) | ONNX CPU Med / P95 (ms) | DS-04 Drift (`before -> after`, `delta`) |
+|---|---:|---:|---:|---|---:|---:|---:|
+| `hedged` | `0.400` (`1.2365`) | `6.75%` / `6.09%` | `0.5014` | `0.6667` / `0.0174` / `0.0339` (`115`) | `0.0194 -> 0.0175` (`0.9703`) | `0.3052` / `0.3153` | `0.0609 -> 0.0604` (`-0.0005`) |
+| `cites_source` | `0.450` (`1.3185`) | `11.41%` / `12.98%` | `0.7670` | `0.9619` / `0.4122` / `0.5771` (`245`) | `0.0333 -> 0.0208` (`0.7860`) | `0.3050` / `1.6764` | `0.1298 -> 0.0784` (`-0.0514`) |
+| `quantified` | `0.425` (`1.2373`) | `10.97%` / `11.92%` | `0.7290` | `0.8876` / `0.3511` / `0.5032` (`225`) | `0.0311 -> 0.0109` (`0.7964`) | `0.3168` / `0.3373` | `0.1192 -> 0.0827` (`-0.0366`) |
+| `evaluative` | `0.375` (`1.2998`) | `18.81%` / `16.69%` | `0.7596` | `0.8571` / `0.4381` / `0.5798` (`315`) | `0.0218 -> 0.0143` (`0.8420`) | `0.2100` / `0.2495` | `0.1669 -> 0.1060` (`-0.0609`) |
+| `comparative_or_contrastive` | `0.375` (`1.2256`) | `9.87%` / `10.23%` | `0.6211` | `0.8095` / `0.1762` / `0.2894` (`193`) | `0.0356 -> 0.0215` (`0.8139`) | `0.2136` / `0.2469` | `0.1023 -> 0.0885` (`-0.0138`) |
+| `causal_or_explanatory` | `0.400` (`1.3026`) | `23.99%` / `23.21%` | `0.7571` | `0.7178` / `0.5342` / `0.6126` (`438`) | `0.0614 -> 0.0103` (`0.6641`) | `0.3080` / `0.3524` | `0.2321 -> 0.1569` (`-0.0753`) |
+| `signposting_or_metadiscourse` | `0.375` (`1.3884`) | `13.74%` / `14.41%` | `0.8033` | `0.8968` / `0.5110` / `0.6511` (`272`) | `0.0346 -> 0.0102` (`0.7589`) | `0.3215` / `0.4651` | `0.1441 -> 0.0790` (`-0.0652`) |
+| `states_own_conclusion` | `0.500` (`1.4230`) | `38.62%` / `32.59%` | `0.8232` | `0.7898` / `0.7268` / `0.7570` (`615`) | `0.0216 -> 0.0154` (`0.8125`) | `0.3179` / `1.8361` | `0.3259 -> 0.1521` (`-0.1738`) |
+
+## Combined 8-mark sequential CPU ONNX latency
+
+Measured sequentially over all `8` exported `OnnxClassifier` heads (`CPUExecutionProvider`, `intra_op_num_threads=1`, `warmup=20`, `n_sentences=200` real `1024`-dim `BAAI/bge-m3` vectors, budget `< 5.0 ms/sent`):
+
+| Metric | Value (ms/sent) | `< 5.0 ms` Budget |
+|---|---:|---|
+| Median (`combined_8mark_median_ms`) | `2.4498` | **PASSED** (`under_5ms_median = true`) |
+| P95 (`combined_8mark_p95_ms`) | `3.4614` | **PASSED** (`under_5ms_p95 = true`) |
+| Mean (`combined_8mark_mean_ms`) | `2.7943` | — |
+| Min (`combined_8mark_min_ms`) | `2.2842` | — |
+| Max (`combined_8mark_max_ms`) | `19.9041` | single-call OS scheduling jitter outlier |
+
+All `8` individual heads (`0.2100–0.3215 ms` median, `0.2469–1.8361 ms` p95) and the combined 8-mark sequential pass (`2.4498 ms` median, `3.4614 ms` p95) clear the `< 5.0 ms/sent` single-sentence CPU budget.
+
+## Artifact SHA-256 digests (`/work/embed-write/output/distill-marks-r313/`)
+
+| Mark | `labels_<mark>.jsonl` SHA-256 | `r313-marks-<mark>.onnx` SHA-256 (`8,726` B each) |
+|---|---|---|
+| `hedged` | `02f35bc3d0fbd98fbc605869e95de9b8fe953b5f5ff562d961b47993e25602c4` | `e50bb193f7d72cf9277e20d69e8d209e9ccba9e6c91cc9b0d7c14de21034e3d4` |
+| `cites_source` | `ac149a3bcb0efed6c4582dfab9d84dfd2523026247cc992940b24cd860d04964` | `fb65f6d631dcf210c8047fe073c0ae78db178c039375f3cab75b5f15d9850b66` |
+| `quantified` | `0dde923f7ccdf7158fa9c96b2dd75ee30f8fa1434696382f002bc970f3ecdbc0` | `1d1989219ab0346669a21036c39e02b44e3793e85a2e4a8ea5dacb76d1e9e595` |
+| `evaluative` | `d62135ac131166d72f0f035ed62a982f0a28381efc3ed1874c0274d0c1d98d83` | `af2eaf15525925f4f648b5bcc23331f0181a781313fe9a4acaa107d9c3ec4565` |
+| `comparative_or_contrastive` | `6f6c73ab8ca9707a66bd4b0fcb0f04c9b794335e7ac6d0e3cdc75b6d3205cd76` | `8e32ea4f71c1cac575115d63e297576ca6d583c3eaa20a8377435b2d53d4efed` |
+| `causal_or_explanatory` | `a71d627b7f4ab3192d4e826d9889559e69296fae4ffcd22d6ba578b71917bff5` | `c505d5f2882d6a7b58cdca0559a5ead031c9ba7e6fbef67f73f79dcd0ac9b549` |
+| `signposting_or_metadiscourse` | `066de6b2ee19bc97febf4f944dcc4f9a1d9534baa71be4b71074d76f438431be` | `df81a4b469f4296d5f8cdfbe3233b964178515142587bd7952a259c23b79b29a` |
+| `states_own_conclusion` | `a77c935cc3649f8dc7886fc85c2e8ada7c52dc45a77e33ccff5e0e20ee711daa` | `7e23d54efdc33ede999a0fb0925fcb4a689791986b0c309b5d7005870d33ec06` |
+
+## Limits and residuals
+
+1. **Provisional LLM-built public-OOD labels only:** All reference labels come from `mv135p-r313/bundle` on `40` public open-license OOD papers (`expert_count = 0`). These metrics validate end-to-end 8-mark distillation, PT-04 calibration, PT-05 ONNX CPU latency, and DS-03/DS-04 gating; they are not an expert-judged evaluation on the private corpus or `test_half`.
+2. **Linear `logreg` heads only (imbalanced minority recall):** This run distills unweighted binary `logreg` heads (`15` epochs) onto `BAAI/bge-m3` vectors. Rare marks (`hedged` at `6.09%` held-out positive rate -> `present` F1 `0.0339`, recall `0.0174`; `comparative_or_contrastive` at `10.23%` -> `present` F1 `0.2894`, recall `0.1762`) achieve high precision (`0.6667`, `0.8095`) and low ECE (`0.0175`, `0.0215`) but low recall under an unweighted `0.5` argmax decision rule; class-balanced training, MLP heads, or post-hoc binary threshold tuning remain follow-up work.
+3. **Combined 8-mark max latency outlier:** One call in the 200-sentence combined loop hit `19.9041 ms` (OS scheduling jitter), while median (`2.4498 ms`) and p95 (`3.4614 ms`) stayed well below the `5.0 ms/sent` budget.
+4. **Unwired by design (`I6`):** All `8` exported ONNX mark heads remain unwired in `service/live_analysis_server.py` and the editor shell; all product flags remain OFF.
+5. **GPU `prepare` CPU-thread accounting:** Lease `c5c6176cc7` claimed `gpu.3090:1` only and used `1.9` average CPU threads (peak `6.6`); future GPU `prepare` invocations should pair `gpu.3090:1` with `cpu:2` or explicit thread caps.
