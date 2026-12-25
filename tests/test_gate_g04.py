@@ -435,6 +435,86 @@ class G04RunnerCoreTest(unittest.TestCase):
         self.assertAlmostEqual(out_bad["g04_5"]["false_flag_rate"], 0.40, places=6)
         self.assertEqual(out_bad["visibility"]["redundancy"]["mode"], "hide_provisional")
 
+    def test_g04_5_operator_touchpoint_dict_and_cli(self):
+        touchpoint = {
+            "mode": "operator_touchpoint",
+            "decision_ref": "D-194",
+            "observed_at": "2026-12-25T05:46:00Z",
+            "page": "g04-5-redundancy-r313-v2",
+            "observation": "it recognizes repetition quite well",
+            "satisfied": True,
+            "auditor": "operator",
+        }
+        cfg = _base_config()
+        cfg["g04_5_touchpoint"] = touchpoint
+        out = g04.run(cfg)
+        self.assertTrue(out["g04_5_supplied"])
+        self.assertEqual(out["verdict_hint"], "ready_for_operator_verdict")
+        self.assertEqual(out["provenance"]["g04_5"], "operator_touchpoint")
+        self.assertAlmostEqual(out["visibility"]["redundancy"]["disagreement_rate"], 17 / 720, places=4)
+        self.assertEqual(out["visibility"]["redundancy"]["mode"], "show_provisional")
+        self.assertIn("D-194", out["visibility"]["redundancy"]["basis"])
+        self.assertIn("operator touchpoint", out["visibility"]["redundancy"]["basis"].lower())
+
+        md = g04.render_markdown(out)
+        self.assertEqual(lint_result_md(md), [])
+        self.assertIn("D-194", md)
+        self.assertIn("operator_touchpoint", md)
+        self.assertIn("it recognizes repetition quite well", md)
+
+        # CLI --g04-5-touchpoint path
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            mv_p = tmp_path / "mv123.json"
+            o6_p = tmp_path / "ood06.json"
+            o7_p = tmp_path / "ood07.json"
+            o8_p = tmp_path / "ood08.json"
+            tp_p = tmp_path / "touchpoint.json"
+            out_dir = tmp_path / "draft_out"
+            mv_p.write_text(json.dumps(_synthetic_mv123()), encoding="utf-8")
+            o6_p.write_text(json.dumps(_synthetic_ood06()), encoding="utf-8")
+            o7_p.write_text(json.dumps(_synthetic_ood07()), encoding="utf-8")
+            o8_p.write_text(json.dumps(_synthetic_ood08()), encoding="utf-8")
+            tp_p.write_text(json.dumps(touchpoint), encoding="utf-8")
+
+            rc = g04.main([
+                "--mv123", str(mv_p),
+                "--ood06", str(o6_p),
+                "--ood07", str(o7_p),
+                "--ood08", str(o8_p),
+                "--g04-5-touchpoint", str(tp_p),
+                "--out", str(out_dir),
+            ])
+            self.assertEqual(rc, 0)
+            saved = json.loads((out_dir / "g04_draft.json").read_text(encoding="utf-8"))
+            self.assertTrue(saved["g04_5_supplied"])
+            self.assertEqual(saved["verdict_hint"], "ready_for_operator_verdict")
+            self.assertEqual(saved["provenance"]["g04_5"], "operator_touchpoint")
+
+    def test_pr1793_nits_threshold_none_guards_and_dynamic_doc_count(self):
+        # 1. evaluated_threshold equals bundle_threshold when error_threshold > error_050
+        cfg = _base_config(mark_error_050=0.04, mark_error_threshold=0.06)
+        out = g04.run(cfg)
+        self.assertAlmostEqual(out["heads"]["marks"]["hedged"]["evaluated_threshold"], 0.45, places=6)
+
+        cfg_050 = _base_config(mark_error_050=0.06, mark_error_threshold=0.04)
+        out_050 = g04.run(cfg_050)
+        self.assertAlmostEqual(out_050["heads"]["marks"]["hedged"]["evaluated_threshold"], 0.50, places=6)
+
+        # 2. render_markdown handles optional None floats without crashing
+        cfg_nones = _base_config()
+        cfg_nones["mv123"]["contrast"]["reader_role_kappa"] = {}
+        cfg_nones["mv123"]["readings"]["unread_by_mv42"]["role_cutoff"] = {}
+        cfg_nones["ood07"]["families"]["gemma"]["figures"]["all"]["difference"] = {}
+        cfg_nones["ood07"]["families"]["granite"]["figures"]["all"]["difference"] = {}
+        # 3. Basis uses mv["counts"]["documents"] dynamically
+        cfg_nones["mv123"]["counts"]["documents"] = 42
+        out_nones = g04.run(cfg_nones)
+        md_nones = g04.render_markdown(out_nones)
+        self.assertEqual(lint_result_md(md_nones), [])
+        self.assertIn("population: 42 private test_half docs", md_nones)
+        self.assertNotIn("population: 29 private test_half docs", md_nones)
+
 
 class G04FailClosedTest(unittest.TestCase):
     def test_refuses_nonzero_or_invalid_i9_violations(self):
@@ -472,6 +552,11 @@ class G04FailClosedTest(unittest.TestCase):
 
             # Refuse real repo experiments/results
             repo_results = Path(__file__).resolve().parent.parent / "experiments" / "results"
+            g04_before = (
+                (repo_results / "G-04.md").read_text(encoding="utf-8")
+                if (repo_results / "G-04.md").exists()
+                else None
+            )
             rc = g04.main([
                 "--mv123", str(mv_p),
                 "--ood06", str(o6_p),
@@ -480,8 +565,14 @@ class G04FailClosedTest(unittest.TestCase):
                 "--out", str(repo_results),
             ])
             self.assertNotEqual(rc, 0)
-            self.assertFalse((repo_results / "G-04.md").exists())
+            g04_after = (
+                (repo_results / "G-04.md").read_text(encoding="utf-8")
+                if (repo_results / "G-04.md").exists()
+                else None
+            )
+            self.assertEqual(g04_before, g04_after)
             self.assertFalse((repo_results / "g04_draft.md").exists())
+            self.assertFalse((repo_results / "g04_draft.json").exists())
 
             # Also refuse any path ending in experiments/results
             fake_results = tmp_path / "experiments" / "results"
@@ -494,6 +585,74 @@ class G04FailClosedTest(unittest.TestCase):
             ])
             self.assertNotEqual(rc2, 0)
             self.assertFalse(fake_results.exists())
+
+    def test_refuses_invalid_g04_5_touchpoint_and_conflicting_inputs(self):
+        base_tp = {
+            "mode": "operator_touchpoint",
+            "decision_ref": "D-194",
+            "observed_at": "2026-12-25T05:46:00Z",
+            "page": "g04-5-redundancy-r313-v2",
+            "observation": "it recognizes repetition quite well",
+            "satisfied": True,
+            "auditor": "operator",
+        }
+        # satisfied != True or non-bool
+        for bad_sat in (False, 1, "true", None):
+            cfg = _base_config()
+            tp = dict(base_tp, satisfied=bad_sat)
+            cfg["g04_5_touchpoint"] = tp
+            with self.assertRaisesRegex(ValueError, "satisfied"):
+                g04.run(cfg)
+
+        # missing or blank decision_ref
+        for bad_ref in (None, "", "   "):
+            cfg = _base_config()
+            tp = dict(base_tp, decision_ref=bad_ref)
+            cfg["g04_5_touchpoint"] = tp
+            with self.assertRaisesRegex(ValueError, "decision_ref"):
+                g04.run(cfg)
+
+        # missing or blank observation
+        for bad_obs in (None, "", "   "):
+            cfg = _base_config()
+            tp = dict(base_tp, observation=bad_obs)
+            cfg["g04_5_touchpoint"] = tp
+            with self.assertRaisesRegex(ValueError, "observation"):
+                g04.run(cfg)
+
+        # both g04_5_answers and g04_5_touchpoint in run()
+        cfg_both = _base_config()
+        cfg_both["g04_5_answers"] = {"n_audited": 50, "n_true_positive": 47}
+        cfg_both["g04_5_touchpoint"] = base_tp
+        with self.assertRaisesRegex(ValueError, "g04_5"):
+            g04.run(cfg_both)
+
+        # both --g04-5-answers and --g04-5-touchpoint in CLI
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            mv_p = tmp_path / "mv123.json"
+            o6_p = tmp_path / "ood06.json"
+            o7_p = tmp_path / "ood07.json"
+            o8_p = tmp_path / "ood08.json"
+            ans_p = tmp_path / "answers.json"
+            tp_p = tmp_path / "touchpoint.json"
+            out_dir = tmp_path / "out"
+            mv_p.write_text(json.dumps(_synthetic_mv123()), encoding="utf-8")
+            o6_p.write_text(json.dumps(_synthetic_ood06()), encoding="utf-8")
+            o7_p.write_text(json.dumps(_synthetic_ood07()), encoding="utf-8")
+            o8_p.write_text(json.dumps(_synthetic_ood08()), encoding="utf-8")
+            ans_p.write_text(json.dumps({"n_audited": 50, "n_true_positive": 47}), encoding="utf-8")
+            tp_p.write_text(json.dumps(base_tp), encoding="utf-8")
+            rc = g04.main([
+                "--mv123", str(mv_p),
+                "--ood06", str(o6_p),
+                "--ood07", str(o7_p),
+                "--ood08", str(o8_p),
+                "--g04-5-answers", str(ans_p),
+                "--g04-5-touchpoint", str(tp_p),
+                "--out", str(out_dir),
+            ])
+            self.assertNotEqual(rc, 0)
 
 
 class G04MarkdownAndVisibilityRoundTripTest(unittest.TestCase):
@@ -562,6 +721,20 @@ class G04MarkdownAndVisibilityRoundTripTest(unittest.TestCase):
             self.assertTrue((out_dir / "g04_draft.md").is_file())
             saved = json.loads((out_dir / "g04_draft.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["verdict_hint"], "pending_g04_5_operator_audit")
+
+    def test_repo_g04_result_lints_and_loads_visibility_policy(self):
+        repo_results = Path(__file__).resolve().parent.parent / "experiments" / "results"
+        g04_md = repo_results / "G-04.md"
+        self.assertTrue(g04_md.is_file(), "experiments/results/G-04.md must exist")
+        text = g04_md.read_text(encoding="utf-8")
+        self.assertEqual(lint_result_md(text), [])
+        policy = load_visibility_policy(repo_results)
+        self.assertTrue(policy.gate_passed)
+        self.assertEqual(policy.mode_for("move"), "cautious")
+        self.assertEqual(policy.mode_for("redundancy"), "show_provisional")
+        self.assertEqual(policy.mode_for("states_own_conclusion"), "show_provisional")
+        for mark in PASSING_MARKS:
+            self.assertEqual(policy.mode_for(mark), "show_provisional")
 
 
 if __name__ == "__main__":

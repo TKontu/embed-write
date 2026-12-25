@@ -436,12 +436,14 @@ class CliAndRealSmokeTest(unittest.TestCase):
     def test_real_experiments_results_smoke(self) -> None:
         doc = ed.build_evidence_document(results_dir=sg.DEFAULT_RESULTS_DIR)
         self.assertEqual(doc.shipped_count, 0)
-        self.assertEqual(doc.passed_gate_count, 1)
+        self.assertEqual(doc.passed_gate_count, 2)
         self.assertEqual(doc.total_gates, 12)
         self.assertEqual(doc.violations, ())
         by_gate = {g.gate: g for g in doc.gates}
         self.assertTrue(by_gate["G-03"].result_exists)
         self.assertTrue(by_gate["G-03"].passed)
+        self.assertTrue(by_gate["G-04"].result_exists)
+        self.assertTrue(by_gate["G-04"].passed)
         self.assertTrue(by_gate["G-01"].result_exists)
         self.assertFalse(by_gate["G-01"].passed)
         self.assertNotEqual(by_gate["G-01"].numbers_summary, "none recorded")

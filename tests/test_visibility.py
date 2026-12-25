@@ -132,10 +132,14 @@ class UnpassedOrMissingGateTest(unittest.TestCase):
             self.assertFalse(policy.gate_passed)
             self.assertEqual(policy.mode_for("move"), "hide_provisional")
 
-    def test_default_repo_results_dir_hides_provisional_while_g04_absent(self):
+    def test_default_repo_results_dir_loads_passed_g04_policy(self):
         policy = load_visibility_policy()
-        self.assertFalse(policy.gate_passed)
+        self.assertTrue(policy.gate_passed)
+        self.assertEqual(policy.mode_for("move"), "cautious")
+        self.assertEqual(policy.mode_for("redundancy"), "show_provisional")
         self.assertFalse(is_visible(_sig("move", "provisional"), policy))
+        self.assertTrue(is_visible(_sig("move", "provisional"), policy, show_cautious=True))
+        self.assertTrue(is_visible(_sig("redundancy", "provisional"), policy))
         self.assertTrue(is_visible(_sig("move", "confirmed"), policy))
 
 

@@ -1,11 +1,12 @@
 {
   "gate": "g04",
-  "threshold": "Visibility policy bands (D-191 Option A, 2026-12-24): disagreement <= 0.10 -> show_provisional (immediate); 0.10 < disagreement <= 0.30 -> cautious (show only above confidence cutoff); disagreement > 0.30 -> hide_provisional (hide until confirmed). Role head evaluated at frozen tau = 0.7302 (0.7301686230853879), T = 1.7188 (1.7187544612595582); 7 kept PASSING_MARKS evaluated at 0.50 and bundle thresholds; states_own_conclusion evaluated at threshold 0.50 (D-191 Option A). G-04.5 operator redundancy precision audit (~50 flags) is required before any passed verdict can be emitted; without it, draft status stays pending_g04_5_operator_audit.",
+  "threshold": "Visibility policy bands (D-191 Option A, 2026-12-24): disagreement <= 0.10 -> show_provisional (immediate); 0.10 < disagreement <= 0.30 -> cautious (show only above confidence cutoff); disagreement > 0.30 -> hide_provisional (hide until confirmed). Role head evaluated at frozen tau = 0.7302 (0.7301686230853879), T = 1.7188 (1.7187544612595582); 7 kept PASSING_MARKS evaluated at 0.50 and bundle thresholds; states_own_conclusion evaluated at threshold 0.50 (D-191 Option A). G-04.5 is satisfied either by an operator redundancy precision audit (~50 flags) or by an operator touchpoint ruling (D-194, 2026-12-25, retiring intentional-vs-redundant framing); without either, draft status stays pending_g04_5_operator_audit.",
   "metric": "Fast-vs-slow disagreement rate per signal (move/role, 7 kept PASSING_MARKS, states_own_conclusion, redundancy), role confidence-cutoff coverage and accepted error at frozen tau=0.7302/T=1.7188, redundancy OOD-06/OOD-07/OOD-08 transfer and fast-vs-slow disagreement, and G-04.5 operator precision audit.",
   "confirmed_by": "Operator ruling D-191 Option A (2026-12-24, 'As recommended')",
   "confirmed_at": "2026-12-24T00:00:00Z",
   "recorded_commit": "6ed8ac04e4fba0d2491762875d7441bbb7524378",
   "decision_refs": [
+    "D-194",
     "D-191",
     "D-190",
     "D-170",
@@ -48,7 +49,8 @@
     "g04_3_framing": "D-100 touchpoint (consistent with D-170), not a large expert ground-truth test set",
     "g04_5_requirement": {
       "required_for_passed_verdict": true,
-      "scope": "operator redundancy precision audit (~50 flags) on repaired doc-review template (D-079, D-080)",
+      "scope": "operator redundancy precision audit (~50 flags) or operator touchpoint ruling under D-194 (2026-12-25, retiring intentional-vs-redundant framing)",
+      "touchpoint_decision_ref": "D-194",
       "status_when_absent": "pending_g04_5_operator_audit"
     },
     "fail_closed": {
