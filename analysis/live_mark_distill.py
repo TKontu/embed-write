@@ -46,6 +46,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -67,6 +68,11 @@ ALL_G04_MARKS: tuple[str, ...] = (
     "causal_or_explanatory",
     "signposting_or_metadiscourse",
     "states_own_conclusion",
+)
+
+THRESHOLD_GRID: tuple[float, ...] = (
+    0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45,
+    0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85,
 )
 
 _BASIS_TEXT = (
@@ -93,7 +99,12 @@ def _validate_read_only_vectors_dir(vectors_dir: Path | str) -> Path:
     return resolved
 
 
-def _validate_mark_out_dir(out_dir: Path | str) -> Path:
+def _validate_mark_out_dir(
+    out_dir: Path | str,
+    *,
+    vectors_dir: Path | str | None = None,
+    baseline_dir: Path | str | None = None,
+) -> Path:
     from analysis.live_distill import validate_safe_out_dir
 
     safe_out = validate_safe_out_dir(out_dir)
@@ -101,6 +112,16 @@ def _validate_mark_out_dir(out_dir: Path | str) -> Path:
         raise ValueError(
             f"refused: output path {out_dir} targets read-only vectors directory "
             f"{DEFAULT_VECTORS_DIR}"
+        )
+    if vectors_dir is not None and safe_out == Path(vectors_dir).resolve():
+        raise ValueError(
+            f"refused: output path {out_dir} targets read-only vectors directory "
+            f"{vectors_dir}"
+        )
+    if baseline_dir is not None and safe_out == Path(baseline_dir).resolve():
+        raise ValueError(
+            f"refused: output path {out_dir} targets read-only baseline directory "
+            f"{baseline_dir}"
         )
     return safe_out
 
@@ -335,7 +356,7 @@ def prepare_mark_dataset(
     )
 
     validated_source = validate_label_source(label_source)
-    safe_out = _validate_mark_out_dir(out_dir)
+    safe_out = _validate_mark_out_dir(out_dir, vectors_dir=vectors_dir)
     resolved_public = validate_public_input_path(public_jsonl)
     resolved_vectors_dir = _validate_read_only_vectors_dir(vectors_dir)
 
@@ -493,6 +514,115 @@ def _compute_present_metrics(
     }
 
 
+def _tune_present_threshold_train_only(
+    train_rows: Sequence[tuple[str, str, str, str]],
+    vectors: Mapping[str, Sequence[float]],
+    *,
+    model_type: str,
+    hidden_size: int,
+    seed: int,
+    epochs: int,
+    lr: float,
+    l2: float,
+    batch_size: int,
+) -> tuple[float, dict[str, Any]]:
+    """Select binary present threshold tau strictly from training docs (zero held-out leakage)."""
+    from analysis.calibration import TemperatureScaling
+    from analysis.classifier_head import make_model
+
+    unique_docs = sorted({row[1] for row in train_rows})
+    if len(unique_docs) < 2:
+        return 0.50, {
+            "tau_present": 0.50,
+            "fallback": "fewer_than_2_train_docs",
+            "inner_train_docs": len(unique_docs),
+            "inner_val_docs": 0,
+            "inner_val_examples": 0,
+            "inner_val_present_f1": 0.0,
+        }
+
+    ranked_docs = sorted(
+        unique_docs,
+        key=lambda doc_id: (
+            hashlib.sha256(f"thresh:{seed}:{doc_id}".encode("utf-8")).hexdigest(),
+            doc_id,
+        ),
+    )
+    if len(ranked_docs) >= 5:
+        n_val = max(1, int(round(0.2 * len(ranked_docs))))
+        n_val = min(n_val, len(ranked_docs) - 1)
+    else:
+        n_val = 1
+
+    inner_val_docs = set(ranked_docs[:n_val])
+    inner_train_rows = [r for r in train_rows if r[1] not in inner_val_docs]
+    inner_val_rows = [r for r in train_rows if r[1] in inner_val_docs]
+
+    inner_train_classes = {r[2] for r in inner_train_rows}
+    if "present" not in inner_train_classes or len(inner_train_classes) < 2:
+        return 0.50, {
+            "tau_present": 0.50,
+            "fallback": "single_class_inner_train",
+            "inner_train_docs": len(ranked_docs) - n_val,
+            "inner_val_docs": n_val,
+            "inner_val_examples": len(inner_val_rows),
+            "inner_val_present_f1": 0.0,
+        }
+
+    inner_model = make_model(
+        model_type,
+        seed=seed,
+        epochs=epochs,
+        learning_rate=lr,
+        l2=l2,
+        batch_size=batch_size,
+        hidden=hidden_size,
+    ).fit(inner_train_rows, vectors)
+
+    if "present" not in inner_model.labels:
+        return 0.50, {
+            "tau_present": 0.50,
+            "fallback": "missing_present_label",
+            "inner_train_docs": len(ranked_docs) - n_val,
+            "inner_val_docs": n_val,
+            "inner_val_examples": len(inner_val_rows),
+            "inner_val_present_f1": 0.0,
+        }
+
+    label_to_idx = {lbl: idx for idx, lbl in enumerate(inner_model.labels)}
+    present_idx = label_to_idx["present"]
+    raw_probs = inner_model.predict_proba(inner_val_rows, vectors)
+    val_gold = [r[2] for r in inner_val_rows]
+    val_targets = [label_to_idx[g] for g in val_gold if g in label_to_idx]
+    if len(val_targets) == len(raw_probs) and val_targets:
+        inner_cal = TemperatureScaling().fit(raw_probs, val_targets)
+        cal_probs = inner_cal.apply(raw_probs)
+    else:
+        cal_probs = raw_probs
+    p_present_list = [float(row[present_idx]) for row in cal_probs]
+
+    best_tau = 0.50
+    best_f1 = -1.0
+    best_key = (1.0, 1.0, 1.0)
+    for tau in THRESHOLD_GRID:
+        preds = ["present" if p >= tau else "absent" for p in p_present_list]
+        f1 = float(_compute_present_metrics(val_gold, preds)["f1"])
+        key = (-f1, abs(tau - 0.50), tau)
+        if key < best_key:
+            best_key = key
+            best_tau = tau
+            best_f1 = f1
+
+    return best_tau, {
+        "tau_present": best_tau,
+        "fallback": None,
+        "inner_train_docs": len(ranked_docs) - n_val,
+        "inner_val_docs": n_val,
+        "inner_val_examples": len(inner_val_rows),
+        "inner_val_present_f1": round(best_f1, 6),
+    }
+
+
 def _populate_mark_monitor(
     preds: Sequence[str],
     held_out_rows: Sequence[tuple[str, str, str, str]],
@@ -597,6 +727,11 @@ def run_live_mark_distillation(
     out_dir: Path | str = DEFAULT_OUT_DIR,
     run_prefix: str = "r313-marks",
     marks: Sequence[str] | None = None,
+    model_type: str = "logreg",
+    hidden_size: int = 32,
+    baseline_dir: Path | str | None = None,
+    baseline_prefix: str = "r313-marks",
+    tune_threshold: bool = False,
     seed: int = 0,
     held_out_fraction: float = 0.2,
     min_reference_samples: int = 20,
@@ -617,15 +752,29 @@ def run_live_mark_distillation(
     from analysis.live_distill import (
         _extract_onnx_calibration_ece,
         _has_forbidden_path_token,
+        _sha256_file,
         _thread_caps_env,
         _write_json_atomic,
         benchmark_onnx_on_real_vectors,
     )
     from analysis.onnx_export import OnnxClassifier
-    from analysis.retrain_gate import DEFAULT_REFERENCE_SOURCES, build_drift_report
+    from analysis.retrain_gate import (
+        DEFAULT_REFERENCE_SOURCES,
+        build_drift_report,
+        compute_macro_f1,
+    )
     from analysis.training_set import build_training_set, load_document_map
 
-    safe_out = _validate_mark_out_dir(out_dir)
+    if model_type not in ("logreg", "mlp"):
+        raise ValueError(f"unsupported model_type {model_type!r}; expected 'logreg' or 'mlp'")
+    if isinstance(hidden_size, bool) or not isinstance(hidden_size, int) or hidden_size < 1:
+        raise ValueError(f"hidden_size must be a positive int, got {hidden_size!r}")
+
+    safe_out = _validate_mark_out_dir(
+        out_dir,
+        vectors_dir=vectors_dir,
+        baseline_dir=baseline_dir,
+    )
     resolved_vectors_dir = _validate_read_only_vectors_dir(vectors_dir)
     resolved_data_dir = Path(data_dir).resolve()
     bad_data_tok = _has_forbidden_path_token(resolved_data_dir)
@@ -633,6 +782,18 @@ def run_live_mark_distillation(
         raise ValueError(
             f"refused data_dir {data_dir}: contains forbidden private token {bad_data_tok!r}"
         )
+
+    resolved_baseline_dir: Path | None = None
+    if baseline_dir is not None:
+        resolved_baseline_dir = Path(baseline_dir).resolve()
+        bad_base_tok = _has_forbidden_path_token(resolved_baseline_dir)
+        if bad_base_tok is not None:
+            raise ValueError(
+                f"refused baseline_dir {baseline_dir}: contains forbidden private token "
+                f"{bad_base_tok!r}"
+            )
+        if not resolved_baseline_dir.is_dir():
+            raise ValueError(f"baseline_dir does not exist: {resolved_baseline_dir}")
 
     marks_to_run = tuple(marks) if marks is not None else ALL_G04_MARKS
     if not marks_to_run:
@@ -686,31 +847,49 @@ def run_live_mark_distillation(
             held_out_fraction=held_out_fraction,
             seed=seed,
         )
+        train_rows = split["train"]
         held_out_rows = split["held_out"]
+        held_out_vecs = [vectors[r[0]] for r in held_out_rows]
         if bench_vecs is None:
-            bench_vecs = [vectors[r[0]] for r in held_out_rows]
+            bench_vecs = held_out_vecs
+
+        baseline_onnx_path: Path | None = None
+        baseline_clf: Any | None = None
+        if resolved_baseline_dir is not None:
+            candidate_base = resolved_baseline_dir / f"{baseline_prefix}-{mark}.onnx"
+            if candidate_base.is_file():
+                baseline_onnx_path = candidate_base
+                baseline_clf = OnnxClassifier.load(baseline_onnx_path, intra_op_num_threads=1)
 
         retrain_id = f"{run_prefix}-{mark}"
         cfg = DistillConfig(
             retrain_id=retrain_id,
-            model_type="logreg",
+            model_type=model_type,
             seed=seed,
             held_out_fraction=held_out_fraction,
             min_reference_samples=min_reference_samples,
             max_f1_drop=max_f1_drop,
             calibrate_temperature=True,
             export_onnx_on_adopt=True,
+            hidden_size=hidden_size,
             epochs=epochs,
             lr=lr,
             l2=l2,
         )
 
-        # Before monitor: untrained all-absent baseline on held-out sentences
+        # Before monitor: baseline ONNX if provided, else untrained all-absent baseline
+        if baseline_clf is not None:
+            before_preds = baseline_clf.predict(held_out_vecs, level="sentence")
+            before_method_ref = f"{baseline_prefix}-{mark}:baseline"
+        else:
+            before_preds = ["absent"] * len(held_out_rows)
+            before_method_ref = f"{retrain_id}:untrained-baseline"
+
         before_monitor = _populate_mark_monitor(
-            ["absent"] * len(held_out_rows),
+            before_preds,
             held_out_rows,
             mark=mark,
-            method_ref=f"{retrain_id}:untrained-baseline",
+            method_ref=before_method_ref,
         )
 
         t_mark_start = time.perf_counter()
@@ -719,7 +898,7 @@ def run_live_mark_distillation(
             document_of=document_of,
             vectors=vectors,
             label_store=label_store,
-            baseline_model=None,
+            baseline_model=baseline_clf,
             out_dir=safe_out,
             before_monitor=before_monitor,
             reference_sources=ref_sources,
@@ -727,24 +906,34 @@ def run_live_mark_distillation(
         )
         mark_duration_s = round(time.perf_counter() - t_mark_start, 4)
 
-        if not record.adopted or record.onnx_path is None:
+        if record.adopted and record.onnx_path is not None:
+            active_onnx_path = Path(record.onnx_path)
+            active_onnx_sha256 = record.onnx_sha256
+            active_clf = OnnxClassifier.load(active_onnx_path, intra_op_num_threads=1)
+            active_source = "candidate"
+        elif baseline_clf is not None and baseline_onnx_path is not None:
+            active_onnx_path = baseline_onnx_path
+            active_onnx_sha256 = _sha256_file(baseline_onnx_path)
+            active_clf = baseline_clf
+            active_source = "baseline"
+        else:
             raise RuntimeError(
                 f"mark {mark!r} distillation did not adopt/export ONNX: {record.reason}"
             )
 
         total_expert_count += int(record.expert_count)
-        onnx_path = Path(record.onnx_path)
-        clf = OnnxClassifier.load(onnx_path, intra_op_num_threads=1)
-        loaded_clfs.append(clf)
+        loaded_clfs.append(active_clf)
 
-        held_out_vecs = [vectors[r[0]] for r in held_out_rows]
         gold_labels = [r[2] for r in held_out_rows]
-        pred_labels = clf.predict(held_out_vecs, level="sentence")
+        truth_map = {r[0]: r[2] for r in held_out_rows}
+        pred_labels = active_clf.predict(held_out_vecs, level="sentence")
+        pred_map = {r[0]: pred for r, pred in zip(held_out_rows, pred_labels, strict=True)}
         present_metrics = _compute_present_metrics(gold_labels, pred_labels)
+        active_macro_f1 = round(compute_macro_f1(truth_map, pred_map).macro_f1, 6)
 
         calibration = _extract_onnx_calibration_ece(
-            onnx_path,
-            clf,
+            active_onnx_path,
+            active_clf,
             held_out_rows,
             vectors,
         )
@@ -752,7 +941,7 @@ def run_live_mark_distillation(
             pred_labels,
             held_out_rows,
             mark=mark,
-            method_ref=retrain_id,
+            method_ref=retrain_id if active_source == "candidate" else f"{baseline_prefix}-{mark}",
         )
         drift_report = build_drift_report(
             retrain_id,
@@ -762,7 +951,7 @@ def run_live_mark_distillation(
         ).to_payload()
 
         onnx_bench = benchmark_onnx_on_real_vectors(
-            clf,
+            active_clf,
             bench_vecs,
             n_sentences=bench_sentences,
             warmup=bench_warmup,
@@ -770,19 +959,68 @@ def run_live_mark_distillation(
         )
 
         pos_held_out = sum(1 for lbl in gold_labels if lbl == "present")
-        marks_results[mark] = {
+        mark_entry: dict[str, Any] = {
             "duration_s": mark_duration_s,
+            "adopted": bool(record.adopted),
+            "active_source": active_source,
+            "baseline_onnx_path": str(baseline_onnx_path) if baseline_onnx_path is not None else None,
+            "baseline_f1": round(float(record.baseline_macro_f1), 6),
+            "candidate_f1": round(float(record.candidate_macro_f1), 6),
+            "f1_delta": round(float(record.f1_delta), 6),
             "positive_rate_held_out": round(
                 pos_held_out / len(gold_labels), 6
             ) if gold_labels else 0.0,
+            "present_precision": present_metrics["precision"],
+            "present_recall": present_metrics["recall"],
+            "present_f1": present_metrics["f1"],
+            "macro_f1": active_macro_f1,
             "record": record.to_payload(),
             "present_metrics": present_metrics,
             "calibration": calibration,
             "drift_report": drift_report,
             "onnx_benchmark": onnx_bench,
-            "onnx_path": str(onnx_path),
-            "onnx_sha256": record.onnx_sha256,
+            "onnx_path": str(active_onnx_path),
+            "onnx_sha256": active_onnx_sha256,
         }
+
+        if tune_threshold:
+            tau_present, tune_info = _tune_present_threshold_train_only(
+                train_rows,
+                vectors,
+                model_type=model_type,
+                hidden_size=hidden_size,
+                seed=seed,
+                epochs=epochs,
+                lr=lr,
+                l2=l2,
+                batch_size=batch_size,
+            )
+            held_out_probs = active_clf.predict_proba(held_out_vecs, level="sentence")
+            if "present" in active_clf.labels:
+                p_idx = active_clf.labels.index("present")
+                tuned_preds = [
+                    "present" if float(p[p_idx]) >= tau_present else "absent"
+                    for p in held_out_probs
+                ]
+            else:
+                tuned_preds = list(pred_labels)
+            tuned_pm = _compute_present_metrics(gold_labels, tuned_preds)
+            tuned_pred_map = {
+                r[0]: pred for r, pred in zip(held_out_rows, tuned_preds, strict=True)
+            }
+            tuned_macro_f1 = round(compute_macro_f1(truth_map, tuned_pred_map).macro_f1, 6)
+            mark_entry.update(
+                {
+                    "tuned_threshold": float(tau_present),
+                    "tuned_present_precision": tuned_pm["precision"],
+                    "tuned_present_recall": tuned_pm["recall"],
+                    "tuned_present_f1": tuned_pm["f1"],
+                    "tuned_macro_f1": tuned_macro_f1,
+                    "threshold_tuning": tune_info,
+                }
+            )
+
+        marks_results[mark] = mark_entry
 
     if bench_vecs is None:
         raise RuntimeError("no held-out vectors available for combined benchmark")
@@ -804,7 +1042,11 @@ def run_live_mark_distillation(
         "config": {
             "run_prefix": run_prefix,
             "marks": list(marks_to_run),
-            "model_type": "logreg",
+            "model_type": model_type,
+            "hidden_size": hidden_size,
+            "baseline_dir": str(resolved_baseline_dir) if resolved_baseline_dir is not None else None,
+            "baseline_prefix": baseline_prefix,
+            "tune_threshold": bool(tune_threshold),
             "seed": seed,
             "held_out_fraction": held_out_fraction,
             "min_reference_samples": min_reference_samples,
@@ -853,8 +1095,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p_run.add_argument("--data-dir", type=Path, default=DEFAULT_OUT_DIR)
     p_run.add_argument("--vectors-dir", type=Path, default=DEFAULT_VECTORS_DIR)
+    p_run.add_argument("--baseline-dir", type=Path, default=None)
+    p_run.add_argument("--baseline-prefix", default="r313-marks")
     p_run.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
     p_run.add_argument("--run-prefix", default="r313-marks")
+    p_run.add_argument("--model", choices=("logreg", "mlp"), default="logreg")
+    p_run.add_argument("--hidden-size", type=int, default=32)
+    p_run.add_argument("--tune-threshold", action="store_true", default=False)
     p_run.add_argument(
         "--marks",
         default=None,
@@ -893,9 +1140,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = run_live_mark_distillation(
                 data_dir=args.data_dir,
                 vectors_dir=args.vectors_dir,
+                baseline_dir=args.baseline_dir,
+                baseline_prefix=args.baseline_prefix,
                 out_dir=args.out,
                 run_prefix=args.run_prefix,
                 marks=selected_marks,
+                model_type=args.model,
+                hidden_size=args.hidden_size,
+                tune_threshold=args.tune_threshold,
                 seed=args.seed,
                 held_out_fraction=args.held_out,
                 min_reference_samples=args.min_reference_samples,

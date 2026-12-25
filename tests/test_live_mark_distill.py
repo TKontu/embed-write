@@ -420,6 +420,321 @@ class LiveMarkDistillTests(unittest.TestCase):
         # Signals registry was not mutated
         self.assertEqual(registered_kinds(), registry_before)
 
+    def test_custom_vectors_dir_and_baseline_dir_output_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pub_path = root / "output" / "moves" / "public.jsonl"
+            custom_vectors_dir = root / "output" / "custom-vecs"
+            baseline_dir = root / "output" / "baseline-marks"
+            _write_synthetic_public_and_vectors(pub_path, custom_vectors_dir, n_docs=6, dim=16)
+            meta = _synthetic_bundle_metadata(root)
+
+            # Custom --vectors-dir == --out must be refused in prepare
+            with self.assertRaises(ValueError):
+                prepare_mark_dataset(
+                    public_jsonl=pub_path,
+                    vectors_dir=custom_vectors_dir,
+                    out_dir=custom_vectors_dir,
+                    bundle_metadata=meta,
+                    score_marks_fn=_synthetic_score_marks_fn,
+                )
+
+            prepare_mark_dataset(
+                public_jsonl=pub_path,
+                vectors_dir=custom_vectors_dir,
+                out_dir=baseline_dir,
+                bundle_metadata=meta,
+                score_marks_fn=_synthetic_score_marks_fn,
+            )
+
+            # Custom --vectors-dir == --out must be refused in run
+            with self.assertRaises(ValueError):
+                run_live_mark_distillation(
+                    data_dir=baseline_dir,
+                    vectors_dir=custom_vectors_dir,
+                    out_dir=custom_vectors_dir,
+                    marks=("hedged",),
+                    min_reference_samples=2,
+                    epochs=5,
+                )
+
+            # --baseline-dir == --out (including when == --data-dir) must be refused
+            with self.assertRaises(ValueError):
+                run_live_mark_distillation(
+                    data_dir=baseline_dir,
+                    vectors_dir=custom_vectors_dir,
+                    baseline_dir=baseline_dir,
+                    out_dir=baseline_dir,
+                    marks=("hedged",),
+                    min_reference_samples=2,
+                    epochs=5,
+                )
+
+            # CLI refuses custom --vectors-dir == --out and --baseline-dir == --out
+            for argv in (
+                [
+                    "run",
+                    "--data-dir",
+                    str(baseline_dir),
+                    "--vectors-dir",
+                    str(custom_vectors_dir),
+                    "--out",
+                    str(custom_vectors_dir),
+                ],
+                [
+                    "run",
+                    "--data-dir",
+                    str(baseline_dir),
+                    "--vectors-dir",
+                    str(custom_vectors_dir),
+                    "--baseline-dir",
+                    str(baseline_dir),
+                    "--out",
+                    str(baseline_dir),
+                ],
+            ):
+                buf_out, buf_err = io.StringIO(), io.StringIO()
+                with redirect_stdout(buf_out), redirect_stderr(buf_err):
+                    rc = cli_main(argv)
+                self.assertEqual(rc, 2)
+                self.assertIn("refus", buf_err.getvalue().lower())
+
+    def test_mlp_and_baseline_dir_regression_gating_offline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pub_path = root / "output" / "moves" / "public.jsonl"
+            vectors_dir = root / "output" / "distill-base"
+            baseline_dir = root / "output" / "distill-baseline"
+            mlp_out_dir = root / "output" / "distill-mlp"
+            reject_out_dir = root / "output" / "distill-mlp-reject"
+            _write_synthetic_public_and_vectors(pub_path, vectors_dir, n_docs=16, dim=16)
+            meta = _synthetic_bundle_metadata(root)
+
+            prepare_mark_dataset(
+                public_jsonl=pub_path,
+                vectors_dir=vectors_dir,
+                out_dir=baseline_dir,
+                bundle_metadata=meta,
+                score_marks_fn=_synthetic_score_marks_fn,
+            )
+
+            subset = ("hedged", "states_own_conclusion")
+            base_summary = run_live_mark_distillation(
+                data_dir=baseline_dir,
+                vectors_dir=vectors_dir,
+                out_dir=baseline_dir,
+                run_prefix="base-marks",
+                marks=subset,
+                seed=0,
+                held_out_fraction=0.25,
+                min_reference_samples=4,
+                epochs=25,
+                bench_sentences=20,
+                bench_warmup=4,
+            )
+            for mark in subset:
+                self.assertTrue((baseline_dir / f"base-marks-{mark}.onnx").is_file())
+
+            mlp_summary = run_live_mark_distillation(
+                data_dir=baseline_dir,
+                vectors_dir=vectors_dir,
+                baseline_dir=baseline_dir,
+                baseline_prefix="base-marks",
+                out_dir=mlp_out_dir,
+                run_prefix="mlp-marks",
+                marks=subset,
+                model_type="mlp",
+                hidden_size=8,
+                seed=0,
+                held_out_fraction=0.25,
+                min_reference_samples=4,
+                epochs=25,
+                lr=0.1,
+                l2=1e-4,
+                bench_sentences=20,
+                bench_warmup=4,
+            )
+
+            self.assertEqual(mlp_summary["config"]["model_type"], "mlp")
+            self.assertEqual(mlp_summary["config"]["hidden_size"], 8)
+            self.assertEqual(mlp_summary["config"]["baseline_dir"], str(baseline_dir.resolve()))
+            self.assertEqual(mlp_summary["config"]["baseline_prefix"], "base-marks")
+            self.assertEqual(mlp_summary["combined_benchmark"]["n_marks"], len(subset))
+
+            for mark in subset:
+                m_res = mlp_summary["marks"][mark]
+                expected_base_onnx = str((baseline_dir / f"base-marks-{mark}.onnx").resolve())
+                self.assertEqual(m_res["baseline_onnx_path"], expected_base_onnx)
+                self.assertAlmostEqual(
+                    m_res["baseline_f1"],
+                    base_summary["marks"][mark]["record"]["candidate_macro_f1"],
+                    places=5,
+                )
+                self.assertIn("f1_delta", m_res)
+                self.assertIn("adopted", m_res)
+                self.assertIn("active_source", m_res)
+                for key in ("present_precision", "present_recall", "present_f1", "macro_f1"):
+                    self.assertIn(key, m_res)
+
+            # Force DS-03 rejection (undertrained 1-epoch tiny-lr MLP against strong baseline)
+            rej_summary = run_live_mark_distillation(
+                data_dir=baseline_dir,
+                vectors_dir=vectors_dir,
+                baseline_dir=baseline_dir,
+                baseline_prefix="base-marks",
+                out_dir=reject_out_dir,
+                run_prefix="mlp-weak",
+                marks=subset,
+                model_type="mlp",
+                hidden_size=8,
+                seed=0,
+                held_out_fraction=0.25,
+                min_reference_samples=4,
+                max_f1_drop=0.0,
+                epochs=1,
+                lr=1e-6,
+                l2=1e-4,
+                bench_sentences=20,
+                bench_warmup=4,
+            )
+            self.assertEqual(rej_summary["combined_benchmark"]["n_marks"], len(subset))
+            for mark in subset:
+                m_res = rej_summary["marks"][mark]
+                if not m_res["adopted"]:
+                    self.assertEqual(m_res["active_source"], "baseline")
+                    self.assertEqual(
+                        m_res["onnx_path"],
+                        str((baseline_dir / f"base-marks-{mark}.onnx").resolve()),
+                    )
+                    self.assertFalse((reject_out_dir / f"mlp-weak-{mark}.onnx").exists())
+
+    def test_tune_threshold_train_only_no_held_out_leakage(self) -> None:
+        from analysis.training_set import build_training_set, load_document_map
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pub_path = root / "output" / "moves" / "public.jsonl"
+            vectors_dir = root / "output" / "distill-base"
+            data_dir_a = root / "output" / "marks-data-a"
+            data_dir_b = root / "output" / "marks-data-b"
+            out_a = root / "output" / "marks-out-a"
+            out_b = root / "output" / "marks-out-b"
+            _write_synthetic_public_and_vectors(pub_path, vectors_dir, n_docs=20, dim=16)
+            meta = _synthetic_bundle_metadata(root)
+
+            prepare_mark_dataset(
+                public_jsonl=pub_path,
+                vectors_dir=vectors_dir,
+                out_dir=data_dir_a,
+                bundle_metadata=meta,
+                score_marks_fn=_synthetic_score_marks_fn,
+            )
+
+            subset = ("hedged", "states_own_conclusion")
+            # Copy labels into data_dir_b, flipping ONLY held-out document labels
+            data_dir_b.mkdir(parents=True, exist_ok=True)
+            document_of = load_document_map(str(vectors_dir / "documents.jsonl"))
+            for mark in subset:
+                src_rows = [
+                    json.loads(line)
+                    for line in (data_dir_a / f"labels_{mark}.jsonl")
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                    if line.strip()
+                ]
+                adapted = [
+                    {
+                        "node_id": r["node_id"],
+                        "label": r["label"],
+                        "source": "slow_layer",
+                        "model_version": r["model_version"],
+                        "timestamp": r["timestamp"],
+                    }
+                    for r in src_rows
+                ]
+                split = build_training_set(
+                    adapted, document_of, held_out_fraction=0.25, seed=0
+                )
+                held_out_nodes = {row[0] for row in split["held_out"]}
+                self.assertGreater(len(held_out_nodes), 0)
+                with (data_dir_b / f"labels_{mark}.jsonl").open("w", encoding="utf-8") as fh:
+                    for r in src_rows:
+                        row_copy = dict(r)
+                        if row_copy["node_id"] in held_out_nodes:
+                            row_copy["label"] = (
+                                "absent" if row_copy["label"] == "present" else "present"
+                            )
+                        fh.write(json.dumps(row_copy) + "\n")
+
+            sum_a = run_live_mark_distillation(
+                data_dir=data_dir_a,
+                vectors_dir=vectors_dir,
+                out_dir=out_a,
+                run_prefix="tune-a",
+                marks=subset,
+                model_type="mlp",
+                hidden_size=8,
+                seed=0,
+                held_out_fraction=0.25,
+                min_reference_samples=4,
+                epochs=20,
+                lr=0.1,
+                l2=1e-4,
+                tune_threshold=True,
+                bench_sentences=20,
+                bench_warmup=4,
+            )
+            sum_b = run_live_mark_distillation(
+                data_dir=data_dir_b,
+                vectors_dir=vectors_dir,
+                out_dir=out_b,
+                run_prefix="tune-b",
+                marks=subset,
+                model_type="mlp",
+                hidden_size=8,
+                seed=0,
+                held_out_fraction=0.25,
+                min_reference_samples=4,
+                epochs=20,
+                lr=0.1,
+                l2=1e-4,
+                tune_threshold=True,
+                bench_sentences=20,
+                bench_warmup=4,
+            )
+
+            expected_grid = {
+                0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45,
+                0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85,
+            }
+            persisted = json.loads(
+                (out_a / "distill_marks_summary.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(persisted["reference_provenance"], "llm_built")
+            self.assertEqual(persisted["expert_count"], 0)
+            self.assertTrue(persisted["config"]["tune_threshold"])
+
+            for mark in subset:
+                ma = persisted["marks"][mark]
+                mb = sum_b["marks"][mark]
+                for key in (
+                    "tuned_threshold",
+                    "tuned_present_precision",
+                    "tuned_present_recall",
+                    "tuned_present_f1",
+                    "tuned_macro_f1",
+                ):
+                    self.assertIn(key, ma)
+                    self.assertIsInstance(ma[key], float)
+                self.assertIn(ma["tuned_threshold"], expected_grid)
+                # Zero held-out leakage: flipping all held-out labels must NOT change tau_present
+                self.assertEqual(ma["tuned_threshold"], mb["tuned_threshold"])
+
+            # I8 check: zero banned aggregate quality words
+            all_text = " ".join(_walk_strings(persisted)).lower()
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, all_text)
+
 
 if __name__ == "__main__":
     unittest.main()
