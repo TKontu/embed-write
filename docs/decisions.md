@@ -2892,3 +2892,12 @@ Mark-Dropped: states_a_limitation
   2. **Unload without a lease:** D-089's duty to unload stays; its command no longer takes a `gq run -c llm=...` lease. The run unloads as its last step inside its own lease with `scripts/llm_unload.py "$GQ_MODEL" --own-leases 1`; after a killed or stopped run, `scripts/llm_unload.py <model>` runs bare. Either way the model stays loaded while another lease, granted or queued, names it.
 - **Not changed:** closed experiments (`MV-*`, `OOD-*`, `RD-02` and older rows) keep their frozen, hash-pinned commands and preregistrations; they are records, not to be rerun as written. Their tests compare against the old block, kept word for word in `tests/test_llm_unload.py`. A rerun of such a module, or a new one copied from it, uses this rule.
 - **Overturn:** the operator only.
+
+## D-197 — Strictly objective, descriptive signal labels across D-192 P1 and the workbench; no judgmental "filler/cuttable/trim/keep" labels (2026-12-25, operator ruling via loop-manager; refines D-192 P1 alongside D-194 and invariant I8)
+
+- **Operator's words:** "The filler review. I think the findings are again valid. But I think labelling the segments as 'filler' is quite judgmental and might skew a model to act unwantedly. It should be more objective and label the segments as repetition, metadiscourse, etc.. without labelling the segments 'cuttable', 'trim', 'keep'. This is prose, text, typical academic writing..."
+- **Decided:**
+  1. **Operator validation of `D-192` P1 findings:** The operator confirmed the underlying detections on `d192-fluff-r313` are valid (no repeat review page needed for `D-192` P1).
+  2. **Objective, descriptive taxonomy only (extends D-194 & invariant I8):** Do **not** label segments with judgmental or prescriptive terms (`"filler"`, `"fluff"`, `"cuttable"`, `"trim"`, `"keep"`). Label them strictly by objective descriptive categories — e.g., `metadiscourse`, `contextual_restatement` / `repetition`, `framing` / `low_new_content` — so neither human writers nor downstream Stage-2 LLM writers are skewed into over-cutting legitimate academic prose.
+  3. **Code & UI reconciliation:** Rename/reframe `D-192` P1 signal labels, descriptions, and user-facing copy to objective descriptive categories (preserving the validated detectors) before wiring into the live overlay / Stage-2 feedback loop.
+- **Overturn:** the operator only.
