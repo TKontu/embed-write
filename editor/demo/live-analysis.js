@@ -275,6 +275,30 @@ function sanitizeObjectiveText(raw) {
 }
 
 /**
+ * Extract a sanitized display string from a mention value: accepts either a plain string or a
+ * structured Python `QuantityMention.to_payload()` / `DateMention.to_payload()` object.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function extractMentionText(raw) {
+  if (typeof raw === 'string') return sanitizeObjectiveText(raw);
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = /** @type {Record<string, unknown>} */ (raw);
+    if (typeof obj.text === 'string' && obj.text.trim()) {
+      return sanitizeObjectiveText(obj.text);
+    }
+    if (typeof obj.canonical === 'string' && obj.canonical.trim()) {
+      return sanitizeObjectiveText(obj.canonical);
+    }
+    if (typeof obj.value === 'number' && Number.isFinite(obj.value)) {
+      const unit = typeof obj.unit === 'string' && obj.unit.trim() ? sanitizeObjectiveText(obj.unit) : '';
+      return sanitizeObjectiveText(unit ? `${obj.value} ${unit}` : String(obj.value));
+    }
+  }
+  return '';
+}
+
+/**
  * Sanitize an observation identifier to enforce I8 and D-197 (strictly objective, non-directive).
  * @param {unknown} rawObservation
  * @param {string} kind
@@ -482,8 +506,8 @@ export function buildPairedObservations(signals, doc = null) {
     }
     const rawMentionA = swap ? val.mention_b : val.mention_a;
     const rawMentionB = swap ? val.mention_a : val.mention_b;
-    const mentionA = sanitizeObjectiveText(rawMentionA);
-    const mentionB = sanitizeObjectiveText(rawMentionB);
+    const mentionA = extractMentionText(rawMentionA);
+    const mentionB = extractMentionText(rawMentionB);
     if (mentionA && mentionB) {
       metaParts.push(`${mentionA} vs ${mentionB}`);
     }
