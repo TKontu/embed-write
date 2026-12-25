@@ -6,6 +6,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from analysis.classifier_head import evaluate, load_model, make_model
@@ -126,6 +127,109 @@ class ClassifierHeadTests(unittest.TestCase):
                              held["examples"])
             self.assertEqual(report["train"]["documents"] + held["documents"], 20)
             self.assertEqual(load_model(out).kind, "mlp")
+
+    def test_numpy_stdlib_parity_logreg_and_mlp(self):
+        train, held, vectors = synthetic(n_docs=16, per_doc=6, seed=11)
+        cfg = {"seed": 7, "epochs": 12, "batch_size": 13, "learning_rate": 0.4,
+               "l2": 1e-3, "hidden": 8}
+
+        def max_abs_diff(a, b):
+            if isinstance(a, list):
+                self.assertEqual(len(a), len(b))
+                return max((max_abs_diff(x, y) for x, y in zip(a, b)), default=0.0)
+            return abs(a - b)
+
+        for name in ("logreg", "mlp"):
+            np_model = make_model(name, _use_numpy=True, **cfg).fit(train, vectors)
+            py_model = make_model(name, _use_numpy=False, **cfg).fit(train, vectors)
+            self.assertEqual(np_model.labels, py_model.labels)
+            self.assertEqual(np_model.dim, py_model.dim)
+            self.assertEqual(set(np_model.params), set(py_model.params))
+            for key in py_model.params:
+                diff = max_abs_diff(np_model.params[key], py_model.params[key])
+                self.assertLessEqual(diff, 1e-10, f"{name} param {key} diff={diff}")
+            np_probs = np_model.predict_proba(held, vectors)
+            py_probs = py_model.predict_proba(held, vectors)
+            prob_diff = max_abs_diff(np_probs, py_probs)
+            self.assertLessEqual(prob_diff, 1e-10, f"{name} predict_proba diff={prob_diff}")
+            self.assertEqual(np_model.predict(held, vectors), py_model.predict(held, vectors))
+            self.assertEqual(np_model.predict_proba([], vectors), [])
+            self.assertEqual(py_model.predict_proba([], vectors), [])
+
+    def test_json_types_and_onnx_compatibility(self):
+        from analysis.onnx_export import OnnxClassifier, export_onnx
+
+        train, held, vectors = synthetic(n_docs=12, per_doc=6, seed=3)
+
+        def assert_plain_python(obj):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    self.assertIs(type(k), str)
+                    assert_plain_python(v)
+            elif isinstance(obj, list):
+                self.assertIs(type(obj), list)
+                for item in obj:
+                    assert_plain_python(item)
+            else:
+                self.assertIn(type(obj), (int, float, str, bool, type(None)))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("logreg", "mlp"):
+                model = make_model(name, seed=2, **FAST).fit(train, vectors)
+                payload = model.to_dict()
+                assert_plain_python(payload)
+                self.assertNotIn("_use_numpy", payload["config"])
+                probs = model.predict_proba(held, vectors)
+                assert_plain_python(probs)
+
+                json_path = os.path.join(tmp, f"{name}.json")
+                model.save(json_path)
+                loaded = load_model(json_path)
+                assert_plain_python(loaded.to_dict())
+                self.assertEqual(loaded.predict_proba(held, vectors), probs)
+
+                onnx_path = os.path.join(tmp, f"{name}.onnx")
+                export_onnx(model, onnx_path)
+                onnx_clf = OnnxClassifier.load(onnx_path)
+                onnx_probs = onnx_clf.predict_proba([vectors[r[0]] for r in held])
+                self.assertEqual(len(onnx_probs), len(probs))
+                for p_ref, p_onnx in zip(probs, onnx_probs):
+                    for a, b in zip(p_ref, p_onnx):
+                        self.assertAlmostEqual(a, b, places=5)
+
+    def test_i9_no_top_level_numpy_torch_transformers(self):
+        code = (
+            "import sys, analysis.classifier_head; "
+            "assert 'numpy' not in sys.modules "
+            "and 'torch' not in sys.modules "
+            "and 'transformers' not in sys.modules"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_vectorized_mlp_speed_sanity(self):
+        rng = random.Random(19)
+        dim = 128
+        n_rows = 600
+        rows, vectors = [], {}
+        for i in range(n_rows):
+            node = f"n{i}"
+            label = LABELS[i % len(LABELS)]
+            rows.append((node, f"doc{i // 20}", label, "slow_layer"))
+            v = [rng.gauss(0.0, 0.2) for _ in range(dim)]
+            v[LABELS.index(label)] += 2.0
+            vectors[node] = v
+        t0 = time.perf_counter()
+        m1 = make_model("mlp", seed=3, epochs=5, hidden=16, batch_size=32).fit(rows, vectors)
+        p1 = m1.predict_proba(rows[:64], vectors)
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 2.0, f"vectorized 600x128 5-ep MLP took {elapsed:.3f}s")
+        m2 = make_model("mlp", seed=3, epochs=5, hidden=16, batch_size=32).fit(rows, vectors)
+        self.assertEqual(m1.params, m2.params)
+        self.assertEqual(p1, m2.predict_proba(rows[:64], vectors))
 
 
 if __name__ == "__main__":

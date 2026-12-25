@@ -77,3 +77,40 @@ Comparing `DisagreementMonitor` snapshots on the `1,887` held-out sentences (`mo
 2. **Pure-Python PT-02 training speed:** `analysis/classifier_head.py` runs pure-Python mini-batch SGD (~`12 s/epoch` for `logreg` and ~`16 s/epoch` for `mlp` on `5,694 x 1,024` examples), so this live run used `20` (`logreg`) and `15` (`mlp`) epochs. The 100k-sentence training bound remains untested.
 3. **Single-sentence `mlp` max outlier:** One single-sentence call in the 200-sentence `mlp` latency loop hit `7.6304 ms` (OS scheduling jitter), while median (`0.3495 ms`) and p95 (`0.3895 ms`) remained >12x below the `5.0 ms` budget.
 4. **Unwired by design:** `analysis/live_distill.py` is a CLI runner and changes no editor signal flag or gate (`I6`).
+
+## Vectorized PT-02 Re-Benchmark & Wider-MLP Sweep (R313/A766)
+
+### Basis, lease, and artifact digests
+
+- **Lease and thread caps (D-069, D-081):** `gq` lease `c8647e83a9`, claim `cpu:4` (`-e 10m`, actual `2m`, avg `1.6` / peak `2.5` threads), `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`.
+- **Basis:** **LLM-built provisional** on the exact same read-only `/work/embed-write/output/distill-r313/` (`40` public open-license OOD docs / `7,581` sentences; `31` train docs / `5,694` sents, `9` held-out docs / `1,887` sents; `BAAI/bge-m3` `1024`-dim; `mv135p-r313/bundle` provisional labels; `expert_count = 0`, `$0.00` USD, zero private corpus text).
+- **Private gitignored artifact digests:**
+  - `output/distill-r313-vec/distill_summary.json`: `cefb83667d92f037840d9229a2df1ac5d25b77fefe38466bbc8f1716219aaac0`
+  - `output/distill-r313-vec/r313-vec-logreg-bootstrap.onnx`: `49b94a48ef57b8f3038ff7a9c13cc177a25e42a9ef832a00b243c18aa4645535` (bit-for-bit identical to `A732`)
+  - `output/distill-r313-vec/r313-vec-mlp-candidate.onnx`: `a1d84197fe4b57b05b650d22b5b3753804e0f10c07b0bd809df5ea8f92d91fd7` (bit-for-bit identical to `A732`)
+  - `output/distill-r313-vec-h64/distill_summary.json`: `cb32671fb6864f41b7930d3e714668a050aeff99e97dbe4a62cd7c68335c7e83`
+  - `output/distill-r313-vec-h64/r313-vec-h64-logreg-bootstrap.onnx`: `a92fe1aa9b5c35065effec9f1b3808ba5abbea3620c436a761bc239cb36116c4`
+  - `output/distill-r313-vec-h64/r313-vec-h64-mlp-candidate.onnx`: `c6055fe7fc802c755478de18ae74dfd6fefc160b79d61c635720c6714b79c1bc`
+
+### Speedup and exact `A732` parity (`output/distill-r313-vec/`)
+
+Lazy-imported NumPy in `analysis/classifier_head.py` reproduces the `A732` pure-Python run to exact ONNX SHA-256 parity while cutting cycle time by `32.8x–51.0x` (full `live_distill run` total: `496.96 s` -> `23.52 s`, `21.13x`, including JSONL loading and ONNX benchmarking):
+
+| Cycle | `A732` Pure Python | `A766` Lazy NumPy | Speedup | Held-Out Macro-F1 (Parity) | ECE Before -> After (Parity) |
+|---|---:|---:|---:|---:|---:|
+| `logreg` (`20` ep, `lr=0.5`, `l2=1e-4`) | `248.34 s` | `4.87 s` | **`50.95x`** | `0.365880` (exact) | `0.097984` -> `0.025162` (exact) |
+| `mlp` (`h=16`, `15` ep, `lr=0.5`, `l2=1e-4`) | `237.71 s` | `7.25 s` | **`32.80x`** | `0.436865` (exact) | `0.109946` -> `0.020612` (exact) |
+
+- **PT-05 ONNX CPU latency (`r313-vec`, `CPUExecutionProvider`, `intra_op_num_threads=1`, `200` sents):** `logreg` median `0.3066 ms` / p95 `0.8414 ms` / max `4.5814 ms` (**PASSED**); `mlp` (`h=16`) median `0.3178 ms` / p95 `0.3550 ms` / max `0.6988 ms` (**PASSED**).
+
+### Wider-MLP sweep (`output/distill-r313-vec-h64/`, `h=64`, `50` ep)
+
+Total wall time: `90.48 s` (`5.8991 s` for `40`-ep `logreg`, `73.9230 s` for `h=64, 50`-ep `mlp`), both cycles **adopted** under DS-03 (`llm_built`, `1,887` consensus / `0` expert):
+
+| Cycle (`retrain_id`) | Macro-F1 | Delta vs Baseline | Delta vs `h=16, 15 ep` | ECE Before -> After (`T`) | ONNX CPU Median / P95 / Max (ms/sent) | `< 5.0 ms` |
+|---|---:|---:|---:|---:|---:|---|
+| `r313-vec-h64-logreg-bootstrap` (`40` ep) | `0.420725` | `+0.420725` (bootstrap) | `-0.016140` (`+0.054846` vs 20-ep `logreg`) | `0.076471` -> `0.032823` (`T=0.742665`) | `0.2733` / `0.3879` / `0.5744` | **PASSED** |
+| `r313-vec-h64-mlp-candidate` (`h=64`, `50` ep) | `0.478686` | `+0.057961` (`40`-ep `logreg`) | **`+0.041821`** | `0.148012` -> `0.024266` (`T=1.677149`) | `0.3332` / `0.3854` / `0.5709` | **PASSED** |
+
+- **DS-04 disagreement drift (`r313-vec-h64-mlp-candidate`, `1,887` held-out sentences, `move`):** `0.410175` (`40`-ep `logreg` ONNX) -> `0.417594` (`h=64, 50`-ep `mlp` ONNX), delta `+0.007419` (macro-F1 rose by `+0.057961` because `h=64` improved minority-class recall even as overall top-1 disagreement ticked up slightly).
+- **Residual status:** Limit #2 (pure-Python PT-02 training speed) is closed for corpus sizes up to this `5,694 x 1,024` benchmark; the 100k-sentence x 768-dim memory/scale bound remains untested.
