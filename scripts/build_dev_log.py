@@ -1122,6 +1122,16 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "DS-03/DS-04/PT-05 live distillation, PT-03 context ablation, EX-01/EX-02 PCA exemplar index, LY-01 live ONNX loopback server & paired overlay, and D-197/D-198 operator rulings",
     },
     {
+        "item": "D-199",
+        "path": "docs/decisions.md",
+        "also": "docs/discovery/ly01-d192-live-bench-r313.md",
+        "kind": "d199_d192_live_stack",
+        "gate": "D-199/LY-01",
+        "lead": "D-199 side-by-side paired review & D-192 P1/P2 live stack",
+        "limit": "synthetic non-NLI bench, no expert labels, opt-in flags off, move gated off",
+        "scope": "D-199 side-by-side full-segment paired review ruling (supersedes D-198 bubble-quote layout; D-199-template open before d192-consistency-r313-v3) and opt-in D-192 P1/P2 live wiring, editor/demo/ panels, and RTX 3090 loopback benchmark",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -9766,6 +9776,101 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "tracked",
             "outcome": "G-04 redundancy opt-in, G-01 move off (I6)",
+        }
+
+    if kind == "d199_d192_live_stack":
+        rec = _Record(rel_path, text)
+        d199_sec = rec.fig(r"(## D-199 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(supersedes D-198's bubble-quote layout for cross-section pairs)", within=d199_sec)
+        rec.fig(r"(Side-by-side full-segment context)", within=d199_sec)
+        rec.fig(r"(full surrounding paragraph/section segment)", within=d199_sec)
+        rec.fig(r"(highlighted in place on each side)", within=d199_sec)
+        rec.fig(r"(/work/reviewserver/templates/)", within=d199_sec)
+        rec.fig(r"(without forking)", within=d199_sec)
+        rec.fig(r"(d192-consistency-r313-v3)", within=d199_sec)
+
+        bench_rel = entry["also"]
+        bench_path = repo_root / bench_rel
+        if not bench_path.is_file():
+            raise SystemExit(
+                f"dev-log: {bench_rel}: wanted the results record of {entry['item']}, found no such file. "
+                "The page claims to cover this record, so the build stops."
+            )
+        bench_rec = _Record(bench_rel, sanitize_text(bench_path.read_text(encoding="utf-8")))
+
+        def _q(val: str, places: str) -> str:
+            return str(Decimal(val).quantize(Decimal(places), rounding=ROUND_HALF_UP))
+
+        bench_rec.fig(r"(LLM-built / synthetic benchmark \(provisional\))")
+        bench_rec.fig(r"(\$0\.00` USD)")
+        bench_secs = bench_rec.fig(r"`SYNTHETIC_D192_BENCH_ITEMS`: (\d+) sections, \d+ sentences")
+        bench_sents = bench_rec.fig(r"`SYNTHETIC_D192_BENCH_ITEMS`: \d+ sections, (\d+) sentences")
+        e2e_med = _q(bench_rec.fig(r"\| Median \(p50\) \| `([0-9.]+)` \| `< 100\.0` \| Exceeds target"), "0.01")
+        e2e_p95 = _q(bench_rec.fig(r"\| p95 \| `([0-9.]+)` \| `< 100\.0` \| Exceeds target"), "0.01")
+        embed_med = _q(bench_rec.fig(r"\| `embed_ms` \(`BAAI/bge-m3`, RTX 3090 `bf16`\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
+        rd01_med = _q(bench_rec.fig(r"\| `redundancy_ms` \(`RD-01` pure-Python cosine\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
+        rd01_p95 = _q(bench_rec.fig(r"\| `redundancy_ms` \(`RD-01` pure-Python cosine\) \| `[0-9.]+` \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
+        p1_med = _q(bench_rec.fig(r"\| `contextual_density_ms` \(`D-192` P1 pure-CPU\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
+        p2_med = _q(bench_rec.fig(r"\| `cross_section_consistency_ms` \(`D-192` P2 pure-CPU\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
+        p12_comb = str((Decimal(p1_med) + Decimal(p2_med)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        bench_rec.fig(r"~`([0-9.]+) ms` combined median")
+        bench_rec.fig(r"(vectorizing `RD-01` cosine computation with NumPy)")
+        bench_rec.fig(r"(`i8_clean=true`)")
+        bench_rec.fig(r"(`contextual_density_d197_clean=true`)")
+        bench_rec.fig(r"(`cross_section_consistency_d197_clean=true`)")
+        bench_rec.fig(r"(`move_gated_off_under_i6`: `true`)")
+
+        ly01_file, ly01_text = parse_row_text(repo_root, "LY-01")
+        ly01_rec = _Record(ly01_file, ly01_text)
+        pr_1831 = ly01_rec.fig(r"(PR #1831)")
+        pr_1833 = ly01_rec.fig(r"(PR #1833)")
+        pr_1834 = ly01_rec.fig(r"(PR #1834)")
+        ly01_rec.fig(r"(make_contextual_density_detector)")
+        ly01_rec.fig(r"(make_cross_section_consistency_detector)")
+        ly01_rec.fig(r"(service/live_analysis_server\.py)")
+        ly01_rec.fig(r"(#descriptive-signals-panel)")
+        ly01_rec.fig(r"(#paired-signals-panel)")
+        ly01_rec.fig(r"(editor/demo/)")
+
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']} ({pr_1831}, {pr_1833}, {pr_1834}): "
+                f"D-199 supersedes D-198 bubble-quote layout for cross-section pairs—paired reviews must use a side-by-side full-segment layout "
+                f"with in-place highlights on both sides from shared /work/reviewserver/templates/ without forking "
+                f"(D-199-template open before rebuilding d192-consistency-r313-v3); "
+                f"LY-01 wired opt-in (I6 default-OFF) D-192 P1 contextual_density and P2 cross_section_consistency in service/live_analysis_server.py "
+                f"and editor/demo/ (#descriptive-signals-panel + enriched #paired-signals-panel, strictly objective non-directive per D-197/I8); "
+                f"live RTX 3090 loopback benchmark ({bench_sents} synthetic sentences/{bench_secs} sections, LLM-built provisional, $0.00): "
+                f"P1+P2 added {p12_comb} ms combined median ({p1_med} ms + {p2_med} ms), while pure-Python RD-01 ({rd01_med} ms median / {rd01_p95} ms p95; "
+                f"embed {embed_med} ms) pushed warm e2e to {e2e_med}/{e2e_p95} ms (NumPy RD-01 vectorization identified next; move gated off under I6)."
+            ),
+            "population": f"{bench_sents} synthetic sentences across {bench_secs} sections (loopback RTX 3090 bench)",
+            "basis": "LLM-built / synthetic benchmark (provisional, $0.00 USD, 0 expert labels) + D-199 operator ruling & merged LY-01 code",
+            "source": rel_path,
+            "verdict": "prov ($0.00), opt-in P1/P2 off (I6) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"D-199 side-by-side full-segment paired layout (shared templates, no fork; D-199-template open→d192-consistency-r313-v3); "
+                f"LY-01 opt-in D-192 P1 contextual_density & P2 cross_section_consistency (live_analysis_server + #descriptive-signals-panel/#paired-signals-panel, D-197); "
+                f"3090 synth ({bench_sents}s/$0.00): P1+P2 {p12_comb}ms ({p1_med}+{p2_med}ms), e2e {e2e_med}/{e2e_p95}ms (RD-01 {rd01_med}ms→NumPy)"
+            ),
+            "tldr": (
+                f"D-199 supersedes D-198 bubble-quote layout: paired cross-section reviews use a side-by-side full-segment layout "
+                f"with in-place highlights on both sides from shared /work/reviewserver/templates/ without forking "
+                f"(D-199-template open before d192-consistency-r313-v3); "
+                f"LY-01 wired opt-in D-192 P1 contextual density & P2 cross-section consistency in live analysis server "
+                f"and editor/demo/ (#descriptive-signals-panel + enriched #paired-signals-panel, D-197/I8 non-directive); "
+                f"live RTX 3090 loopback bench ({bench_sents} synthetic sents/{bench_secs} secs, LLM-built provisional, $0.00): "
+                f"P1+P2 added {p12_comb} ms combined med ({p1_med}+{p2_med} ms), while pure-Python RD-01 ({rd01_med} ms med/{rd01_p95} ms p95) "
+                f"pushed warm e2e to {e2e_med}/{e2e_p95} ms (NumPy RD-01 vectorization next)"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "D-192 P1/P2 opt-in off, G-01 move off (I6)",
         }
 
     if kind == "mv126_topup_effect":
