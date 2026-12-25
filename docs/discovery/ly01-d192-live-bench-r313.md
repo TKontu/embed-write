@@ -261,3 +261,41 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 - **Synchronous unbatched NLI latency (~`3.3 s` median):** Each detector currently invokes the lock-serialized NLI scorer one pair at a time synchronously inside `POST /v1/batch`; batching NLI pairs on GPU or routing NLI confirmation to the async slow path is a high-leverage follow-up if sub-second confirmed NLI is needed interactively.
 - **Synthetic workload & public-OOD pacing envelope (`expert_count = 0`):** Live benchmark remains on `12` newly invented synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations); `G-01` `move` remains gated off under `I6`.
 - **Optional `pysbd` dependency in `/opt/venv/bin/python3`:** `load_local_nli_scorer` lazily imports `service.review_consistency._build_deberta_nli_fn` first and falls back to an identical standalone offline DeBERTa-NLI builder when `service.review_consistency`'s transitive `pysbd` dependency is absent from the CUDA venv.
+
+## 5-Layer + Batched DeBERTa-NLI Confirmed Benchmark (R313/A768)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — identical `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections, 3 warmup + 10 timed loopback `POST /v1/batch` requests) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` newly invented synthetic technical source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, fitted on `40` public open-license docs), `expert_count = 0`, `$0.00` USD (strictly local offline compute per `I9`), zero private corpus text and zero expert judgments.
+- **`gq` lease:** `3d2532fd27` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 16s wall time of 8m estimated; executed via `/opt/venv/bin/python3`).
+- **GPU / Co-Resident VRAM:** `NVIDIA GeForce RTX 3090`, co-resident peak CUDA VRAM **`3082.38 MiB`** (`BAAI/bge-m3` `bf16` + batched `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` `fp16`, `batch_size=32` — `+51.50 MiB` over unbatched `3030.88 MiB`, `12.8%` of 24 GB).
+- **Model load times:** `BAAI/bge-m3` (`bf16`, `local_files_only=True`): `3.1106 s`; `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`fp16`, `local_files_only=True`, lock-serialized batched scorer): **`1.3117 s`**.
+- **ONNX head:** `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, `CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_5layer_nli_batched.json` (SHA-256: `a20147c385e5cdd41870ad85529a3848f636ad3b74fc2f482f885a952964387c`).
+
+### Unbatched (`R313/A765`) vs Batched (`R313/A768`) 5-Layer + DeBERTa-NLI Latency
+
+| Stage / Metric | `R313/A765` Unbatched Median (ms) | `R313/A768` Batched Mean (ms) | `R313/A768` Batched Median (ms) | `R313/A768` Batched p95 (ms) | `R313/A768` Batched Max (ms) | Median Speedup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `embed_ms` (BGE-M3 `bf16`, RTX 3090) | `87.9356` | `21.2174` | `20.8885` | `24.0979` | `24.5965` | `4.21×` |
+| `classify_ms` (ONNX MLP, CPU 1-thread) | `8.3933` | `2.8443` | `2.6843` | `3.5500` | `3.9334` | `3.13×` |
+| `redundancy_ms` (RD-01 NumPy vectorized) | `5.5870` | `1.5935` | `1.4845` | `2.0039` | `2.1151` | `3.76×` |
+| `section_pacing_ms` (D-192 P1 envelope) | `0.4705` | `0.3329` | `0.3258` | `0.3668` | `0.3735` | `1.44×` |
+| `contextual_density_ms` (D-192 P1 + batched NLI) | `1344.2915` | `36.2037` | `34.8595` | `41.8047` | `43.1292` | **`38.56×`** |
+| `cross_section_consistency_ms` (D-192 P2 + batched NLI) | `611.6894` | `36.4234` | `36.5138` | `39.1387` | `39.5202` | **`16.75×`** |
+| `source_coverage_ms` (D-192 P3 + batched NLI) | `1282.9046` | `38.9874` | `39.3587` | `42.4245` | `42.6604` | **`32.60×`** |
+| **Warm e2e HTTP `/v1/batch`** | **`3323.2773`** | **`139.9176`** | **`140.7124`** | **`146.1138`** | **`146.7892`** | **`23.62×`** |
+
+**Key findings:**
+1. **23.62× end-to-end speedup with exact signal parity:** Batching `(premise, hypothesis)` pairs per detector (`score_batch`, `batch_size=32`, `padding=True`, `truncation=True`, `max_length=512`) cut warm `/v1/batch` median latency from **`3323.28 ms`** (`4438.06 ms` p95) down to **`140.71 ms`** (`146.11 ms` p95 — **30.37×** p95 speedup), with every NLI-backed detector dropping to `~35–39 ms` median (`contextual_density` **38.56×**, `source_coverage` **32.60×**, `cross_section_consistency` **16.75×**).
+2. **Negligible VRAM overhead:** Peak co-resident RTX 3090 VRAM rose by only `+51.50 MiB` (`3030.88 -> 3082.38 MiB`), keeping both `BGE-M3 bf16` and `DeBERTa-v3-large fp16` under `13%` of a single 24 GB card.
+3. **100% backwards-compatible opt-in contract:** Plain single-pair callables without `.score_batch` continue to work unchanged across all three `D-192` detectors; `--enable-nli` remains strictly default-OFF (`I6`) so the `< 100 ms` retrieval-only fast path is preserved, while confirmed NLI now runs in `~141 ms` end-to-end when enabled.
+
+### Gate & Invariant Verification (5-Layer + Batched DeBERTa-NLI HTTP 200 Responses)
+
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=17`, `emitted_kinds=["contextual_density", "cross_section_consistency", "redundancy", "section_pacing", "source_coverage"]` (exact parity with `R313/A765`).
+- **Confirmed layer & `I6` enforcement:** `enable_nli=true`, `source_coverage_confirmed_layer=true`, `enabled_kinds=["redundancy"]`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`; `analysis.signals._REGISTRY` remains untouched at 6 pre-registered kinds (`0` violations).
+- **`I4` / `I8` / `D-197` / `D-198` / `I9` flags:** `i4_fields_valid=true`, `i8_clean=true`, `contextual_density_emitted=true` (`count=1`), `contextual_density_d197_clean=true`, `cross_section_consistency_emitted=true` (`count=4`), `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`, `section_pacing_emitted=true` (`count=6`), `section_pacing_d197_clean=true`, `section_pacing_zero_role_share_hints=true`, `source_coverage_emitted=true` (`count=2`), `source_coverage_d197_clean=true`, `offline=true` (zero top-level `torch`/`transformers` imports in Gate Python).
+
+### Updated Residuals (5-Layer + Batched DeBERTa-NLI)
+
+- **Synchronous 3-detector NLI total (~`140.7 ms` median vs `< 100 ms` fast-path target):** Batching reduced confirmed NLI latency from `3.32 s` to `140.7 ms` median (`under_100ms_median=false`, `under_100ms_p95=false`) because the three detectors still execute sequentially across 3 separate `score_batch` calls (`~35–39 ms` each). Keeping `--enable-nli` default-OFF (`I6`) preserves `< 100 ms` fast-path latency; if sub-100 ms confirmed NLI is later required, coalescing pairs across detectors or routing NLI to an async slow path remains an option.
+- **Synthetic workload & public-OOD pacing envelope (`expert_count = 0`):** Benchmark remains on `12` newly invented synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations); `G-01` `move` remains gated off under `I6`.

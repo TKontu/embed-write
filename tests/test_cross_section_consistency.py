@@ -635,6 +635,82 @@ class TestScaleBoundsAndInvariantI8(unittest.TestCase):
         with self.assertRaises(TypeError):
             find_factual_contradictions(sents_ok, nli_fn=lambda a, b: "not-a-result")  # type: ignore[arg-type,return-value]
 
+    def test_score_batch_called_once_and_matches_per_pair_exactly(self) -> None:
+        sents = [
+            SectionSentence(
+                "n1",
+                "s1",
+                "summary",
+                "System throughput increased under thermal load.",
+                role="report_finding",
+            ),
+            SectionSentence(
+                "n2",
+                "s2",
+                "results",
+                "System throughput decreased under thermal load.",
+                role="report_finding",
+            ),
+            SectionSentence(
+                "n3",
+                "s3",
+                "conclusion",
+                "System throughput remained unchanged under thermal load.",
+                role="report_finding",
+            ),
+        ]
+
+        def score_pair(a: str, b: str) -> EntailmentResult:
+            if ("increased" in a and "decreased" in b) or ("decreased" in a and "increased" in b):
+                return EntailmentResult(LABEL_CONTRADICTS, 0.04, 0.08, 0.88)
+            if ("increased" in a and "unchanged" in b) or ("unchanged" in a and "increased" in b):
+                return EntailmentResult(LABEL_CONTRADICTS, 0.05, 0.15, 0.80)
+            return EntailmentResult(LABEL_NEUTRAL, 0.10, 0.80, 0.10)
+
+        # Plain lambda (no score_batch) baseline
+        per_pair_calls: list[tuple[str, str]] = []
+        plain_fn = lambda a, b: (per_pair_calls.append((a, b)), score_pair(a, b))[1]
+        expected = check_cross_section_consistency(sents, nli_fn=plain_fn)
+        self.assertGreater(len(per_pair_calls), 0)
+        self.assertGreaterEqual(len(expected.factual_contradictions), 2)
+
+        # Batched scorer: single-pair __call__ must NOT be invoked when score_batch exists
+        batch_calls: list[list[tuple[str, str]]] = []
+
+        class BatchedNLI:
+            def __call__(self, a: str, b: str) -> EntailmentResult:
+                raise AssertionError("per-pair __call__ must not be used when score_batch exists")
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[EntailmentResult]:
+                batch_calls.append(list(pairs))
+                return [score_pair(a, b) for a, b in pairs]
+
+        batched = check_cross_section_consistency(sents, nli_fn=BatchedNLI())
+        self.assertEqual(len(batch_calls), 1)
+        self.assertEqual(batch_calls[0], per_pair_calls)
+        self.assertEqual(batched, expected)
+
+        # Fail-closed on mismatched length or non-EntailmentResult from score_batch
+        class BadLenNLI:
+            def __call__(self, a: str, b: str) -> EntailmentResult:
+                return score_pair(a, b)
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[EntailmentResult]:
+                return []
+
+        with self.assertRaises(ValueError):
+            find_factual_contradictions(sents, nli_fn=BadLenNLI())
+
+        class BadTypeNLI:
+            def __call__(self, a: str, b: str) -> EntailmentResult:
+                return score_pair(a, b)
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[object]:
+                return ["not-a-result"] * len(pairs)
+
+        with self.assertRaises(TypeError):
+            find_factual_contradictions(sents, nli_fn=BadTypeNLI())  # type: ignore[arg-type]
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,8 @@ from service.live_analysis_server import (
     SYNTHETIC_D192_REPEAT_PAIR,
     SYNTHETIC_D192_SOURCE_FACTS,
     SYNTHETIC_REPEAT_PAIR,
+    _adapt_nli_for_contextual_density,
+    _adapt_nli_for_entailment_result,
     build_live_analysis_service,
     build_parser,
     embed_source_facts,
@@ -2202,13 +2204,14 @@ class D192LiveNLIWiringTest(unittest.TestCase):
             )
 
         with mock.patch(
-            "service.review_consistency._build_deberta_nli_fn",
+            "service.live_analysis_server._build_standalone_deberta_nli_fn",
             return_value=(fake_raw_scorer, {"device": "cpu", "calls": 0, "elapsed_s": 0.0}),
         ) as mocked_builder:
             scorer, stats = load_local_nli_scorer(DEFAULT_NLI_MODEL_ID)
-            mocked_builder.assert_called_once_with(DEFAULT_NLI_MODEL_ID)
+            mocked_builder.assert_called_once_with(DEFAULT_NLI_MODEL_ID, batch_size=32)
             self.assertEqual(stats["device"], "cpu")
             self.assertIn("load_s", stats)
+            self.assertTrue(callable(getattr(scorer, "score_batch", None)))
 
             n_threads = 6
             barrier = threading.Barrier(n_threads)
@@ -2217,9 +2220,16 @@ class D192LiveNLIWiringTest(unittest.TestCase):
 
             def worker(idx: int) -> None:
                 barrier.wait()
-                res = scorer(f"premise {idx}", f"hypothesis {idx}")
-                with res_lock:
-                    results.append(res)
+                if idx % 2 == 0:
+                    res = scorer(f"premise {idx}", f"hypothesis {idx}")
+                    with res_lock:
+                        results.append(res)
+                else:
+                    batch_res = scorer.score_batch(
+                        [(f"premise {idx}a", f"hypothesis {idx}a"), (f"premise {idx}b", f"hypothesis {idx}b")]
+                    )
+                    with res_lock:
+                        results.extend(batch_res)
 
             threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
             for t in threads:
@@ -2227,9 +2237,121 @@ class D192LiveNLIWiringTest(unittest.TestCase):
             for t in threads:
                 t.join(timeout=10.0)
 
-            self.assertEqual(len(results), n_threads)
-            self.assertEqual(total_calls, n_threads)
+            # 3 single-pair calls + 3 batches of 2 = 9 scored pairs
+            self.assertEqual(len(results), 9)
+            self.assertEqual(total_calls, 9)
             self.assertEqual(max_active, 1, "load_local_nli_scorer must serialize concurrent calls")
+            # Live stats (PR #1851 nit closed: not a stale snapshot)
+            self.assertEqual(stats["calls"], 9)
+            self.assertGreater(stats["elapsed_s"], 0.0)
+
+    def test_nli_adapters_propagate_score_batch_and_preserve_plain_callables(self):
+        # Plain callable without score_batch -> adapters must NOT expose score_batch
+        plain = lambda p, h: EntailmentResult("entails", 0.9, 0.05, 0.05)
+        ent_plain = _adapt_nli_for_entailment_result(plain)
+        cd_plain = _adapt_nli_for_contextual_density(plain)
+        self.assertIsNone(getattr(ent_plain, "score_batch", None))
+        self.assertIsNone(getattr(cd_plain, "score_batch", None))
+        self.assertEqual(ent_plain("a", "b").entailment_prob, 0.9)
+        self.assertAlmostEqual(cd_plain("a", "b"), 0.9)
+
+        # Scorer with score_batch -> both adapters propagate score_batch
+        batch_seen: list[list[tuple[str, str]]] = []
+
+        class RawObj:
+            def __init__(self, e: float, n: float, c: float) -> None:
+                self.entailment_prob = e
+                self.neutral_prob = n
+                self.contradiction_prob = c
+
+        class BatchedScorer:
+            def __call__(self, p: str, h: str) -> RawObj:
+                raise AssertionError("single-pair call not expected")
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[RawObj]:
+                batch_seen.append(list(pairs))
+                return [RawObj(0.85, 0.10, 0.05) for _ in pairs]
+
+        ent_batched = _adapt_nli_for_entailment_result(BatchedScorer())
+        cd_batched = _adapt_nli_for_contextual_density(BatchedScorer())
+        self.assertTrue(callable(getattr(ent_batched, "score_batch", None)))
+        self.assertTrue(callable(getattr(cd_batched, "score_batch", None)))
+
+        pairs = [("p1", "h1"), ("p2", "h2")]
+        ent_res = ent_batched.score_batch(pairs)
+        self.assertEqual(len(ent_res), 2)
+        self.assertTrue(all(isinstance(r, EntailmentResult) and r.label == "entails" for r in ent_res))
+        cd_res = cd_batched.score_batch(pairs)
+        self.assertEqual(cd_res, [0.85, 0.85])
+        self.assertEqual(len(batch_seen), 2)
+
+    def test_5layer_loopback_invokes_score_batch_across_all_three_detectors(self):
+        envelope = _build_length_only_other_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=64)
+            embed_fn = make_hash_stub_embedder(dim=64)
+            facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embed_fn)
+
+            batch_calls: list[list[tuple[str, str]]] = []
+
+            class BatchedStubNLI:
+                def __call__(self, premise: str, hypothesis: str) -> EntailmentResult:
+                    raise AssertionError(
+                        "per-pair __call__ must not be invoked when score_batch is available"
+                    )
+
+                def score_batch(self, pairs: list[tuple[str, str]]) -> list[EntailmentResult]:
+                    batch_calls.append(list(pairs))
+                    out: list[EntailmentResult] = []
+                    for premise, hypothesis in pairs:
+                        if (
+                            ("18.5 kPa" in premise and "31.2 kPa" in hypothesis)
+                            or ("31.2 kPa" in premise and "18.5 kPa" in hypothesis)
+                        ):
+                            out.append(EntailmentResult("contradicts", 0.05, 0.10, 0.85))
+                        elif premise.strip() == hypothesis.strip():
+                            out.append(EntailmentResult("entails", 0.95, 0.04, 0.01))
+                        elif "general approach" in hypothesis:
+                            out.append(EntailmentResult("entails", 0.90, 0.08, 0.02))
+                        else:
+                            out.append(EntailmentResult("neutral", 0.05, 0.90, 0.05))
+                    return out
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=embed_fn,
+                host="127.0.0.1",
+                port=0,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope=envelope,
+                enable_source_coverage=True,
+                source_facts=facts,
+                enable_nli=True,
+                nli_fn=BatchedStubNLI(),
+            )
+            with service:
+                host, port = service.address
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                all_sigs = [
+                    sig
+                    for entry in payload["results"]
+                    for sig in entry["result"]["signals"]
+                ]
+                sc_sigs = [s for s in all_sigs if s["kind"] == "source_coverage"]
+                self.assertGreaterEqual(len(sc_sigs), 1)
+                self.assertTrue(all(s["layer"] == "confirmed" for s in sc_sigs))
+                # Expect exactly 3 score_batch calls: 1 contextual_density, 1 cross_section_consistency, 1 source_coverage
+                self.assertEqual(len(batch_calls), 3)
+            handler.shutdown()
 
     def test_run_benchmark_with_enable_nli_and_cli_flags_and_i9_isolation(self):
         envelope = _build_length_only_other_envelope()

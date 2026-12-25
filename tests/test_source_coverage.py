@@ -618,6 +618,58 @@ class TestVectorizedNumPyFastPathAndParity(unittest.TestCase):
                     abs(nm.cosine_similarity - sm.cosine_similarity), 1e-12
                 )
 
+    def test_score_batch_called_once_and_matches_per_pair_exactly(self) -> None:
+        drafts = [
+            _unit("d1", (1.0, 0.0, 0.0), text="Optical interferometers measured axial displacement."),
+            _unit("d2", (0.0, 1.0, 0.0), text="Acoustic dampers isolated floor vibration."),
+            _unit("d3", (0.0, 0.0, 1.0), text="Power dissipation scaled with coil current."),
+        ]
+        facts = [
+            _fact("f1", (0.98, 0.20, 0.0), text="Optical interferometers measured axial displacement."),
+            _fact("f2", (0.10, 0.99, 0.0), text="Helium spectrometry verified vacuum leak rates."),
+            _fact("f3", (0.0, 0.15, 0.98), text="Power dissipation scaled with coil current."),
+        ]
+
+        def score_pair(draft_text: str, fact_text: str) -> EntailmentResult:
+            if draft_text == fact_text:
+                return EntailmentResult(LABEL_ENTAILS, 0.92, 0.06, 0.02)
+            if "Acoustic" in draft_text and "Helium" in fact_text:
+                return EntailmentResult(LABEL_NEUTRAL, 0.45, 0.50, 0.05)
+            return EntailmentResult(LABEL_NEUTRAL, 0.08, 0.85, 0.07)
+
+        # Plain lambda (no score_batch) baseline
+        per_pair_calls: list[tuple[str, str]] = []
+        plain_fn = lambda d, f: (per_pair_calls.append((d, f)), score_pair(d, f))[1]
+        expected = check_source_coverage(facts, drafts, top_k=2, entailment_fn=plain_fn)
+        self.assertEqual(len(per_pair_calls), 6)  # 3 facts * top_k=2
+
+        # Batched scorer: single-pair __call__ must NOT be invoked when score_batch exists
+        batch_calls: list[list[tuple[str, str]]] = []
+
+        class BatchedEntailment:
+            def __call__(self, d: str, f: str) -> EntailmentResult:
+                raise AssertionError("per-pair __call__ must not be used when score_batch exists")
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[EntailmentResult]:
+                batch_calls.append(list(pairs))
+                return [score_pair(d, f) for d, f in pairs]
+
+        batched = check_source_coverage(facts, drafts, top_k=2, entailment_fn=BatchedEntailment())
+        self.assertEqual(len(batch_calls), 1)
+        self.assertEqual(batch_calls[0], per_pair_calls)
+        self.assertEqual(batched, expected)
+
+        # Fail-closed when score_batch returns mismatched length
+        class BadLenEntailment:
+            def __call__(self, d: str, f: str) -> EntailmentResult:
+                return score_pair(d, f)
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[EntailmentResult]:
+                return []
+
+        with self.assertRaises(ValueError):
+            check_source_coverage(facts, drafts, top_k=2, entailment_fn=BadLenEntailment())
+
 
 if __name__ == "__main__":
     unittest.main()
