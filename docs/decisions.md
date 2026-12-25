@@ -2892,3 +2892,20 @@ Mark-Dropped: states_a_limitation
   2. **Unload without a lease:** D-089's duty to unload stays; its command no longer takes a `gq run -c llm=...` lease. The run unloads as its last step inside its own lease with `scripts/llm_unload.py "$GQ_MODEL" --own-leases 1`; after a killed or stopped run, `scripts/llm_unload.py <model>` runs bare. Either way the model stays loaded while another lease, granted or queued, names it.
 - **Not changed:** closed experiments (`MV-*`, `OOD-*`, `RD-02` and older rows) keep their frozen, hash-pinned commands and preregistrations; they are records, not to be rerun as written. Their tests compare against the old block, kept word for word in `tests/test_llm_unload.py`. A rerun of such a module, or a new one copied from it, uses this rule.
 - **Overturn:** the operator only.
+
+## D-197 — Strictly objective, descriptive signal labels across D-192 P1 and the workbench; no judgmental "filler/cuttable/trim/keep" labels (2026-12-25, operator ruling via loop-manager; refines D-192 P1 alongside D-194 and invariant I8)
+
+- **Operator's words:** "The filler review. I think the findings are again valid. But I think labelling the segments as 'filler' is quite judgmental and might skew a model to act unwantedly. It should be more objective and label the segments as repetition, metadiscourse, etc.. without labelling the segments 'cuttable', 'trim', 'keep'. This is prose, text, typical academic writing..." / "There is no 'one' perfect 'answer/outcome' therefore we should not try to optimize text towards that. But highlighting repetition and low contextual value etc. is relevant and valuable. But the highlights should not be instructions to do anthing"
+- **Decided:**
+  1. **Operator validation of `D-192` P1 findings:** The operator confirmed the underlying detections on `d192-fluff-r313` are valid (no repeat review page needed for `D-192` P1).
+  2. **Workbench-wide non-directive principle (extends D-194 & invariant I8):** There is no single "perfect" text outcome, so the system must **never** optimize text toward one ideal or issue prescriptive instructions to delete, trim, keep, or rewrite. Highlights and signals surface **objective, descriptive observations** (`repetition`, `metadiscourse`, `low_contextual_value`, `contextual_restatement`, etc.) — never judgmental labels (`"filler"`, `"fluff"`, `"cuttable"`, `"trim"`, `"keep"`) and never imperatives.
+  3. **Code & UI reconciliation:** Rename/reframe `D-192` P1 signal labels, descriptions, and user-facing copy (and keep all future overlays/Stage-2 feedback signals) strictly descriptive and non-directive before live wiring.
+- **Overturn:** the operator only.
+
+## D-198 — Paired review pages and paired overlays must show both segments together without scrolling back and forth (2026-12-25, operator ruling via loop-manager; refines D-079/D-080 for cross-section pairs and D-192 P2 consistency review)
+
+- **Operator's words:** "The pair review. the usability is not good enough. I want to see the two segments together. not scroll/go back and forth between the pairs."
+- **Decided:**
+  1. **Both paired segments visible together:** Whenever a review page or product overlay compares two distant segments (e.g., cross-section consistency pairs in `D-192` P2 or cross-section repetition pairs), the margin bubble beside the highlighted segment must display **both paired segments together** (the full paired segment text with its section heading + brief surrounding context if needed, right next to the highlighted passage) so the reviewer never has to scroll back and forth across sections to compare them.
+  2. **Rebuild `d192-consistency-r313`:** Rebuild `D-192` P2's review page (`service/review_consistency.py` -> `d192-consistency-r313-v2`) with both paired segments shown together in the margin bubble (keeping objective, non-directive labels per D-197) and surface to loop-manager for browser check before asking the operator to review.
+- **Overturn:** the operator only.
