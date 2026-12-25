@@ -29,6 +29,7 @@ import argparse
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -38,6 +39,9 @@ import re
 import tempfile
 import time
 from typing import Any
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from analysis.entailment import EntailmentResult
 from analysis.fast_path import DirtyNode
@@ -55,6 +59,10 @@ DEFAULT_INPUT_PATH = Path("/work/embed-write/output/moves/mv136-r313/public.json
 DEFAULT_OUTPUT_PATH = Path(
     "/work/embed-write/output/d192-source-coverage-r313/validation_summary.json"
 )
+DEFAULT_PARAPHRASES_OUTPUT_PATH = Path(
+    "/work/embed-write/output/d192-source-coverage-r313/paraphrases_gemma26b.jsonl"
+)
+DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_SEED = 192301
 DEFAULT_FACTS_PER_DOC = 4
 DEFAULT_TOP_K = 3
@@ -68,7 +76,17 @@ BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEBERTA_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 
 _FORBIDDEN_INPUT_TOKENS = ("test_half", "private")
+_ALLOWED_LOCAL_GATEWAY_HOSTS = frozenset({"localhost", "192.168.0.94"})
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_ALNUM_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)?")
+
+_PARAPHRASE_SYSTEM_PROMPT = (
+    "You are a precise scientific editor. Restate the given sentence as a single "
+    "concise, faithful paraphrase using different wording and sentence structure. "
+    "Preserve all numbers, units, and key factual claims accurately. Output only "
+    "the single paraphrased sentence with no preamble, quotes, or explanation."
+)
 
 
 def _repo_roots() -> tuple[Path, ...]:
@@ -121,11 +139,93 @@ def validate_output_path(
     return resolved
 
 
-def write_json_atomic(path: str | Path, payload: dict[str, Any]) -> str:
-    """Atomically write JSON with 0o600 permissions and return its SHA-256 digest."""
+def validate_gateway_url(url: str) -> str:
+    """Validate that a local LLM gateway URL targets localhost, loopback, or local LAN gateway."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Refused gateway URL with unsupported scheme {parsed.scheme!r}: {url}")
+    if parsed.username or parsed.password:
+        raise ValueError(f"Refused gateway URL containing embedded credentials: {url}")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError(f"Refused gateway URL without hostname: {url}")
+
+    is_allowed = host in _ALLOWED_LOCAL_GATEWAY_HOSTS
+    if not is_allowed:
+        try:
+            is_allowed = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_allowed = False
+    if not is_allowed:
+        raise ValueError(
+            f"Refused non-local/remote gateway URL (invariant I9 local-only): {url}"
+        )
+    return url.rstrip("/")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(  # type: ignore[override]
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> None:
+        raise ValueError(f"Refused HTTP redirect ({code}) from local gateway")
+
+
+def _read_local_gateway_api_key() -> str:
+    """Read local llama-swap API key from env or /work/gpuqueue/.env (never logged)."""
+    env_key = os.environ.get("LLAMASWAP_API_KEY", "").strip()
+    if env_key:
+        return env_key
+    for env_file in (Path("/work/gpuqueue/.env"), Path("/work/embed-write/.env")):
+        if env_file.is_file():
+            for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+                key, sep, value = raw_line.strip().partition("=")
+                if sep and key.strip() == "LLAMASWAP_API_KEY":
+                    return value.strip().strip("\"'")
+    return ""
+
+
+def _post_local_chat_completion(
+    gateway_url: str,
+    payload: dict[str, Any],
+    *,
+    timeout_s: float = 180.0,
+) -> dict[str, Any]:
+    """POST to local OpenAI-compatible chat completions endpoint (no proxy, no redirects)."""
+    base = validate_gateway_url(gateway_url)
+    endpoint = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    body = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    api_key = _read_local_gateway_api_key()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers=headers,
+        method="POST",
+    )
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _NoRedirectHandler(),
+    )
+    with opener.open(req, timeout=timeout_s) as resp:
+        raw = resp.read().decode("utf-8")
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("Gateway response must be a JSON object")
+    return parsed
+
+
+def _write_bytes_atomic(path: str | Path, data: bytes) -> str:
+    """Atomically write bytes with 0o600 permissions and return SHA-256 hex digest."""
     out_path = validate_output_path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
     digest = hashlib.sha256(data).hexdigest()
 
     fd, tmp_name = tempfile.mkstemp(
@@ -148,6 +248,58 @@ def write_json_atomic(path: str | Path, payload: dict[str, Any]) -> str:
             pass
         raise
     return digest
+
+
+def write_json_atomic(path: str | Path, payload: dict[str, Any]) -> str:
+    """Atomically write JSON with 0o600 permissions and return its SHA-256 digest."""
+    data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    return _write_bytes_atomic(path, data)
+
+
+def write_jsonl_atomic(path: str | Path, records: Sequence[dict[str, Any]]) -> str:
+    """Atomically write JSONL with 0o600 permissions and return its SHA-256 digest."""
+    lines = [json.dumps(rec, sort_keys=True) for rec in records]
+    data = ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+    return _write_bytes_atomic(path, data)
+
+
+def _tokenize_alnum(text: str) -> set[str]:
+    return set(_ALNUM_TOKEN_RE.findall(text.lower()))
+
+
+def token_jaccard(original: str, paraphrase: str) -> float:
+    """Lowercase alphanumeric token-set Jaccard similarity between two strings."""
+    orig_toks = _tokenize_alnum(original)
+    para_toks = _tokenize_alnum(paraphrase)
+    union = orig_toks | para_toks
+    if not union:
+        return 1.0
+    return round(len(orig_toks & para_toks) / len(union), 6)
+
+
+def is_exact_match(original: str, paraphrase: str) -> bool:
+    """Case-insensitive whitespace-normalized exact match check."""
+    return _normalize_sentence(original).lower() == _normalize_sentence(paraphrase).lower()
+
+
+def number_preservation_rate(original: str, paraphrase: str) -> float:
+    """Fraction of numeric tokens from original preserved in paraphrase (1.0 if none)."""
+    orig_nums = set(_NUMBER_TOKEN_RE.findall(original))
+    if not orig_nums:
+        return 1.0
+    para_nums = set(_NUMBER_TOKEN_RE.findall(paraphrase))
+    return round(len(orig_nums & para_nums) / len(orig_nums), 6)
+
+
+def _clean_paraphrase_response(raw: str) -> str:
+    """Normalize a single-sentence model response, stripping preamble blank lines/quotes."""
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    text = _normalize_sentence(lines[0])
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
+        text = _normalize_sentence(text[1:-1])
+    return text
 
 
 def _normalize_sentence(text: str) -> str:
@@ -381,27 +533,18 @@ def _current_peak_vram_mb() -> float | None:
     return round(float(torch_mod.cuda.max_memory_allocated()) / (1024.0**2), 2)
 
 
-def run_validation(
+def sample_validation_plans(
+    docs_sections: dict[str, list[tuple[str, list[str]]]],
     *,
-    input_path: str | Path = DEFAULT_INPUT_PATH,
-    out_path: str | Path | None = None,
     seed: int = DEFAULT_SEED,
     facts_per_doc: int = DEFAULT_FACTS_PER_DOC,
-    top_k: int = DEFAULT_TOP_K,
-    similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
-    partial_similarity_threshold: float = DEFAULT_PARTIAL_SIMILARITY_THRESHOLD,
-    entailment_threshold: float = DEFAULT_ENTAILMENT_THRESHOLD,
-    partial_entailment_threshold: float = DEFAULT_PARTIAL_ENTAILMENT_THRESHOLD,
-    sweep_thresholds: Sequence[float] = DEFAULT_SWEEP_THRESHOLDS,
-    embed_fn: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
-    nli_fn: Callable[[str, str], EntailmentResult | float] | None = None,
-) -> dict[str, Any]:
-    """Run controlled public-OOD source-coverage validation and return counts-only metrics."""
-    if out_path is not None:
-        validate_output_path(out_path)
-
-    docs_sections, input_sha256 = load_public_documents(input_path)
-
+) -> tuple[
+    list[str],
+    dict[str, list[tuple[str, int, str]]],
+    int,
+    list[dict[str, Any]],
+]:
+    """Deterministically sample target-section and cross-doc facts per eligible doc."""
     eligible_docs: dict[str, list[tuple[str, list[str]]]] = {}
     for doc_id in sorted(docs_sections):
         sections = [(sec_id, sents) for sec_id, sents in docs_sections[doc_id] if sents]
@@ -416,7 +559,6 @@ def run_validation(
 
     rng = random.Random(seed)
 
-    # Pre-flatten all sentences per eligible doc for deterministic cross-doc sampling.
     doc_all_sents: dict[str, list[tuple[str, int, str]]] = {}
     total_draft_sentences = 0
     for doc_id in eligible_doc_ids:
@@ -427,20 +569,8 @@ def run_validation(
         doc_all_sents[doc_id] = flat
         total_draft_sentences += len(flat)
 
-    # Deterministic per-doc target-section and cross-doc fact sampling.
     doc_plans: list[dict[str, Any]] = []
-    unique_texts: list[str] = []
-    text_to_idx: dict[str, int] = {}
-
-    def _register_text(text: str) -> None:
-        if text not in text_to_idx:
-            text_to_idx[text] = len(unique_texts)
-            unique_texts.append(text)
-
     for doc_id in eligible_doc_ids:
-        for _sec_id, _s_idx, text in doc_all_sents[doc_id]:
-            _register_text(text)
-
         candidate_secs = [
             (sec_id, sents) for sec_id, sents in eligible_docs[doc_id] if len(sents) >= 2
         ]
@@ -473,7 +603,311 @@ def run_validation(
             }
         )
 
-    # Step 1: Embed all unique sentences once.
+    return eligible_doc_ids, doc_all_sents, total_draft_sentences, doc_plans
+
+
+def _summarize_paraphrase_records(
+    records: Sequence[dict[str, Any]],
+    *,
+    paraphrases_sha256: str | None,
+    paraphrase_model: str | None = None,
+) -> dict[str, Any]:
+    """Compute counts-only paraphrase statistics (zero raw text, I8/D-197)."""
+    total = len(records)
+    jaccards = [float(r["token_jaccard"]) for r in records]
+    num_rates = [float(r["numbers_preserved"]) for r in records]
+    len_ratios = [float(r["length_ratio"]) for r in records]
+    non_exact_count = sum(1 for r in records if not bool(r["exact_match"]))
+
+    jac_dist = summarize_distribution(jaccards)
+    num_dist = summarize_distribution(num_rates)
+    len_dist = summarize_distribution(len_ratios)
+
+    resolved_model = paraphrase_model
+    if resolved_model is None and records:
+        models = sorted({str(r.get("model") or "") for r in records if r.get("model")})
+        resolved_model = models[0] if len(models) == 1 else ",".join(models)
+
+    return {
+        "total": total,
+        "non_exact_count": non_exact_count,
+        "exact_match_count": total - non_exact_count,
+        "mean_token_jaccard": jac_dist["mean"],
+        "median_token_jaccard": jac_dist["median"],
+        "p90_token_jaccard": jac_dist["p90"],
+        "numbers_preserved_rate": num_dist["mean"],
+        "mean_length_ratio": len_dist["mean"],
+        "paraphrase_model": resolved_model or "unknown",
+        "paraphrases_sha256": paraphrases_sha256,
+    }
+
+
+def _extract_choice_content(resp: dict[str, Any]) -> str:
+    choices = resp.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return ""
+    first = choices[0]
+    if not isinstance(first, dict):
+        return ""
+    msg = first.get("message")
+    if isinstance(msg, dict) and msg.get("content") is not None:
+        return str(msg["content"])
+    if first.get("text") is not None:
+        return str(first["text"])
+    return ""
+
+
+def generate_paraphrases(
+    *,
+    model: str,
+    out_path: str | Path = DEFAULT_PARAPHRASES_OUTPUT_PATH,
+    input_path: str | Path = DEFAULT_INPUT_PATH,
+    gateway_url: str = DEFAULT_GATEWAY_URL,
+    seed: int = DEFAULT_SEED,
+    facts_per_doc: int = DEFAULT_FACTS_PER_DOC,
+    temperature: float = 0.2,
+    max_tokens: int = 160,
+    transport_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Generate single-sentence paraphrases for sampled public OOD target facts via local LLM."""
+    if not model or not model.strip():
+        raise ValueError("model must be a non-empty string")
+    resolved_out = validate_output_path(out_path)
+    validated_url = validate_gateway_url(gateway_url)
+
+    docs_sections, input_sha256 = load_public_documents(input_path)
+    _doc_ids, _doc_all_sents, _total_sents, doc_plans = sample_validation_plans(
+        docs_sections,
+        seed=seed,
+        facts_per_doc=facts_per_doc,
+    )
+
+    caller = transport_fn or _post_local_chat_completion
+
+    t0 = time.perf_counter()
+    records: list[dict[str, Any]] = []
+    retried_count = 0
+    failed_count = 0
+    fallback_count = 0
+
+    for plan in doc_plans:
+        doc_id = plan["doc_id"]
+        for fact_id, orig_text in plan["target_facts_raw"]:
+            paraphrase_text = ""
+            retried = False
+            fallback = False
+
+            for attempt in range(2):
+                if attempt == 0:
+                    user_prompt = (
+                        "Paraphrase this sentence faithfully in different wording:\n"
+                        f"{orig_text}"
+                    )
+                    req_temp = temperature
+                else:
+                    retried = True
+                    retried_count += 1
+                    user_prompt = (
+                        "Rewrite this sentence using substantially different wording and "
+                        "phrasing while keeping every fact, number, and unit intact "
+                        "(do not repeat the original wording):\n"
+                        f"{orig_text}"
+                    )
+                    req_temp = min(0.5, max(temperature, 0.35))
+
+                payload = {
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": _PARAPHRASE_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": req_temp,
+                    "max_tokens": max_tokens,
+                }
+                try:
+                    resp = caller(validated_url, payload)
+                    candidate = _clean_paraphrase_response(_extract_choice_content(resp))
+                except urllib.error.HTTPError as exc:
+                    if exc.code in (401, 403):
+                        raise
+                    candidate = ""
+                except (urllib.error.URLError, TimeoutError, ValueError, KeyError, json.JSONDecodeError):
+                    candidate = ""
+
+                if candidate and not is_exact_match(orig_text, candidate):
+                    paraphrase_text = candidate
+                    break
+                if candidate:
+                    paraphrase_text = candidate
+
+            if not paraphrase_text:
+                failed_count += 1
+                fallback_count += 1
+                fallback = True
+                paraphrase_text = orig_text
+
+            exact = is_exact_match(orig_text, paraphrase_text)
+            jacc = token_jaccard(orig_text, paraphrase_text)
+            num_pres = number_preservation_rate(orig_text, paraphrase_text)
+            len_ratio = round(
+                len(paraphrase_text.split()) / max(1, len(orig_text.split())),
+                6,
+            )
+
+            records.append(
+                {
+                    "doc_id": doc_id,
+                    "fact_id": fact_id,
+                    "paraphrase": paraphrase_text,
+                    "token_jaccard": jacc,
+                    "exact_match": exact,
+                    "numbers_preserved": num_pres,
+                    "length_ratio": len_ratio,
+                    "model": model,
+                    "retried": retried,
+                    "fallback": fallback,
+                }
+            )
+
+    paraphrases_sha256 = write_jsonl_atomic(resolved_out, records)
+    elapsed_seconds = round(time.perf_counter() - t0, 4)
+
+    stats = _summarize_paraphrase_records(
+        records,
+        paraphrases_sha256=paraphrases_sha256,
+        paraphrase_model=model,
+    )
+    stats["retried_count"] = retried_count
+    stats["failed_count"] = failed_count
+    stats["fallback_count"] = fallback_count
+    stats["input_sha256"] = input_sha256
+    stats["elapsed_seconds"] = elapsed_seconds
+    return stats
+
+
+def load_paraphrases(
+    path: str | Path,
+) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
+    """Load generated paraphrases JSONL keyed by (doc_id, fact_id)."""
+    resolved = validate_input_path(path)
+    if not resolved.is_file():
+        raise FileNotFoundError(f"Paraphrases JSONL not found: {resolved}")
+    raw_bytes = resolved.read_bytes()
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for line_no, raw_line in enumerate(raw_bytes.decode("utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        if not isinstance(rec, dict) or "doc_id" not in rec or "fact_id" not in rec:
+            raise ValueError(f"Invalid paraphrase record at line {line_no}")
+        key = (str(rec["doc_id"]), str(rec["fact_id"]))
+        by_key[key] = rec
+    return by_key, digest
+
+
+def run_validation(
+    *,
+    input_path: str | Path = DEFAULT_INPUT_PATH,
+    out_path: str | Path | None = None,
+    paraphrases_path: str | Path | None = None,
+    paraphrases_by_key: dict[tuple[str, str], dict[str, Any]] | None = None,
+    seed: int = DEFAULT_SEED,
+    facts_per_doc: int = DEFAULT_FACTS_PER_DOC,
+    top_k: int = DEFAULT_TOP_K,
+    similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+    partial_similarity_threshold: float = DEFAULT_PARTIAL_SIMILARITY_THRESHOLD,
+    entailment_threshold: float = DEFAULT_ENTAILMENT_THRESHOLD,
+    partial_entailment_threshold: float = DEFAULT_PARTIAL_ENTAILMENT_THRESHOLD,
+    sweep_thresholds: Sequence[float] = DEFAULT_SWEEP_THRESHOLDS,
+    embed_fn: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
+    nli_fn: Callable[[str, str], EntailmentResult | float] | None = None,
+) -> dict[str, Any]:
+    """Run controlled public-OOD source-coverage validation and return counts-only metrics."""
+    if out_path is not None:
+        validate_output_path(out_path)
+
+    paraphrases_sha256: str | None = None
+    if paraphrases_path is not None:
+        if paraphrases_by_key is not None:
+            raise ValueError("Provide at most one of paraphrases_path or paraphrases_by_key")
+        paraphrases_by_key, paraphrases_sha256 = load_paraphrases(paraphrases_path)
+
+    has_paraphrases = paraphrases_by_key is not None
+
+    docs_sections, input_sha256 = load_public_documents(input_path)
+    eligible_doc_ids, doc_all_sents, total_draft_sentences, doc_plans = (
+        sample_validation_plans(
+            docs_sections,
+            seed=seed,
+            facts_per_doc=facts_per_doc,
+        )
+    )
+
+    unique_texts: list[str] = []
+    text_to_idx: dict[str, int] = {}
+
+    def _register_text(text: str) -> None:
+        if text not in text_to_idx:
+            text_to_idx[text] = len(unique_texts)
+            unique_texts.append(text)
+
+    for doc_id in eligible_doc_ids:
+        for _sec_id, _s_idx, text in doc_all_sents[doc_id]:
+            _register_text(text)
+
+    matched_paraphrase_records: list[dict[str, Any]] = []
+    if has_paraphrases:
+        assert paraphrases_by_key is not None
+        for plan in doc_plans:
+            doc_id = plan["doc_id"]
+            para_facts_raw: list[tuple[str, str]] = []
+            for fid, orig_text in plan["target_facts_raw"]:
+                key = (doc_id, fid)
+                if key not in paraphrases_by_key:
+                    raise ValueError(f"Missing paraphrase record for key {key!r}")
+                rec = paraphrases_by_key[key]
+                para_text = _normalize_sentence(str(rec.get("paraphrase") or ""))
+                if not para_text:
+                    raise ValueError(f"Empty paraphrase text for key {key!r}")
+                _register_text(para_text)
+                para_facts_raw.append((fid, para_text))
+
+                # Normalize metrics if caller passed minimal dict via paraphrases_by_key.
+                matched_paraphrase_records.append(
+                    {
+                        "doc_id": doc_id,
+                        "fact_id": fid,
+                        "token_jaccard": float(
+                            rec["token_jaccard"]
+                            if "token_jaccard" in rec
+                            else token_jaccard(orig_text, para_text)
+                        ),
+                        "exact_match": bool(
+                            rec["exact_match"]
+                            if "exact_match" in rec
+                            else is_exact_match(orig_text, para_text)
+                        ),
+                        "numbers_preserved": float(
+                            rec["numbers_preserved"]
+                            if "numbers_preserved" in rec
+                            else number_preservation_rate(orig_text, para_text)
+                        ),
+                        "length_ratio": float(
+                            rec["length_ratio"]
+                            if "length_ratio" in rec
+                            else round(
+                                len(para_text.split()) / max(1, len(orig_text.split())), 6
+                            )
+                        ),
+                        "model": str(rec.get("model") or "unknown"),
+                    }
+                )
+            plan["paraphrased_facts_raw"] = para_facts_raw
+
+    # Step 1: Embed all unique sentences (plus paraphrases if present) once.
     embed_device = "injected"
     embed_model_name = "injected"
     embed_meta: dict[str, Any] = {}
@@ -521,9 +955,13 @@ def run_validation(
         nli_calls += 1
         return res
 
-    # Step 3: Evaluate all 3 conditions across both modes (same-level sentence only, I2).
+    # Step 3: Evaluate all conditions across both modes (same-level sentence only, I2).
     modes = ("retrieval_only", "retrieval_plus_nli")
-    conditions = ("present_intact", "omitted_section_drop", "omitted_cross_doc")
+    conditions: tuple[str, ...] = (
+        ("present_intact", "present_paraphrased", "omitted_section_drop", "omitted_cross_doc")
+        if has_paraphrases
+        else ("present_intact", "omitted_section_drop", "omitted_cross_doc")
+    )
 
     records: dict[str, dict[str, list[dict[str, Any]]]] = {
         mode: {cond: [] for cond in conditions} for mode in modes
@@ -575,10 +1013,27 @@ def run_validation(
             for fid, text in plan["cross_facts_raw"]
         ]
 
-        condition_inputs = (
+        condition_inputs: list[tuple[str, list[SourceFact], list[DraftUnit]]] = [
             ("present_intact", target_facts, intact_units),
-            ("omitted_section_drop", target_facts, dropped_units),
-            ("omitted_cross_doc", cross_facts, intact_units),
+        ]
+        if has_paraphrases:
+            paraphrased_facts = [
+                SourceFact(
+                    fact_id=fid,
+                    text=para_text,
+                    vector=vec_by_text[para_text],
+                    level="sentence",
+                    category="target_section_paraphrased",
+                    source_ref=doc_id,
+                )
+                for fid, para_text in plan["paraphrased_facts_raw"]
+            ]
+            condition_inputs.append(("present_paraphrased", paraphrased_facts, intact_units))
+        condition_inputs.extend(
+            [
+                ("omitted_section_drop", target_facts, dropped_units),
+                ("omitted_cross_doc", cross_facts, intact_units),
+            ]
         )
 
         for cond_name, facts_list, units_list in condition_inputs:
@@ -665,86 +1120,99 @@ def run_validation(
                 "best_entailment": summarize_distribution(ents) if ents else None,
             }
 
-    separation_summary: dict[str, dict[str, Any]] = {}
-    for mode in modes:
-        separation_summary[mode] = {}
-        pres_recs = records[mode]["present_intact"]
+    def _compute_pair_separation(
+        pres_recs: Sequence[dict[str, Any]],
+        om_recs: Sequence[dict[str, Any]],
+    ) -> dict[str, Any]:
         pres_sims = [float(r["best_similarity"]) for r in pres_recs]
+        om_sims = [float(r["best_similarity"]) for r in om_recs]
         pres_ents = [
             float(r["best_entailment"])
             for r in pres_recs
             if r["best_entailment"] is not None
         ]
-        for pair_name, om_cond in (
-            ("present_vs_cross_doc", "omitted_cross_doc"),
-            ("present_vs_section_drop", "omitted_section_drop"),
-        ):
-            om_recs = records[mode][om_cond]
-            om_sims = [float(r["best_similarity"]) for r in om_recs]
-            om_ents = [
-                float(r["best_entailment"])
-                for r in om_recs
-                if r["best_entailment"] is not None
+        om_ents = [
+            float(r["best_entailment"])
+            for r in om_recs
+            if r["best_entailment"] is not None
+        ]
+        return {
+            "auroc_similarity": mann_whitney_auroc(pres_sims, om_sims),
+            "auroc_entailment": (
+                mann_whitney_auroc(pres_ents, om_ents)
+                if pres_ents and om_ents
+                else None
+            ),
+            "strict_unaddressed": binary_omission_metrics(
+                [r["observation"] == OBSERVATION_UNADDRESSED for r in pres_recs],
+                [r["observation"] == OBSERVATION_UNADDRESSED for r in om_recs],
+            ),
+            "non_addressed": binary_omission_metrics(
+                [r["observation"] != OBSERVATION_ADDRESSED for r in pres_recs],
+                [r["observation"] != OBSERVATION_ADDRESSED for r in om_recs],
+            ),
+        }
+
+    separation_pairs: list[tuple[str, str, str]] = [
+        ("present_vs_cross_doc", "present_intact", "omitted_cross_doc"),
+        ("present_vs_section_drop", "present_intact", "omitted_section_drop"),
+        ("present_intact_vs_omitted_cross_doc", "present_intact", "omitted_cross_doc"),
+        ("present_intact_vs_omitted_section_drop", "present_intact", "omitted_section_drop"),
+    ]
+    if has_paraphrases:
+        separation_pairs.extend(
+            [
+                (
+                    "present_paraphrased_vs_omitted_cross_doc",
+                    "present_paraphrased",
+                    "omitted_cross_doc",
+                ),
+                (
+                    "present_paraphrased_vs_omitted_section_drop",
+                    "present_paraphrased",
+                    "omitted_section_drop",
+                ),
             ]
-            separation_summary[mode][pair_name] = {
-                "auroc_similarity": mann_whitney_auroc(pres_sims, om_sims),
-                "auroc_entailment": (
-                    mann_whitney_auroc(pres_ents, om_ents)
-                    if pres_ents and om_ents
-                    else None
-                ),
-                "strict_unaddressed": binary_omission_metrics(
-                    [r["observation"] == OBSERVATION_UNADDRESSED for r in pres_recs],
-                    [r["observation"] == OBSERVATION_UNADDRESSED for r in om_recs],
-                ),
-                "non_addressed": binary_omission_metrics(
-                    [r["observation"] != OBSERVATION_ADDRESSED for r in pres_recs],
-                    [r["observation"] != OBSERVATION_ADDRESSED for r in om_recs],
-                ),
-            }
+        )
+
+    separation_summary: dict[str, dict[str, Any]] = {}
+    for mode in modes:
+        separation_summary[mode] = {}
+        for pair_name, pres_cond, om_cond in separation_pairs:
+            separation_summary[mode][pair_name] = _compute_pair_separation(
+                records[mode][pres_cond],
+                records[mode][om_cond],
+            )
 
     # Threshold sensitivity sweep directly from recorded floats (no extra GPU calls).
-    pres_sims_all = [float(r["best_similarity"]) for r in records["retrieval_only"]["present_intact"]]
-    cross_sims_all = [float(r["best_similarity"]) for r in records["retrieval_only"]["omitted_cross_doc"]]
-    drop_sims_all = [float(r["best_similarity"]) for r in records["retrieval_only"]["omitted_section_drop"]]
-
-    pres_ents_all = [
-        float(r["best_entailment"])
-        for r in records["retrieval_plus_nli"]["present_intact"]
-        if r["best_entailment"] is not None
-    ]
-    cross_ents_all = [
-        float(r["best_entailment"])
-        for r in records["retrieval_plus_nli"]["omitted_cross_doc"]
-        if r["best_entailment"] is not None
-    ]
-    drop_ents_all = [
-        float(r["best_entailment"])
-        for r in records["retrieval_plus_nli"]["omitted_section_drop"]
-        if r["best_entailment"] is not None
-    ]
-
-    sweep_summary = {
-        "similarity": {
-            "present_vs_cross_doc": threshold_sweep(
-                pres_sims_all, cross_sims_all, sweep_thresholds
-            ),
-            "present_vs_section_drop": threshold_sweep(
-                pres_sims_all, drop_sims_all, sweep_thresholds
-            ),
-        },
-        "entailment": {
-            "present_vs_cross_doc": threshold_sweep(
-                pres_ents_all, cross_ents_all, sweep_thresholds
-            ),
-            "present_vs_section_drop": threshold_sweep(
-                pres_ents_all, drop_ents_all, sweep_thresholds
-            ),
-        },
+    sim_by_cond = {
+        cond: [float(r["best_similarity"]) for r in records["retrieval_only"][cond]]
+        for cond in conditions
+    }
+    ent_by_cond = {
+        cond: [
+            float(r["best_entailment"])
+            for r in records["retrieval_plus_nli"][cond]
+            if r["best_entailment"] is not None
+        ]
+        for cond in conditions
     }
 
+    sweep_summary: dict[str, dict[str, Any]] = {"similarity": {}, "entailment": {}}
+    for pair_name, pres_cond, om_cond in separation_pairs:
+        sweep_summary["similarity"][pair_name] = threshold_sweep(
+            sim_by_cond[pres_cond], sim_by_cond[om_cond], sweep_thresholds
+        )
+        sweep_summary["entailment"][pair_name] = threshold_sweep(
+            ent_by_cond[pres_cond], ent_by_cond[om_cond], sweep_thresholds
+        )
+
     summary: dict[str, Any] = {
-        "basis": "public_ood_synthetic_perturbation_provisional",
+        "basis": (
+            "public_ood_llm_paraphrased_synthetic_perturbation_provisional"
+            if has_paraphrases
+            else "public_ood_synthetic_perturbation_provisional"
+        ),
         "expert_count": 0,
         "flag_name": DEFAULT_SOURCE_COVERAGE_FLAG,
         "flag_default_enabled": DEFAULT_SOURCE_COVERAGE_ENABLED,
@@ -777,6 +1245,11 @@ def run_validation(
         "separation": separation_summary,
         "threshold_sweep": sweep_summary,
     }
+    if has_paraphrases:
+        summary["paraphrase_stats"] = _summarize_paraphrase_records(
+            matched_paraphrase_records,
+            paraphrases_sha256=paraphrases_sha256,
+        )
 
     if out_path is not None:
         write_json_atomic(out_path, summary)
@@ -785,8 +1258,61 @@ def run_validation(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    import sys  # noqa: PLC0415
+
+    args_list = list(sys.argv[1:] if argv is None else argv)
+
+    if args_list and args_list[0] == "paraphrase":
+        p_parser = argparse.ArgumentParser(
+            prog="analysis.validate_source_coverage paraphrase",
+            description="Generate single-sentence paraphrases for sampled public OOD facts via local LLM",
+        )
+        p_parser.add_argument("--model", required=True, help="Local llama-swap model id ($GQ_MODEL)")
+        p_parser.add_argument(
+            "--out",
+            type=Path,
+            default=DEFAULT_PARAPHRASES_OUTPUT_PATH,
+            help="Output JSONL path (must be under output/ or temp dir)",
+        )
+        p_parser.add_argument("--input", type=Path, default=DEFAULT_INPUT_PATH)
+        p_parser.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL)
+        p_parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+        p_parser.add_argument("--facts-per-doc", type=int, default=DEFAULT_FACTS_PER_DOC)
+        p_args = p_parser.parse_args(args_list[1:])
+        stats = generate_paraphrases(
+            model=p_args.model,
+            out_path=p_args.out,
+            input_path=p_args.input,
+            gateway_url=p_args.gateway_url,
+            seed=p_args.seed,
+            facts_per_doc=p_args.facts_per_doc,
+        )
+        print(json.dumps(stats, indent=2, sort_keys=True))
+        return 0
+
     parser = argparse.ArgumentParser(
         description="D-192 Priority 3 offline public-OOD source-coverage GPU validation"
+    )
+    parser.add_argument(
+        "--generate-paraphrases",
+        action="store_true",
+        help="Generate paraphrases via local llama-swap instead of running validation",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Local llama-swap model id ($GQ_MODEL), required with --generate-paraphrases",
+    )
+    parser.add_argument(
+        "--gateway-url",
+        default=DEFAULT_GATEWAY_URL,
+        help="Local llama-swap OpenAI-compatible base URL (non-local URLs refused)",
+    )
+    parser.add_argument(
+        "--paraphrases",
+        type=Path,
+        default=None,
+        help="Optional paraphrases JSONL path to enable 4-condition validation",
     )
     parser.add_argument(
         "--input",
@@ -797,8 +1323,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--out",
         type=Path,
-        default=DEFAULT_OUTPUT_PATH,
-        help="Output path for counts-only validation summary JSON (must be under output/ or temp dir)",
+        default=None,
+        help="Output path (summary JSON or paraphrases JSONL; must be under output/ or temp dir)",
     )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--facts-per-doc", type=int, default=DEFAULT_FACTS_PER_DOC)
@@ -819,11 +1345,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=float,
         default=DEFAULT_PARTIAL_ENTAILMENT_THRESHOLD,
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_list)
+
+    if args.generate_paraphrases:
+        if not args.model:
+            parser.error("--model is required when --generate-paraphrases is set")
+        stats = generate_paraphrases(
+            model=args.model,
+            out_path=args.out or DEFAULT_PARAPHRASES_OUTPUT_PATH,
+            input_path=args.input,
+            gateway_url=args.gateway_url,
+            seed=args.seed,
+            facts_per_doc=args.facts_per_doc,
+        )
+        print(json.dumps(stats, indent=2, sort_keys=True))
+        return 0
 
     summary = run_validation(
         input_path=args.input,
-        out_path=args.out,
+        out_path=args.out or DEFAULT_OUTPUT_PATH,
+        paraphrases_path=args.paraphrases,
         seed=args.seed,
         facts_per_doc=args.facts_per_doc,
         top_k=args.top_k,
