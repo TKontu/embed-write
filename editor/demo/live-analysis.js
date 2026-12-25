@@ -311,6 +311,7 @@ function sanitizeObservation(rawObservation, kind, fallback = 'paired_passage') 
   if (kind === 'redundancy') return 'repeated_passage';
   if (kind === 'contextual_density') return 'low_concrete_density';
   if (kind === 'contextual_restatement') return 'contextual_restatement';
+  if (kind === 'section_pacing') return 'section_pacing_envelope';
   return fallback;
 }
 
@@ -325,6 +326,7 @@ function formatObservationLabel(observation, fallbackLabel = 'Paired passage') {
   if (observation === 'paired_passage') return 'Paired passage';
   if (observation === 'low_concrete_density' || observation === 'low_contextual_density') return 'Low concrete density';
   if (observation === 'contextual_restatement') return 'Contextual restatement';
+  if (observation === 'section_pacing_envelope') return 'Section pacing';
   if (observation === 'descriptive_observation') return 'Descriptive observation';
   const words = observation
     .replace(/[_-]+/g, ' ')
@@ -563,9 +565,66 @@ export function buildPairedObservations(signals, doc = null) {
 }
 
 /**
+ * Format a finite numeric pacing metric/bound concisely (integers exact, floats to 3 sig figs).
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function formatPacingNumber(raw) {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return '';
+  if (Number.isInteger(raw)) return String(raw);
+  return String(Number(raw.toPrecision(3)));
+}
+
+/**
+ * Build a concise, strictly objective, non-directive `meta` string for `section_pacing` observations.
+ * @param {string} label
+ * @param {Record<string, unknown>} val
+ * @param {string} metric
+ * @param {string} direction
+ * @returns {string}
+ */
+function formatSectionPacingMeta(label, val, metric, direction) {
+  const parts = [label];
+  const dirPhrase = direction
+    ? sanitizeObjectiveText(direction.replace(/[_-]+/g, ' ').replace(/\s+/g, ' '))
+    : '';
+  const metricDir = [metric, dirPhrase].filter(Boolean).join(' ');
+
+  const obsStr = formatPacingNumber(val.observed);
+  const lowStr = formatPacingNumber(val.low_bound);
+  const highStr = formatPacingNumber(val.high_bound);
+  const nDocs = typeof val.n_docs === 'number' && Number.isFinite(val.n_docs) && val.n_docs > 0
+    ? Math.round(val.n_docs)
+    : null;
+
+  /** @type {string[]} */
+  const details = [];
+  if (obsStr && lowStr && highStr) {
+    details.push(`observed ${obsStr} vs ${lowStr}–${highStr}`);
+  } else if (obsStr) {
+    details.push(`observed ${obsStr}`);
+  } else if (lowStr && highStr) {
+    details.push(`envelope ${lowStr}–${highStr}`);
+  }
+  if (nDocs !== null) {
+    details.push(`n=${nDocs} doc${nDocs === 1 ? '' : 's'}`);
+  }
+
+  if (metricDir && details.length > 0) {
+    parts.push(`${metricDir} (${details.join(', ')})`);
+  } else if (metricDir) {
+    parts.push(metricDir);
+  } else if (details.length > 0) {
+    parts.push(details.join(', '));
+  }
+
+  return parts.join(' · ');
+}
+
+/**
  * D-192 P1 / D-197 / I8: Extract unpaired, strictly objective descriptive observations
- * (e.g., `contextual_density`, `contextual_restatement`, or any non-paired signal with an
- * objective `value.observation`), deterministically ordered by document block order.
+ * (e.g., `contextual_density`, `contextual_restatement`, `section_pacing`, or any non-paired
+ * signal with an objective `value.observation`), deterministically ordered by document block order.
  * @param {Array<{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
  * @param {import('prosemirror-model').Node | null} [doc]
  */
@@ -588,7 +647,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
    *   sectionId: string,
    *   sectionLabel: string,
    *   text: string,
-   *   sortOrder: [number, string, string, string],
+   *   sortOrder: [number, string, string, string, string, string],
    * }>}
    */
   const byKey = new Map();
@@ -611,46 +670,68 @@ export function buildDescriptiveObservations(signals, doc = null) {
     if (!nodeId || !kind) continue;
     if (FORBIDDEN_I8_RE.test(kind) || FORBIDDEN_D197_RE.test(kind)) continue;
 
-    const isKnownDescriptiveKind = kind === 'contextual_density' || kind === 'contextual_restatement';
+    const isKnownDescriptiveKind =
+      kind === 'contextual_density'
+      || kind === 'contextual_restatement'
+      || kind === 'section_pacing';
     const hasRawObservation = typeof val.observation === 'string' && val.observation.trim().length > 0;
     if (!isKnownDescriptiveKind && !hasRawObservation) continue;
 
     const observation = sanitizeObservation(val.observation, kind, 'descriptive_observation');
-    const key = `${nodeId}\0${kind}\0${observation}`;
+    const metric = sanitizeObjectiveText(val.metric);
+    const direction = sanitizeObjectiveText(val.direction);
+    const sectionType = sanitizeObjectiveText(val.section_type);
+    const hasMetricAxis = kind === 'section_pacing' || (typeof val.metric === 'string' && val.metric.trim().length > 0);
+    const key = hasMetricAxis
+      ? `${nodeId}\0${kind}\0${observation}\0${metric}\0${direction}`
+      : `${nodeId}\0${kind}\0${observation}`;
     if (byKey.has(key)) continue;
 
     const label = formatObservationLabel(observation, 'Descriptive observation');
-    const wordCount = typeof val.word_count === 'number' && Number.isFinite(val.word_count) && val.word_count > 0
-      ? Math.round(val.word_count)
-      : null;
-    const meta = wordCount !== null
-      ? `${label} · ${wordCount} word${wordCount === 1 ? '' : 's'}`
-      : label;
+    let meta;
+    if (kind === 'section_pacing') {
+      meta = formatSectionPacingMeta(label, val, metric, direction);
+    } else {
+      const wordCount = typeof val.word_count === 'number' && Number.isFinite(val.word_count) && val.word_count > 0
+        ? Math.round(val.word_count)
+        : null;
+      meta = wordCount !== null
+        ? `${label} · ${wordCount} word${wordCount === 1 ? '' : 's'}`
+        : label;
+    }
 
     /** @type {string[]} */
     const reasons = [];
-    if (Array.isArray(val.reasons)) {
-      const seenReasons = new Set();
-      for (const rawReason of val.reasons) {
-        const clean = sanitizeObjectiveText(rawReason);
-        if (clean && !seenReasons.has(clean)) {
-          seenReasons.add(clean);
-          reasons.push(clean);
-        }
+    const seenReasons = new Set();
+    /** @param {unknown} rawReason */
+    const pushReason = (rawReason) => {
+      const clean = sanitizeObjectiveText(rawReason);
+      if (clean && !seenReasons.has(clean)) {
+        seenReasons.add(clean);
+        reasons.push(clean);
       }
+    };
+    if (Array.isArray(val.reasons)) {
+      for (const rawReason of val.reasons) pushReason(rawReason);
+    }
+    if (typeof val.message === 'string') {
+      pushReason(val.message);
     }
 
     const seg = resolveSegment(
       nodeId,
       val.text ?? val.self_text,
-      val.section_id ?? val.section,
+      val.section_id ?? val.section ?? (sectionType || undefined),
       blocks,
       headings,
     );
     const order = blocks.get(nodeId)?.order ?? Number.POSITIVE_INFINITY;
+    const id = hasMetricAxis
+      ? [nodeId, kind, observation, metric, direction].filter(Boolean).join(':')
+      : `${nodeId}:${kind}:${observation}`;
 
     byKey.set(key, {
-      id: `${nodeId}:${kind}:${observation}`,
+      id,
       nodeId,
       kind,
       observation,
@@ -663,7 +744,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       sectionId: seg.sectionId,
       sectionLabel: seg.sectionLabel,
       text: seg.text,
-      sortOrder: [order, nodeId, kind, observation],
+      sortOrder: [order, nodeId, kind, observation, metric, direction],
     });
   }
 
@@ -673,6 +754,8 @@ export function buildDescriptiveObservations(signals, doc = null) {
       || x.sortOrder[1].localeCompare(y.sortOrder[1])
       || x.sortOrder[2].localeCompare(y.sortOrder[2])
       || x.sortOrder[3].localeCompare(y.sortOrder[3])
+      || x.sortOrder[4].localeCompare(y.sortOrder[4])
+      || x.sortOrder[5].localeCompare(y.sortOrder[5])
     ))
     .map(({ sortOrder: _sortOrder, ...entry }) => entry);
 }
