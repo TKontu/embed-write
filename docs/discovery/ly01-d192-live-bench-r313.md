@@ -96,3 +96,48 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 - **Pure-Python `RD-01` bottleneck resolved:** `redundancy_ms` dropped from `62.9806 ms` median (`102.7955 ms` p95) to `2.2633 ms` median (`2.5625 ms` p95), bringing warm e2e latency to `36.5671 ms` median and `49.0711 ms` p95 (both well under the `100 ms` `LY-01` target).
 - **Synthetic workload & large-document scaling:** Benchmark remains on 12 synthetic sentences across 3 sections (zero private corpus documents or expert annotations) with pure-CPU `D-192` P1/P2 modes (NLI-backed modes not enabled); `analysis/redundancy.py` chunks similarity blocks at 512 rows (`O(n * d)` matrix + `O(min(n, 512) * n)` block memory), though multi-thousand-sentence live latency is untested.
 - **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
+
+## Full-Stack D-192 P1+P2+Pacing RTX 3090 Benchmark (R313/A757)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections, 5 warmup + 20 timed loopback `POST /v1/batch` requests) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, fitted on `40` public open-license docs, `expert_count = 0`, `$0.00` USD, strictly local offline compute per `I9`, zero private corpus text and zero expert judgments).
+- **`gq` lease:** `dade0f8215` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 17s wall time of 8m estimated; executed via `/opt/venv/bin/python3` which hosts CUDA `torch`/`transformers` alongside `onnxruntime`).
+- **GPU / VRAM / Embedder:** `NVIDIA GeForce RTX 3090`, peak CUDA VRAM **`2191.56 MiB`**, `BAAI/bge-m3` (`bf16`, `local_files_only=True`, load time `3.5860 s`).
+- **ONNX head:** `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, `CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Active full-stack signal layers:** `BAAI/bge-m3` (`bf16`) + `r313-mlp-candidate.onnx` + `G-04` NumPy-vectorized `RD-01` `redundancy` + opt-in `D-192` P1 `contextual_density` + opt-in `D-192` P1 `section_pacing` (length-only public-OOD envelope) + opt-in `D-192` P2 `cross_section_consistency` (`G-01` `move` gated off under `I6`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_full_stack.json`
+
+### End-to-End Warm HTTP `/v1/batch` Latency (Target `< 100.0 ms`)
+
+| Metric | Measured (ms) | Target (ms) | Status |
+| --- | ---: | ---: | --- |
+| Mean | `33.9860` | `< 100.0` | Under target |
+| Median (p50) | `33.5937` | `< 100.0` | Under target (`under_100ms_median=true`) |
+| p95 | `37.0653` | `< 100.0` | Under target (`under_100ms_p95=true`) |
+| Max | `39.1890` | `< 100.0` | Under target |
+
+### Full 6-Stage Breakdown (12-Sentence, 3-Section Batch)
+
+| Stage | Mean (ms) | Median (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `embed_ms` (BGE-M3 `bf16`, RTX 3090) | `24.0800` | `23.5577` | `27.3237` | `28.0901` |
+| `classify_ms` (ONNX MLP, CPU 1-thread) | `3.5982` | `3.6860` | `3.8909` | `4.0156` |
+| `redundancy_ms` (RD-01 NumPy vectorized) | `1.9897` | `2.0084` | `2.1377` | `2.2341` |
+| `contextual_density_ms` (D-192 P1, CPU) | `0.7460` | `0.7484` | `0.7789` | `0.7835` |
+| `cross_section_consistency_ms` (D-192 P2, CPU) | `0.7638` | `0.7644` | `0.7938` | `0.8068` |
+| `section_pacing_ms` (D-192 P1 length-only envelope) | `0.4012` | `0.4001` | `0.4228` | `0.4409` |
+
+**Key finding:** Adding empirical `section_pacing` (`0.4001 ms` median, `0.4228 ms` p95) brings all three `D-192` pure-CPU stages combined to **`1.91 ms` median**, keeping full-stack warm end-to-end latency at **`33.5937 ms` median** and **`37.0653 ms` p95** (`39.1890 ms` max) — well within the `< 100.0 ms` `LY-01` budget.
+
+### Gate & Invariant Verification (Live HTTP 200 Responses)
+
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=13`.
+- **Emitted kinds:** `["contextual_density", "cross_section_consistency", "redundancy", "section_pacing"]` (`4` `redundancy` signals, `1` `contextual_density` signal, `2` symmetric `cross_section_consistency` signals, `6` `section_pacing` signals across the 3 sections for `word_count` and `sentence_count`).
+- **`I6` signal-gate enforcement (`enforce_gates=True`):** `enabled_kinds=["redundancy"]`, `redundancy_emitted_for_repeat_pair=true`, `move_gated_off_under_i6=true`; default-OFF `enable_section_pacing=False` verified in unit tests (zero `section_pacing` signals emitted and `section_pacing_ms` omitted).
+- **`I4` / `I8` / `D-197` / `D-198` flags:** `i4_fields_valid=true`, `i8_clean=true`, `contextual_density_emitted=true`, `contextual_density_count=1`, `contextual_density_d197_clean=true`, `cross_section_consistency_emitted=true`, `cross_section_consistency_count=2`, `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`, `section_pacing_emitted=true`, `section_pacing_count=6`, `section_pacing_d197_clean=true`, `section_pacing_zero_role_share_hints=true`.
+
+### Updated Residuals
+
+- **Public-OOD length-only pacing envelope (`expert_count = 0`):** The live `section_pacing` stage exercised the provisional public-OOD length-only envelope (`40` public open-license docs, empty `role_shares`); `role_share` pacing hints remain inactive until role-annotated envelopes are fitted and gated.
+- **Synthetic workload & large-document scaling:** Benchmark remains on `12` synthetic sentences across `3` sections (zero private corpus documents or expert annotations) with pure-CPU `D-192` P1/P2 modes (NLI-backed modes not enabled); multi-thousand-sentence live latency remains untested.
+- **`G-01` pending:** `move` remains gated off by default under `I6` until `G-01` passes.
+- **Python runtime split:** Gate Python (`/work/embed-write/.venv/bin/python`) intentionally omits `torch`/`transformers` (`I9` isolation), so live CUDA `bge-m3` benchmarks run under `/opt/venv/bin/python3`.

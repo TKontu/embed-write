@@ -1238,6 +1238,8 @@ def _verify_batch_response(
     *,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    enable_section_pacing: bool = False,
+    pacing_envelope: PacingEnvelope | None = None,
 ) -> dict[str, Any]:
     if status != 200:
         raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
@@ -1249,6 +1251,7 @@ def _verify_batch_response(
     all_kinds: set[str] = set()
     cd_signals: list[dict[str, Any]] = []
     csc_signals: list[dict[str, Any]] = []
+    sp_signals: list[dict[str, Any]] = []
     i4_ok = True
     i8_clean = True
     total_signals = 0
@@ -1267,6 +1270,8 @@ def _verify_batch_response(
                 cd_signals.append(sig)
             elif kind == "cross_section_consistency":
                 csc_signals.append(sig)
+            elif kind == "section_pacing":
+                sp_signals.append(sig)
             conf = sig.get("confidence")
             mref = sig.get("method_ref")
             layer = sig.get("layer")
@@ -1312,6 +1317,8 @@ def _verify_batch_response(
         raise RuntimeError("I6 verification failed: contextual_density emitted while disabled")
     if not enable_cross_section_consistency and csc_signals:
         raise RuntimeError("I6 verification failed: cross_section_consistency emitted while disabled")
+    if not enable_section_pacing and sp_signals:
+        raise RuntimeError("I6 verification failed: section_pacing emitted while disabled")
 
     verification: dict[str, Any] = {
         "http_status": status,
@@ -1393,6 +1400,43 @@ def _verify_batch_response(
         verification["cross_section_consistency_d198_symmetric"] = True
         verification["cross_section_consistency_d197_clean"] = True
 
+    if enable_section_pacing:
+        if not sp_signals:
+            raise RuntimeError("D-192 P1 verification failed: expected section_pacing signals")
+        all_length_only = True
+        for sig in sp_signals:
+            if sig.get("level") != "section":
+                raise RuntimeError(
+                    f"D-192 P1 verification failed: expected section level, got {sig.get('level')!r}"
+                )
+            if sig.get("layer") != "provisional":
+                raise RuntimeError(
+                    f"D-192 P1 verification failed: expected provisional layer, got {sig.get('layer')!r}"
+                )
+            val = sig.get("value")
+            if not isinstance(val, dict):
+                raise RuntimeError("D-192 P1 verification failed: section_pacing value must be a dict")
+            lint_non_directive_label(str(sig.get("kind", "")))
+            lint_non_directive_label(str(sig.get("method_ref", "")))
+            lint_non_directive_label(str(sig.get("layer", "")))
+            lint_non_directive_label(str(val.get("observation", "")))
+            lint_non_directive_label(str(val.get("metric", "")))
+            lint_non_directive_label(str(val.get("direction", "")))
+            lint_non_directive_label(str(val.get("message", "")))
+            if val.get("metric") not in ("word_count", "sentence_count"):
+                all_length_only = False
+        envelope_has_empty_role_shares = pacing_envelope is None or all(
+            not sec.role_shares for sec in pacing_envelope.sections.values()
+        )
+        if envelope_has_empty_role_shares and not all_length_only:
+            raise RuntimeError(
+                "D-192 P1 verification failed: unexpected role_share hint for length-only envelope"
+            )
+        verification["section_pacing_emitted"] = True
+        verification["section_pacing_count"] = len(sp_signals)
+        verification["section_pacing_d197_clean"] = True
+        verification["section_pacing_zero_role_share_hints"] = all_length_only
+
     return verification
 
 
@@ -1408,6 +1452,8 @@ def run_benchmark(
     intra_op_num_threads: int = 1,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    enable_section_pacing: bool = False,
+    pacing_envelope_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
@@ -1424,6 +1470,22 @@ def run_benchmark(
             "enable_cross_section_consistency must be a bool, "
             f"got {enable_cross_section_consistency!r}"
         )
+    if type(enable_section_pacing) is not bool:
+        raise ValueError(
+            f"enable_section_pacing must be a bool, got {enable_section_pacing!r}"
+        )
+
+    envelope: PacingEnvelope | None = None
+    base_pacing = None
+    if enable_section_pacing:
+        if pacing_envelope_path is None or (
+            isinstance(pacing_envelope_path, str) and not pacing_envelope_path.strip()
+        ):
+            raise ValueError(
+                "enable_section_pacing=True requires a non-empty pacing_envelope_path"
+            )
+        envelope = load_pacing_envelope(pacing_envelope_path)
+        base_pacing = make_section_pacing_detector(envelope)
 
     base_classify = make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
     base_redundancy = make_objective_redundancy_detector(threshold=redundancy_threshold)
@@ -1448,6 +1510,7 @@ def run_benchmark(
         "redundancy_ms": 0.0,
         "contextual_density_ms": 0.0,
         "cross_section_consistency_ms": 0.0,
+        "section_pacing_ms": 0.0,
     }
 
     def timed_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
@@ -1484,6 +1547,14 @@ def run_benchmark(
             stage_state["cross_section_consistency_ms"] = (time.perf_counter() - t0) * 1000.0
             return out
 
+    timed_pacing = None
+    if base_pacing is not None:
+        def timed_pacing(nodes: tuple[DirtyNode, ...]) -> tuple[dict[str, Any], ...]:
+            t0 = time.perf_counter()
+            out = base_pacing(nodes)
+            stage_state["section_pacing_ms"] = (time.perf_counter() - t0) * 1000.0
+            return out
+
     service, handler = build_live_analysis_service(
         onnx_path=onnx_path,
         embedder=embedder,
@@ -1500,9 +1571,16 @@ def run_benchmark(
         enable_cross_section_consistency=enable_cross_section_consistency,
         contextual_density_fn=timed_density,
         consistency_fn=timed_consistency,
+        enable_section_pacing=enable_section_pacing,
+        pacing_envelope=envelope,
+        pacing_fn=timed_pacing,
     )
 
-    use_d192_fixture = enable_contextual_density or enable_cross_section_consistency
+    use_d192_fixture = (
+        enable_contextual_density
+        or enable_cross_section_consistency
+        or enable_section_pacing
+    )
     bench_items = SYNTHETIC_D192_BENCH_ITEMS if use_d192_fixture else SYNTHETIC_BENCH_ITEMS
     repeat_pair = SYNTHETIC_D192_REPEAT_PAIR if use_d192_fixture else SYNTHETIC_REPEAT_PAIR
 
@@ -1518,6 +1596,7 @@ def run_benchmark(
     redundancy_samples: list[float] = []
     contextual_density_samples: list[float] = []
     cross_section_consistency_samples: list[float] = []
+    section_pacing_samples: list[float] = []
     gate_verification: dict[str, Any] = {}
 
     try:
@@ -1532,6 +1611,8 @@ def run_benchmark(
                     repeat_pair,
                     enable_contextual_density=enable_contextual_density,
                     enable_cross_section_consistency=enable_cross_section_consistency,
+                    enable_section_pacing=enable_section_pacing,
+                    pacing_envelope=envelope,
                 )
 
             for _ in range(repeats):
@@ -1545,6 +1626,8 @@ def run_benchmark(
                     repeat_pair,
                     enable_contextual_density=enable_contextual_density,
                     enable_cross_section_consistency=enable_cross_section_consistency,
+                    enable_section_pacing=enable_section_pacing,
+                    pacing_envelope=envelope,
                 )
                 e2e_samples.append(elapsed_ms)
                 embed_samples.append(stage_state["embed_ms"])
@@ -1556,6 +1639,8 @@ def run_benchmark(
                     cross_section_consistency_samples.append(
                         stage_state["cross_section_consistency_ms"]
                     )
+                if enable_section_pacing:
+                    section_pacing_samples.append(stage_state["section_pacing_ms"])
     finally:
         handler.shutdown()
 
@@ -1574,6 +1659,8 @@ def run_benchmark(
         stage_breakdown_ms["cross_section_consistency_ms"] = _summarize_ms(
             cross_section_consistency_samples
         )
+    if enable_section_pacing:
+        stage_breakdown_ms["section_pacing_ms"] = _summarize_ms(section_pacing_samples)
 
     summary: dict[str, Any] = {
         "schema": "ly01-live-onnx-service-bench/1",
@@ -1595,6 +1682,8 @@ def run_benchmark(
         "enabled_kinds": sorted(k for k, f in handler.flags.items() if f.enabled),
         "enable_contextual_density": enable_contextual_density,
         "enable_cross_section_consistency": enable_cross_section_consistency,
+        "enable_section_pacing": enable_section_pacing,
+        "pacing_envelope_path": str(Path(pacing_envelope_path)) if enable_section_pacing else None,
         "warmup": warmup,
         "repeats": repeats,
         "synthetic_sections": 3,
@@ -1677,6 +1766,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         redundancy_threshold=args.redundancy_threshold,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
+        enable_section_pacing=args.enable_section_pacing,
+        pacing_envelope_path=args.pacing_envelope_json,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
@@ -1737,6 +1828,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--enable-section-pacing",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P1 empirical section pacing signals (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--pacing-envelope-json",
+        default=None,
+        help="Path to empirical PacingEnvelope JSON file (used with --enable-section-pacing)",
     )
     return parser
 
