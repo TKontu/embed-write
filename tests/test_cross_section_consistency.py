@@ -1,0 +1,525 @@
+"""Unit tests for D-192 Priority 2: cross-section numerical & factual consistency."""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+from analysis.cross_section_consistency import (
+    CrossSectionReport,
+    DateMention,
+    FactualContradiction,
+    NumericalConflict,
+    QuantityMention,
+    SectionSentence,
+    check_cross_section_consistency,
+    extract_date_mentions,
+    extract_quantity_mentions,
+    find_factual_contradictions,
+    find_numerical_conflicts,
+    strip_non_prose_tokens,
+)
+from analysis.entailment import (
+    EntailmentResult,
+    LABEL_CONTRADICTS,
+    LABEL_ENTAILS,
+    LABEL_NEUTRAL,
+)
+from analysis.signals import BANNED_WORDS
+
+
+def _collect_strings(obj: object) -> list[str]:
+    out: list[str] = []
+    if isinstance(obj, str):
+        out.append(obj)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            out.extend(_collect_strings(k))
+            out.extend(_collect_strings(v))
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            out.extend(_collect_strings(item))
+    return out
+
+
+class TestValidationAndSanitization(unittest.TestCase):
+    def test_section_sentence_validation_fails_closed(self) -> None:
+        with self.assertRaises(ValueError):
+            SectionSentence("", "sec1", "summary", "Latency was 500 ms.")
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "   ", "summary", "Latency was 500 ms.")
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "sec1", "", "Latency was 500 ms.")
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "sec1", "summary", "   ")
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "sec1", "summary", "Text.", embedding=[True, 0.5])  # type: ignore[list-item]
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "sec1", "summary", "Text.", embedding=[float("nan"), 1.0])
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "sec1", "summary", "Text.", embedding=[float("inf"), 1.0])
+        with self.assertRaises(ValueError):
+            SectionSentence("n1", "sec1", "summary", "Text.", embedding=[])
+
+    def test_tolerance_and_parameter_validation_fails_closed(self) -> None:
+        sents = [
+            SectionSentence("n1", "s1", "summary", "Error rate was 12.4%."),
+            SectionSentence("n2", "s2", "results", "Error rate was 18.2%."),
+        ]
+        for kwargs in (
+            {"rel_tol": True},
+            {"rel_tol": -0.01},
+            {"rel_tol": float("nan")},
+            {"abs_tol": float("inf")},
+            {"abs_tol": -1.0},
+            {"min_context_overlap": 1.5},
+            {"min_context_overlap": -0.1},
+            {"min_context_overlap": True},
+            {"min_shared_anchors": 0},
+            {"min_shared_anchors": True},
+            {"max_pairs": -1},
+            {"max_pairs": False},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises((ValueError, TypeError)):
+                    find_numerical_conflicts(sents, **kwargs)  # type: ignore[arg-type]
+
+        for kwargs in (
+            {"contradiction_threshold": True},
+            {"contradiction_threshold": 1.2},
+            {"contradiction_threshold": float("nan")},
+            {"min_similarity": -0.2},
+            {"min_similarity": float("inf")},
+            {"max_pairs": -5},
+            {"max_pairs": True},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises((ValueError, TypeError)):
+                    find_factual_contradictions(sents, **kwargs)  # type: ignore[arg-type]
+
+    def test_strip_urls_markdown_links_and_citations(self) -> None:
+        raw = (
+            "See [benchmark v2](https://example.org/2024/v2) and "
+            "https://example.org/2025/report.pdf [@smith2020; @jones2021] "
+            "doi:10.1234/2024.99 for latency 500 ms."
+        )
+        cleaned = strip_non_prose_tokens(raw)
+        self.assertEqual(len(cleaned), len(raw))
+        quantities = extract_quantity_mentions(raw)
+        dates = extract_date_mentions(raw)
+        self.assertEqual(len(dates), 0)
+        self.assertEqual(len(quantities), 1)
+        self.assertAlmostEqual(quantities[0].value, 0.5)
+        self.assertEqual(quantities[0].dimension, "time")
+
+
+class TestNumericalConflicts(unittest.TestCase):
+    def test_percentage_conflict_across_summary_and_results(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "The model error rate was 12.4%."),
+            SectionSentence("n2", "sec-res", "results", "Measured model error rate reached 18.2%."),
+        ]
+        conflicts = find_numerical_conflicts(sents)
+        self.assertEqual(len(conflicts), 1)
+        c = conflicts[0]
+        self.assertIsInstance(c, NumericalConflict)
+        self.assertEqual(c.node_id_a, "n1")
+        self.assertEqual(c.section_id_a, "sec-sum")
+        self.assertEqual(c.node_id_b, "n2")
+        self.assertEqual(c.section_id_b, "sec-res")
+        self.assertEqual(c.kind, "quantity_conflict")
+        self.assertIsInstance(c.mention_a, QuantityMention)
+        self.assertIsInstance(c.mention_b, QuantityMention)
+        self.assertAlmostEqual(c.mention_a.value, 12.4)
+        self.assertAlmostEqual(c.mention_b.value, 18.2)
+        self.assertIn("error", c.shared_anchors)
+
+    def test_unit_conversion_conflict_and_agreement(self) -> None:
+        conflict_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Median inference latency was 500 ms."),
+            SectionSentence("n2", "sec-res", "results", "Median inference latency was 2.0 s."),
+        ]
+        conflicts = find_numerical_conflicts(conflict_sents)
+        self.assertEqual(len(conflicts), 1)
+        self.assertAlmostEqual(conflicts[0].mention_a.value, 0.5)
+        self.assertAlmostEqual(conflicts[0].mention_b.value, 2.0)
+
+        agree_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "The corridor length is 1.5 km."),
+            SectionSentence("n2", "sec-res", "results", "Surveyed corridor length was 1500 m."),
+        ]
+        self.assertEqual(find_numerical_conflicts(agree_sents), [])
+
+        agree_time = [
+            SectionSentence("n1", "sec-sum", "summary", "Median inference latency was 500 ms."),
+            SectionSentence("n2", "sec-res", "results", "Median inference latency was 0.5 s."),
+        ]
+        self.assertEqual(find_numerical_conflicts(agree_time), [])
+
+    def test_currency_scale_conflict(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Total project budget was EUR 1.2M."),
+            SectionSentence("n2", "sec-con", "conclusion", "Final project budget reached EUR 2.5M."),
+        ]
+        conflicts = find_numerical_conflicts(sents)
+        self.assertEqual(len(conflicts), 1)
+        self.assertAlmostEqual(conflicts[0].mention_a.value, 1.2e6)
+        self.assertAlmostEqual(conflicts[0].mention_b.value, 2.5e6)
+
+    def test_unrelated_metrics_not_flagged(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Training dropout rate was 10%."),
+            SectionSentence("n2", "sec-res", "results", "Battery efficiency improved by 45%."),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents), [])
+
+    def test_same_section_numbers_not_flagged(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-res", "results", "Baseline error rate was 12.4%."),
+            SectionSentence("n2", "sec-res", "results", "Baseline error rate was 18.2%."),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents), [])
+
+    def test_url_and_citation_digits_ignored(self) -> None:
+        sents = [
+            SectionSentence(
+                "n1",
+                "sec-sum",
+                "summary",
+                "Release schedule follows [@smith2020] and https://example.org/2024/v2.",
+            ),
+            SectionSentence(
+                "n2",
+                "sec-res",
+                "results",
+                "Release schedule follows [@jones2021] and [spec](https://example.org/2025/v3).",
+            ),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents), [])
+
+    def test_unitless_quantities_require_two_shared_anchors(self) -> None:
+        weak_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Cohort included 42 participants."),
+            SectionSentence("n2", "sec-res", "results", "Benchmark used 96 participants."),
+        ]
+        self.assertEqual(find_numerical_conflicts(weak_sents), [])
+
+        strong_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Clinical trial cohort included 42 participants."),
+            SectionSentence("n2", "sec-res", "results", "Clinical trial cohort included 96 participants."),
+        ]
+        conflicts = find_numerical_conflicts(strong_sents)
+        self.assertEqual(len(conflicts), 1)
+        self.assertGreaterEqual(len(conflicts[0].shared_anchors), 2)
+
+    def test_section_pairs_filter(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-intro", "introduction", "Error rate was 12.4%."),
+            SectionSentence("n2", "sec-meth", "methods", "Error rate was 18.2%."),
+            SectionSentence("n3", "sec-res", "results", "Error rate was 22.0%."),
+        ]
+        conflicts = find_numerical_conflicts(
+            sents,
+            section_pairs=[("introduction", "results")],
+        )
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual({conflicts[0].section_type_a, conflicts[0].section_type_b}, {"introduction", "results"})
+
+
+class TestDateConflicts(unittest.TestCase):
+    def test_conflicting_dates_and_years_flagged(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Platform launch deadline is December 2026."),
+            SectionSentence("n2", "sec-con", "conclusion", "Platform launch deadline is March 2027."),
+        ]
+        conflicts = find_numerical_conflicts(sents)
+        self.assertEqual(len(conflicts), 1)
+        c = conflicts[0]
+        self.assertEqual(c.kind, "date_conflict")
+        self.assertIsInstance(c.mention_a, DateMention)
+        self.assertIsInstance(c.mention_b, DateMention)
+        self.assertEqual(c.mention_a.canonical, "2026-12")
+        self.assertEqual(c.mention_b.canonical, "2027-03")
+
+        iso_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Clinical audit completed on 2025-04-10."),
+            SectionSentence("n2", "sec-res", "results", "Clinical audit completed on 2025-05-12."),
+        ]
+        iso_conflicts = find_numerical_conflicts(iso_sents)
+        self.assertEqual(len(iso_conflicts), 1)
+        self.assertEqual(iso_conflicts[0].mention_a.canonical, "2025-04-10")
+        self.assertEqual(iso_conflicts[0].mention_b.canonical, "2025-05-12")
+
+        year_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Field survey began in 2023."),
+            SectionSentence("n2", "sec-res", "results", "Field survey began in 2025."),
+        ]
+        year_conflicts = find_numerical_conflicts(year_sents)
+        self.assertEqual(len(year_conflicts), 1)
+        self.assertEqual(year_conflicts[0].mention_a.canonical, "2023")
+        self.assertEqual(year_conflicts[0].mention_b.canonical, "2025")
+
+    def test_matching_or_compatible_dates_not_flagged(self) -> None:
+        same_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Platform launch deadline is Dec 2026."),
+            SectionSentence("n2", "sec-con", "conclusion", "Platform launch deadline is December 2026."),
+        ]
+        self.assertEqual(find_numerical_conflicts(same_sents), [])
+
+        compatible_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Platform launch deadline is 2026."),
+            SectionSentence("n2", "sec-con", "conclusion", "Platform launch deadline is 2026-12-15."),
+        ]
+        self.assertEqual(find_numerical_conflicts(compatible_sents), [])
+
+    def test_unit_attached_or_decimal_numbers_not_treated_as_years(self) -> None:
+        self.assertEqual(extract_date_mentions("The tunnel spans 2000 m and cost EUR 2020."), [])
+        self.assertEqual(extract_date_mentions("Observed value was 2024.5 units."), [])
+        dates = extract_date_mentions("In 2023, the field survey began.")
+        self.assertEqual(len(dates), 1)
+        self.assertEqual(dates[0].canonical, "2023")
+
+
+class TestFactualContradictions(unittest.TestCase):
+    def test_none_nli_fn_returns_empty_cleanly(self) -> None:
+        sents = [
+            SectionSentence(
+                "n1",
+                "sec-sum",
+                "summary",
+                "The cache reduced memory usage significantly.",
+                role="report_finding",
+            ),
+            SectionSentence(
+                "n2",
+                "sec-res",
+                "results",
+                "The cache increased memory usage significantly.",
+                marks=("states_own_conclusion",),
+            ),
+        ]
+        self.assertEqual(find_factual_contradictions(sents, nli_fn=None), [])
+
+    def test_injected_nli_fn_filters_checks_both_directions_and_respects_threshold(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+            calls.append((premise, hypothesis))
+            # Asymmetric contradiction: only (b, a) exceeds threshold 0.70.
+            if "increased" in premise and "reduced" in hypothesis:
+                return EntailmentResult(
+                    label=LABEL_CONTRADICTS,
+                    entailment_prob=0.05,
+                    neutral_prob=0.10,
+                    contradiction_prob=0.85,
+                    rationale="opposite direction reported",
+                )
+            return EntailmentResult(
+                label=LABEL_NEUTRAL,
+                entailment_prob=0.10,
+                neutral_prob=0.60,
+                contradiction_prob=0.30,
+                rationale="uncertain direction",
+            )
+
+        sents = [
+            SectionSentence(
+                "n1",
+                "sec-sum",
+                "summary",
+                "The adaptive cache reduced memory usage across benchmarks.",
+                role="report_finding",
+                embedding=(1.0, 0.0, 0.0),
+            ),
+            SectionSentence(
+                "n2",
+                "sec-res",
+                "results",
+                "The adaptive cache increased memory usage across benchmarks.",
+                marks=("states_own_conclusion",),
+                embedding=(0.9, 0.43588989, 0.0),
+            ),
+            # Ignored: non-target section type
+            SectionSentence(
+                "n3",
+                "sec-meth",
+                "methods",
+                "The adaptive cache increased memory usage across benchmarks.",
+                role="report_finding",
+                embedding=(1.0, 0.0, 0.0),
+            ),
+            # Ignored: neither target role nor target mark
+            SectionSentence(
+                "n4",
+                "sec-con",
+                "conclusion",
+                "The adaptive cache increased memory usage across benchmarks.",
+                role="background",
+                embedding=(1.0, 0.0, 0.0),
+            ),
+            # Ignored: below min_similarity with all candidates
+            SectionSentence(
+                "n5",
+                "sec-con",
+                "conclusion",
+                "Unrelated orthogonal finding.",
+                role="report_finding",
+                embedding=(0.0, 0.0, 1.0),
+            ),
+        ]
+
+        contradictions = find_factual_contradictions(
+            sents,
+            nli_fn=fake_nli,
+            contradiction_threshold=0.70,
+            min_similarity=0.25,
+        )
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(contradictions), 1)
+        fc = contradictions[0]
+        self.assertIsInstance(fc, FactualContradiction)
+        self.assertEqual(fc.node_id_a, "n1")
+        self.assertEqual(fc.node_id_b, "n2")
+        self.assertAlmostEqual(fc.contradiction_prob, 0.85)
+        self.assertGreaterEqual(fc.similarity, 0.89)
+
+        # Raising threshold above 0.85 suppresses the flag.
+        self.assertEqual(
+            find_factual_contradictions(
+                sents,
+                nli_fn=fake_nli,
+                contradiction_threshold=0.90,
+                min_similarity=0.25,
+            ),
+            [],
+        )
+
+    def test_lexical_prefilter_when_embeddings_absent(self) -> None:
+        def always_entails(premise: str, hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(
+                label=LABEL_ENTAILS,
+                entailment_prob=0.90,
+                neutral_prob=0.05,
+                contradiction_prob=0.05,
+            )
+
+        sents = [
+            SectionSentence(
+                "n1",
+                "sec-abs",
+                "abstract",
+                "Quantized weights reduced inference latency across models.",
+                role="report_finding",
+            ),
+            SectionSentence(
+                "n2",
+                "sec-con",
+                "conclusion",
+                "Quantized weights lowered inference latency across models.",
+                marks=("states_own_conclusion",),
+            ),
+        ]
+        report = check_cross_section_consistency(sents, nli_fn=always_entails)
+        self.assertEqual(report.pairs_checked_factual, 1)
+        self.assertEqual(report.factual_contradictions, ())
+
+
+class TestScaleBoundsAndInvariantI8(unittest.TestCase):
+    def test_max_pairs_bounds_work_and_sets_truncated(self) -> None:
+        sents = [
+            SectionSentence(
+                f"n{i}",
+                f"sec-{i}",
+                "results" if i % 2 == 0 else "summary",
+                f"Model error rate was {10 + i}%.",
+                role="report_finding",
+            )
+            for i in range(12)
+        ]
+        report = check_cross_section_consistency(sents, max_pairs_numerical=5)
+        self.assertIsInstance(report, CrossSectionReport)
+        self.assertTrue(report.truncated)
+        self.assertEqual(report.pairs_checked_numerical, 5)
+        self.assertLessEqual(len(report.numerical_conflicts), 5)
+
+    def test_to_payload_json_serializable_and_i8_clean(self) -> None:
+        def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(
+                label=LABEL_CONTRADICTS,
+                entailment_prob=0.05,
+                neutral_prob=0.10,
+                contradiction_prob=0.85,
+                rationale="conflicting directional claim",
+            )
+
+        sents = [
+            SectionSentence(
+                "n1",
+                "sec-sum",
+                "summary",
+                "Error rate was 12.4% on 2026-01-10 and latency fell.",
+                role="report_finding",
+            ),
+            SectionSentence(
+                "n2",
+                "sec-res",
+                "results",
+                "Error rate was 18.2% on 2026-02-15 and latency rose.",
+                marks=("states_own_conclusion",),
+            ),
+        ]
+        report = check_cross_section_consistency(sents, nli_fn=fake_nli)
+        payload = report.to_payload()
+        # Must round-trip through JSON cleanly.
+        encoded = json.dumps(payload)
+        decoded = json.loads(encoded)
+        self.assertEqual(decoded, payload)
+        self.assertGreaterEqual(len(payload["numerical_conflicts"]), 1)
+        self.assertEqual(len(payload["factual_contradictions"]), 1)
+
+        # Invariant I8: none of the banned words appear in any key or emitted string.
+        all_strings = _collect_strings(payload)
+        for text in all_strings:
+            lowered = text.lower()
+            for banned in BANNED_WORDS:
+                self.assertNotIn(
+                    banned,
+                    lowered,
+                    msg=f"Invariant I8 violation: banned word {banned!r} in {text!r}",
+                )
+
+    def test_priority_sections_checked_first_under_truncation(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-app1", "appendix", "Model error rate was 11.0%."),
+            SectionSentence("n2", "sec-app2", "background", "Model error rate was 21.0%."),
+            SectionSentence("n3", "sec-sum", "summary", "Model error rate was 12.4%."),
+            SectionSentence("n4", "sec-res", "results", "Model error rate was 18.2%."),
+        ]
+        report = check_cross_section_consistency(sents, max_pairs_numerical=1)
+        self.assertTrue(report.truncated)
+        self.assertEqual(report.pairs_checked_numerical, 1)
+        self.assertEqual(len(report.numerical_conflicts), 1)
+        c = report.numerical_conflicts[0]
+        self.assertEqual({c.section_type_a, c.section_type_b}, {"summary", "results"})
+
+    def test_embedding_dim_mismatch_and_bad_nli_return_fail_closed(self) -> None:
+        sents = [
+            SectionSentence("n1", "s1", "summary", "Latency fell.", role="report_finding", embedding=(1.0, 0.0)),
+            SectionSentence("n2", "s2", "results", "Latency rose.", role="report_finding", embedding=(1.0, 0.0, 0.0)),
+        ]
+        with self.assertRaises(ValueError):
+            find_factual_contradictions(
+                sents,
+                nli_fn=lambda a, b: EntailmentResult(LABEL_NEUTRAL, 0.1, 0.8, 0.1),
+            )
+
+        sents_ok = [
+            SectionSentence("n1", "s1", "summary", "Latency fell.", role="report_finding"),
+            SectionSentence("n2", "s2", "results", "Latency rose.", role="report_finding"),
+        ]
+        with self.assertRaises(TypeError):
+            find_factual_contradictions(sents_ok, nli_fn=lambda a, b: "not-a-result")  # type: ignore[arg-type,return-value]
+
+
+if __name__ == "__main__":
+    unittest.main()
