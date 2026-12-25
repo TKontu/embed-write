@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { startServer, validateAnalysisUrl } from '../demo/server.js';
 import {
+  buildDescriptiveObservations,
   buildPairedObservations,
   computeNodeHash,
   createLiveAnalysisClient,
@@ -909,4 +910,353 @@ finally:
       setTimeout(() => { if (proc.exitCode === null) proc.kill('SIGTERM'); }, 1500);
     });
   }
+});
+
+test('normalizeAnalysisSignals rejects banned D-197 kind values in addition to I8', () => {
+  const raw = {
+    results: [
+      {
+        id: 'p1',
+        result: {
+          node_id: 'p1',
+          signals: [
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'filler_flag',
+              value: { observation: 'low_concrete_density' },
+              confidence: 0.8,
+              method_ref: 'bad/d197',
+              layer: 'provisional',
+            },
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'cuttable_text',
+              value: { observation: 'low_concrete_density' },
+              confidence: 0.8,
+              method_ref: 'bad/d197',
+              layer: 'provisional',
+            },
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'contextual_density',
+              value: { observation: 'low_concrete_density', word_count: 24 },
+              confidence: 0.82,
+              method_ref: 'fp/d192',
+              layer: 'provisional',
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const signals = normalizeAnalysisSignals(raw);
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].kind, 'contextual_density');
+});
+
+test('buildPairedObservations enriches D-192 P2 cross_section_consistency signals with objective meta', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'h-intro', text: 'Introduction' },
+    { type: 'paragraph', id: 'p-1', text: 'Reactor efficiency reached 12% in 2021 under steady load.' },
+    { type: 'heading', id: 'h-res', text: 'Results' },
+    { type: 'paragraph', id: 'p-2', text: 'Reactor efficiency reached 18% in 2023 under steady load.' },
+    { type: 'heading', id: 'h-disc', text: 'Discussion' },
+    { type: 'paragraph', id: 'p-3', text: 'The sensor module never operated above ambient pressure.' },
+    { type: 'paragraph', id: 'p-4', text: 'The sensor module operated continuously at 4 bar pressure.' },
+  ]);
+
+  const signals = [
+    // Reverse order (p-2 -> p-1) to verify deterministic swap of segments & mentions
+    {
+      node_id: 'p-2',
+      level: 'paragraph',
+      kind: 'cross_section_consistency',
+      value: {
+        other_node_id: 'p-1',
+        observation: 'quantity_conflict',
+        mention_a: '18%',
+        mention_b: '12%',
+        shared_anchors: ['reactor', 'efficiency', 'load'],
+      },
+      confidence: 0.91,
+      method_ref: 'csc/d192-qty',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    {
+      node_id: 'p-1',
+      level: 'paragraph',
+      kind: 'cross_section_consistency',
+      value: {
+        other_node_id: 'p-2',
+        observation: 'date_conflict',
+        mention_a: '2021',
+        mention_b: '2023',
+        shared_anchors: ['reactor'],
+      },
+      confidence: 0.89,
+      method_ref: 'csc/d192-date',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    {
+      node_id: 'p-3',
+      level: 'paragraph',
+      kind: 'cross_section_consistency',
+      value: {
+        other_node_id: 'p-4',
+        observation: 'factual_contradiction',
+        contradiction_prob: 0.934,
+        shared_anchors: ['sensor module', 'pressure'],
+      },
+      confidence: 0.934,
+      method_ref: 'csc/d192-nli',
+      layer: /** @type {const} */ ('confirmed'),
+    },
+  ];
+
+  const pairs = buildPairedObservations(signals, doc);
+  assert.equal(pairs.length, 3);
+
+  const qty = pairs.find((p) => p.observation === 'quantity_conflict');
+  assert.ok(qty);
+  assert.equal(qty.segmentA.nodeId, 'p-1');
+  assert.equal(qty.segmentA.sectionLabel, 'Introduction');
+  assert.equal(qty.segmentB.nodeId, 'p-2');
+  assert.equal(qty.segmentB.sectionLabel, 'Results');
+  assert.match(qty.meta, /Quantity conflict/);
+  assert.match(qty.meta, /12% vs 18%/);
+  assert.match(qty.meta, /reactor, efficiency/);
+
+  const date = pairs.find((p) => p.observation === 'date_conflict');
+  assert.ok(date);
+  assert.equal(date.segmentA.nodeId, 'p-1');
+  assert.equal(date.segmentB.nodeId, 'p-2');
+  assert.match(date.meta, /Date conflict/);
+  assert.match(date.meta, /2021 vs 2023/);
+
+  const fact = pairs.find((p) => p.observation === 'factual_contradiction');
+  assert.ok(fact);
+  assert.equal(fact.segmentA.nodeId, 'p-3');
+  assert.equal(fact.segmentB.nodeId, 'p-4');
+  assert.match(fact.meta, /Factual contradiction/);
+  assert.match(fact.meta, /p=0\.93/);
+
+  const blob = JSON.stringify(pairs).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('buildDescriptiveObservations extracts D-192 P1 signals in document order and filters I8/D-197 terms', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'h-1', text: 'Background' },
+    { type: 'paragraph', id: 'p-a', text: 'General contextual overview without concrete entities or measurements.' },
+    { type: 'heading', id: 'h-2', text: 'Summary' },
+    { type: 'paragraph', id: 'p-b', text: 'As noted earlier, the apparatus operated under standard conditions.' },
+  ]);
+
+  const signals = [
+    // Out of doc order to verify deterministic sorting by doc block order
+    {
+      node_id: 'p-b',
+      level: 'paragraph',
+      kind: 'contextual_restatement',
+      value: {
+        observation: 'contextual_restatement',
+        reasons: ['entailed by preceding paragraph', 'cuttable filler sentence', 'rewrite for quality'],
+      },
+      confidence: 0.87,
+      method_ref: 'fp/d192-nli',
+      layer: /** @type {const} */ ('confirmed'),
+    },
+    {
+      node_id: 'p-a',
+      level: 'paragraph',
+      kind: 'contextual_density',
+      value: {
+        observation: 'low_concrete_density',
+        word_count: 24,
+        reasons: ['no concrete quantities or named entities', 'fluff paragraph', 'coherence score low'],
+      },
+      confidence: 0.78,
+      method_ref: 'fp/d192-density',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    // Paired signal must NOT appear in descriptive observations
+    {
+      node_id: 'p-a',
+      level: 'paragraph',
+      kind: 'redundancy',
+      value: { other_node_id: 'p-b', similarity: 0.95, observation: 'repeated_passage' },
+      confidence: 0.95,
+      method_ref: 'rd/d194',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    // Banned kind must be skipped
+    {
+      node_id: 'p-a',
+      level: 'paragraph',
+      kind: 'fluff_detector',
+      value: { observation: 'low_concrete_density' },
+      confidence: 0.9,
+      method_ref: 'bad/d197',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ];
+
+  const items = buildDescriptiveObservations(signals, doc);
+  assert.equal(items.length, 2);
+
+  assert.equal(items[0].nodeId, 'p-a');
+  assert.equal(items[0].kind, 'contextual_density');
+  assert.equal(items[0].sectionId, 'h-1');
+  assert.equal(items[0].sectionLabel, 'Background');
+  assert.equal(items[0].text, 'General contextual overview without concrete entities or measurements.');
+  assert.equal(items[0].label, 'Low concrete density');
+  assert.equal(items[0].meta, 'Low concrete density · 24 words');
+  assert.deepEqual(items[0].reasons, ['no concrete quantities or named entities']);
+  assert.equal(items[0].confidence, 0.78);
+  assert.equal(items[0].methodRef, 'fp/d192-density');
+  assert.equal(items[0].layer, 'provisional');
+
+  assert.equal(items[1].nodeId, 'p-b');
+  assert.equal(items[1].kind, 'contextual_restatement');
+  assert.equal(items[1].sectionId, 'h-2');
+  assert.equal(items[1].sectionLabel, 'Summary');
+  assert.equal(items[1].label, 'Contextual restatement');
+  assert.equal(items[1].meta, 'Contextual restatement');
+  assert.deepEqual(items[1].reasons, ['entailed by preceding paragraph']);
+
+  const blob = JSON.stringify(items).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('demo DOM: #descriptive-signals-panel stays hidden by default (I6) and renders XSS-safely when live analysis is enabled', async () => {
+  // Run in isolated child process with jsdom so global document/fetch stay clean for other tests.
+  const script = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+async function bootApp(caseTag, { enabled, batchPayload }) {
+  setupDom();
+  document.head.innerHTML = '<style id="legend-css"></style>';
+  document.body.innerHTML = bodyHtml;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u === '/api/analysis/status') return json({ enabled, url: enabled ? 'http://127.0.0.1:9999' : null });
+    if (u === '/api/analysis/batch') return json(batchPayload ?? { results: [] });
+    if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+    if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+    if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+    if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+    if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+    return json({ error: 'not found' }, 404);
+  };
+  const { demoState } = await import('./demo/app.js?' + caseTag);
+  for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+  await new Promise((r) => setTimeout(r, 60));
+  return demoState;
+}
+
+// 1. Default-OFF (I6): panel exists and remains hidden and empty
+await bootApp('case=off', { enabled: false });
+const descOff = document.getElementById('descriptive-signals-panel');
+assert.ok(descOff, '#descriptive-signals-panel must exist in index.html');
+assert.equal(descOff.hidden, true, '#descriptive-signals-panel must stay hidden when live analysis is off');
+assert.equal(descOff.children.length, 0);
+
+// 2. Enabled with XSS payloads in self_text, other_text, mention_a, reasons, observation
+const xssScript = '<script>window.__xss=1</script>';
+const xssImg = '<img src=x onerror="window.__xss=2">';
+const demoOn = await bootApp('case=on', {
+  enabled: true,
+  batchPayload: {
+    results: [
+      {
+        id: 'p1',
+        result: {
+          node_id: 'p1',
+          signals: [
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'contextual_density',
+              value: {
+                observation: 'low_concrete_density',
+                word_count: 19,
+                text: xssScript + ' plain text',
+                reasons: [xssImg + ' abstract framing'],
+              },
+              confidence: 0.81,
+              method_ref: 'fp/d192',
+              layer: 'provisional',
+            },
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'cross_section_consistency',
+              value: {
+                other_node_id: 'p2',
+                observation: 'quantity_conflict',
+                mention_a: xssScript,
+                mention_b: '18%',
+                self_text: xssImg + ' first passage',
+                other_text: xssScript + ' second passage',
+                shared_anchors: [xssImg],
+              },
+              confidence: 0.9,
+              method_ref: 'csc/d192',
+              layer: 'provisional',
+            },
+          ],
+        },
+      },
+    ],
+  },
+});
+assert.ok(demoOn.editor);
+const descOn = document.getElementById('descriptive-signals-panel');
+const pairedOn = document.getElementById('paired-signals-panel');
+assert.equal(descOn.hidden, false, '#descriptive-signals-panel must show when descriptive signals arrive');
+assert.equal(pairedOn.hidden, false, '#paired-signals-panel must show when paired signals arrive');
+assert.equal(descOn.querySelectorAll('script, img').length, 0, 'XSS elements must never be injected into descriptive panel');
+assert.equal(pairedOn.querySelectorAll('script, img').length, 0, 'XSS elements must never be injected into paired panel');
+assert.ok(descOn.textContent.includes(xssScript), 'XSS payload must render as inert text in descriptive panel');
+assert.ok(descOn.textContent.includes(xssImg), 'XSS reason payload must render as inert text in descriptive panel');
+assert.ok(pairedOn.textContent.includes(xssScript), 'XSS mention/text must render as inert text in paired panel');
+assert.ok(pairedOn.textContent.includes(xssImg), 'XSS anchor/text must render as inert text in paired panel');
+const card = descOn.querySelector('.descriptive-signal-card');
+assert.ok(card, 'descriptive signal card must be rendered');
+card.click();
+`;
+  const result = await new Promise((done) => {
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: resolve(REPO_DIR, 'editor'),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(result.code, 0, `jsdom demo test failed:\n${result.stderr}`);
 });

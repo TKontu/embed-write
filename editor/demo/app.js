@@ -4,7 +4,7 @@ import { createEditor } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
-import { buildPairedObservations, createLiveAnalysisClient } from './live-analysis.js';
+import { buildDescriptiveObservations, buildPairedObservations, createLiveAnalysisClient } from './live-analysis.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
 import { blockEvidence, moveSequence, mountComparison, transitionStats } from '../src/comparison.js';
@@ -79,6 +79,7 @@ const ui = {
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
   pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
+  descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
   bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
@@ -426,6 +427,66 @@ function renderPairedSignalsPanel(pairs, editor) {
   mount.hidden = false;
 }
 
+/**
+ * LY-01 / D-192 P1 / D-197: render unpaired descriptive observations inside `#descriptive-signals-panel`
+ * using strictly XSS-safe DOM APIs (`createElement` + `textContent`).
+ * Stays hidden whenever live analysis is off or zero descriptive observations exist (I6).
+ * @param {ReturnType<typeof buildDescriptiveObservations>} items
+ * @param {typeof state.editor} editor
+ */
+function renderDescriptiveSignalsPanel(items, editor) {
+  const mount = ui.descriptiveSignals;
+  if (!mount) return;
+  if (!liveAnalysisEnabled || !editor || !items.length) {
+    mount.replaceChildren();
+    mount.hidden = true;
+    return;
+  }
+  const heading = document.createElement('h3');
+  heading.className = 'descriptive-signals-heading';
+  heading.textContent = `Descriptive observations (${items.length})`;
+  const cards = items.map((item) => {
+    const card = document.createElement('article');
+    card.className = 'descriptive-signal-card';
+    card.dataset.observationId = item.id;
+    card.addEventListener('click', () => scrollToPairedSegment(editor, item.nodeId));
+
+    const meta = document.createElement('p');
+    meta.className = 'descriptive-signal-meta';
+    meta.textContent = item.meta;
+
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'descriptive-signal-jump';
+    jump.textContent = item.sectionLabel;
+    jump.addEventListener('click', (event) => {
+      event.stopPropagation();
+      scrollToPairedSegment(editor, item.nodeId);
+    });
+
+    const body = document.createElement('p');
+    body.className = 'descriptive-signal-text';
+    body.textContent = item.text || '(passage text unavailable)';
+
+    card.append(meta, jump, body);
+
+    if (item.reasons.length > 0) {
+      const list = document.createElement('ul');
+      list.className = 'descriptive-signal-reasons';
+      for (const reason of item.reasons) {
+        const li = document.createElement('li');
+        li.textContent = reason;
+        list.append(li);
+      }
+      card.append(list);
+    }
+
+    return card;
+  });
+  mount.replaceChildren(heading, ...cards);
+  mount.hidden = false;
+}
+
 /** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
 function applyLiveSignals(signals) {
   const editor = state.editor;
@@ -434,6 +495,8 @@ function applyLiveSignals(signals) {
   editor.view.dispatch(editor.view.state.tr.setMeta(liveAnalysisKey, signals));
   const pairs = buildPairedObservations(signals, editor.view.state.doc);
   renderPairedSignalsPanel(pairs, editor);
+  const descriptive = buildDescriptiveObservations(signals, editor.view.state.doc);
+  renderDescriptiveSignalsPanel(descriptive, editor);
   if (signals.length > 0) {
     const kinds = [...new Set(signals.map((s) => s.kind))].sort().join(', ');
     setStatus(`Live analysis: ${signals.length} signal${signals.length === 1 ? '' : 's'} (${kinds})`);
@@ -465,6 +528,7 @@ async function load(name) {
   const token = ++loadToken;
   liveAnalysisClient?.cancel();
   renderPairedSignalsPanel([], null);
+  renderDescriptiveSignalsPanel([], null);
   // ED-05: the old document's pending edit goes to the old file (or nowhere), never the new one.
   const closing = autosave;
   autosave = null;

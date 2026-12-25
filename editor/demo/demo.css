@@ -476,3 +476,77 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   line-height: 1.38;
   overflow-wrap: anywhere;
 }
+
+/* LY-01 / D-192 P1 / D-197: opt-in descriptive observations panel (hidden when live analysis is off or empty). */
+.descriptive-signals-panel[hidden] {
+  display: none;
+}
+
+.descriptive-signals-panel {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.8rem;
+}
+
+.descriptive-signals-heading {
+  font-size: 0.88rem;
+  margin: 0 0 0.45rem;
+}
+
+.descriptive-signal-card {
+  border: 1px solid var(--line, currentColor);
+  border-radius: 5px;
+  padding: 0.45rem 0.55rem;
+  margin-bottom: 0.55rem;
+  background: var(--panel-bg, transparent);
+  cursor: pointer;
+}
+
+.descriptive-signal-meta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.85;
+  margin: 0 0 0.25rem;
+}
+
+.descriptive-signal-jump {
+  display: inline-block;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.2rem;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.descriptive-signal-jump:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.descriptive-signal-text {
+  margin: 0;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+
+.descriptive-signal-reasons {
+  margin: 0.35rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.74rem;
+  opacity: 0.85;
+  list-style: disc;
+  display: block;
+}
+
+.descriptive-signal-reasons li {
+  display: list-item;
+  margin-bottom: 0.1rem;
+  overflow-wrap: anywhere;
+}
