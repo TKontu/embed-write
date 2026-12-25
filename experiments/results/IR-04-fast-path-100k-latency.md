@@ -115,9 +115,58 @@
 | --- | ---: | ---: | ---: | :---: | :---: | :---: | ---: |
 | `BAAI/bge-m3` + `mv135p` bundle (`NVIDIA GeForce RTX 3090`, `bfloat16 autocast`) | 59.91 | 68.00 | 81.18 | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | 3691.37 |
 
+## Distilled ONNX Fast Stack (`G-03` `BAAI/bge-m3` + `DS-03`/`PT-05` `r313-mlp-candidate.onnx`) & 100k-Word `RD-01` Scale
+
+- **Basis:** synthetic 100,013-word technical report (`seed=20261215`, zero private corpus text), LLM-built provisional distilled ONNX head (`r313-mlp-candidate.onnx`, `expert_count=0`, `$0.00` USD), not a gate verdict, default signal flags remain off per invariant I6.
+
+### Environment, Models & Resource Usage
+
+| Field | Value |
+| --- | --- |
+| Lease ID (`gq`) | `905e1ad390` |
+| Raw JSON SHA-256 | `f6831d146f384b9b292c6e652e957c28a9c1af782397a0fc24c22dbeab6b19cf` |
+| Device / Precision | `NVIDIA GeForce RTX 3090` / `bfloat16 autocast` |
+| Platform | `Linux-7.0.0-48-generic-x86_64-with-glibc2.39` |
+| Python / PyTorch | `3.12.3` / `2.11.0+cu128` |
+| Thread caps (BLAS/OMP/MKL) | `4` / `4` / `4` |
+| Warmup / Timed edits | `5` / `30` |
+| Embedder | `BAAI/bge-m3` (pooling=`cls`, dims=`1024`, max_length=`512`, `pytorch_model.bin=b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38`) |
+| Distilled ONNX classifier | `r313-mlp-candidate.onnx` (type=`mlp`, CPU `intra_op_num_threads=1`, calibration=`temperature`, labels=`compare_or_contrast, define_or_classify, describe_method_or_procedure, explain_mechanism_or_cause, other, propose_or_recommend, provide_background_or_context, report_finding_or_observation, state_limitation_or_caveat`) |
+| ONNX SHA-256 | `a1d84197fe4b57b05b650d22b5b3753804e0f10c07b0bd809df5ea8f92d91fd7` |
+| Model load time (embedder / classifier / total) | `3.07 s` / `0.0032 s` / `3.07 s` |
+| Peak PyTorch VRAM (MB) | `2184.04` |
+| Peak RSS (MB) | `3502.67` |
+| Document / LMDB scale | `100,013` words, `4,302` sentences, `131` sections, LMDB `4,302` -> `4,337` (`36,239,972` bytes) |
+
+### Stage Breakdown (`NVIDIA GeForce RTX 3090`, `bfloat16 autocast` + CPU ONNX `1`-thread)
+
+| Stage | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1. Segment + IR-02 dirty set (`SegmentationCache` + `dirty_set`) | 5.31 | 7.26 | 3.44 | 5.46 | 7.90 |
+| 2. Embed + LMDB persist (`BAAI/bge-m3` 1-sent `[CLS]` + `VectorStore.put`) | 20.58 | 21.92 | 18.94 | 20.45 | 22.44 |
+| 3. Classify + Reconcile + Filter (`r313-mlp-candidate.onnx` CPU ONNX `1`-thread + `LayerReconciler`) | 0.38 | 0.53 | 0.31 | 0.39 | 0.61 |
+| **Total (keystroke -> updated fast-layer signal)** | 26.49 | 28.15 | 22.90 | 26.30 | 29.21 |
+
+### Side-by-Side Comparison vs Prior `bge-m3 + mv135p` Bundle (< 100 ms Target)
+
+| Stack | Total p50 (ms) | Total p95 (ms) | p50 vs 100 ms | p95 vs 100 ms | Target (`passes_100ms_target`) | Peak VRAM (MB) |
+| --- | ---: | ---: | :---: | :---: | :---: | ---: |
+| Prior `BAAI/bge-m3` + `mv135p` bundle (`ModernBERT-large` GPU) | 59.91 | 68.00 | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | 3691.37 |
+| Distilled `BAAI/bge-m3` + `r313-mlp-candidate.onnx` (CPU ONNX `1`-thread) | 26.49 | 28.15 | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | 2184.04 |
+
+- **Delta vs `bge-m3 + mv135p` bundle:** `p50` `-33.42 ms` (`2.26x`), `p95` `-39.85 ms` (`2.42x`), Peak VRAM `-1507.33 MB (-40.8%)`.
+
+### 100k-Word Vectorized `RD-01` Scale (`4,302` Sentences, `9` 512-Row Blocks)
+
+| Units (`Level.SENTENCE`) | Sections | Dims | 512-Row Blocks | Threshold / Limit | Pairs Found | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |
+| ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4,302 | 131 | 1,024 | 9 | `0.85` / `50` | 50 | 341.90 | 367.05 | 321.55 | 343.06 | 374.18 |
+
 ## Residuals & Open Items
 
-- Both benchmark sections use synthetic 100,000-word technical-report prose (zero private corpus documents or stored labels) and are **not** gate verdicts; default signal flags remain off per invariant I6.
-- Initial LMDB store pre-population uses deterministic unit vectors of identical dimension (`dims`) to establish realistic 100,000-word LMDB, `SegmentationCache`, `Hierarchy`, and `LayerReconciler` state; every warmup and timed edit runs the real encoder, LMDB `put`, classifier (`LinearMoveClassifier` in baseline; `mv135p-r313` `ModernBERT-large` serve bundle via `make_bundle_fast_path_classifier` in the production fast stack), reconciler, and visibility filter.
+- All three benchmark sections use synthetic 100,000-word technical-report prose (zero private corpus documents or stored labels) and are **not** gate verdicts; default signal flags remain off per invariant I6.
+- The distilled ONNX head (`r313-mlp-candidate.onnx`) is an LLM-built provisional candidate (`expert_count=0`, `$0.00` USD) exercised strictly for fast-path latency and resource sizing; quality gating remains subject to `G-04`.
+- Initial LMDB store pre-population and the `RD-01` 4,302-sentence scale pass use deterministic `Level.SENTENCE` unit vectors of identical dimension (`dims`) to establish realistic 100,000-word LMDB, `SegmentationCache`, `Hierarchy`, `LayerReconciler`, and 9-block `RD-01` matrix scale; every warmup and timed keystroke edit runs the real encoder, LMDB `put`, classifier (`LinearMoveClassifier` in baseline; `mv135p-r313` `ModernBERT-large` serve bundle in the bundle stack; `r313-mlp-candidate.onnx` via CPU `OnnxClassifier` in the distilled stack), reconciler, and visibility filter.
+- `RD-01` full-document 4,302-sentence scan (`341.90 ms` p50 / `367.05 ms` p95 on 4 CPU threads) is well suited to debounced/idle background recompute rather than synchronous keystroke execution; incremental per-edit redundancy delta remains an open optimization if synchronous `RD-01` is ever desired.
 - Editor IPC / UI rendering overhead and any post-`G-04` classifier changes remain untested until wired into the live editor.
 - `IR-04` remains `partial` until `G-04` passes and the production fast stack is wired in the live editor.

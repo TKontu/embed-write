@@ -46,7 +46,7 @@ from service.normalize import l2_normalize
 from service.segcache import SegmentationCache
 from service.segment import SEGMENTER_ID, segment_sentences
 from service.vector_store import VectorKey, VectorStore
-from service.vectors import Level, LevelVector
+from service.vectors import CrossLevelError, Level, LevelVector
 
 _SUBJECTS = (
     'the local encoder', 'the incremental cache', 'the section index',
@@ -104,6 +104,11 @@ DEFAULT_BGE_M3_MODEL_DIR = (
     / DEFAULT_BGE_M3_REVISION
 )
 DEFAULT_MV135P_BUNDLE_DIR = Path('/work/embed-write/output/moves/mv135p-r313/bundle')
+DEFAULT_DISTILLED_ONNX_PATH = Path('/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx')
+_REDUNDANCY_BLOCK_SIZE = 512
+_BASELINE_BUNDLE_P50_MS = 59.91
+_BASELINE_BUNDLE_P95_MS = 68.00
+_BASELINE_BUNDLE_VRAM_MB = 3691.37
 
 
 def _check_positive_int(value: Any, name: str) -> int:
@@ -388,6 +393,126 @@ def _select_edit_indices(sentence_count: int, total_edits: int) -> list[int]:
     ]
 
 
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_onnx_classifier(
+    onnx_path: str | Path = DEFAULT_DISTILLED_ONNX_PATH,
+    *,
+    intra_op_num_threads: int = 1,
+) -> tuple[Any, float, str]:
+    """Lazily load an offline CPU OnnxClassifier (I9) and return (clf, load_s, sha256)."""
+    _check_positive_int(intra_op_num_threads, 'onnx_threads')
+    path = Path(onnx_path)
+    if not path.is_file():
+        raise FileNotFoundError(f'ONNX classifier file not found: {path}')
+    sha256 = _file_sha256(path)
+    from analysis.onnx_export import OnnxClassifier
+
+    t0 = time.perf_counter()
+    clf = OnnxClassifier.load(path, intra_op_num_threads=intra_op_num_threads)
+    load_seconds = round(time.perf_counter() - t0, 4)
+    return clf, load_seconds, sha256
+
+
+def make_onnx_fast_path_classifier(
+    classifier: Any,
+    *,
+    method_ref: str = 'pt05-onnx-distilled',
+) -> Callable[[tuple[DirtyNode, ...], dict[str, LevelVector]], tuple[Signal, ...]]:
+    """Wrap an OnnxClassifier into a FastPath classify_fn upholding I2, I4, I8."""
+    def _classify_fn(
+        nodes: tuple[DirtyNode, ...],
+        embeddings: dict[str, LevelVector],
+    ) -> tuple[Signal, ...]:
+        signals: list[Signal] = []
+        now = datetime.now(timezone.utc).isoformat()
+        for node in nodes:
+            if node.level != Level.SENTENCE.value:
+                raise CrossLevelError(
+                    f'ONNX fast-path classifier requires sentence level (I2); got {node.level!r}'
+                )
+            vec = embeddings[node.node_id]
+            if not isinstance(vec, LevelVector):
+                raise TypeError(f'expected LevelVector, got {type(vec).__name__}')
+            if vec.level is not Level.SENTENCE:
+                raise CrossLevelError(
+                    f'ONNX fast-path classifier requires Level.SENTENCE (I2); got {vec.level.name}'
+                )
+            label, prob, _ = classifier.predict_one(vec, level=Level.SENTENCE)
+            conf = min(1.0, max(0.0, float(prob)))
+            signals.append(
+                Signal(
+                    node_id=node.node_id,
+                    level=Level.SENTENCE.value,
+                    kind='move',
+                    value=str(label),
+                    confidence=conf,
+                    method_ref=method_ref,
+                    layer='provisional',
+                    computed_at=now,
+                )
+            )
+        return tuple(signals)
+
+    return _classify_fn
+
+
+def measure_redundancy_scale(
+    units: Sequence[Any],
+    *,
+    warmup: int = 3,
+    runs: int = 10,
+    threshold: float = 0.85,
+    limit: int | None = 50,
+) -> dict[str, Any]:
+    """Benchmark vectorized RD-01 redundant_pairs over Level.SENTENCE units (I2)."""
+    _check_non_negative_int(warmup, 'redundancy_warmup')
+    _check_positive_int(runs, 'redundancy_runs')
+    from analysis.redundancy import Unit, redundant_pairs
+
+    unit_list = list(units)
+    for unit in unit_list:
+        if not isinstance(unit, Unit):
+            raise TypeError(f'expected Unit, got {type(unit).__name__}')
+        if unit.vector.level is not Level.SENTENCE:
+            raise CrossLevelError(
+                f'RD-01 scale benchmark requires Level.SENTENCE units (I2); got {unit.vector.level.name}'
+            )
+
+    n_units = len(unit_list)
+    n_sections = len({u.section_id for u in unit_list})
+    dims = len(unit_list[0].vector.values) if unit_list else 0
+    n_blocks_512 = math.ceil(n_units / _REDUNDANCY_BLOCK_SIZE) if n_units > 0 else 0
+
+    for _ in range(warmup):
+        redundant_pairs(unit_list, threshold=threshold, limit=limit)
+
+    samples_ms: list[float] = []
+    pairs_found = 0
+    for _ in range(runs):
+        t0 = time.perf_counter()
+        pairs = redundant_pairs(unit_list, threshold=threshold, limit=limit)
+        samples_ms.append((time.perf_counter() - t0) * 1000.0)
+        pairs_found = len(pairs)
+
+    return {
+        'n_units': n_units,
+        'n_sections': n_sections,
+        'dims': dims,
+        'n_blocks_512': n_blocks_512,
+        'threshold': float(threshold),
+        'limit': limit,
+        'pairs_found': pairs_found,
+        **_summarize_ms(samples_ms),
+    }
+
+
 def measure_fast_path_latency(
     *,
     target_words: int = 100_000,
@@ -403,6 +528,11 @@ def measure_fast_path_latency(
     sync_fn: Callable[[], None] | None = None,
     reset_vram_fn: Callable[[], None] | None = None,
     vram_mb_fn: Callable[[], float | None] | None = None,
+    with_redundancy: bool = False,
+    redundancy_warmup: int = 3,
+    redundancy_runs: int = 10,
+    redundancy_threshold: float = 0.85,
+    redundancy_limit: int = 50,
 ) -> dict[str, Any]:
     """Measure end-to-end keystroke-to-updated-fast-layer-signal latency."""
     _check_positive_int(target_words, 'target_words')
@@ -441,11 +571,19 @@ def measure_fast_path_latency(
     # 512 MiB map size safely holds 100k-word float64 vectors (~30-40 MiB) + edits.
     store = VectorStore(lmdb_path, map_size=512 * 1024 * 1024)
     init_ts = datetime.now(timezone.utc).isoformat()
+    redundancy_units: list[Any] | None = [] if with_redundancy else None
+    unit_cls: Any = None
+    if with_redundancy:
+        from analysis.redundancy import Unit as _RedundancyUnit
+
+        unit_cls = _RedundancyUnit
     try:
         # Use a single pre-populated unit vector per sentence index to exercise
         # real 100k-word LMDB store scale without blocking CPU runs for minutes.
         for idx, sent in enumerate(doc.sentences):
             vec = _deterministic_unit_vector(dims, idx)
+            if redundancy_units is not None:
+                redundancy_units.append(unit_cls(sent.sentence_id, sent.section_id, idx, vec))
             key = VectorKey(
                 model_id=model_id,
                 model_version=model_version,
@@ -612,7 +750,7 @@ def measure_fast_path_latency(
     under_100ms_p50 = latency['total_ms']['p50_ms'] < _BUDGET_MS
     under_100ms_p95 = latency['total_ms']['p95_ms'] < _BUDGET_MS
     seg_stats = seg_cache.stats()
-    return {
+    result: dict[str, Any] = {
         'warmup_edits': warmup_edits,
         'timed_edits': timed_edits,
         'seed': seed,
@@ -643,6 +781,16 @@ def measure_fast_path_latency(
         },
         'samples': samples,
     }
+    if redundancy_units is not None:
+        result['redundancy_100k'] = measure_redundancy_scale(
+            redundancy_units,
+            warmup=redundancy_warmup,
+            runs=redundancy_runs,
+            threshold=redundancy_threshold,
+            limit=redundancy_limit,
+        )
+        result['resources']['peak_rss_mb'] = _peak_rss_mb()
+    return result
 
 
 def model_file_sha256s(model_dir: Path) -> dict[str, str]:
@@ -1187,6 +1335,134 @@ def render_production_stack_section(
     return '\n'.join(lines)
 
 
+def render_distilled_stack_section(
+    data: dict[str, Any],
+    *,
+    json_sha256: str | None = None,
+    baseline_bundle_p50_ms: float = _BASELINE_BUNDLE_P50_MS,
+    baseline_bundle_p95_ms: float = _BASELINE_BUNDLE_P95_MS,
+    baseline_bundle_vram_mb: float = _BASELINE_BUNDLE_VRAM_MB,
+) -> str:
+    """Render the distilled ONNX fast-stack + multi-block RD-01 100k-word section."""
+    hw = data.get('hardware', {})
+    model_info = data.get('model', {})
+    load_s = data.get('model_load_seconds', {})
+    doc = data.get('document', {})
+    res = data.get('resources', {})
+    latency = data['latency']
+    tot = latency['total_ms']
+    rd = data.get('redundancy_100k')
+
+    device_label = hw.get('gpu_name') or data.get('device') or 'cuda'
+    precision = hw.get('precision', 'n/a')
+    embedder_name = model_info.get('embedder', DEFAULT_BGE_M3_MODEL_ID)
+    onnx_path = str(model_info.get('onnx_path', DEFAULT_DISTILLED_ONNX_PATH))
+    onnx_name = Path(onnx_path).name
+    onnx_sha = model_info.get('onnx_sha256', 'n/a')
+    onnx_threads = model_info.get('onnx_threads', 1)
+    model_type = model_info.get('model_type', 'n/a')
+    calibration = model_info.get('calibration') or 'none'
+    labels = model_info.get('labels') or []
+    labels_str = ', '.join(str(lbl) for lbl in labels) if labels else 'n/a'
+
+    file_shas = model_info.get('file_sha256s') or {}
+    primary_embedder_file = next(
+        (k for k in ('pytorch_model.bin', 'model.safetensors', 'config.json') if k in file_shas),
+        next(iter(sorted(file_shas)), None),
+    )
+    embedder_sha_str = (
+        f'`{primary_embedder_file}={file_shas[primary_embedder_file]}`'
+        if primary_embedder_file is not None
+        else '`n/a`'
+    )
+
+    p50_ok = 'PASS (< 100 ms)' if data.get('under_100ms_p50') else 'OVER (>= 100 ms)'
+    p95_ok = 'PASS (< 100 ms)' if data.get('under_100ms_p95') else 'OVER (>= 100 ms)'
+    target_ok = 'PASS (< 100 ms)' if data.get('passes_100ms_target') else 'OVER (>= 100 ms)'
+
+    p50_val = float(tot['p50_ms'])
+    p95_val = float(tot['p95_ms'])
+    vram_val = res.get('peak_vram_mb')
+    p50_speedup = baseline_bundle_p50_ms / p50_val if p50_val > 0 else 0.0
+    p95_speedup = baseline_bundle_p95_ms / p95_val if p95_val > 0 else 0.0
+    p50_delta = p50_val - baseline_bundle_p50_ms
+    p95_delta = p95_val - baseline_bundle_p95_ms
+    if vram_val is not None and baseline_bundle_vram_mb > 0:
+        vram_saved_mb = baseline_bundle_vram_mb - float(vram_val)
+        vram_saved_pct = (vram_saved_mb / baseline_bundle_vram_mb) * 100.0
+        vram_delta_str = f'-{_fmt(vram_saved_mb)} MB (-{_fmt(vram_saved_pct, 1)}%)'
+    else:
+        vram_delta_str = 'n/a'
+
+    word_count_str = _fmt_int(doc.get('word_count'))
+    seed_val = data.get('seed', 20261215)
+
+    lines: list[str] = [
+        f'## Distilled ONNX Fast Stack (`G-03` `{embedder_name}` + `DS-03`/`PT-05` `{onnx_name}`) & 100k-Word `RD-01` Scale',
+        '',
+        f'- **Basis:** synthetic {word_count_str}-word technical report (`seed={seed_val}`, zero private corpus text), LLM-built provisional distilled ONNX head (`{onnx_name}`, `expert_count=0`, `$0.00` USD), not a gate verdict, default signal flags remain off per invariant I6.',
+        '',
+        '### Environment, Models & Resource Usage',
+        '',
+        '| Field | Value |',
+        '| --- | --- |',
+        f"| Lease ID (`gq`) | `{data.get('lease_id') or 'n/a'}` |",
+        f"| Raw JSON SHA-256 | `{json_sha256 or 'n/a'}` |",
+        f"| Device / Precision | `{device_label}` / `{precision}` |",
+        f"| Platform | `{hw.get('platform', 'n/a')}` |",
+        f"| Python / PyTorch | `{hw.get('python', 'n/a')}` / `{hw.get('torch', 'n/a')}` |",
+        f"| Thread caps (BLAS/OMP/MKL) | `{hw.get('openblas_num_threads')}` / `{hw.get('omp_num_threads')}` / `{hw.get('mkl_num_threads')}` |",
+        f"| Warmup / Timed edits | `{data.get('warmup_edits')}` / `{data.get('timed_edits')}` |",
+        f"| Embedder | `{embedder_name}` (pooling=`{model_info.get('embedder_pooling', 'cls')}`, dims=`{model_info.get('dims', 'n/a')}`, max_length=`{model_info.get('max_length', 'n/a')}`, {embedder_sha_str}) |",
+        f"| Distilled ONNX classifier | `{onnx_name}` (type=`{model_type}`, CPU `intra_op_num_threads={onnx_threads}`, calibration=`{calibration}`, labels=`{labels_str}`) |",
+        f"| ONNX SHA-256 | `{onnx_sha}` |",
+        f"| Model load time (embedder / classifier / total) | `{_fmt(load_s.get('embedder'))} s` / `{_fmt(load_s.get('classifier'), 4)} s` / `{_fmt(load_s.get('total'))} s` |",
+        f"| Peak PyTorch VRAM (MB) | `{_fmt(vram_val)}` |",
+        f"| Peak RSS (MB) | `{_fmt(res.get('peak_rss_mb'))}` |",
+        f"| Document / LMDB scale | `{word_count_str}` words, `{_fmt_int(doc.get('sentence_count'))}` sentences, `{_fmt_int(doc.get('section_count'))}` sections, LMDB `{_fmt_int(doc.get('lmdb_entries_before'))}` -> `{_fmt_int(doc.get('lmdb_entries_after'))}` (`{_fmt_int(doc.get('lmdb_size_bytes_after'))}` bytes) |",
+        '',
+        f'### Stage Breakdown (`{device_label}`, `{precision}` + CPU ONNX `{onnx_threads}`-thread)',
+        '',
+    ]
+    lines.extend(
+        _render_stage_table(
+            latency,
+            embed_label=f'2. Embed + LMDB persist (`{embedder_name}` 1-sent `[CLS]` + `VectorStore.put`)',
+            classify_label=f'3. Classify + Reconcile + Filter (`{onnx_name}` CPU ONNX `{onnx_threads}`-thread + `LayerReconciler`)',
+        )
+    )
+    lines.extend([
+        '',
+        '### Side-by-Side Comparison vs Prior `bge-m3 + mv135p` Bundle (< 100 ms Target)',
+        '',
+        '| Stack | Total p50 (ms) | Total p95 (ms) | p50 vs 100 ms | p95 vs 100 ms | Target (`passes_100ms_target`) | Peak VRAM (MB) |',
+        '| --- | ---: | ---: | :---: | :---: | :---: | ---: |',
+        f"| Prior `BAAI/bge-m3` + `mv135p` bundle (`ModernBERT-large` GPU) | {_fmt(baseline_bundle_p50_ms)} | {_fmt(baseline_bundle_p95_ms)} | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | {_fmt(baseline_bundle_vram_mb)} |",
+        f"| Distilled `{embedder_name}` + `{onnx_name}` (CPU ONNX `{onnx_threads}`-thread) | {_fmt(p50_val)} | {_fmt(p95_val)} | {p50_ok} | {p95_ok} | {target_ok} | {_fmt(vram_val)} |",
+        '',
+        f'- **Delta vs `bge-m3 + mv135p` bundle:** `p50` `{p50_delta:+.2f} ms` (`{p50_speedup:.2f}x`), `p95` `{p95_delta:+.2f} ms` (`{p95_speedup:.2f}x`), Peak VRAM `{vram_delta_str}`.',
+        '',
+    ])
+
+    if isinstance(rd, dict):
+        lines.extend([
+            f"### 100k-Word Vectorized `RD-01` Scale (`{_fmt_int(rd.get('n_units'))}` Sentences, `{rd.get('n_blocks_512')}` 512-Row Blocks)",
+            '',
+            '| Units (`Level.SENTENCE`) | Sections | Dims | 512-Row Blocks | Threshold / Limit | Pairs Found | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |',
+            '| ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+            (
+                f"| {_fmt_int(rd.get('n_units'))} | {_fmt_int(rd.get('n_sections'))} | "
+                f"{_fmt_int(rd.get('dims'))} | {rd.get('n_blocks_512')} | "
+                f"`{rd.get('threshold')}` / `{rd.get('limit')}` | {_fmt_int(rd.get('pairs_found'))} | "
+                f"{_fmt(rd.get('p50_ms'))} | {_fmt(rd.get('p95_ms'))} | "
+                f"{_fmt(rd.get('min_ms'))} | {_fmt(rd.get('mean_ms'))} | {_fmt(rd.get('max_ms'))} |"
+            ),
+            '',
+        ])
+
+    return '\n'.join(lines)
+
+
 def render_report(
     gpu_data: dict[str, Any],
     cpu_data: dict[str, Any],
@@ -1312,6 +1588,13 @@ def _cmd_bench(args: argparse.Namespace) -> int:
     classifier_kind = args.classifier
     precision = args.precision
 
+    onnx_path: Path | None = None
+    if classifier_kind == 'onnx':
+        _check_positive_int(args.onnx_threads, 'onnx_threads')
+        onnx_path = Path(args.onnx_path) if args.onnx_path else DEFAULT_DISTILLED_ONNX_PATH
+        if not onnx_path.is_file():
+            raise FileNotFoundError(f'ONNX classifier file not found: {onnx_path}')
+
     if embedder_kind == 'bge-m3':
         model_dir = Path(args.model_dir) if args.model_dir else DEFAULT_BGE_M3_MODEL_DIR
         if not model_dir.is_dir():
@@ -1370,6 +1653,30 @@ def _cmd_bench(args: argparse.Namespace) -> int:
             'role_accept_tau': scorer.metadata.role_accept_tau,
             'd191_overrides': dict(scorer.metadata.applied_overrides),
         }
+    elif classifier_kind == 'onnx':
+        assert onnx_path is not None
+        onnx_clf, classifier_load_seconds, onnx_sha256 = load_onnx_classifier(
+            onnx_path,
+            intra_op_num_threads=args.onnx_threads,
+        )
+        if onnx_clf.dim != embedder.dims:
+            raise ValueError(
+                f'ONNX classifier dims {onnx_clf.dim} != embedder dims {embedder.dims}'
+            )
+        method_ref = f'pt05-onnx-distilled:{onnx_sha256[:12]}'
+        classify_fn = make_onnx_fast_path_classifier(onnx_clf, method_ref=method_ref)
+        classifier_meta = {
+            'classifier': 'onnx-distilled',
+            'classifier_head': method_ref,
+            'onnx_path': str(onnx_path),
+            'onnx_sha256': onnx_sha256,
+            'onnx_threads': args.onnx_threads,
+            'model_type': onnx_clf.kind,
+            'labels': list(onnx_clf.labels),
+            'dims': onnx_clf.dim,
+            'calibration': onnx_clf.calibrator_method,
+            'classifier_load_seconds': classifier_load_seconds,
+        }
     else:
         t_cls_0 = time.perf_counter()
         classifier_obj = LinearMoveClassifier(dims=embedder.dims, seed=args.seed)
@@ -1394,12 +1701,23 @@ def _cmd_bench(args: argparse.Namespace) -> int:
             sync_fn=embedder.sync,
             reset_vram_fn=embedder.reset_peak_vram,
             vram_mb_fn=embedder.peak_vram_mb,
+            with_redundancy=args.with_redundancy,
+            redundancy_warmup=args.redundancy_warmup,
+            redundancy_runs=args.redundancy_runs,
+            redundancy_threshold=args.redundancy_threshold,
+            redundancy_limit=args.redundancy_limit,
         )
 
     embedder_load_seconds = getattr(embedder, 'model_load_seconds', 0.0)
     is_prod_stack = embedder_kind == 'bge-m3' and classifier_kind == 'bundle'
+    if classifier_kind == 'onnx' or args.with_redundancy:
+        schema_version = 3
+    elif is_prod_stack:
+        schema_version = 2
+    else:
+        schema_version = 1
     payload = {
-        'schema_version': 2 if is_prod_stack else 1,
+        'schema_version': schema_version,
         'stack': f'{embedder_kind}+{classifier_kind}',
         'device': args.device,
         'lease_id': args.lease_id or os.environ.get('GQ_LEASE_ID') or os.environ.get('GQ_LEASE'),
@@ -1430,10 +1748,18 @@ def _cmd_render_section(args: argparse.Namespace) -> int:
     data = json.loads(raw_bytes.decode('utf-8'))
     if args.lease_id:
         data['lease_id'] = args.lease_id
-    section_md = render_production_stack_section(
-        data,
-        json_sha256=hashlib.sha256(raw_bytes).hexdigest(),
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    model_info = data.get('model') or {}
+    is_distilled = (
+        getattr(args, 'command', None) == 'render-distilled-section'
+        or model_info.get('classifier') == 'onnx-distilled'
+        or 'onnx_sha256' in model_info
+        or str(data.get('stack', '')).endswith('+onnx')
     )
+    if is_distilled:
+        section_md = render_distilled_stack_section(data, json_sha256=digest)
+    else:
+        section_md = render_production_stack_section(data, json_sha256=digest)
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1477,8 +1803,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument('--device', choices=('cuda', 'cpu'), required=True)
     p_bench.add_argument('--embedder', choices=('modernbert', 'bge-m3'), default='modernbert')
     p_bench.add_argument('--model-dir', default=None)
-    p_bench.add_argument('--classifier', choices=('linear', 'bundle'), default='linear')
+    p_bench.add_argument('--classifier', choices=('linear', 'bundle', 'onnx'), default='linear')
     p_bench.add_argument('--bundle-dir', default=None)
+    p_bench.add_argument('--onnx-path', default=str(DEFAULT_DISTILLED_ONNX_PATH))
+    p_bench.add_argument('--onnx-threads', type=int, default=1)
     p_bench.add_argument('--precision', choices=('bf16', 'fp32'), default=None)
     p_bench.add_argument('--out', required=True)
     p_bench.add_argument('--target-words', type=int, default=100_000)
@@ -1487,6 +1815,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument('--seed', type=int, default=20261215)
     p_bench.add_argument('--max-length', type=int, default=512)
     p_bench.add_argument('--lease-id', default=None)
+    p_bench.add_argument('--with-redundancy', action='store_true', default=False)
+    p_bench.add_argument('--redundancy-warmup', type=int, default=3)
+    p_bench.add_argument('--redundancy-runs', type=int, default=10)
+    p_bench.add_argument('--redundancy-threshold', type=float, default=0.85)
+    p_bench.add_argument('--redundancy-limit', type=int, default=50)
     p_bench.set_defaults(func=_cmd_bench)
 
     p_report = sub.add_parser('report', help='Render Markdown report from GPU & CPU JSONs.')
@@ -1499,12 +1832,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_sec = sub.add_parser(
         'render-section',
-        help='Render the G-03 bge-m3 + MV-135p bundle Markdown section from JSON.',
+        help='Render a production or distilled ONNX Markdown section from JSON.',
     )
     p_sec.add_argument('--input', required=True)
     p_sec.add_argument('--out', default=None)
     p_sec.add_argument('--lease-id', default=None)
     p_sec.set_defaults(func=_cmd_render_section)
+
+    p_dist = sub.add_parser(
+        'render-distilled-section',
+        help='Render the distilled ONNX + RD-01 Markdown section from JSON.',
+    )
+    p_dist.add_argument('--input', required=True)
+    p_dist.add_argument('--out', default=None)
+    p_dist.add_argument('--lease-id', default=None)
+    p_dist.set_defaults(func=_cmd_render_section)
 
     return parser
 

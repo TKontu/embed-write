@@ -18,13 +18,18 @@ from analysis.bundle_fast_path import (
 from analysis.signal_gates import default_flags
 from experiments.bench_fast_path_100k import (
     DEFAULT_BGE_M3_MODEL_DIR,
+    DEFAULT_DISTILLED_ONNX_PATH,
     LinearMoveClassifier,
     build_parser,
     build_synthetic_document,
     ensure_untracked_output_path,
+    load_onnx_classifier,
     main,
+    make_onnx_fast_path_classifier,
     measure_fast_path_latency,
+    measure_redundancy_scale,
     mutate_sentence,
+    render_distilled_stack_section,
     render_production_stack_section,
     render_report,
 )
@@ -600,6 +605,335 @@ class TestBgeM3AndBundleStack(unittest.TestCase):
         self.assertIn('Basis:', section)
         self.assertIn('zero private corpus text', section)
         self.assertIn('I6', section)
+
+
+class TestDistilledOnnxAndRedundancyStack(unittest.TestCase):
+    def test_zero_top_level_ml_and_onnx_imports(self) -> None:
+        code = (
+            'import sys, experiments.bench_fast_path_100k; '
+            'bad = [m for m in ("torch", "transformers", "safetensors", "tokenizers", "onnxruntime") if m in sys.modules]; '
+            'assert not bad, f"unexpected top-level imports: {bad}"'
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_cli_parser_supports_onnx_and_redundancy_options(self) -> None:
+        parser = build_parser()
+        ns_default = parser.parse_args([
+            'bench',
+            '--device', 'cuda',
+            '--embedder', 'bge-m3',
+            '--classifier', 'onnx',
+            '--out', '/tmp/distilled.json',
+        ])
+        self.assertEqual(ns_default.classifier, 'onnx')
+        self.assertEqual(ns_default.onnx_path, str(DEFAULT_DISTILLED_ONNX_PATH))
+        self.assertEqual(ns_default.onnx_threads, 1)
+        self.assertFalse(ns_default.with_redundancy)
+        self.assertEqual(ns_default.redundancy_warmup, 3)
+        self.assertEqual(ns_default.redundancy_runs, 10)
+        self.assertAlmostEqual(ns_default.redundancy_threshold, 0.85)
+        self.assertEqual(ns_default.redundancy_limit, 50)
+
+        ns_red = parser.parse_args([
+            'bench',
+            '--device', 'cuda',
+            '--embedder', 'bge-m3',
+            '--classifier', 'onnx',
+            '--onnx-path', '/tmp/custom.onnx',
+            '--onnx-threads', '2',
+            '--with-redundancy',
+            '--redundancy-warmup', '1',
+            '--redundancy-runs', '4',
+            '--redundancy-threshold', '0.9',
+            '--redundancy-limit', '25',
+            '--out', '/tmp/distilled_rd.json',
+        ])
+        self.assertEqual(ns_red.onnx_path, '/tmp/custom.onnx')
+        self.assertEqual(ns_red.onnx_threads, 2)
+        self.assertTrue(ns_red.with_redundancy)
+        self.assertEqual(ns_red.redundancy_warmup, 1)
+        self.assertEqual(ns_red.redundancy_runs, 4)
+        self.assertAlmostEqual(ns_red.redundancy_threshold, 0.9)
+        self.assertEqual(ns_red.redundancy_limit, 25)
+
+        ns_sec = parser.parse_args([
+            'render-distilled-section',
+            '--input', '/tmp/distilled_rd.json',
+            '--lease-id', 'lease-123',
+        ])
+        self.assertEqual(ns_sec.input, '/tmp/distilled_rd.json')
+        self.assertEqual(ns_sec.lease_id, 'lease-123')
+
+    def test_missing_onnx_path_and_invalid_threads_fail_loudly(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            load_onnx_classifier('/nonexistent/path/to/model.onnx', intra_op_num_threads=1)
+
+        with tempfile.TemporaryDirectory(prefix='ir04_onnx_bad_') as tmp_dir:
+            dummy = Path(tmp_dir) / 'dummy.onnx'
+            dummy.write_bytes(b'not-an-onnx')
+            with self.assertRaises(ValueError):
+                load_onnx_classifier(dummy, intra_op_num_threads=0)
+
+    def test_tracked_repo_output_path_refused_in_onnx_mode(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        tracked_out = repo_root / 'experiments' / 'illegal_onnx_out.json'
+        with self.assertRaises(ValueError):
+            main([
+                'bench',
+                '--device', 'cuda',
+                '--embedder', 'bge-m3',
+                '--classifier', 'onnx',
+                '--onnx-path', '/nonexistent/model.onnx',
+                '--out', str(tracked_out),
+            ])
+
+    def test_onnx_classifier_end_to_end_offline_and_i2(self) -> None:
+        from analysis.calibration import TemperatureScaling
+        from analysis.classifier_head import MLP
+        from analysis.fast_path import DirtyNode
+        from analysis.onnx_export import export_onnx
+        from service.vectors import CrossLevelError
+
+        dims = 16
+        hidden = 8
+        labels = ['background', 'claim', 'evidence', 'method']
+        model = MLP(hidden=hidden)
+        model.labels = list(labels)
+        model.dim = dims
+        model.params = {
+            'w1': [[0.05 * ((r + c) % 5 - 2) for c in range(dims)] for r in range(hidden)],
+            'b1': [0.01 * r for r in range(hidden)],
+            'w2': [[0.04 * ((r + c) % 3 - 1) for c in range(hidden)] for r in range(len(labels))],
+            'b2': [0.0, 0.2, -0.1, 0.05],
+        }
+        cal = TemperatureScaling()
+        cal.temperature = 1.25
+
+        with tempfile.TemporaryDirectory(prefix='ir04_onnx_e2e_') as tmp_dir:
+            tmp = Path(tmp_dir)
+            onnx_path = tmp / 'tiny-mlp.onnx'
+            export_onnx(model, onnx_path, calibrator=cal)
+
+            clf, load_s, sha256 = load_onnx_classifier(onnx_path, intra_op_num_threads=1)
+            self.assertEqual(clf.dim, dims)
+            self.assertEqual(clf.kind, 'mlp')
+            self.assertEqual(list(clf.labels), labels)
+            self.assertEqual(clf.calibrator_method, 'temperature')
+            self.assertGreaterEqual(load_s, 0.0)
+            self.assertEqual(len(sha256), 64)
+
+            classify_fn = make_onnx_fast_path_classifier(clf, method_ref=f'onnx-distilled:{sha256[:12]}')
+
+            # Enforce I2: reject Level.BLOCK vector
+            bad_node = DirtyNode(
+                node_id='blk-1',
+                text='block text',
+                level=Level.SENTENCE.value,
+                section_id='sec-0',
+            )
+            with self.assertRaises(CrossLevelError):
+                classify_fn(
+                    (bad_node,),
+                    {'blk-1': LevelVector(Level.BLOCK, l2_normalize([1.0] * dims))},
+                )
+
+            embedder = _FakeSentenceEmbedder(dims=dims)
+            result = measure_fast_path_latency(
+                target_words=1_200,
+                embedder=embedder,
+                classifier=None,
+                classify_fn=classify_fn,
+                lmdb_dir=tmp / 'vectors.lmdb',
+                warmup_edits=2,
+                timed_edits=5,
+                seed=20261215,
+                vram_mb_fn=lambda: 1200.5,
+            )
+
+        self.assertEqual(len(embedder.calls), 7)
+        self.assertEqual(len(result['samples']), 5)
+        self.assertNotIn('redundancy_100k', result)
+        for sample in result['samples']:
+            self.assertEqual(sample['emitted_count'], 1)
+            self.assertEqual(sample['visible_count'], 1)
+        for flag in default_flags().values():
+            self.assertFalse(flag.enabled)
+
+    def test_with_redundancy_scale_stats_and_i2_enforcement(self) -> None:
+        from analysis.redundancy import Unit
+        from service.vectors import CrossLevelError
+
+        # Direct I2 enforcement on measure_redundancy_scale
+        bad_units = [
+            Unit('b0', 'sec-0', 0, LevelVector(Level.BLOCK, l2_normalize([1.0, 0.0, 0.0, 0.0]))),
+            Unit('b1', 'sec-1', 2, LevelVector(Level.BLOCK, l2_normalize([1.0, 0.0, 0.0, 0.0]))),
+        ]
+        with self.assertRaises(CrossLevelError):
+            measure_redundancy_scale(bad_units, warmup=0, runs=1, threshold=0.85, limit=10)
+
+        # End-to-end --with-redundancy inside measure_fast_path_latency
+        embedder = _FakeSentenceEmbedder(dims=16)
+        classifier = LinearMoveClassifier(dims=16, seed=42)
+        with tempfile.TemporaryDirectory(prefix='ir04_rd01_') as tmp_dir:
+            res = measure_fast_path_latency(
+                target_words=1_200,
+                embedder=embedder,
+                classifier=classifier,
+                lmdb_dir=Path(tmp_dir) / 'vectors.lmdb',
+                warmup_edits=1,
+                timed_edits=2,
+                seed=20261215,
+                with_redundancy=True,
+                redundancy_warmup=1,
+                redundancy_runs=3,
+                redundancy_threshold=0.85,
+                redundancy_limit=20,
+            )
+
+        self.assertIn('redundancy_100k', res)
+        rd = res['redundancy_100k']
+        doc = res['document']
+        self.assertEqual(rd['n_units'], doc['sentence_count'])
+        self.assertEqual(rd['n_sections'], doc['section_count'])
+        self.assertEqual(rd['dims'], 16)
+        self.assertEqual(rd['n_blocks_512'], math.ceil(doc['sentence_count'] / 512))
+        self.assertAlmostEqual(rd['threshold'], 0.85)
+        self.assertEqual(rd['limit'], 20)
+        self.assertIsInstance(rd['pairs_found'], int)
+        self.assertGreaterEqual(rd['pairs_found'], 0)
+        self.assertLessEqual(rd['pairs_found'], 20)
+        self.assertLessEqual(rd['min_ms'], rd['p50_ms'])
+        self.assertLessEqual(rd['p50_ms'], rd['p95_ms'])
+        self.assertLessEqual(rd['p95_ms'], rd['max_ms'])
+
+    def test_render_distilled_stack_section_and_cli(self) -> None:
+        distilled_payload = {
+            'schema_version': 3,
+            'stack': 'bge-m3+onnx',
+            'device': 'cuda',
+            'lease_id': 'lease-distill-77',
+            'warmup_edits': 5,
+            'timed_edits': 30,
+            'seed': 20261215,
+            'passes_100ms_target': True,
+            'under_100ms_p50': True,
+            'under_100ms_p95': True,
+            'hardware': {
+                'platform': 'Linux-test-x86_64',
+                'python': '3.12.3',
+                'torch': '2.15.0+cu132',
+                'gpu_name': 'Test Accelerator G3090',
+                'precision': 'bfloat16 autocast',
+                'openblas_num_threads': '4',
+                'omp_num_threads': '4',
+                'mkl_num_threads': '4',
+            },
+            'model': {
+                'embedder': 'BAAI/bge-m3',
+                'embedder_pooling': 'cls',
+                'model_dir': '/cache/bge-m3',
+                'dims': 1024,
+                'max_length': 512,
+                'file_sha256s': {'pytorch_model.bin': 'bge_sha_1111'},
+                'classifier': 'onnx-distilled',
+                'onnx_path': '/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx',
+                'onnx_sha256': 'onnx_sha_2222',
+                'onnx_threads': 1,
+                'model_type': 'mlp',
+                'labels': ['background', 'claim', 'evidence', 'method', 'result', 'other'],
+                'calibration': 'temperature',
+                'classifier_load_seconds': 0.0123,
+            },
+            'model_load_seconds': {
+                'embedder': 4.10,
+                'classifier': 0.0123,
+                'total': 4.1123,
+            },
+            'document': {
+                'target_words': 100000,
+                'word_count': 100013,
+                'section_count': 131,
+                'block_count': 656,
+                'sentence_count': 4302,
+                'hierarchy_nodes': 5089,
+                'lmdb_entries_before': 4302,
+                'lmdb_entries_after': 4337,
+                'lmdb_size_bytes_after': 36239972,
+                'segcache_entries': 691,
+                'prepopulate_mode': 'deterministic_unit_vectors',
+                'prepopulate_ms': 14000.0,
+            },
+            'latency': {
+                'segment_ms': {'p50_ms': 5.10, 'p95_ms': 6.90, 'min_ms': 3.50, 'mean_ms': 5.20, 'max_ms': 7.50},
+                'embed_ms': {'p50_ms': 25.40, 'p95_ms': 30.10, 'min_ms': 20.10, 'mean_ms': 25.80, 'max_ms': 33.20},
+                'embed_lmdb_ms': {'p50_ms': 25.40, 'p95_ms': 30.10, 'min_ms': 20.10, 'mean_ms': 25.80, 'max_ms': 33.20},
+                'classify_reconcile_ms': {'p50_ms': 0.55, 'p95_ms': 0.85, 'min_ms': 0.42, 'mean_ms': 0.58, 'max_ms': 1.05},
+                'total_ms': {'p50_ms': 31.05, 'p95_ms': 37.85, 'min_ms': 24.02, 'mean_ms': 31.58, 'max_ms': 41.75},
+            },
+            'resources': {
+                'peak_rss_mb': 2450.0,
+                'peak_vram_mb': 2180.50,
+            },
+            'redundancy_100k': {
+                'n_units': 4302,
+                'n_sections': 131,
+                'dims': 1024,
+                'n_blocks_512': 9,
+                'threshold': 0.85,
+                'limit': 50,
+                'pairs_found': 50,
+                'p50_ms': 84.20,
+                'p95_ms': 95.10,
+                'min_ms': 78.50,
+                'mean_ms': 85.40,
+                'max_ms': 98.30,
+            },
+        }
+
+        section = render_distilled_stack_section(distilled_payload, json_sha256='raw_json_sha_999')
+        self.assertIn('100,013', section)
+        self.assertIn('seed=20261215', section)
+        self.assertIn('zero private corpus text', section)
+        self.assertIn('LLM-built', section)
+        self.assertIn('expert_count=0', section)
+        self.assertIn('$0.00', section)
+        self.assertIn('not a gate verdict', section)
+        self.assertIn('I6', section)
+        self.assertIn('lease-distill-77', section)
+        self.assertIn('raw_json_sha_999', section)
+        self.assertIn('onnx_sha_2222', section)
+        self.assertIn('31.05', section)
+        self.assertIn('37.85', section)
+        self.assertIn('PASS (< 100 ms)', section)
+        self.assertIn('59.91', section)
+        self.assertIn('68.00', section)
+        self.assertIn('3691.37', section)
+        self.assertIn('RD-01', section)
+        self.assertIn('4,302', section)
+        self.assertIn('84.20', section)
+        self.assertIn('95.10', section)
+
+        with tempfile.TemporaryDirectory(prefix='ir04_render_distilled_') as tmp_dir:
+            tmp = Path(tmp_dir)
+            in_json = tmp / 'distilled.json'
+            out_md = tmp / 'distilled.md'
+            in_json.write_text(json.dumps(distilled_payload), encoding='utf-8')
+            rc = main([
+                'render-distilled-section',
+                '--input', str(in_json),
+                '--out', str(out_md),
+                '--lease-id', 'lease-override-88',
+            ])
+            self.assertEqual(rc, 0)
+            written = out_md.read_text(encoding='utf-8')
+            self.assertIn('lease-override-88', written)
+            self.assertIn('RD-01', written)
 
 
 if __name__ == '__main__':
