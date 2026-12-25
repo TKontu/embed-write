@@ -30,7 +30,7 @@ Scale: per-request batch memory is bounded by ``max_batch``; BGE-M3 encodes in f
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import contextlib
 from datetime import datetime, timezone
 import hashlib
@@ -75,6 +75,13 @@ from analysis.onnx_export import OnnxClassifier
 from analysis.redundancy import Unit, redundant_pairs
 from analysis.signal_gates import DEFAULT_RESULTS_DIR, SignalFlag
 from analysis.signals import BANNED_WORDS, Signal, lint_non_directive_label
+from analysis.source_coverage import (
+    DraftUnit,
+    OBSERVATION_PARTIAL,
+    OBSERVATION_UNADDRESSED,
+    SourceFact,
+    check_source_coverage,
+)
 from analysis.visibility import VisibilityPolicy
 from service.analysis_handler import TwoLayerAnalysisHandler, create_analysis_service
 from service.contract import node_hash
@@ -141,6 +148,31 @@ SYNTHETIC_D192_BENCH_ITEMS: tuple[tuple[str, str], ...] = (
     ("sec3::s3", "The cooling manifold pressure drop measured 31.2 kPa during steady-state operation."),
 )
 SYNTHETIC_D192_REPEAT_PAIR: tuple[str, str] = ("sec1::s0", "sec3::s1")
+
+# Newly invented synthetic technical source facts aligned with SYNTHETIC_D192_BENCH_ITEMS
+# for opt-in D-192 P3 source-coverage benchmarking (zero private or corpus text):
+# - fact_01 matches sec1::s1 verbatim (addressed_source_item under hash-stub and BGE-M3)
+# - fact_02 and fact_03 are omitted from SYNTHETIC_D192_BENCH_ITEMS (unaddressed_source_item)
+SYNTHETIC_D192_SOURCE_FACTS: tuple[dict[str, str], ...] = (
+    {
+        "fact_id": "fact_01",
+        "text": "Optical interferometers recorded axial displacement at ten kilohertz without aliasing.",
+        "source_id": "synth-spec-a",
+        "heading": "instrumentation",
+    },
+    {
+        "fact_id": "fact_02",
+        "text": "Helium mass spectrometry verified vacuum chamber leak rates below ten to the minus nine mbar liters per second.",
+        "source_id": "synth-spec-b",
+        "heading": "vacuum_integrity",
+    },
+    {
+        "fact_id": "fact_03",
+        "text": "Sapphire observation viewports withstood differential hydrostatic loading up to twelve megapascals.",
+        "source_id": "synth-spec-c",
+        "heading": "mechanical_envelope",
+    },
+)
 
 
 def _utc_now_iso() -> str:
@@ -995,6 +1027,234 @@ def make_section_pacing_detector(
     return pacing_fn
 
 
+def _validate_source_fact_spec(raw: Any, index: int) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"source fact at index {index} must be a JSON object")
+    fact_id = raw.get("fact_id")
+    if not isinstance(fact_id, str) or not fact_id.strip():
+        raise ValueError(f"source fact at index {index} must have a non-empty string fact_id")
+    text = raw.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError(f"source fact at index {index} must have a non-empty string text")
+    source_id = raw.get("source_id", "")
+    if source_id is None:
+        source_id = ""
+    if not isinstance(source_id, str):
+        raise ValueError(f"source fact at index {index} has non-string source_id")
+    heading = raw.get("heading", "")
+    if heading is None:
+        heading = ""
+    if not isinstance(heading, str):
+        raise ValueError(f"source fact at index {index} has non-string heading")
+    return {
+        "fact_id": fact_id.strip(),
+        "text": text.strip(),
+        "source_id": source_id.strip(),
+        "heading": heading.strip(),
+    }
+
+
+def load_source_facts_specs(path: str | os.PathLike[str]) -> tuple[dict[str, str], ...]:
+    """Load source-fact specs from a local UTF-8 JSON file (offline, I9).
+
+    Accepts either a list of ``{fact_id, text, source_id?, heading?}`` objects
+    or ``{"facts": [...]}``. Raises ``ValueError`` on malformed input.
+    """
+    if isinstance(path, str) and not path.strip():
+        raise ValueError("source facts path must be non-empty")
+    resolved = Path(path)
+    raw_text = resolved.read_text(encoding="utf-8")
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed source facts JSON at {resolved}: {exc}") from exc
+
+    if isinstance(data, Mapping):
+        if "facts" not in data or not isinstance(data["facts"], list):
+            raise ValueError(
+                f"source facts JSON object at {resolved} must contain a 'facts' list"
+            )
+        entries = data["facts"]
+    elif isinstance(data, list):
+        entries = data
+    else:
+        raise ValueError(
+            f"source facts JSON at {resolved} must be a list or {{'facts': [...]}}"
+        )
+
+    specs: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    for idx, entry in enumerate(entries):
+        spec = _validate_source_fact_spec(entry, idx)
+        fid = spec["fact_id"]
+        if fid in seen_ids:
+            raise ValueError(f"duplicate fact_id {fid!r} in {resolved}")
+        seen_ids.add(fid)
+        specs.append(spec)
+    return tuple(specs)
+
+
+def embed_source_facts(
+    fact_specs: Sequence[Mapping[str, Any]],
+    embed_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Sequence[float]]],
+) -> tuple[SourceFact, ...]:
+    """Embed source-fact specs once via ``embed_fn`` into ``SourceFact`` records."""
+    if not callable(embed_fn):
+        raise TypeError("embed_fn must be callable")
+    normalized: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    for idx, raw in enumerate(fact_specs):
+        spec = _validate_source_fact_spec(raw, idx)
+        fid = spec["fact_id"]
+        if fid in seen_ids:
+            raise ValueError(f"duplicate fact_id {fid!r}")
+        seen_ids.add(fid)
+        normalized.append(spec)
+    if not normalized:
+        return ()
+
+    fact_nodes = tuple(
+        DirtyNode(
+            node_id=spec["fact_id"],
+            text=spec["text"],
+            level="sentence",
+            section_id=spec["heading"] or spec["source_id"] or None,
+            content_hash=node_hash(spec["text"]),
+        )
+        for spec in normalized
+    )
+    vectors = embed_fn(fact_nodes)
+    if len(vectors) != len(normalized):
+        raise ValueError(
+            f"embed_fn returned {len(vectors)} vectors for {len(normalized)} source facts"
+        )
+    facts: list[SourceFact] = []
+    for spec, vec in zip(normalized, vectors, strict=True):
+        facts.append(
+            SourceFact(
+                fact_id=spec["fact_id"],
+                text=spec["text"],
+                vector=tuple(float(x) for x in vec),
+                level="sentence",
+                category=spec["heading"] or "note",
+                source_ref=spec["source_id"],
+            )
+        )
+    return tuple(facts)
+
+
+def make_source_coverage_detector(
+    source_facts: Sequence[SourceFact],
+    *,
+    top_k: int = 3,
+    similarity_threshold: float = 0.55,
+    partial_similarity_threshold: float = 0.35,
+    entailment_fn: Callable[[str, str], Any] | None = None,
+) -> Callable[[tuple[DirtyNode, ...], Sequence[Sequence[float]]], tuple[dict[str, Any], ...]]:
+    """Return a D-192 P3 source-coverage detector reusing batch vectors (I4, I6, I8, D-197, I9)."""
+    facts_tuple = tuple(source_facts)
+    if not all(isinstance(f, SourceFact) for f in facts_tuple):
+        raise TypeError("source_facts must contain SourceFact instances")
+    if _is_bool(top_k) or not isinstance(top_k, int) or top_k < 1:
+        raise ValueError(f"top_k must be a positive int, got {top_k!r}")
+    if (
+        _is_bool(similarity_threshold)
+        or not isinstance(similarity_threshold, (int, float))
+        or not math.isfinite(float(similarity_threshold))
+        or not (0.0 <= float(similarity_threshold) <= 1.0)
+    ):
+        raise ValueError(
+            f"similarity_threshold must be a finite number in [0, 1], got {similarity_threshold!r}"
+        )
+    if (
+        _is_bool(partial_similarity_threshold)
+        or not isinstance(partial_similarity_threshold, (int, float))
+        or not math.isfinite(float(partial_similarity_threshold))
+        or not (0.0 <= float(partial_similarity_threshold) <= 1.0)
+    ):
+        raise ValueError(
+            "partial_similarity_threshold must be a finite number in [0, 1], "
+            f"got {partial_similarity_threshold!r}"
+        )
+    sim_thr = float(similarity_threshold)
+    part_sim_thr = float(partial_similarity_threshold)
+    if part_sim_thr > sim_thr:
+        raise ValueError("partial_similarity_threshold must be <= similarity_threshold")
+    if entailment_fn is not None and not callable(entailment_fn):
+        raise TypeError("entailment_fn must be callable or None")
+
+    signal_kind = lint_non_directive_label("source_coverage")
+    expected_layer = "confirmed" if entailment_fn is not None else "provisional"
+
+    def source_coverage_fn(
+        nodes: tuple[DirtyNode, ...],
+        vectors: Sequence[Sequence[float]],
+    ) -> tuple[dict[str, Any], ...]:
+        if len(vectors) != len(nodes):
+            raise ValueError(
+                f"vector count {len(vectors)} does not match node count {len(nodes)}"
+            )
+        if not nodes or not facts_tuple:
+            return ()
+
+        draft_units = tuple(
+            DraftUnit(
+                node_id=node.node_id,
+                section_id=_resolve_section_id(node),
+                text=node.text.strip(),
+                vector=tuple(float(x) for x in vec),
+                level="sentence",
+            )
+            for node, vec in zip(nodes, vectors, strict=True)
+            if node.text.strip()
+        )
+        if not draft_units:
+            return ()
+
+        report = check_source_coverage(
+            facts_tuple,
+            draft_units,
+            top_k=top_k,
+            similarity_threshold=sim_thr,
+            partial_similarity_threshold=part_sim_thr,
+            entailment_fn=entailment_fn,
+        )
+
+        attach_node_id = nodes[0].node_id
+        computed_at = _utc_now_iso()
+        emitted: list[dict[str, Any]] = []
+        for item in report.items:
+            if item.observation not in (OBSERVATION_UNADDRESSED, OBSERVATION_PARTIAL):
+                continue
+            lint_non_directive_label(signal_kind)
+            lint_non_directive_label(item.method_ref)
+            lint_non_directive_label(expected_layer)
+            lint_non_directive_label(item.observation)
+            best_match_unit_id = item.top_matches[0].node_id if item.top_matches else None
+            emitted.append(
+                {
+                    "node_id": attach_node_id,
+                    "level": "document",
+                    "kind": signal_kind,
+                    "value": {
+                        "observation": item.observation,
+                        "fact_id": item.fact_id,
+                        "source_id": item.source_ref,
+                        "heading": item.category,
+                        "best_similarity": round(float(item.best_similarity), 4),
+                        "best_match_unit_id": best_match_unit_id,
+                    },
+                    "confidence": max(0.0, min(1.0, float(item.confidence))),
+                    "method_ref": item.method_ref,
+                    "layer": expected_layer,
+                    "computed_at": computed_at,
+                }
+            )
+        return tuple(emitted)
+
+    return source_coverage_fn
+
+
 def build_live_analysis_service(
     *,
     onnx_path: str | os.PathLike[str],
@@ -1023,6 +1283,14 @@ def build_live_analysis_service(
     pacing_envelope: PacingEnvelope | None = None,
     pacing_envelope_path: str | os.PathLike[str] | None = None,
     pacing_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
+    enable_source_coverage: bool = False,
+    source_facts: Sequence[SourceFact] | None = None,
+    source_facts_path: Path | str | None = None,
+    source_coverage_fn: Callable[
+        [tuple[DirtyNode, ...], Sequence[Sequence[float]]],
+        Iterable[Mapping[str, Any]],
+    ]
+    | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
@@ -1042,12 +1310,18 @@ def build_live_analysis_service(
         raise ValueError(
             f"enable_section_pacing must be a bool, got {enable_section_pacing!r}"
         )
+    if type(enable_source_coverage) is not bool:
+        raise ValueError(
+            f"enable_source_coverage must be a bool, got {enable_source_coverage!r}"
+        )
     if contextual_density_fn is not None and not callable(contextual_density_fn):
         raise TypeError("contextual_density_fn must be callable or None")
     if consistency_fn is not None and not callable(consistency_fn):
         raise TypeError("consistency_fn must be callable or None")
     if pacing_fn is not None and not callable(pacing_fn):
         raise TypeError("pacing_fn must be callable or None")
+    if source_coverage_fn is not None and not callable(source_coverage_fn):
+        raise TypeError("source_coverage_fn must be callable or None")
     if enable_section_pacing:
         if pacing_envelope is not None and pacing_envelope_path is not None:
             raise ValueError(
@@ -1061,6 +1335,20 @@ def build_live_analysis_service(
             raise ValueError(
                 "enable_section_pacing=True requires pacing_fn, "
                 "pacing_envelope, or pacing_envelope_path"
+            )
+    if enable_source_coverage:
+        if source_facts is not None and source_facts_path is not None:
+            raise ValueError(
+                "provide at most one of source_facts or source_facts_path"
+            )
+        if (
+            source_coverage_fn is None
+            and source_facts is None
+            and source_facts_path is None
+        ):
+            raise ValueError(
+                "enable_source_coverage=True requires source_coverage_fn, "
+                "source_facts, or source_facts_path"
             )
 
     resolved_classify = (
@@ -1096,6 +1384,7 @@ def build_live_analysis_service(
         not enable_contextual_density
         and not enable_cross_section_consistency
         and not enable_section_pacing
+        and not enable_source_coverage
     ):
         return create_analysis_service(
             embed_fn=resolved_embed,
@@ -1140,9 +1429,30 @@ def build_live_analysis_service(
             resolved_pacing = make_section_pacing_detector(
                 load_pacing_envelope(pacing_envelope_path)
             )
+    resolved_source_coverage = None
+    if enable_source_coverage:
+        if source_coverage_fn is not None:
+            resolved_source_coverage = source_coverage_fn
+        elif source_facts is not None:
+            resolved_source_coverage = make_source_coverage_detector(source_facts)
+        else:
+            assert source_facts_path is not None
+            specs = load_source_facts_specs(source_facts_path)
+            embedded_facts = embed_source_facts(specs, resolved_embed)
+            resolved_source_coverage = make_source_coverage_detector(embedded_facts)
+
+    embed_capture = threading.local()
+    if resolved_source_coverage is not None:
+        def handler_embed(nodes: tuple[DirtyNode, ...]) -> Any:
+            vecs = resolved_embed(nodes)
+            embed_capture.last_nodes = nodes
+            embed_capture.last_vectors = vecs
+            return vecs
+    else:
+        handler_embed = resolved_embed
 
     handler = TwoLayerAnalysisHandler(
-        embed_fn=resolved_embed,
+        embed_fn=handler_embed,
         classify_fn=resolved_classify,
         redundancy_fn=resolved_redundancy,
         signal_flags=signal_flags,
@@ -1153,6 +1463,9 @@ def build_live_analysis_service(
     )
 
     def wrapped_handler(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        if resolved_source_coverage is not None:
+            embed_capture.last_nodes = None
+            embed_capture.last_vectors = None
         base_outputs = handler(items)
         if not base_outputs:
             return base_outputs
@@ -1177,6 +1490,19 @@ def build_live_analysis_service(
                 extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
         if resolved_pacing is not None:
             for sig in resolved_pacing(nodes):
+                sig_dict = dict(sig)
+                extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+        if resolved_source_coverage is not None:
+            sc_nodes = getattr(embed_capture, "last_nodes", None)
+            sc_vectors = getattr(embed_capture, "last_vectors", None)
+            if (
+                sc_nodes is None
+                or sc_vectors is None
+                or len(sc_nodes) != len(nodes)
+            ):
+                sc_nodes = nodes
+                sc_vectors = resolved_embed(nodes)
+            for sig in resolved_source_coverage(sc_nodes, sc_vectors):
                 sig_dict = dict(sig)
                 extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
         if not extra_by_node:
@@ -1240,6 +1566,7 @@ def _verify_batch_response(
     enable_cross_section_consistency: bool = False,
     enable_section_pacing: bool = False,
     pacing_envelope: PacingEnvelope | None = None,
+    enable_source_coverage: bool = False,
 ) -> dict[str, Any]:
     if status != 200:
         raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
@@ -1252,6 +1579,7 @@ def _verify_batch_response(
     cd_signals: list[dict[str, Any]] = []
     csc_signals: list[dict[str, Any]] = []
     sp_signals: list[dict[str, Any]] = []
+    sc_signals: list[dict[str, Any]] = []
     i4_ok = True
     i8_clean = True
     total_signals = 0
@@ -1272,6 +1600,8 @@ def _verify_batch_response(
                 csc_signals.append(sig)
             elif kind == "section_pacing":
                 sp_signals.append(sig)
+            elif kind == "source_coverage":
+                sc_signals.append(sig)
             conf = sig.get("confidence")
             mref = sig.get("method_ref")
             layer = sig.get("layer")
@@ -1319,6 +1649,8 @@ def _verify_batch_response(
         raise RuntimeError("I6 verification failed: cross_section_consistency emitted while disabled")
     if not enable_section_pacing and sp_signals:
         raise RuntimeError("I6 verification failed: section_pacing emitted while disabled")
+    if not enable_source_coverage and sc_signals:
+        raise RuntimeError("I6 verification failed: source_coverage emitted while disabled")
 
     verification: dict[str, Any] = {
         "http_status": status,
@@ -1437,6 +1769,30 @@ def _verify_batch_response(
         verification["section_pacing_d197_clean"] = True
         verification["section_pacing_zero_role_share_hints"] = all_length_only
 
+    if enable_source_coverage:
+        if len(sc_signals) < 1:
+            raise RuntimeError("D-192 P3 verification failed: expected source_coverage signals")
+        for sig in sc_signals:
+            if sig.get("level") != "document":
+                raise RuntimeError(
+                    f"D-192 P3 verification failed: expected document level, got {sig.get('level')!r}"
+                )
+            val = sig.get("value")
+            if not isinstance(val, dict):
+                raise RuntimeError("D-192 P3 verification failed: source_coverage value must be a dict")
+            obs = val.get("observation")
+            if obs not in (OBSERVATION_UNADDRESSED, OBSERVATION_PARTIAL):
+                raise RuntimeError(
+                    f"D-192 P3 verification failed: unexpected observation {obs!r}"
+                )
+            lint_non_directive_label(str(sig.get("kind", "")))
+            lint_non_directive_label(str(sig.get("method_ref", "")))
+            lint_non_directive_label(str(sig.get("layer", "")))
+            lint_non_directive_label(str(obs))
+        verification["source_coverage_emitted"] = True
+        verification["source_coverage_count"] = len(sc_signals)
+        verification["source_coverage_d197_clean"] = True
+
     return verification
 
 
@@ -1454,6 +1810,8 @@ def run_benchmark(
     enable_cross_section_consistency: bool = False,
     enable_section_pacing: bool = False,
     pacing_envelope_path: Path | str | None = None,
+    enable_source_coverage: bool = False,
+    source_facts_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
@@ -1474,6 +1832,10 @@ def run_benchmark(
         raise ValueError(
             f"enable_section_pacing must be a bool, got {enable_section_pacing!r}"
         )
+    if type(enable_source_coverage) is not bool:
+        raise ValueError(
+            f"enable_source_coverage must be a bool, got {enable_source_coverage!r}"
+        )
 
     envelope: PacingEnvelope | None = None
     base_pacing = None
@@ -1486,6 +1848,15 @@ def run_benchmark(
             )
         envelope = load_pacing_envelope(pacing_envelope_path)
         base_pacing = make_section_pacing_detector(envelope)
+
+    fact_specs: tuple[dict[str, str], ...] | None = None
+    if enable_source_coverage:
+        if source_facts_path is not None:
+            if isinstance(source_facts_path, str) and not source_facts_path.strip():
+                raise ValueError("source_facts_path must be non-empty when provided")
+            fact_specs = load_source_facts_specs(source_facts_path)
+        else:
+            fact_specs = SYNTHETIC_D192_SOURCE_FACTS
 
     base_classify = make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
     base_redundancy = make_objective_redundancy_detector(threshold=redundancy_threshold)
@@ -1504,6 +1875,13 @@ def run_benchmark(
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
 
+    embedded_source_facts: tuple[SourceFact, ...] | None = None
+    base_source_coverage = None
+    if enable_source_coverage:
+        assert fact_specs is not None
+        embedded_source_facts = embed_source_facts(fact_specs, base_embed)
+        base_source_coverage = make_source_coverage_detector(embedded_source_facts)
+
     stage_state: dict[str, float] = {
         "embed_ms": 0.0,
         "classify_ms": 0.0,
@@ -1511,6 +1889,7 @@ def run_benchmark(
         "contextual_density_ms": 0.0,
         "cross_section_consistency_ms": 0.0,
         "section_pacing_ms": 0.0,
+        "source_coverage_ms": 0.0,
     }
 
     def timed_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
@@ -1555,6 +1934,17 @@ def run_benchmark(
             stage_state["section_pacing_ms"] = (time.perf_counter() - t0) * 1000.0
             return out
 
+    timed_source_coverage = None
+    if base_source_coverage is not None:
+        def timed_source_coverage(
+            nodes: tuple[DirtyNode, ...],
+            vectors: Sequence[Sequence[float]],
+        ) -> tuple[dict[str, Any], ...]:
+            t0 = time.perf_counter()
+            out = base_source_coverage(nodes, vectors)
+            stage_state["source_coverage_ms"] = (time.perf_counter() - t0) * 1000.0
+            return out
+
     service, handler = build_live_analysis_service(
         onnx_path=onnx_path,
         embedder=embedder,
@@ -1574,12 +1964,16 @@ def run_benchmark(
         enable_section_pacing=enable_section_pacing,
         pacing_envelope=envelope,
         pacing_fn=timed_pacing,
+        enable_source_coverage=enable_source_coverage,
+        source_facts=embedded_source_facts,
+        source_coverage_fn=timed_source_coverage,
     )
 
     use_d192_fixture = (
         enable_contextual_density
         or enable_cross_section_consistency
         or enable_section_pacing
+        or enable_source_coverage
     )
     bench_items = SYNTHETIC_D192_BENCH_ITEMS if use_d192_fixture else SYNTHETIC_BENCH_ITEMS
     repeat_pair = SYNTHETIC_D192_REPEAT_PAIR if use_d192_fixture else SYNTHETIC_REPEAT_PAIR
@@ -1597,6 +1991,7 @@ def run_benchmark(
     contextual_density_samples: list[float] = []
     cross_section_consistency_samples: list[float] = []
     section_pacing_samples: list[float] = []
+    source_coverage_samples: list[float] = []
     gate_verification: dict[str, Any] = {}
 
     try:
@@ -1613,6 +2008,7 @@ def run_benchmark(
                     enable_cross_section_consistency=enable_cross_section_consistency,
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
+                    enable_source_coverage=enable_source_coverage,
                 )
 
             for _ in range(repeats):
@@ -1628,6 +2024,7 @@ def run_benchmark(
                     enable_cross_section_consistency=enable_cross_section_consistency,
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
+                    enable_source_coverage=enable_source_coverage,
                 )
                 e2e_samples.append(elapsed_ms)
                 embed_samples.append(stage_state["embed_ms"])
@@ -1641,6 +2038,8 @@ def run_benchmark(
                     )
                 if enable_section_pacing:
                     section_pacing_samples.append(stage_state["section_pacing_ms"])
+                if enable_source_coverage:
+                    source_coverage_samples.append(stage_state["source_coverage_ms"])
     finally:
         handler.shutdown()
 
@@ -1661,6 +2060,8 @@ def run_benchmark(
         )
     if enable_section_pacing:
         stage_breakdown_ms["section_pacing_ms"] = _summarize_ms(section_pacing_samples)
+    if enable_source_coverage:
+        stage_breakdown_ms["source_coverage_ms"] = _summarize_ms(source_coverage_samples)
 
     summary: dict[str, Any] = {
         "schema": "ly01-live-onnx-service-bench/1",
@@ -1684,6 +2085,12 @@ def run_benchmark(
         "enable_cross_section_consistency": enable_cross_section_consistency,
         "enable_section_pacing": enable_section_pacing,
         "pacing_envelope_path": str(Path(pacing_envelope_path)) if enable_section_pacing else None,
+        "enable_source_coverage": enable_source_coverage,
+        "source_facts_path": (
+            str(Path(source_facts_path))
+            if (enable_source_coverage and source_facts_path is not None)
+            else None
+        ),
         "warmup": warmup,
         "repeats": repeats,
         "synthetic_sections": 3,
@@ -1727,6 +2134,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         enable_cross_section_consistency=args.enable_cross_section_consistency,
         enable_section_pacing=args.enable_section_pacing,
         pacing_envelope_path=args.pacing_envelope_json,
+        enable_source_coverage=args.enable_source_coverage,
+        source_facts_path=args.source_facts_json,
     )
     stop_event = threading.Event()
 
@@ -1768,6 +2177,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         enable_cross_section_consistency=args.enable_cross_section_consistency,
         enable_section_pacing=args.enable_section_pacing,
         pacing_envelope_path=args.pacing_envelope_json,
+        enable_source_coverage=args.enable_source_coverage,
+        source_facts_path=args.source_facts_json,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
@@ -1808,6 +2219,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Path to empirical PacingEnvelope JSON file (used with --enable-section-pacing)",
     )
+    serve_p.add_argument(
+        "--enable-source-coverage",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P3 source-coverage omission signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--source-facts-json",
+        default=None,
+        help="Path to source facts JSON file (used with --enable-source-coverage)",
+    )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
     bench_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
@@ -1839,6 +2261,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--pacing-envelope-json",
         default=None,
         help="Path to empirical PacingEnvelope JSON file (used with --enable-section-pacing)",
+    )
+    bench_p.add_argument(
+        "--enable-source-coverage",
+        action="store_true",
+        default=False,
+        help="Opt-in D-192 P3 source-coverage omission signals (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--source-facts-json",
+        default=None,
+        help="Path to source facts JSON file (used with --enable-source-coverage)",
     )
     return parser
 
