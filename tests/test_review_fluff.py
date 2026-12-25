@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from analysis.fluff_pacing import lint_non_directive_label
 from service import review_fluff as rf, review_placement as rp
 from service.review_calibration import Refusal
 
@@ -239,12 +240,49 @@ class ReviewFluffTests(unittest.TestCase):
         bad_html2 = OUTSIDE[0].decode() + json.dumps(dict(doc, blocks=bad_blocks)) + OUTSIDE[1].decode()
         self.assertTrue(any('raw section key' in msg for msg in rf.give_aways(bad_html2)))
 
-        # Banned I8 words in chrome (quality, score, correct, coherence)
-        for banned in ('quality', 'score', 'correct', 'coherence'):
+        # Banned I8 words and D-197 judgmental/prescriptive words in chrome
+        for banned in (
+            'quality', 'score', 'correct', 'coherence',
+            'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+        ):
             bad_doc = dict(doc, subtitle=f'Checking {banned} here.')
             bad_html3 = OUTSIDE[0].decode() + json.dumps(bad_doc) + OUTSIDE[1].decode()
             hits = rf.give_aways(bad_html3)
             self.assertTrue(any('banned' in msg.lower() for msg in hits), msg=f'missed banned word {banned}: {hits}')
+
+    def test_d197_all_copy_and_rendered_chrome_are_strictly_descriptive(self):
+        # Every static label, category, choice, hint, reason label, title, and subtitle passes D-197 lint.
+        for text in (
+            rf.TITLE,
+            rf.SUBTITLE,
+            rf.QUESTION,
+            *rf.CHOICES,
+            *rf.CHOICE_LABELS.values(),
+            *rf.OPTION_HINTS.keys(),
+            *rf.OPTION_HINTS.values(),
+            *rf.REASON_LABELS.keys(),
+            *rf.REASON_LABELS.values(),
+        ):
+            lint_non_directive_label(text)
+        for cat in rf.CATEGORIES:
+            lint_non_directive_label(cat['key'])
+            lint_non_directive_label(cat['label'])
+            lint_non_directive_label(cat['hint'])
+
+        _, _, _, _, _, doc = self._run_pipeline()
+        lint_non_directive_label(doc['title'])
+        lint_non_directive_label(doc['subtitle'])
+        for k, v in doc['meta'].items():
+            lint_non_directive_label(k)
+            lint_non_directive_label(v)
+        for a in doc['annotations']:
+            lint_non_directive_label(a['title'])
+            lint_non_directive_label(a['body'])
+            for opt in a['options']:
+                lint_non_directive_label(opt)
+            for k, v in (a.get('fields') or {}).items():
+                lint_non_directive_label(k)
+                lint_non_directive_label(str(v))
 
     def test_out_inside_root_and_tracked_repo_paths_refused(self):
         with mock.patch.object(rf, '_score_pairs_deberta', side_effect=_fake_batch_scorer):
@@ -275,15 +313,15 @@ class ReviewFluffTests(unittest.TestCase):
         q_ids = [a['id'] for a in doc['annotations']]
         self.assertEqual(len(q_ids), rf.SAMPLE_SIZE)
 
-        # Case 1: 24/30 cuttable_fluff (0.80 exact), 3 trim_or_tighten (broad 27/30 = 0.90), 3 keep
+        # Case 1: 24/30 low_contextual_value (0.80 exact), 3 partial_restatement (broad 27/30 = 0.90), 3 substantive
         ans1 = {}
         for i, qid in enumerate(q_ids):
             if i < 24:
-                choice = rf.CHOICE_LABELS['cuttable_fluff']
+                choice = rf.CHOICE_LABELS['low_contextual_value']
             elif i < 27:
-                choice = rf.CHOICE_LABELS['trim_or_tighten']
+                choice = rf.CHOICE_LABELS['partial_restatement']
             else:
-                choice = rf.CHOICE_LABELS['keep_substantive']
+                choice = rf.CHOICE_LABELS['substantive_content']
             ans1[qid] = {'status': 'decided', 'choice': choice, 'note': 'n' if i == 0 else ''}
         p1 = self._save_answers(doc, ans1)
         r1 = rf.read_answers(self.out, p1)
@@ -295,15 +333,15 @@ class ReviewFluffTests(unittest.TestCase):
         self.assertTrue(r1['broad_meets_bar'])
         self.assertEqual(r1['notes'], 1)
 
-        # Case 2: 23/30 cuttable_fluff (0.7667 < 0.80 -> strict fails), 1 trim (broad 24/30 = 0.80 -> broad passes)
+        # Case 2: 23/30 low_contextual_value (0.7667 < 0.80 -> strict fails), 1 partial (broad 24/30 = 0.80 -> broad passes)
         ans2 = {}
         for i, qid in enumerate(q_ids):
             if i < 23:
-                choice = rf.CHOICE_LABELS['cuttable_fluff']
+                choice = rf.CHOICE_LABELS['low_contextual_value']
             elif i < 24:
-                choice = rf.CHOICE_LABELS['trim_or_tighten']
+                choice = rf.CHOICE_LABELS['partial_restatement']
             else:
-                choice = rf.CHOICE_LABELS['keep_substantive']
+                choice = rf.CHOICE_LABELS['substantive_content']
             ans2[qid] = {'status': 'decided', 'choice': choice, 'note': ''}
         p2 = self._save_answers(doc, ans2)
         r2 = rf.read_answers(self.out, p2)

@@ -12,7 +12,11 @@ from analysis.fluff_pacing import (
     DEFAULT_FLUFF_FLAG,
     DEFAULT_PACING_FLAG,
     FLUFF_DISPLAY_NAME,
+    FLUFF_METHOD_REF,
+    METADISCOURSE_ROLES,
+    NON_DIRECTIVE_BANNED_TERMS,
     PACING_DISPLAY_NAME,
+    PACING_METHOD_REF,
     DiagnosticSignal,
     FluffCandidate,
     PacingEnvelope,
@@ -23,6 +27,7 @@ from analysis.fluff_pacing import (
     detect_fluff,
     fit_pacing_envelope,
     fluff_candidates_to_signals,
+    lint_non_directive_label,
     pacing_hints_to_signals,
 )
 from analysis.signal_gates import SignalFlag
@@ -30,7 +35,7 @@ from analysis.signals import BANNED_WORDS, lint_display_name, registered_kinds
 
 
 def _assert_no_banned_i8_words(testcase: unittest.TestCase, obj: object) -> None:
-    """Recursively assert that no I8 banned word appears in any key, field, or string."""
+    """Recursively assert that no I8 or D-197 banned word appears in any key, field, or string."""
     if isinstance(obj, str):
         lowered = obj.lower()
         for word in BANNED_WORDS:
@@ -39,6 +44,8 @@ def _assert_no_banned_i8_words(testcase: unittest.TestCase, obj: object) -> None
                 lowered,
                 f"I8 banned word {word!r} found in {obj!r}",
             )
+        if obj.strip():
+            lint_non_directive_label(obj)
     elif isinstance(obj, dict):
         for k, v in obj.items():
             _assert_no_banned_i8_words(testcase, k)
@@ -61,9 +68,55 @@ class ModuleInvariantsTest(unittest.TestCase):
         self.assertFalse(DEFAULT_PACING_FLAG.enabled)
         self.assertEqual(len(registered_kinds()), 6)
 
-    def test_display_names_pass_i8_lint(self) -> None:
+    def test_display_names_pass_i8_and_d197_lint(self) -> None:
         self.assertEqual(lint_display_name(FLUFF_DISPLAY_NAME), FLUFF_DISPLAY_NAME)
         self.assertEqual(lint_display_name(PACING_DISPLAY_NAME), PACING_DISPLAY_NAME)
+        self.assertEqual(lint_non_directive_label(FLUFF_DISPLAY_NAME), FLUFF_DISPLAY_NAME)
+        self.assertEqual(lint_non_directive_label(PACING_DISPLAY_NAME), PACING_DISPLAY_NAME)
+        self.assertEqual(lint_non_directive_label(DEFAULT_FLUFF_FLAG.kind), DEFAULT_FLUFF_FLAG.kind)
+        self.assertEqual(lint_non_directive_label(DEFAULT_PACING_FLAG.kind), DEFAULT_PACING_FLAG.kind)
+        self.assertEqual(lint_non_directive_label(FLUFF_METHOD_REF), FLUFF_METHOD_REF)
+        self.assertEqual(lint_non_directive_label(PACING_METHOD_REF), PACING_METHOD_REF)
+        self.assertIn("signposting_or_metadiscourse", METADISCOURSE_ROLES)
+
+    def test_lint_non_directive_label_rejects_i8_and_d197_banned_terms(self) -> None:
+        for required in (
+            "quality", "score", "correct", "coherence",
+            "filler", "fluff", "cuttable", "trim", "keep",
+            "delete", "remove", "rewrite",
+        ):
+            self.assertIn(required, NON_DIRECTIVE_BANNED_TERMS)
+
+        for bad in (
+            "Quality metric",
+            "Conciseness score",
+            "Incorrect phrasing",
+            "Coherence check",
+            "Cuttable filler",
+            "structural_filler",
+            "conciseness_filler",
+            "fluff_candidate",
+            "Trim or tighten",
+            "Keep (substantive)",
+            "Delete this line",
+            "Can be removed",
+            "Rewrite for clarity",
+            "throat_clearing_pattern",
+            "empty_metadiscourse",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected lint failure for {bad!r}"):
+                lint_non_directive_label(bad)
+
+        for clean in (
+            "Contextual density",
+            "Section pacing",
+            "metadiscourse_role",
+            "framing_phrase",
+            "contextual_restatement",
+            "low_contextual_density",
+            "Execution summary for section",
+        ):
+            self.assertEqual(lint_non_directive_label(clean), clean)
 
 
 class FluffDetectionTest(unittest.TestCase):
@@ -83,9 +136,9 @@ class FluffDetectionTest(unittest.TestCase):
         self.assertIsInstance(c, FluffCandidate)
         self.assertEqual(c.node_id, "s1")
         self.assertEqual(c.section_id, "sec-intro")
-        self.assertIn("filler_role_no_substantive_marks", c.reasons)
-        self.assertIn("low_concrete_density", c.reasons)
-        self.assertIn("throat_clearing_pattern", c.reasons)
+        self.assertIn("metadiscourse_role", c.reasons)
+        self.assertIn("low_contextual_density", c.reasons)
+        self.assertIn("framing_phrase", c.reasons)
         self.assertGreaterEqual(c.confidence, 0.7)
         self.assertLessEqual(c.confidence, 1.0)
         self.assertIsNone(c.entailment_prob)
@@ -105,7 +158,7 @@ class FluffDetectionTest(unittest.TestCase):
         )
         candidates = detect_fluff([s])
         self.assertEqual(len(candidates), 1)
-        self.assertIn("throat_clearing_pattern", candidates[0].reasons)
+        self.assertIn("framing_phrase", candidates[0].reasons)
 
     def test_substantive_sentence_with_numbers_citations_marks_not_flagged(self) -> None:
         sentences = [
@@ -180,7 +233,7 @@ class FluffDetectionTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn("Output rose by 20%", calls[0][0])
         self.assertEqual([c.node_id for c in flagged], ["s2"])
-        self.assertIn("entailed_by_preceding_context", flagged[0].reasons)
+        self.assertIn("contextual_restatement", flagged[0].reasons)
         self.assertAlmostEqual(flagged[0].entailment_prob or 0.0, 0.92)
         _assert_no_banned_i8_words(self, flagged[0])
         _assert_no_banned_i8_words(self, flagged[0].to_payload())
@@ -215,7 +268,7 @@ class FluffDetectionTest(unittest.TestCase):
         self.assertEqual(len(cands), 1)
         self.assertEqual(
             cands[0].reasons,
-            ("filler_role_no_substantive_marks", "low_concrete_density"),
+            ("metadiscourse_role", "low_contextual_density"),
         )
         self.assertEqual(cands[0].matched_patterns, ())
 
@@ -232,7 +285,7 @@ class FluffDetectionTest(unittest.TestCase):
         candidates = detect_fluff([s])
         self.assertEqual(fluff_candidates_to_signals(candidates), ())
 
-        enabled_flag = SignalFlag("conciseness_filler", ("G-04",), enabled=True)
+        enabled_flag = SignalFlag(DEFAULT_FLUFF_FLAG.kind, ("G-04",), enabled=True)
         sigs = fluff_candidates_to_signals(
             candidates, flag=enabled_flag, computed_at="2026-12-25T09:00:00Z"
         )

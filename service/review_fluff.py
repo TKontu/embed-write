@@ -1,5 +1,6 @@
-"""D-192 Priority 1: DeBERTa-NLI GPU validation and ~30-sentence fluff doc-review page
-(D-192, D-079, D-080, LP-27) on top of ``analysis.fluff_pacing``.
+"""D-192 Priority 1 (reconciled under D-197): DeBERTa-NLI GPU validation and ~30-sentence
+contextual-density doc-review page (D-192, D-197, D-079, D-080, LP-27) on top of
+``analysis.fluff_pacing``.
 
 Commands, in order::
 
@@ -36,6 +37,7 @@ from analysis.fluff_pacing import (
     assess_section_pacing,
     detect_fluff,
     fit_pacing_envelope,
+    lint_non_directive_label,
 )
 from service import review_placement as rp
 from service.review_calibration import Refusal, _root
@@ -58,50 +60,61 @@ INPUTS = {
     'moves/mv134-r313/table-public.jsonl': '665f29fd790b0f57d6f99db3c4a081fbbd0542ee23e7a547e8e09c9344bde2c7',
 }
 
-CHOICES = ('cuttable_fluff', 'trim_or_tighten', 'keep_substantive')
+CHOICES = ('low_contextual_value', 'partial_restatement', 'substantive_content')
 CHOICE_LABELS = {
-    'cuttable_fluff': 'Cuttable filler',
-    'trim_or_tighten': 'Trim or tighten',
-    'keep_substantive': 'Keep (substantive)',
+    'low_contextual_value': 'Low contextual value',
+    'partial_restatement': 'Partial restatement or framing',
+    'substantive_content': 'Substantive content',
 }
 OPTION_HINTS = {
-    'Cuttable filler': 'Adds no new claim, evidence, or needed transition; can be removed without losing meaning.',
-    'Trim or tighten': 'Carries a minor point or transition, but is wordy or mostly repeats the preceding lines.',
-    'Keep (substantive)': 'Carries distinct information, framing, or reasoning that should stay.',
+    'Low contextual value': (
+        'Metadiscourse or restatement that adds no new claim, evidence, or distinct point '
+        'beyond the surrounding lines.'
+    ),
+    'Partial restatement or framing': (
+        'Carries a minor point or section transition alongside framing or repetition of preceding lines.'
+    ),
+    'Substantive content': 'Introduces distinct information, evidence, framing, or reasoning.',
 }
 CATEGORIES = (
     {
-        'key': 'structural_filler',
-        'label': 'Structural filler',
-        'hint': 'Metadiscourse or low-density sentence with no substantive marks',
+        'key': 'metadiscourse',
+        'label': 'Metadiscourse / low density',
+        'hint': 'Metadiscourse or section-framing sentence with low concrete detail and no substantive marks',
         'color': '#0077BB',
     },
     {
-        'key': 'entailed_context',
-        'label': 'Repeated from context',
+        'key': 'contextual_restatement',
+        'label': 'Contextual restatement',
         'hint': 'Sentence whose content appears already stated in the preceding lines',
         'color': '#EE7733',
     },
     {
-        'key': 'combined_trigger',
-        'label': 'Filler + repeated',
-        'hint': 'Matches both structural filler rules and preceding-context repetition',
+        'key': 'combined_observation',
+        'label': 'Metadiscourse + restatement',
+        'hint': 'Matches both metadiscourse/low-density criteria and preceding-context restatement',
         'color': '#CC3311',
     },
 )
 TRIGGER_TO_CATEGORY = {
-    'structural': 'structural_filler',
-    'entailment': 'entailed_context',
-    'both': 'combined_trigger',
+    'structural': 'metadiscourse',
+    'entailment': 'contextual_restatement',
+    'both': 'combined_observation',
+}
+REASON_LABELS = {
+    'metadiscourse_role': 'Metadiscourse role without substantive marks',
+    'low_contextual_density': 'Low concrete-entity density',
+    'framing_phrase': 'Section-framing phrase',
+    'contextual_restatement': 'Contextual restatement of preceding lines',
 }
 
-TITLE = 'Conciseness and filler review (D-192)'
+TITLE = 'Contextual density and restatement review (D-192 / D-197)'
 SUBTITLE = (
-    'Thirty flagged sentences from open-license public drafts (discovery split only). '
-    'Each highlight sits in place inside its running section text; judge whether the highlighted '
-    'sentence is cuttable filler, worth tightening, or substantive.'
+    'Thirty highlighted sentences from open-license public drafts (discovery split only). '
+    'Each highlight sits in place inside its running section text; classify whether the highlighted '
+    'sentence has low contextual value, partial restatement or framing, or substantive content.'
 )
-QUESTION = 'Cuttable filler?'
+QUESTION = 'Descriptive category'
 NO_HEADING = 'Section without a heading'
 
 _TELLING = re.compile(
@@ -461,8 +474,8 @@ def _score_pairs_deberta(
 
 
 def _classify_trigger(reasons: tuple[str, ...]) -> str:
-    has_entail = 'entailed_by_preceding_context' in reasons
-    has_struct = any(r != 'entailed_by_preceding_context' for r in reasons)
+    has_entail = 'contextual_restatement' in reasons
+    has_struct = any(r != 'contextual_restatement' for r in reasons)
     if has_entail and has_struct:
         return 'both'
     if has_entail:
@@ -741,19 +754,19 @@ def draw(items: list[dict], size: int = SAMPLE_SIZE) -> list[dict]:
 
 
 def _annotation_body(item: dict) -> str:
-    """Concise diagnostic explanation free of banned I8 words and raw IDs."""
+    """Concise descriptive explanation free of banned I8 / D-197 words and raw IDs."""
     trig = item['trigger']
     prob = item.get('entailment_prob')
     patterns = item.get('matched_patterns') or []
     parts: list[str] = []
     if trig in ('structural', 'both'):
         if patterns:
-            parts.append('Matches a framing or metadiscourse phrase with low concrete detail and no substantive marks.')
+            parts.append('Matches a section-framing or metadiscourse phrase with low concrete detail and no substantive marks.')
         else:
-            parts.append('Marked as metadiscourse or framing with low concrete detail and no substantive marks.')
+            parts.append('Marked as metadiscourse or section framing with low concrete detail and no substantive marks.')
     if trig in ('entailment', 'both') and prob is not None:
-        parts.append(f'Preceding-context entailment check flagged this line as already implied (p = {prob:.2f}).')
-    return ' '.join(parts) or 'Flagged by conciseness check.'
+        parts.append(f'Preceding-context entailment check identified this line as a contextual restatement (p = {prob:.2f}).')
+    return ' '.join(parts) or 'Highlighted by contextual density observation.'
 
 
 def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
@@ -792,7 +805,7 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
         cat_key = TRIGGER_TO_CATEGORY[item['trigger']]
         fields = {
             'Item': tag,
-            'Trigger': next(c['label'] for c in CATEGORIES if c['key'] == cat_key),
+            'Observation': next(c['label'] for c in CATEGORIES if c['key'] == cat_key),
         }
         if item.get('entailment_prob') is not None and item['trigger'] in ('entailment', 'both'):
             fields['Entailment p'] = f'{item["entailment_prob"]:.2f}'
@@ -818,8 +831,8 @@ def page_view(chosen: list[dict], sections_by_key: dict[str, dict]) -> dict:
         'subtitle': SUBTITLE,
         'meta': {
             'Source': f'{SOURCE_NAME} discovery split ({len(doc_seen)} docs)',
-            'Items': f'{len(chosen)} flagged sentences across {len(seen_sections)} sections',
-            'Target bar': f'>= {int(PASS_THRESHOLD * 100)}% cuttable precision (D-192)',
+            'Items': f'{len(chosen)} highlighted sentences across {len(seen_sections)} sections',
+            'Target bar': f'>= {int(PASS_THRESHOLD * 100)}% descriptive agreement (D-192 / D-197)',
         },
         'categories': [dict(c) for c in CATEGORIES],
         'option_hints': dict(OPTION_HINTS),
@@ -875,19 +888,25 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
         if _resolve_quote(blk['text'], a.get('quote', ''), a.get('occurrence', 0)) is None:
             found.append(f'annotation {a.get("id")} quote does not resolve in block {a.get("block")}')
 
-    # Check page chrome & identifiers (not paper prose or quoted sentences) for telling tokens, banned I8 words, or leaked IDs.
-    chrome = [
-        data.get('id', ''),
+    # Check page chrome & identifiers (not paper prose or quoted sentences) for telling tokens,
+    # banned I8/D-197 words, or leaked IDs.
+    user_facing_chrome = [
         data['title'],
         data['subtitle'],
         *(f'{k}: {v}' for k, v in data['meta'].items()),
+        *(c.get('key', '') for c in cats),
         *(f'{c.get("label", "")}: {c.get("hint", "")}' for c in cats),
         *(f'{k}: {v}' for k, v in (data.get('option_hints') or {}).items()),
-        *(b['id'] for b in blocks),
-        *(a['id'] for a in ann),
         *(a['title'] for a in ann),
         *(a['body'] for a in ann),
+        *(opt for a in ann for opt in (a.get('options') or ())),
         *(f'{k}: {v}' for a in ann for k, v in (a.get('fields') or {}).items()),
+    ]
+    chrome = [
+        data.get('id', ''),
+        *user_facing_chrome,
+        *(b['id'] for b in blocks),
+        *(a['id'] for a in ann),
     ]
     headings = [
         *(b['text'] for b in blocks if b['type'] == 'h2'),
@@ -899,6 +918,11 @@ def give_aways(html: str, forbidden_docs: set[str] | None = None) -> list[str]:
             found.append(f'telling token {hit.group()!r}')
         for hit in _BANNED_I8.finditer(text):
             found.append(f'banned I8 word {hit.group()!r}')
+    for text in user_facing_chrome:
+        try:
+            lint_non_directive_label(text)
+        except ValueError as exc:
+            found.append(f'banned D-197/I8 wording: {exc}')
     for text in headings:
         if _RAW_SECTION_KEY.search(text):
             found.append('raw section key leaked into heading or field')
@@ -1058,8 +1082,8 @@ def read_answers(out: str | Path, answers: str | Path, page: str = PAGE) -> dict
     given = {ident: entries.get(ident, (None, None))[0] or 'unanswered' for ident in key['choices']}
     counts = _tally(given.values())
     answered = sum(counts[c] for c in CHOICES)
-    strict_precision = (counts['cuttable_fluff'] / answered) if answered else None
-    broad_precision = ((counts['cuttable_fluff'] + counts['trim_or_tighten']) / answered) if answered else None
+    strict_precision = (counts['low_contextual_value'] / answered) if answered else None
+    broad_precision = ((counts['low_contextual_value'] + counts['partial_restatement']) / answered) if answered else None
 
     by_trigger: dict[str, dict[str, int]] = {}
     triggers = sorted({meta['trigger'] for meta in key['items'].values()})

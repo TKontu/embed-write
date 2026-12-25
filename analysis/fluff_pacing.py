@@ -1,20 +1,21 @@
-"""D-192 Priority 1: Fluff/Conciseness detector and Move-Budget & Length Pacing.
+"""D-192 Priority 1 (reconciled under D-197): Contextual Density / Restatement and Move-Budget Pacing.
 
 Pure-CPU, offline (invariant I9) diagnostic helpers reusing local ``analysis.*``
 primitives without importing ``torch`` or mutating ``analysis.signals``'s
 registered signal-kind table:
 
-1. **Fluff / Conciseness / Information Density:**
-   Fast structural-filler check over ``SentenceInfo`` records combining:
-   - filler role (``other``, ``signposting_or_metadiscourse``) with zero
+1. **Contextual Density & Restatement (D-197 objective, descriptive taxonomy):**
+   Fast structural-metadiscourse check over ``SentenceInfo`` records combining:
+   - metadiscourse role (``other``, ``signposting_or_metadiscourse``) with zero
      substantive marks;
    - low concrete-entity / numeric density (consuming
      ``analysis.numbers.extract_quantities`` plus a capitalized/technical-term
      heuristic); and
-   - deterministic throat-clearing / empty-metadiscourse patterns.
+   - deterministic section-framing / metadiscourse phrase patterns.
    Optionally runs a pluggable unidirectional entailment callable
    ``entailment_fn(preceding_context, sentence) -> float`` (e.g. DeBERTa-NLI)
-   to flag zero-delta sentences already entailed by preceding section context.
+   to surface ``contextual_restatement`` sentences already entailed by preceding
+   section context.
 
 2. **Move-Budget & Length Pacing:**
    Streaming deterministic empirical envelopes per ``section_type`` over
@@ -26,8 +27,11 @@ registered signal-kind table:
 Invariants:
 - I4: ``DiagnosticSignal`` carries ``confidence``, ``method_ref``, and ``layer``.
 - I6: Default flags (``DEFAULT_FLUFF_FLAG``, ``DEFAULT_PACING_FLAG``) are off.
-- I8: Zero banned words (``quality``, ``score``, ``correct``, ``coherence``) in
-  any display name, field name, hint message, or payload key/value.
+- I8 & D-197: Zero I8 banned words (``quality``, ``score``, ``correct``,
+  ``coherence``) and zero D-197 judgmental/prescriptive terms (``filler``,
+  ``fluff``, ``cuttable``, ``trim``, ``keep``, ``cut``, ``delete``, ``remove``,
+  ``rewrite``) in any display name, signal kind, reason token, field name, hint
+  message, or payload key/value.
 - I9: Offline stdlib + local ``analysis.*`` only; zero network calls.
 
 Scale:
@@ -37,8 +41,7 @@ Scale:
   retaining only compact scalar lists per section type before summarizing into
   fixed-grid quantile distributions.
 
-Unwired by design in the editor/service layer until validated on a short
-~30-sentence ``doc-review`` page (D-192, D-079, D-080).
+Unwired by design in the editor/service layer until live wiring under D-197.
 """
 
 from __future__ import annotations
@@ -57,7 +60,59 @@ from typing import Any
 
 from analysis.numbers import extract_quantities
 from analysis.signal_gates import SignalFlag
-from analysis.signals import LAYERS, lint_display_name
+from analysis.signals import BANNED_WORDS, LAYERS, lint_display_name
+
+NON_DIRECTIVE_BANNED_TERMS: tuple[str, ...] = (
+    *BANNED_WORDS,
+    "filler",
+    "fluff",
+    "cuttable",
+    "trim",
+    "keep",
+    "cut",
+    "delete",
+    "remove",
+    "rewrite",
+    "throat_clearing",
+    "throat-clearing",
+    "throat clearing",
+    "empty_metadiscourse",
+    "empty-metadiscourse",
+    "empty metadiscourse",
+)
+
+_NON_DIRECTIVE_WORD_RE = re.compile(
+    r"(?<![A-Za-z])(?:"
+    r"qualities|coherent|"
+    r"fillers?|fluffy?|cuttable|"
+    r"trims?|trimmed|trimming|"
+    r"keeps?|keeping|"
+    r"cuts?|cutting|"
+    r"deletes?|deleted|deleting|"
+    r"removes?|removed|removing|"
+    r"rewrites?|rewritten|rewriting|"
+    r"throat[_ -]clearing|"
+    r"empty[_ -]metadiscourse"
+    r")(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+
+def lint_non_directive_label(text: str) -> str:
+    """Return ``text`` if strictly objective and non-directive (I8 + D-197).
+
+    Rejects empty strings, all I8 ``BANNED_WORDS`` (case-insensitive substring),
+    and all D-197 judgmental or prescriptive terms (word-level, treating ``_``
+    and ``-`` as separators so snake_case/kebab-case identifiers are checked).
+    """
+    lint_display_name(text)
+    hits = sorted({m.group(0).lower() for m in _NON_DIRECTIVE_WORD_RE.finditer(text)})
+    if hits:
+        raise ValueError(
+            f"label {text!r} contains banned non-directive term(s) {hits} (D-197 / invariant I8)"
+        )
+    return text
+
 
 SUBSTANTIVE_MARKS = frozenset({
     "hedged",
@@ -69,14 +124,16 @@ SUBSTANTIVE_MARKS = frozenset({
     "states_own_conclusion",
 })
 
-FILLER_ROLES = frozenset({
+METADISCOURSE_ROLES = frozenset({
     "other",
     "signposting_or_metadiscourse",
 })
+# Backward-compatible alias for callers importing the previous constant name.
+FILLER_ROLES = METADISCOURSE_ROLES
 
-FLUFF_DISPLAY_NAME = lint_display_name("Conciseness check")
-PACING_DISPLAY_NAME = lint_display_name("Section pacing")
-FLUFF_METHOD_REF = "d192-fluff-conciseness-v1"
+FLUFF_DISPLAY_NAME = lint_non_directive_label("Contextual density")
+PACING_DISPLAY_NAME = lint_non_directive_label("Section pacing")
+FLUFF_METHOD_REF = "d192-contextual-density-v1"
 PACING_METHOD_REF = "d192-move-budget-pacing-v1"
 
 DEFAULT_MIN_SUPPORT = 5
@@ -88,13 +145,13 @@ DEFAULT_CONTEXT_WINDOW = 3
 DEFAULT_QUANTILE_GRID = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
 
 # Flag-gated off by default per invariant I6.
-DEFAULT_FLUFF_FLAG = SignalFlag("conciseness_filler", ("G-04",), enabled=False)
+DEFAULT_FLUFF_FLAG = SignalFlag("contextual_density", ("G-04",), enabled=False)
 DEFAULT_PACING_FLAG = SignalFlag("section_pacing", ("G-04",), enabled=False)
 
 _BOUND_TOL = 1e-12
 
-# Deterministic throat-clearing and empty-metadiscourse patterns.
-_THROAT_CLEARING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+# Deterministic section-framing and metadiscourse phrase patterns.
+_FRAMING_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("it_is_important_to_note", re.compile(
         r"\bit\s+is\s+(?:important|worth|useful|helpful|essential|necessary)\s+"
         r"to\s+(?:note|mention|point\s+out|remember|emphasize|highlight)\s+that\b",
@@ -125,7 +182,7 @@ _THROAT_CLEARING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(?:needless\s+to\s+say|it\s+goes\s+without\s+saying|at\s+the\s+end\s+of\s+the\s+day)\b",
         re.IGNORECASE,
     )),
-    ("general_throat_clearing", re.compile(
+    ("general_framing_phrase", re.compile(
         r"\b(?:in\s+general\s+terms|broadly\s+speaking|generally\s+speaking|"
         r"in\s+order\s+to\s+better\s+understand|we\s+now\s+turn\s+to|let\s+us\s+now\s+consider)\b",
         re.IGNORECASE,
@@ -255,7 +312,7 @@ class FluffCandidate:
             "confidence": self.confidence,
             "entailment_prob": self.entailment_prob,
             "matched_patterns": list(self.matched_patterns),
-            "summary": f"Conciseness candidate ({'; '.join(parts)}).",
+            "summary": f"Contextual density observation ({'; '.join(parts)}).",
         }
 
 
@@ -278,7 +335,8 @@ class DiagnosticSignal:
         if self.level not in ("sentence", "section"):
             raise ValueError("level must be 'sentence' or 'section'")
         _require_nonempty_str("kind", self.kind)
-        lint_display_name(self.display_name)
+        lint_non_directive_label(self.kind)
+        lint_non_directive_label(self.display_name)
         if not isinstance(self.value, dict):
             raise TypeError("value must be a dict")
         conf = _require_unit_float("confidence", self.confidence)
@@ -302,11 +360,15 @@ class DiagnosticSignal:
         }
 
 
-def match_throat_clearing(text: str) -> tuple[str, ...]:
-    """Return deterministic throat-clearing / empty-metadiscourse pattern names."""
+def match_framing_phrases(text: str) -> tuple[str, ...]:
+    """Return deterministic section-framing / metadiscourse pattern names."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    return tuple(name for name, pat in _THROAT_CLEARING_PATTERNS if pat.search(text))
+    return tuple(name for name, pat in _FRAMING_PHRASE_PATTERNS if pat.search(text))
+
+
+# Backward-compatible alias for callers importing the previous function name.
+match_throat_clearing = match_framing_phrases
 
 
 def count_concrete_entities(text: str) -> tuple[int, int]:
@@ -349,7 +411,7 @@ def detect_fluff(
     max_concrete_density: float = DEFAULT_MAX_CONCRETE_DENSITY,
     context_window: int = DEFAULT_CONTEXT_WINDOW,
 ) -> tuple[FluffCandidate, ...]:
-    """Detect structural-filler and zero-delta entailed sentences in one pass."""
+    """Detect metadiscourse/low-contextual-density and contextual-restatement sentences in one pass."""
     if entailment_fn is not None and not callable(entailment_fn):
         raise TypeError("entailment_fn must be callable or None")
     threshold = _require_unit_float("entailment_threshold", entailment_threshold, allow_zero=False)
@@ -368,28 +430,28 @@ def detect_fluff(
             preceding.clear()
 
         has_substantive_mark = bool(set(sentence.marks) & SUBSTANTIVE_MARKS)
-        is_filler_role = sentence.role in FILLER_ROLES
+        is_metadiscourse_role = sentence.role in METADISCOURSE_ROLES
         n_qty, n_terms = count_concrete_entities(sentence.text)
         denom = max(sentence.word_count or 0, 1)
         concrete_density = (n_qty + n_terms) / denom
         low_density = (n_qty == 0) and (concrete_density <= density_cap)
-        matched_patterns = match_throat_clearing(sentence.text)
+        matched_patterns = match_framing_phrases(sentence.text)
 
         reasons: list[str] = []
         structural_conf = 0.0
 
-        if is_filler_role and not has_substantive_mark and low_density:
+        if is_metadiscourse_role and not has_substantive_mark and low_density:
             if matched_patterns:
                 reasons.extend((
-                    "filler_role_no_substantive_marks",
-                    "low_concrete_density",
-                    "throat_clearing_pattern",
+                    "metadiscourse_role",
+                    "low_contextual_density",
+                    "framing_phrase",
                 ))
                 structural_conf = 0.85 if sentence.role == "signposting_or_metadiscourse" else 0.80
             elif sentence.role == "signposting_or_metadiscourse":
                 reasons.extend((
-                    "filler_role_no_substantive_marks",
-                    "low_concrete_density",
+                    "metadiscourse_role",
+                    "low_contextual_density",
                 ))
                 structural_conf = 0.65
 
@@ -399,7 +461,7 @@ def detect_fluff(
             raw_prob = entailment_fn(context_text, sentence.text)
             entailment_prob = _require_unit_float("entailment_fn result", raw_prob)
             if entailment_prob >= threshold:
-                reasons.append("entailed_by_preceding_context")
+                reasons.append("contextual_restatement")
 
         if reasons:
             conf = max(structural_conf, entailment_prob or 0.0)
@@ -952,9 +1014,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.fluff is None and args.fit_envelope is None:
         print(
             json.dumps({
-                "fluff_display_name": FLUFF_DISPLAY_NAME,
+                "density_display_name": FLUFF_DISPLAY_NAME,
                 "pacing_display_name": PACING_DISPLAY_NAME,
-                "fluff_flag_enabled": DEFAULT_FLUFF_FLAG.enabled,
+                "density_flag_enabled": DEFAULT_FLUFF_FLAG.enabled,
                 "pacing_flag_enabled": DEFAULT_PACING_FLAG.enabled,
             })
         )
