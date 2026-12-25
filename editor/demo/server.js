@@ -13,7 +13,7 @@
 //   document's inferred sections; the page shows them as provisional markers (demo/sections.js).
 // No new dependency is used: the import map is generated from the installed module graph.
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -617,10 +617,128 @@ export function refusalReason(req, port) {
   return null;
 }
 
+const DEFAULT_ANALYSIS_TIMEOUT_MS = 10_000;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * LY-01 / I9: validate an opt-in loopback analysis service URL.
+ * Accepts only `http:` to `127.0.0.1`, `localhost`, or `[::1]` with a valid port,
+ * no credentials, no query/fragment, and no non-root path. Returns normalized origin without trailing slash.
+ * @param {unknown} rawUrl
+ * @returns {string}
+ */
+export function validateAnalysisUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw Object.assign(new Error('invalid --analysis-url: must be a non-empty http:// loopback URL'), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.includes('?') || trimmed.includes('#')) {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): query and fragment are not allowed`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  if (trimmed.includes('@')) {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): credentials are not allowed`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): malformed URL`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  if (parsed.protocol !== 'http:') {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): only http: scheme is allowed`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  if (parsed.username || parsed.password) {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): credentials are not allowed`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  if (parsed.search || parsed.hash) {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): query and fragment are not allowed`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  if (parsed.pathname !== '' && parsed.pathname !== '/') {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): path must be empty or '/'`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!LOOPBACK_HOSTS.has(host)) {
+    throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): host must be loopback (127.0.0.1, localhost, or [::1])`), { code: 'INVALID_ANALYSIS_URL' });
+  }
+  if (parsed.port !== '') {
+    const portNum = Number(parsed.port);
+    if (!/^\d+$/.test(parsed.port) || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      throw Object.assign(new Error(`invalid --analysis-url (${trimmed}): port must be between 1 and 65535`), { code: 'INVALID_ANALYSIS_URL' });
+    }
+  }
+  return parsed.origin;
+}
+
+/**
+ * Proxy a JSON batch payload to `${analysisUrl}/v1/batch` over loopback HTTP using Node built-ins only.
+ * @param {string} analysisUrl
+ * @param {string} body
+ * @param {number} timeoutMs
+ * @returns {Promise<{ status: number, body: string }>}
+ */
+function proxyAnalysisBatch(analysisUrl, body, timeoutMs) {
+  return new Promise((resolveProxy, rejectProxy) => {
+    const target = new URL('/v1/batch', analysisUrl);
+    const hostname = target.hostname.startsWith('[') && target.hostname.endsWith(']')
+      ? target.hostname.slice(1, -1)
+      : target.hostname;
+    const port = target.port ? Number(target.port) : 80;
+    const payloadBytes = Buffer.from(body, 'utf8');
+    let settled = false;
+    /** @param {Error} err */
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      rejectProxy(err);
+    };
+    const req = httpRequest(
+      {
+        hostname,
+        port,
+        path: '/v1/batch',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(payloadBytes.length),
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        /** @type {Buffer[]} */
+        const chunks = [];
+        let size = 0;
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size > MAX_BODY) {
+            req.destroy();
+            fail(new Error('upstream analysis response too large'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          resolveProxy({
+            status: res.statusCode ?? 502,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', fail);
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`analysis service timed out after ${timeoutMs} ms`));
+    });
+    req.on('error', fail);
+    req.end(payloadBytes);
+  });
+}
+
 /**
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
- * @param {{ dir: string, correctionsDir: string, sectionCorrectionsDir: string, genreFallback?: string | null, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections?: { file: string, document: string | null, sections: any[] } | null, importMap: { imports: Record<string, string> } }} ctx
+ * @param {{ dir: string, correctionsDir: string, sectionCorrectionsDir: string, genreFallback?: string | null, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections?: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, analysisTimeoutMs: number, importMap: { imports: Record<string, string> } }} ctx
  */
 /**
  * The genre file: the sample folder's own genre.json, else the fallback (the demo's by default;
@@ -647,6 +765,46 @@ async function handle(req, res, ctx) {
   }
   if (pathname === '/favicon.ico') return send(res, 204, MIME['.ico'], '');
   if (pathname === EMPTY_URL) return send(res, 200, MIME['.js'], 'export {};\n');
+
+  if (pathname === '/api/analysis/status') {
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl }));
+  }
+  if (pathname === '/api/analysis/batch') {
+    if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
+    if (!ctx.analysisUrl) {
+      return sendError(res, 503, 'live analysis service is not configured (--analysis-url)');
+    }
+    const rawBody = await readBody(req);
+    let items;
+    try {
+      items = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    if (!Array.isArray(items) || items.length === 0 || !items.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x))) {
+      return sendError(res, 400, 'body must be a non-empty JSON array of objects');
+    }
+    const upstreamItems = items.map((item) => {
+      const mapped = { ...item };
+      if (mapped.id === undefined && typeof mapped.node_id === 'string') mapped.id = mapped.node_id;
+      if (mapped.hash === undefined && typeof mapped.content_hash === 'string') mapped.hash = mapped.content_hash;
+      return mapped;
+    });
+    try {
+      const upstream = await proxyAnalysisBatch(
+        ctx.analysisUrl,
+        JSON.stringify({ items: upstreamItems }),
+        ctx.analysisTimeoutMs,
+      );
+      if (upstream.status === 200 || upstream.status === 400 || upstream.status === 413) {
+        return send(res, upstream.status, MIME['.json'], upstream.body);
+      }
+      return sendError(res, 502, `analysis service returned HTTP ${upstream.status}`);
+    } catch (err) {
+      return sendError(res, 502, `analysis service unreachable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 
   if (ctx.report && pathname === '/api/samples') {
     return send(res, 200, MIME['.json'], JSON.stringify({ mode: 'report', samples: [ctx.report.name] }));
@@ -863,8 +1021,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -875,6 +1033,9 @@ export async function startServer(opts = {}) {
   if (report?.placement && (await matchingPlacement(report.file, report.placement)) === null) {
     throw Object.assign(new Error(`${PLACEMENT_MISMATCH}: ${report.placement}`), { code: 'PLACEMENT_MISMATCH' });
   }
+  const rawAnalysisUrl = opts.analysisUrl !== undefined ? opts.analysisUrl : process.env.DEMO_ANALYSIS_URL;
+  const analysisUrl = rawAnalysisUrl === undefined || rawAnalysisUrl === null ? null : validateAnalysisUrl(rawAnalysisUrl);
+  const analysisTimeoutMs = opts.analysisTimeoutMs ?? DEFAULT_ANALYSIS_TIMEOUT_MS;
   const sections = report && opts.sections !== undefined ? await resolveSections(opts.sections, report.file) : null;
   // In single-report mode the legend/genre lookup uses the report's folder (legend.json/genre.json there, else the demo's).
   const dir = report ? dirname(report.file) : resolve(opts.dir ?? DEFAULT_DIR);
@@ -895,7 +1056,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -917,6 +1078,7 @@ export async function startServer(opts = {}) {
     dir,
     report,
     sections,
+    analysisUrl,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -942,14 +1104,25 @@ if (isMain) {
     console.error('usage error: --sections needs --report (e.g. npm run demo -- --report <file.md> --sections <sections.json>)');
     process.exit(2);
   }
+  if (process.argv.includes('--analysis-url') && argValue('--analysis-url') === undefined) {
+    console.error('usage error: --analysis-url requires a loopback http:// URL (e.g. --analysis-url http://127.0.0.1:8765)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
   const placementArg = argValue('--placement');
+  const analysisUrl = argValue('--analysis-url') ?? process.env.DEMO_ANALYSIS_URL;
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
-  const run = await startServer(reportArg !== undefined ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, port } : { dir, labels, port })
+  const run = await startServer(reportArg !== undefined
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, port }
+    : { dir, labels, analysisUrl, port })
     .catch((err) => {
+      if (err?.code === 'INVALID_ANALYSIS_URL') {
+        console.error(`usage error: ${err.message}`);
+        process.exit(2);
+      }
       if (err?.code !== 'PLACEMENT_MISMATCH') throw err;
       console.error(`not started: ${err.message} (build the placement file again for this report, or leave --placement out)`);
       process.exit(2);
@@ -960,6 +1133,7 @@ if (isMain) {
     if (run.report.placement) console.log(`Demo placement: ${run.report.placement}`);
     if (run.sections) console.log(`Demo inferred sections: ${run.sections.sections.length} (${run.sections.document ?? 'document not in sections file'})`);
   } else console.log(`Demo samples: ${run.dir}`);
+  if (run.analysisUrl) console.log(`Demo analysis URL: ${run.analysisUrl}`);
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);

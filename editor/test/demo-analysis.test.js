@@ -1,0 +1,653 @@
+// LY-01 (D-050, D-191, D-194): opt-in loopback live analysis bridge in editor/demo.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { startServer, validateAnalysisUrl } from '../demo/server.js';
+import {
+  computeNodeHash,
+  createLiveAnalysisClient,
+  extractBatchItems,
+  normalizeAnalysisSignals,
+} from '../demo/live-analysis.js';
+
+const REPO_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const DEMO_DIR = resolve(REPO_DIR, 'examples', 'demo');
+const SERVER_JS = resolve(REPO_DIR, 'editor', 'demo', 'server.js');
+const PYTHON_BIN = '/work/embed-write/.venv/bin/python';
+
+/**
+ * Minimal ProseMirror-like doc fixture matching node.descendants / isTextblock / attrs.id / textContent.
+ * @param {Array<{ type: string, id?: string, text?: string, children?: any[] }>} blocks
+ */
+function fakeDoc(blocks) {
+  /** @param {any} b */
+  const toNode = (b) => ({
+    type: { name: b.type },
+    attrs: b.id !== undefined ? { id: b.id } : {},
+    isTextblock: b.type === 'paragraph' || b.type === 'heading' || b.type === 'code_block',
+    textContent: b.text ?? '',
+    children: (b.children ?? []).map(toNode),
+  });
+  const nodes = blocks.map(toNode);
+  return {
+    /** @param {(node: any, pos: number) => boolean | void} fn */
+    descendants(fn) {
+      let pos = 0;
+      /** @param {any[]} list */
+      const walk = (list) => {
+        for (const n of list) {
+          const descend = fn(n, pos);
+          pos += 1;
+          if (descend !== false && n.children.length > 0) walk(n.children);
+        }
+      };
+      walk(nodes);
+    },
+  };
+}
+
+/** @param {import('node:http').RequestListener} handler */
+async function startStubServer(handler) {
+  const srv = createServer(handler);
+  await new Promise((done, fail) => {
+    srv.once('error', fail);
+    srv.listen(0, '127.0.0.1', () => {
+      srv.off('error', fail);
+      done(undefined);
+    });
+  });
+  const addr = srv.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    port,
+    close: () => new Promise((done) => srv.close(() => done(undefined))),
+  };
+}
+
+/** Start a real Python create_analysis_service on 127.0.0.1:0 with synthetic hooks (zero GPU/weights). */
+async function startPythonAnalysisService() {
+  const script = `
+import json, sys
+from analysis.signals import Signal
+from service.analysis_handler import create_analysis_service
+
+def embed_fn(nodes):
+    return {n.node_id: (float(len(n.text)), 1.0) for n in nodes}
+
+def classify_fn(nodes, embeddings):
+    del embeddings
+    return [
+        Signal(
+            node_id=n.node_id,
+            level=n.level,
+            kind="move",
+            value="report_finding_or_observation",
+            confidence=0.85,
+            method_ref="fast/synthetic-move",
+            layer="provisional",
+            computed_at="2026-12-25T10:00:00Z",
+        )
+        for n in nodes
+    ]
+
+def redundancy_fn(nodes, embeddings):
+    del embeddings
+    if len(nodes) < 2:
+        return []
+    a, b = nodes[0], nodes[1]
+    return [
+        Signal(
+            node_id=a.node_id,
+            level=a.level,
+            kind="redundancy",
+            value={"paired_node_id": b.node_id, "repetition": True},
+            confidence=0.92,
+            method_ref="rd-fast/d194-synthetic",
+            layer="provisional",
+            computed_at="2026-12-25T10:00:00Z",
+        ),
+        Signal(
+            node_id=b.node_id,
+            level=b.level,
+            kind="redundancy",
+            value={"paired_node_id": a.node_id, "repetition": True},
+            confidence=0.92,
+            method_ref="rd-fast/d194-synthetic",
+            layer="provisional",
+            computed_at="2026-12-25T10:00:00Z",
+        ),
+    ]
+
+service, handler = create_analysis_service(
+    embed_fn=embed_fn,
+    classify_fn=classify_fn,
+    redundancy_fn=redundancy_fn,
+    host="127.0.0.1",
+    port=0,
+)
+service.start()
+host, port = service.address
+print(json.dumps({"url": f"http://{host}:{port}"}), flush=True)
+try:
+    sys.stdin.read()
+finally:
+    service.stop()
+    handler.shutdown()
+`;
+  const proc = spawn(PYTHON_BIN, ['-u', '-c', script], {
+    cwd: REPO_DIR,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  proc.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+  const url = await new Promise((resolveUrl, rejectUrl) => {
+    let buf = '';
+    const timer = setTimeout(() => {
+      proc.kill('SIGTERM');
+      rejectUrl(new Error(`timed out waiting for Python analysis service: ${stderr}`));
+    }, 10000);
+    proc.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const nl = buf.indexOf('\n');
+      if (nl >= 0) {
+        clearTimeout(timer);
+        try {
+          const parsed = JSON.parse(buf.slice(0, nl));
+          resolveUrl(parsed.url);
+        } catch (err) {
+          rejectUrl(err);
+        }
+      }
+    });
+    proc.once('exit', (code) => {
+      clearTimeout(timer);
+      rejectUrl(new Error(`Python analysis service exited early (${code}): ${stderr}`));
+    });
+  });
+  return {
+    url,
+    close: () => new Promise((done) => {
+      proc.once('exit', () => done(undefined));
+      proc.stdin.end();
+      setTimeout(() => { if (proc.exitCode === null) proc.kill('SIGTERM'); }, 1500);
+    }),
+  };
+}
+
+test('validateAnalysisUrl accepts loopback http origins and normalizes trailing slash', () => {
+  assert.equal(validateAnalysisUrl('http://127.0.0.1:8000'), 'http://127.0.0.1:8000');
+  assert.equal(validateAnalysisUrl('http://127.0.0.1:8000/'), 'http://127.0.0.1:8000');
+  assert.equal(validateAnalysisUrl('http://localhost:9001'), 'http://localhost:9001');
+  assert.equal(validateAnalysisUrl('http://LOCALHOST:9001/'), 'http://localhost:9001');
+  assert.equal(validateAnalysisUrl('http://[::1]:8080'), 'http://[::1]:8080');
+  assert.equal(validateAnalysisUrl('http://[::1]:8080/'), 'http://[::1]:8080');
+});
+
+test('validateAnalysisUrl rejects non-loopback, https, ipv4-mapped ipv6, credentials, query/fragment, bad port', () => {
+  const rejected = [
+    '',
+    'not-a-url',
+    'https://127.0.0.1:8000',
+    'https://localhost:8000',
+    'http://example.com:8000',
+    'http://192.168.1.1:8000',
+    'http://0.0.0.0:8000',
+    'http://127.0.0.2:8000',
+    'http://[::ffff:127.0.0.1]:8000',
+    'http://user:pass@127.0.0.1:8000',
+    'http://user@127.0.0.1:8000',
+    'http://@127.0.0.1:8000',
+    'http://127.0.0.1:8000?foo=1',
+    'http://127.0.0.1:8000?',
+    'http://127.0.0.1:8000#frag',
+    'http://127.0.0.1:8000#',
+    'http://127.0.0.1:8000/v1/batch',
+    'http://127.0.0.1:0',
+    'http://127.0.0.1:99999',
+  ];
+  for (const bad of rejected) {
+    assert.throws(() => validateAnalysisUrl(bad), /loopback|http|port|credential|query|fragment|path|invalid/i, `should reject ${bad}`);
+  }
+});
+
+test('CLI exits with code 2 when --analysis-url is invalid', async () => {
+  const result = await new Promise((done) => {
+    const proc = spawn(process.execPath, [SERVER_JS, '--analysis-url', 'http://example.com:8000'], {
+      cwd: REPO_DIR,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /analysis-url|loopback/i);
+});
+
+test('GET /api/analysis/status reports disabled by default and enabled when configured', async () => {
+  const disabledRun = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: null });
+  try {
+    const res = await fetch(new URL('api/analysis/status', disabledRun.url));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { enabled: false, url: null });
+  } finally {
+    await disabledRun.close();
+  }
+
+  const enabledRun = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: 'http://127.0.0.1:18765/' });
+  try {
+    const res = await fetch(new URL('api/analysis/status', enabledRun.url));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { enabled: true, url: 'http://127.0.0.1:18765' });
+  } finally {
+    await enabledRun.close();
+  }
+});
+
+test('POST /api/analysis/batch returns 503 when disabled, 400 on invalid body, 502 on unreachable upstream, and 200 on proxy round-trip', async () => {
+  // 503 when disabled
+  const disabledRun = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: null });
+  try {
+    const res = await fetch(new URL('api/analysis/batch', disabledRun.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ node_id: 'n1', text: 'hello' }]),
+    });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: 'live analysis service is not configured (--analysis-url)' });
+  } finally {
+    await disabledRun.close();
+  }
+
+  // Find a closed loopback port for 502 test
+  const closedStub = await startStubServer((_req, res) => { res.end(); });
+  const closedUrl = closedStub.url;
+  await closedStub.close();
+
+  const unreachableRun = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: closedUrl });
+  try {
+    // 400 on invalid / non-array / empty array bodies
+    for (const badBody of ['not-json', '{}', '[]', '[123]', '[null]']) {
+      const res = await fetch(new URL('api/analysis/batch', unreachableRun.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: badBody,
+      });
+      assert.equal(res.status, 400, `expected 400 for body ${badBody}`);
+    }
+
+    // 502 on unreachable upstream
+    const res = await fetch(new URL('api/analysis/batch', unreachableRun.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ node_id: 'n1', text: 'hello', content_hash: await computeNodeHash('hello') }]),
+    });
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+  } finally {
+    await unreachableRun.close();
+  }
+
+  // 200 / 400 / 413 proxy round-trip to local stub
+  /** @type {any} */
+  let seenUpstream = null;
+  let nextStatus = 200;
+  const stub = await startStubServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      seenUpstream = {
+        method: req.method,
+        url: req.url,
+        body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+      };
+      if (nextStatus === 400) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'bad batch' }));
+        return;
+      }
+      if (nextStatus === 413) {
+        res.writeHead(413, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'too big' }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        results: seenUpstream.body.items.map((it) => ({
+          id: it.id,
+          result: {
+            node_id: it.id,
+            content_hash: it.hash,
+            signals: [{
+              node_id: it.id,
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: { paired_node_id: 'other' },
+              confidence: 0.9,
+              method_ref: 'stub/v1',
+              layer: 'provisional',
+              computed_at: '2026-12-25T10:00:00Z',
+            }],
+          },
+        })),
+      }));
+    });
+  });
+
+  const proxyRun = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: stub.url });
+  try {
+    const hash = await computeNodeHash('Alpha paragraph.');
+    const res = await fetch(new URL('api/analysis/batch', proxyRun.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ node_id: 'p1', text: 'Alpha paragraph.', content_hash: hash, level: 'paragraph', section_id: 'doc' }]),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(seenUpstream.method, 'POST');
+    assert.equal(seenUpstream.url, '/v1/batch');
+    assert.equal(seenUpstream.body.items[0].id, 'p1');
+    assert.equal(seenUpstream.body.items[0].hash, hash);
+    assert.equal(data.results[0].result.signals[0].kind, 'redundancy');
+
+    nextStatus = 400;
+    const res400 = await fetch(new URL('api/analysis/batch', proxyRun.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ node_id: 'p1', text: 'x', content_hash: await computeNodeHash('x') }]),
+    });
+    assert.equal(res400.status, 400);
+
+    nextStatus = 413;
+    const res413 = await fetch(new URL('api/analysis/batch', proxyRun.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ node_id: 'p1', text: 'x', content_hash: await computeNodeHash('x') }]),
+    });
+    assert.equal(res413.status, 413);
+  } finally {
+    await proxyRun.close();
+    await stub.close();
+  }
+});
+
+test('computeNodeHash and extractBatchItems match service.contract.node_hash and track section_id', async () => {
+  const sampleText = 'Überprüfung — UTF-8 text.';
+  const expectedHash = createHash('sha256').update(sampleText, 'utf8').digest('hex');
+  assert.equal(await computeNodeHash(sampleText), expectedHash);
+
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p0', text: 'Intro before heading.' },
+    { type: 'paragraph', id: 'p-blank', text: '   \n\t  ' },
+    { type: 'paragraph', text: 'No id attribute here.' },
+    { type: 'heading', id: 'h1', text: 'Methods' },
+    { type: 'paragraph', id: 'p1', text: sampleText },
+    { type: 'heading', id: 'h2', text: 'Results' },
+    { type: 'paragraph', id: 'p2', text: 'Finding two.' },
+  ]);
+
+  const items = await extractBatchItems(doc);
+  assert.deepEqual(
+    items.map(({ node_id, section_id, level, text }) => ({ node_id, section_id, level, text })),
+    [
+      { node_id: 'p0', section_id: 'doc', level: 'paragraph', text: 'Intro before heading.' },
+      { node_id: 'h1', section_id: 'h1', level: 'paragraph', text: 'Methods' },
+      { node_id: 'p1', section_id: 'h1', level: 'paragraph', text: sampleText },
+      { node_id: 'h2', section_id: 'h2', level: 'paragraph', text: 'Results' },
+      { node_id: 'p2', section_id: 'h2', level: 'paragraph', text: 'Finding two.' },
+    ],
+  );
+  assert.equal(items[2].content_hash, expectedHash);
+});
+
+test('normalizeAnalysisSignals validates I4 fields and enforces I8 (strips/rejects aggregate score keys)', () => {
+  const raw = {
+    results: [
+      {
+        id: 'p1',
+        result: {
+          node_id: 'p1',
+          signals: [
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: {
+                paired_node_id: 'p2',
+                quality_score: 0.99,
+                coherence: 0.88,
+              },
+              confidence: 0.91,
+              method_ref: 'rd-fast/d194',
+              layer: 'provisional',
+              computed_at: '2026-12-25T10:00:00Z',
+              overall_quality: 95,
+              coherence_score: 0.8,
+            },
+            // Invalid I4: missing method_ref
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: {},
+              confidence: 0.5,
+              method_ref: '',
+              layer: 'provisional',
+            },
+            // Invalid I4: confidence out of bounds
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: {},
+              confidence: 1.5,
+              method_ref: 'rd-fast/d194',
+              layer: 'provisional',
+            },
+            // Invalid I4: bad layer
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: {},
+              confidence: 0.7,
+              method_ref: 'rd-fast/d194',
+              layer: 'guessed',
+            },
+            // Forbidden I8 kind
+            {
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'quality_score',
+              value: 0.9,
+              confidence: 0.9,
+              method_ref: 'bad/v1',
+              layer: 'provisional',
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const signals = normalizeAnalysisSignals(raw);
+  assert.equal(signals.length, 1);
+  const sig = signals[0];
+  assert.equal(sig.node_id, 'p1');
+  assert.equal(sig.kind, 'redundancy');
+  assert.equal(sig.confidence, 0.91);
+  assert.equal(sig.method_ref, 'rd-fast/d194');
+  assert.equal(sig.layer, 'provisional');
+  assert.deepEqual(sig.value, { paired_node_id: 'p2' });
+  const serialized = JSON.stringify(sig).toLowerCase();
+  for (const banned of ['quality', 'score', 'coherence']) {
+    assert.ok(!serialized.includes(banned), `I8 violation: found ${banned} in ${serialized}`);
+  }
+});
+
+test('createLiveAnalysisClient debounces, discards stale responses, and isolates errors', async () => {
+  // 1. Debounce coalesces rapid schedule() calls into one fetch
+  let fetchCount = 0;
+  /** @type {any[]} */
+  const delivered = [];
+  const client1 = createLiveAnalysisClient({
+    debounceMs: 30,
+    fetchImpl: async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({
+        results: [{
+          id: 'p1',
+          result: {
+            node_id: 'p1',
+            signals: [{
+              node_id: 'p1',
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: { paired_node_id: 'p2' },
+              confidence: 0.8,
+              method_ref: 'rd/test',
+              layer: 'provisional',
+            }],
+          },
+        }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+    onSignals: (sigs) => delivered.push(sigs),
+  });
+  const doc = fakeDoc([{ type: 'paragraph', id: 'p1', text: 'One.' }]);
+  client1.schedule(doc);
+  client1.schedule(doc);
+  client1.schedule(doc);
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(fetchCount, 1);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].length, 1);
+
+  // 2. Stale earlier response is discarded when newer request starts first
+  /** @type {Array<(res: Response) => void>} */
+  const resolvers = [];
+  /** @type {any[]} */
+  const raceDelivered = [];
+  const client2 = createLiveAnalysisClient({
+    debounceMs: 10,
+    fetchImpl: () => new Promise((resolveFetch) => { resolvers.push(resolveFetch); }),
+    onSignals: (sigs) => raceDelivered.push(sigs),
+  });
+  const pFirst = client2.analyzeNow(fakeDoc([{ type: 'paragraph', id: 'p1', text: 'First.' }]));
+  // Wait a microtask so extractBatchItems finishes and fetchImpl is invoked
+  await new Promise((r) => setTimeout(r, 15));
+  const pSecond = client2.analyzeNow(fakeDoc([{ type: 'paragraph', id: 'p1', text: 'Second.' }]));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(resolvers.length, 2);
+
+  // Resolve second (newer) first
+  resolvers[1](new Response(JSON.stringify({
+    results: [{
+      id: 'p1',
+      result: {
+        node_id: 'p1',
+        signals: [{
+          node_id: 'p1',
+          level: 'paragraph',
+          kind: 'redundancy',
+          value: { tag: 'newer' },
+          confidence: 0.9,
+          method_ref: 'rd/newer',
+          layer: 'provisional',
+        }],
+      },
+    }],
+  }), { status: 200 }));
+  await pSecond;
+
+  // Now resolve first (stale) — must be discarded
+  resolvers[0](new Response(JSON.stringify({
+    results: [{
+      id: 'p1',
+      result: {
+        node_id: 'p1',
+        signals: [{
+          node_id: 'p1',
+          level: 'paragraph',
+          kind: 'redundancy',
+          value: { tag: 'stale' },
+          confidence: 0.5,
+          method_ref: 'rd/stale',
+          layer: 'provisional',
+        }],
+      },
+    }],
+  }), { status: 200 }));
+  await pFirst;
+
+  assert.equal(raceDelivered.length, 1);
+  assert.equal(raceDelivered[0][0].method_ref, 'rd/newer');
+
+  // 3. Error isolation: never throws into caller, routes to onError
+  /** @type {any[]} */
+  const errors = [];
+  const client3 = createLiveAnalysisClient({
+    fetchImpl: async () => { throw new Error('network down'); },
+    onError: (err) => errors.push(err),
+  });
+  const out = await client3.analyzeNow(doc);
+  assert.equal(out, null);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /network down/);
+});
+
+test('real Python<->Node loopback integration: G-04 redundancy returns with I4, G-01 move gated off (I6), zero I8 score keys', async () => {
+  const py = await startPythonAnalysisService();
+  const demo = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: py.url });
+  try {
+    const statusRes = await fetch(new URL('api/analysis/status', demo.url));
+    assert.equal(statusRes.status, 200);
+    assert.deepEqual(await statusRes.json(), { enabled: true, url: py.url });
+
+    const doc = fakeDoc([
+      { type: 'heading', id: 'sec-1', text: 'Findings' },
+      { type: 'paragraph', id: 'p-1', text: 'The sensor recorded a sharp rise in temperature.' },
+      { type: 'paragraph', id: 'p-2', text: 'Temperature rose sharply according to the sensor.' },
+    ]);
+    const items = await extractBatchItems(doc);
+    assert.equal(items.length, 3);
+
+    const batchRes = await fetch(new URL('api/analysis/batch', demo.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(items),
+    });
+    assert.equal(batchRes.status, 200);
+    const payload = await batchRes.json();
+    const signals = normalizeAnalysisSignals(payload);
+
+    // G-04 passed: redundancy returned with intact I4
+    const redundancy = signals.filter((s) => s.kind === 'redundancy');
+    assert.equal(redundancy.length, 2);
+    for (const sig of redundancy) {
+      assert.equal(sig.layer, 'provisional');
+      assert.equal(sig.method_ref, 'rd-fast/d194-synthetic');
+      assert.equal(typeof sig.confidence, 'number');
+      assert.ok(sig.confidence >= 0 && sig.confidence <= 1);
+    }
+
+    // G-01 pending: move gated off by default (I6)
+    const moves = signals.filter((s) => s.kind === 'move');
+    assert.equal(moves.length, 0);
+
+    // Zero forbidden aggregate score keys (I8)
+    const serialized = JSON.stringify({ payload, signals }).toLowerCase();
+    for (const banned of ['quality', 'score', 'coherence']) {
+      assert.ok(!serialized.includes(banned), `I8 violation: found ${banned}`);
+    }
+  } finally {
+    await demo.close();
+    await py.close();
+  }
+});

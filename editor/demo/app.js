@@ -3,11 +3,13 @@
 import { createEditor } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
-import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, OVERLAYS } from '../src/decorations.js';
+import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
+import { createLiveAnalysisClient } from './live-analysis.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
 import { blockEvidence, moveSequence, mountComparison, transitionStats } from '../src/comparison.js';
-import { Plugin, Selection } from '@milkdown/prose/state';
+import { Plugin, PluginKey, Selection } from '@milkdown/prose/state';
+import { DecorationSet } from '@milkdown/prose/view';
 import { keymap } from '@milkdown/prose/keymap';
 import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
@@ -297,9 +299,75 @@ function rememberRecent(name) {
   writeRecent([name, ...readRecent().filter((x) => x !== name)]);
 }
 
+/** LY-01: opt-in live analysis bridge state; disabled unless /api/analysis/status reports enabled: true. */
+const liveAnalysisKey = new PluginKey('demoLiveAnalysis');
+let liveAnalysisEnabled = false;
+/** @type {ReturnType<typeof createLiveAnalysisClient> | null} */
+let liveAnalysisClient = null;
+
+/**
+ * LY-01: render normalized live signals as non-mutating ProseMirror decorations (no doc steps, I8-clean).
+ */
+function liveAnalysisPlugin() {
+  return new Plugin({
+    key: liveAnalysisKey,
+    state: {
+      init: () => DecorationSet.empty,
+      apply: (tr, prev) => {
+        const nextSignals = tr.getMeta(liveAnalysisKey);
+        if (Array.isArray(nextSignals)) {
+          const adapted = nextSignals.map((s) => ({
+            ...s,
+            overlay: OVERLAYS.includes(s.kind) ? s.kind : DEFAULT_OVERLAY,
+            level: GRANULARITIES.includes(s.level) ? s.level : DEFAULT_GRANULARITY,
+          }));
+          return signalDecorations(tr.doc, adapted);
+        }
+        return tr.docChanged ? prev.map(tr.mapping, tr.doc) : prev;
+      },
+    },
+    props: {
+      decorations: (editorState) => liveAnalysisKey.getState(editorState) ?? DecorationSet.empty,
+    },
+  });
+}
+
+/** @param {Array<{ node_id: string, kind: string, level: string, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
+function applyLiveSignals(signals) {
+  const editor = state.editor;
+  if (!editor || !editor.parsed) return;
+  if (!liveAnalysisKey.getState(editor.view.state)) return;
+  editor.view.dispatch(editor.view.state.tr.setMeta(liveAnalysisKey, signals));
+  if (signals.length > 0) {
+    const kinds = [...new Set(signals.map((s) => s.kind))].sort().join(', ');
+    setStatus(`Live analysis: ${signals.length} signal${signals.length === 1 ? '' : 's'} (${kinds})`);
+  }
+}
+
+/** LY-01: probe /api/analysis/status silently on startup so existing demos/tests stay unchanged when absent or disabled. */
+async function probeLiveAnalysis() {
+  if (STATIC) return;
+  try {
+    const res = await pageRequest('/api/analysis/status');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.enabled === true) {
+      liveAnalysisEnabled = true;
+      liveAnalysisClient = createLiveAnalysisClient({
+        fetchImpl: pageRequest,
+        onSignals: (signals) => applyLiveSignals(signals),
+        onError: (err) => setStatus(`Live analysis error: ${err.message}`, true),
+      });
+    }
+  } catch {
+    // Absent endpoint or mock fetch without /api/analysis/status: stay disabled silently.
+  }
+}
+
 /** @param {string} name */
 async function load(name) {
   const token = ++loadToken;
+  liveAnalysisClient?.cancel();
   // ED-05: the old document's pending edit goes to the old file (or nowhere), never the new one.
   const closing = autosave;
   autosave = null;
@@ -446,6 +514,7 @@ async function load(name) {
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
       ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
+      ...(liveAnalysisEnabled && editor.parsed ? [liveAnalysisPlugin()] : []),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(editor.parsed && order.marks.length ? [orderPlugin(order.marks)] : []),
       ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
@@ -484,6 +553,9 @@ async function load(name) {
   // DE-08: a placement page says only what belongs to it (no provisional labels, overlay or level).
   if (shown) setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown`);
   else setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
+  if (liveAnalysisEnabled && liveAnalysisClient && editor.parsed) {
+    void liveAnalysisClient.analyzeNow(editor.view.state.doc);
+  }
 }
 
 /** DE-12: the zone and score legends, a strip at the top of the text column that stays in view. @type {HTMLElement | null} */
@@ -1113,11 +1185,14 @@ const cleanText = new WeakMap();
 let saveGen = 0;
 let checking = false;
 
-/** ED-05 + AP-13: an edit; after the clean-document notice it becomes AP-12's two choices. */
+/** ED-05 + AP-13 + LY-01: an edit; after the clean-document notice it becomes AP-12's two choices. */
 function edited() {
   const editor = state.editor;
   if (editor && refused?.editor === editor && refused.clean) offerChoices(editor, refused.sample);
   autosave?.edited();
+  if (liveAnalysisEnabled && liveAnalysisClient && editor && editor.parsed) {
+    liveAnalysisClient.schedule(editor.view.state.doc);
+  }
 }
 
 /** AP-13: pause between checks while visible, from `?watch=<ms>` (0 turns it off); default 5000 ms. Read at each tick. */
@@ -1309,6 +1384,7 @@ async function init() {
     ui.overlay.addEventListener('click', toggleOverlay);
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
+    await probeLiveAnalysis();
     await load(ordered[0]);
     startWatch();
   } catch (err) {
