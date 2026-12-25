@@ -1,0 +1,79 @@
+# EX-01 / EX-02 Live 128-Dim Document-Centered PCA Exemplar Index (R313 / A740)
+
+## Basis and provenance
+
+- **Attribution:** **LLM-built (provisional)** — `BAAI/bge-m3` embeddings + `mv135p-r313/bundle` move labels on public open-license OOD documents (`reference_provenance = "llm_built"`, `expert_count = 0`; no expert judgment).
+- **Population:** `40` public open-license OOD documents (`7,581` sentences: `5,197` arXiv + `2,384` Project Gutenberg) from private gitignored `/work/embed-write/output/distill-r313/{labels.jsonl,documents.jsonl,vectors.jsonl}` and `/work/embed-write/output/moves/mv136-r313/public.jsonl`. Zero private corpus text, zero private corpus document IDs, zero `test_half`, zero `MV-33`, `$0.00` USD.
+- **PT-01 document-level split (`seed=0`, `held_out_fraction=0.2`):** `31` train documents (`5,694` sentences) and `9` held-out documents (`1,887` sentences; `1,844` eligible with `>= 2` documents in their `(genre, section_type, move)` bucket).
+- **Embeddings & PCA (G-03 passed default, D-193):** `BAAI/bge-m3` `1024`-dim sentence embeddings projected via `analysis.exemplar_index.fit_pca_projection(..., n_components=128, center_by_document=True)` (`DEFAULT_PCA_DIMS = 128`). *(Note: the assignment premise text referenced `fit_document_centered_pca`; the exported symbol in `analysis/exemplar_index.py` is `fit_pca_projection` with `center_by_document=True`.)*
+- **Invariants:** Strictly offline (`I9`), Gate Python compatible (stdlib + NumPy only, zero `torch` import), sentence-level only (`I2`), no signal flag or gate changed (`I6`), no aggregate quality/coherence score (`I8`), zero raw sentence text persisted.
+
+## Execution environment and `gq` lease
+
+| Stage | Lease ID | Claim | Thread Caps (D-081) | Runtime | Wall Time |
+|---|---|---|---|---|---:|
+| EX-01 live build & EX-02 bench | `2899137b66` | `cpu:4` | `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` | Gate Python (`/work/embed-write/.venv/bin/python`) | `94.8942 s` (`gq` reported 1.1 avg / 1.8 peak threads) |
+
+- **Gitignored summary artifact:** `/work/embed-write/output/ex01-r313/ex01_summary.json` (counts-only, atomic write, zero raw text, zero I8 score keys).
+- **Input artifact digests:**
+  - `labels.jsonl` (`1,601,194` B): `2b94cb4e3c09ce15721cf960c9a2c8dabfc32933a472d9999459bfeb0b423b94`
+  - `documents.jsonl` (`830,471` B): `49b79c9e0522aa5eb01a4c0e5bbf2019c2da4ef9ab20ebe3846913f637611244`
+  - `vectors.jsonl` (`172,939,275` B): `ae7a13b663a3c4b63b76a02efa0e6abc45ef2f935276c8b644e8734ab4e84381`
+  - `public.jsonl` (`2,426,355` B): `81f2d74e5b5c9d16e0c9815518b11faea723e1458a32e753e4a112f92d23d4e7`
+
+## 128-dim document-centered PCA fit & footprint (`N = 7,581`)
+
+| Metric | `1024`-dim Full | `128`-dim Document-Centered PCA | Ratio / Note |
+|---|---:|---:|---|
+| Vector dimension | `1,024` | `128` | `8.0x` compression (`12.5%`) |
+| `float32` bytes / vector | `4,096` B | `512` B | `8.0x` reduction |
+| `float32` total (`7,581` passages) | `31,051,776` B (`29.61 MiB`) | `3,881,472` B (`3.70 MiB`) | `-27,170,304` B |
+| `float64` total (`7,581` passages) | `62,103,552` B (`59.23 MiB`) | `7,762,944` B (`7.40 MiB`) | `-54,340,608` B |
+| PCA SVD fit wall time | n/a | `1.9659 s` | NumPy SVD (`center_by_document=True`) |
+| `ExemplarIndex` build wall time | `3.2062 s` | `73.4900 s` | Pure-Python `PcaProjection.project` loop |
+
+## `ExemplarIndex` bucket distribution (`(genre, section_type, move)`)
+
+- **Total buckets:** `91` (`69` multi-document buckets with `>= 2` distinct documents).
+- **Bucket sizes:** min `1`, median `25.0`, max `991` passages.
+- **Genres:** `arxiv` (`5,197`), `gutenberg` (`2,384`).
+- **Normalized section types:** `body` (`3,841`), `introduction` (`1,243`), `methods` (`1,235`), `results` (`525`), `discussion` (`363`), `background` (`184`), `conclusion` (`176`), `abstract` (`12`), `appendix` (`2`).
+- **Top 5 buckets by passage count:**
+  1. `("gutenberg", "body", "provide_background_or_context")`: `991` passages (`10` docs)
+  2. `("arxiv", "introduction", "provide_background_or_context")`: `512` passages (`30` docs)
+  3. `("gutenberg", "body", "explain_mechanism_or_cause")`: `420` passages (`10` docs)
+  4. `("arxiv", "methods", "provide_background_or_context")`: `390` passages (`27` docs)
+  5. `("arxiv", "body", "provide_background_or_context")`: `383` passages (`27` docs)
+
+## EX-02 / EX-03 held-out retrieval benchmark (`200` queries, `k = 5`, `max_per_document = 2`)
+
+Evaluated on `200` deterministic queries sampled from the `9` PT-01 held-out documents (`1,844` eligible held-out sentences):
+
+- **Same-document leaks (`current_document_id` exclusion):** `0 / 200` queries (**PASSED**).
+- **`max_per_document = 2` diversity violations (`EX-03`):** `0 / 200` queries (**PASSED**).
+- **Non-empty queries:** `200 / 200`.
+
+### Single-query retrieval latency
+
+| Index Arm | Min (ms) | Median (ms) | P95 (ms) | Mean (ms) | Max (ms) |
+|---|---:|---:|---:|---:|---:|
+| `128`-dim document-centered PCA | `8.7588` | `15.3492` | `19.6150` | `15.2511` | `26.8284` |
+| `1024`-dim full vector | `1.0366` | `19.6241` | `53.2022` | `23.3368` | `93.3682` |
+
+`128`-dim PCA reduces p95 latency by **2.71x** (`19.62 ms` vs `53.20 ms`) and max latency by **3.48x** (`26.83 ms` vs `93.37 ms`) on large buckets. The higher `min_ms` (`8.76 ms` vs `1.04 ms`) reflects the fixed pure-Python `128 x 1024` projection cost per query in `PcaProjection.project`, which dominates on tiny buckets and is amortized on large buckets.
+
+### Top-5 neighbour ID overlap (`overlap@5`: `128`-dim document-centered PCA vs `1024`-dim uncentered full)
+
+| Metric | Value (`N = 200` queries) |
+|---|---:|
+| Mean `overlap@5` | `0.5050` (`50.50%`) |
+| Median `overlap@5` | `0.6000` (`3 / 5` shared neighbour IDs) |
+| Exact top-1 agreement rate | `0.3900` (`39.00%`) |
+
+*(Interpretation note: the `128`-dim arm applies D-193 document-centering before projection to suppress per-document topical drift, whereas the `1024`-dim baseline uses raw uncentered cosine; half of the top-5 neighbours overlap directly while the remaining shifts reflect document-mean removal and subspace compression.)*
+
+## Connections, limits, and residuals
+
+1. **Unwired by design (`I6`):** `analysis/live_exemplar_index.py` is a standalone CLI builder/benchmark unwired in `generation/propose.py` by design; no editor signal flag or gate was changed.
+2. **LLM-built provisional labels (`expert_count = 0`):** All move labels come from `mv135p-r313/bundle` on public OOD papers, not expert judgment on the private corpus.
+3. **100k-passage scale bound untested:** This live run indexed `7,581` passages (`40` docs). In pure-Python `PcaProjection.project`, indexing `7,581` passages took `73.49 s` (`~9.7 ms/passage`), so scaling to `100k` passages would benefit from vectorized NumPy batch projection during index construction; memory and latency at `100k` passages remain untested.
