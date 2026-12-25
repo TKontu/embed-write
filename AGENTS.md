@@ -94,25 +94,30 @@ let `gq` decide the order; chain dependent steps with a lane-side script that wa
 merge or audit counts as input where the row demands it) and then queues itself. Freeze and review two or
 three runs ahead. An empty queue is reported in the news as an issue.
 
-**Card c0 and unloading (D-089).** A lane that holds a granted lease on `llm=c0.<model>` may replace any
-model on card c0 that no lease holds; never anything on c2, never a leased model. A lane that loads a
-llama-swap model unloads it when its run ends, also when the run fails or stops, so an idle model does
-not look like a reserved card to other projects. Between stages that follow each other at once it may
-stay. Two leases can share one model, so the last one unloads it: the command below holds a lease on the
-model and unloads only when no other lease, granted or queued, names it. Run it after the last stage,
-with the id the lane claimed:
+**Claim the model, not the card (D-196).** Claim a plain model name, `llm=gemma-26b`, never
+`llm=c2.gemma-26b`, and send every request to the id the lease gives in `$GQ_MODEL` (several models:
+`$GQ_MODELS`, comma-separated in claim order); never hard-code a card-prefixed id. gq and llama-swap pick
+the card when the model loads, share it with other leases of the same model and evict only unbooked
+models, so a lane never swaps or replaces models by hand. Name a card only when the work must stay on it,
+and say why in the assignment.
+
+**Unloading (D-089, amended by D-196).** A lane that loads a llama-swap model unloads it when its run
+ends, also when the run fails or stops, so an idle model does not look like a reserved card to other
+projects. Between stages that follow each other at once it may stay. Never take a lease just to unload:
+it holds a card for nothing. Unload as the last step inside the run's own lease; two leases can share
+one model, so `scripts/llm_unload.py` unloads only when no other lease, granted or queued, names it:
 
 ```sh
-/work/gpuqueue/bin/gq run -c llm=<model id> -e 1m -n "<row/lane> unload" -- bash -c '
-  n=$(/work/gpuqueue/bin/gq status | grep -cF "llm=$1")
-  [ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }
-  . /work/gpuqueue/.env
-  printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" |
-    curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"' _ <model id>
+/work/gpuqueue/bin/gq run -c llm=<model> -e <estimate> -n "embed-write <row/lane>" -- bash -c '
+  <run command using "$GQ_MODEL">; rc=$?
+  python3 scripts/llm_unload.py "$GQ_MODEL" --own-leases 1
+  exit $rc'
 ```
 
-A few seconds later `gq status` no longer lists the model. The result records the outcome; an unload
-that fails is reported there and does not make the run itself failed or blocked.
+If the run ended without that step (killed, stopped), run `python3 scripts/llm_unload.py <model>` with
+no lease; it leaves the model loaded while any lease names it. A few seconds later `gq status` no
+longer lists the model. The result records the printed outcome; an unload that fails is reported there
+and does not make the run itself failed or blocked.
 Guide: `/work/gpuqueue/README.md`.
 
 ## Unattended rounds

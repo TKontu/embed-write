@@ -24,10 +24,11 @@ project bootstrapped (`.agent/config.toml` present with a model table, see [Mode
 
 ## The queue check (D-102)
 
-`complete --outcome continue` and `wait` read `gq status`. Each of c0 (GPU 1: `llm=c0.*`,
-`gpu.3090#1`) and c2 (GPU 0: `llm=c2.*`, `gpu.3090#0`) needs a granted or queued lease of this
-project. For a card without one, `complete` posts the issue "Queue empty on <card>" once per round
-and refuses. Queue a frozen run and repeat the command, or, if nothing frozen can run, say why:
+`complete --outcome continue` and `wait` read `gq status`. Each of c0 (GPU 1) and c2 (GPU 0) needs
+a granted or queued lease of this project. Claim plain names (`llm=<model>`, `gpu.3090:1`; D-196):
+a granted `llm=gemma-26b->c2.gemma-26b` counts for the card gq placed it on. For a card without one,
+`complete` posts the issue "Queue empty on <card>" once per round and refuses. Queue a frozen run
+and repeat the command, or, if nothing frozen can run, say why:
 
 ```sh
 python3 scripts/round_supervisor.py complete --outcome continue --queue-empty-reason "<why>"

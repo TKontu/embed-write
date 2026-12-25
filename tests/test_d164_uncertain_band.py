@@ -29,6 +29,7 @@ from experiments import d112_two_layer_slow_verifier as slow
 from experiments import d118_ood06_cutoff_transfer as ood06
 from experiments import d164_uncertain_band as mod
 from tests.test_public_checkers import repository_files
+from tests.test_llm_unload import D089_UNLOAD_BEFORE_D196
 
 REPO = Path(__file__).resolve().parent.parent
 GEMMA, QWEN = 'c2.gemma-26b', 'c0.qwen3.8-27b-hq'
@@ -1145,8 +1146,7 @@ class WholeTests(World):
         self.assertEqual(claims['read qwen'], ['llm=c0.qwen3.8-27b-hq'])
         for name in ('read gemma', 'read qwen', 'repair gemma'):
             self.assertIn('--model "$GQ_MODEL"', commands[name])
-        contract = re.search(r'```sh\n(/work/gpuqueue/bin/gq run -c llm=<model id>.*?)\n```', (REPO / 'AGENTS.md').read_text(),
-                             re.S)[1]
+        contract = D089_UNLOAD_BEFORE_D196  # the contract this closed row froze (D-196 changed the live one)
         for who, model in mod.READERS.items():
             self.assertEqual(commands[f'unload {who}'],
                              contract.replace('<row/lane>', 'embed-write OOD-08').replace('<model id>', model))

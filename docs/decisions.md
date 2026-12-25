@@ -2883,3 +2883,12 @@ Mark-Dropped: states_a_limitation
   1. **Park `G-05` & `G-05.3`:** Stop spending rounds or review pages on `G-05` sequence-fit ("missing move" / "placement") alarms until their definitions are sharpened later prior to any renewed human review. Do not wait on `g05-3-sequence-fit-r313-v2`.
   2. **100% burning-mode focus:** Put full priority on closing **`G-04`** (`D-194`), wiring live distillation & two-layer analysis (`PT-01`–`PT-05`, `LY-01`–`LY-08`, `DS-03`/`DS-04`), and then executing **`D-192`**'s concrete diagnostic signals (Fluff/Conciseness + Move-Budget Pacing → Cross-Section Consistency → Stage-2 Source-Coverage).
 - **Overturn:** the operator only.
+
+## D-196 — Claim plain model names and unload without a lease of its own (2026-12-25, operator via the gpuqueue session; amends D-089 and D-083's card-c0 replacement)
+
+- **Operator's words (relayed by the gpuqueue session at the operator's request):** "(1) stop taking a c2.gemma lease just to unload a model; it holds a card for nothing. (2) Claim plain model names (llm=gemma-26b, not c2.gemma-26b) and send requests to $GQ_MODEL."
+- **Decided:**
+  1. **Plain claims:** every lane claims `llm=<model>` and sends requests to the id in `$GQ_MODEL` (`$GQ_MODELS` for several). No new code or packet hard-codes a card-prefixed id. gq and llama-swap place the model and evict only unbooked models, so D-089's "a lane on `llm=c0.<model>` may replace any unleased c0 model" no longer applies; no lane swaps models by hand. A card is named only when the work must stay on it, with the reason in the assignment.
+  2. **Unload without a lease:** D-089's duty to unload stays; its command no longer takes a `gq run -c llm=...` lease. The run unloads as its last step inside its own lease with `scripts/llm_unload.py "$GQ_MODEL" --own-leases 1`; after a killed or stopped run, `scripts/llm_unload.py <model>` runs bare. Either way the model stays loaded while another lease, granted or queued, names it.
+- **Not changed:** closed experiments (`MV-*`, `OOD-*`, `RD-02` and older rows) keep their frozen, hash-pinned commands and preregistrations; they are records, not to be rerun as written. Their tests compare against the old block, kept word for word in `tests/test_llm_unload.py`. A rerun of such a module, or a new one copied from it, uses this rule.
+- **Overturn:** the operator only.
