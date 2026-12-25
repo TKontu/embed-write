@@ -1,18 +1,20 @@
-"""PT-02 move classifier head on sentence embeddings (pure stdlib).
+"""PT-02 move classifier head on sentence embeddings (lazy NumPy with pure-stdlib fallback).
 
 Two models over per-sentence vectors (invariant I2: sentence-level vectors only):
 - "logreg": multinomial logistic regression (softmax, L2, mini-batch gradient descent);
 - "mlp": one hidden tanh layer feeding a softmax output.
 Both are deterministic for a fixed seed (random.Random(seed) for init and batch order).
+NumPy is imported lazily inside fit()/predict_proba() (invariant I9: no top-level numpy/torch/
+transformers import), falling back to the exact pure-stdlib implementation when unavailable.
 
 Rows come from analysis.training_set.build_training_set: (node_id, document_id, label, source).
 evaluate() reports macro-F1 over every label seen in train or held-out, so a held-out label the
 model never saw contributes F1 0.
 
 Unwired by design: the production caller is the fast layer (PT-04 calibration / PT-05 ONNX).
-Residual: training memory is O(examples x dim) plus O(dim x labels) weights; only labelled nodes'
-vectors are loaded (load_vectors streams the JSONL). The 100k sentences x 768 dims bound is
-untested and pure-Python training at that size will be slow.
+Residual: training memory is O(examples x dim) float64 matrix plus O(dim x labels) weights; only
+labelled nodes' vectors are loaded (load_vectors streams the JSONL). The 100k sentences x 768
+dims scale bound remains untested.
 """
 
 import argparse
@@ -47,11 +49,25 @@ def _matrix(rows, vectors, dim=None):
     return xs, dim
 
 
+def _try_import_numpy():
+    try:
+        import numpy as np
+        return np
+    except ImportError:
+        return None
+
+
 def _softmax(z):
     m = max(z)
     e = [math.exp(v - m) for v in z]
     s = sum(e)
     return [v / s for v in e]
+
+
+def _softmax_np(np, z):
+    m = np.max(z, axis=1, keepdims=True)
+    e = np.exp(z - m)
+    return e / np.sum(e, axis=1, keepdims=True)
 
 
 def _affine(w, b, x):
@@ -62,9 +78,10 @@ class _Model:
     kind = None
 
     def __init__(self, *, seed=0, epochs=200, learning_rate=0.5, l2=1e-4, batch_size=32,
-                 hidden=16):
+                 hidden=16, _use_numpy=True):
         self.seed, self.epochs, self.learning_rate = seed, epochs, learning_rate
         self.l2, self.batch_size, self.hidden = l2, batch_size, hidden
+        self._use_numpy = _use_numpy
         self.labels, self.dim, self.params = [], None, None
 
     def fit(self, rows, vectors):
@@ -77,6 +94,10 @@ class _Model:
         rng = random.Random(self.seed)
         self._init(rng)
         order = list(range(len(xs)))
+        np = _try_import_numpy() if self._use_numpy else None
+        if np is not None:
+            self._fit_numpy(np, xs, ys, rng, order)
+            return self
         for _ in range(self.epochs):
             rng.shuffle(order)
             for start in range(0, len(order), self.batch_size):
@@ -86,6 +107,11 @@ class _Model:
 
     def predict_proba(self, rows, vectors):
         xs, _ = _matrix(rows, vectors, self.dim)
+        if not xs:
+            return []
+        np = _try_import_numpy() if self._use_numpy else None
+        if np is not None:
+            return self._predict_proba_numpy(np, xs)
         return [self._forward(x)[-1] for x in xs]
 
     def predict(self, rows, vectors):
@@ -132,6 +158,34 @@ class LogisticRegression(_Model):
             for i in range(self.dim):
                 w[j][i] -= lr * (gw[j][i] / n + self.l2 * w[j][i])
             b[j] -= lr * gb[j] / n
+
+    def _fit_numpy(self, np, xs, ys, rng, order):
+        x_mat = np.asarray(xs, dtype=np.float64)
+        y_arr = np.asarray(ys, dtype=np.intp)
+        w = np.asarray(self.params["w"], dtype=np.float64)
+        b = np.asarray(self.params["b"], dtype=np.float64)
+        lr, l2, bs = self.learning_rate, self.l2, self.batch_size
+        total = len(order)
+        for _ in range(self.epochs):
+            rng.shuffle(order)
+            for start in range(0, total, bs):
+                batch = order[start:start + bs]
+                n = len(batch)
+                xb = x_mat[batch]
+                yb = y_arr[batch]
+                d = _softmax_np(np, xb @ w.T + b)
+                d[np.arange(n), yb] -= 1.0
+                gw = d.T @ xb
+                gb = d.sum(axis=0)
+                w -= lr * (gw / n + l2 * w)
+                b -= lr * (gb / n)
+        self.params = {"w": w.tolist(), "b": b.tolist()}
+
+    def _predict_proba_numpy(self, np, xs):
+        x_mat = np.asarray(xs, dtype=np.float64)
+        w = np.asarray(self.params["w"], dtype=np.float64)
+        b = np.asarray(self.params["b"], dtype=np.float64)
+        return _softmax_np(np, x_mat @ w.T + b).tolist()
 
 
 class MLP(_Model):
@@ -180,6 +234,50 @@ class MLP(_Model):
         for b, g in ((p["b1"], gb1), (p["b2"], gb2)):
             for i in range(len(b)):
                 b[i] -= lr * g[i] / n
+
+    def _fit_numpy(self, np, xs, ys, rng, order):
+        x_mat = np.asarray(xs, dtype=np.float64)
+        y_arr = np.asarray(ys, dtype=np.intp)
+        w1 = np.asarray(self.params["w1"], dtype=np.float64)
+        b1 = np.asarray(self.params["b1"], dtype=np.float64)
+        w2 = np.asarray(self.params["w2"], dtype=np.float64)
+        b2 = np.asarray(self.params["b2"], dtype=np.float64)
+        lr, l2, bs = self.learning_rate, self.l2, self.batch_size
+        total = len(order)
+        for _ in range(self.epochs):
+            rng.shuffle(order)
+            for start in range(0, total, bs):
+                batch = order[start:start + bs]
+                n = len(batch)
+                xb = x_mat[batch]
+                yb = y_arr[batch]
+                a = np.tanh(xb @ w1.T + b1)
+                d2 = _softmax_np(np, a @ w2.T + b2)
+                d2[np.arange(n), yb] -= 1.0
+                gw2 = d2.T @ a
+                gb2 = d2.sum(axis=0)
+                d1 = (d2 @ w2) * (1.0 - a * a)
+                gw1 = d1.T @ xb
+                gb1 = d1.sum(axis=0)
+                w1 -= lr * (gw1 / n + l2 * w1)
+                w2 -= lr * (gw2 / n + l2 * w2)
+                b1 -= lr * (gb1 / n)
+                b2 -= lr * (gb2 / n)
+        self.params = {
+            "w1": w1.tolist(),
+            "b1": b1.tolist(),
+            "w2": w2.tolist(),
+            "b2": b2.tolist(),
+        }
+
+    def _predict_proba_numpy(self, np, xs):
+        x_mat = np.asarray(xs, dtype=np.float64)
+        w1 = np.asarray(self.params["w1"], dtype=np.float64)
+        b1 = np.asarray(self.params["b1"], dtype=np.float64)
+        w2 = np.asarray(self.params["w2"], dtype=np.float64)
+        b2 = np.asarray(self.params["b2"], dtype=np.float64)
+        a = np.tanh(x_mat @ w1.T + b1)
+        return _softmax_np(np, a @ w2.T + b2).tolist()
 
 
 MODELS = {LogisticRegression.kind: LogisticRegression, MLP.kind: MLP}
