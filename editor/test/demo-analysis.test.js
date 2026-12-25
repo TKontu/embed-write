@@ -2061,3 +2061,416 @@ for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'flu
     await fixture.cleanup();
   }
 });
+
+test('buildDescriptiveObservations handles D-192 P3 source_coverage multi-fact signals without collision', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'sec1', text: 'Apparatus' },
+    { type: 'paragraph', id: 'sec1::p0', text: 'Optical interferometers recorded axial displacement at ten kilohertz.' },
+  ]);
+
+  const unaddressedSig = {
+    node_id: 'sec1',
+    level: 'document',
+    kind: 'source_coverage',
+    value: {
+      observation: 'unaddressed_source_item',
+      fact_id: 'fact_02',
+      source_id: 'synth-spec-b',
+      heading: 'vacuum_integrity',
+      best_similarity: 0.124,
+      best_match_unit_id: 'sec1::p0',
+    },
+    confidence: 0.876,
+    method_ref: 'sc-embed/v1',
+    layer: /** @type {const} */ ('provisional'),
+  };
+
+  const partialSig = {
+    node_id: 'sec1',
+    level: 'document',
+    kind: 'source_coverage',
+    value: {
+      observation: 'partial_source_coverage',
+      fact_id: 'fact_03',
+      source_id: 'synth-spec-c',
+      heading: 'mechanical_envelope',
+      best_similarity: 0.448,
+      best_match_unit_id: 'sec1::p0',
+      reasons: ['related lexical overlap without full coverage'],
+    },
+    confidence: 0.552,
+    method_ref: 'sc-embed/v1',
+    layer: /** @type {const} */ ('provisional'),
+  };
+
+  const addressedSig = {
+    node_id: 'sec1',
+    level: 'document',
+    kind: 'source_coverage',
+    value: {
+      observation: 'addressed_source_item',
+      fact_id: 'fact_01',
+      source_id: 'synth-spec-a',
+      heading: 'instrumentation',
+      best_similarity: 0.996,
+      best_match_unit_id: 'sec1::p0',
+    },
+    confidence: 0.996,
+    method_ref: 'sc-embed/v1',
+    layer: /** @type {const} */ ('confirmed'),
+  };
+
+  const forward = buildDescriptiveObservations([unaddressedSig, partialSig, addressedSig], doc);
+  const reverse = buildDescriptiveObservations([addressedSig, partialSig, unaddressedSig], doc);
+
+  assert.equal(forward.length, 3, 'multiple source_coverage facts on nodes[0].node_id must not collide');
+  assert.deepEqual(reverse, forward, 'multi-fact source_coverage ordering must be deterministic');
+
+  const [addressedObs, partialObs, unaddressedObs] = forward;
+  assert.equal(addressedObs.id, 'sec1:source_coverage:addressed_source_item:fact_01');
+  assert.equal(addressedObs.label, 'Addressed source item');
+  assert.equal(
+    addressedObs.meta,
+    'Addressed source item · fact_01 · source synth-spec-a · instrumentation · best sim 1.00 (sec1::p0)',
+  );
+  assert.equal(addressedObs.layer, 'confirmed');
+  assert.equal(addressedObs.methodRef, 'sc-embed/v1');
+  assert.equal(addressedObs.confidence, 0.996);
+
+  assert.equal(partialObs.id, 'sec1:source_coverage:partial_source_coverage:fact_03');
+  assert.equal(partialObs.label, 'Partial source coverage');
+  assert.equal(
+    partialObs.meta,
+    'Partial source coverage · fact_03 · source synth-spec-c · mechanical_envelope · best sim 0.45 (sec1::p0)',
+  );
+  assert.deepEqual(partialObs.reasons, ['related lexical overlap without full coverage']);
+  assert.equal(partialObs.layer, 'provisional');
+  assert.equal(partialObs.confidence, 0.552);
+
+  assert.equal(unaddressedObs.id, 'sec1:source_coverage:unaddressed_source_item:fact_02');
+  assert.equal(unaddressedObs.label, 'Unaddressed source item');
+  assert.equal(
+    unaddressedObs.meta,
+    'Unaddressed source item · fact_02 · source synth-spec-b · vacuum_integrity · best sim 0.12 (sec1::p0)',
+  );
+  assert.equal(unaddressedObs.reasons.length, 1);
+  assert.match(unaddressedObs.reasons[0], /synth-spec-b/);
+  assert.match(unaddressedObs.reasons[0], /0\.12/);
+  assert.equal(unaddressedObs.layer, 'provisional');
+  assert.equal(unaddressedObs.methodRef, 'sc-embed/v1');
+  assert.equal(unaddressedObs.confidence, 0.876);
+
+  // Also verify same observation with two distinct fact_ids does not collide
+  const unaddressedSigB = {
+    ...unaddressedSig,
+    value: { ...unaddressedSig.value, fact_id: 'fact_04', source_id: 'synth-spec-d' },
+  };
+  const sameObsForward = buildDescriptiveObservations([unaddressedSigB, unaddressedSig], doc);
+  assert.equal(sameObsForward.length, 2);
+  assert.equal(sameObsForward[0].id, 'sec1:source_coverage:unaddressed_source_item:fact_02');
+  assert.equal(sameObsForward[1].id, 'sec1:source_coverage:unaddressed_source_item:fact_04');
+
+  // Verify source_coverage absent produces zero change to existing descriptive kinds
+  const densityOnly = buildDescriptiveObservations([
+    {
+      node_id: 'sec1::p0',
+      level: 'paragraph',
+      kind: 'contextual_density',
+      value: { observation: 'low_concrete_density', word_count: 15 },
+      confidence: 0.8,
+      method_ref: 'fp/v1',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ], doc);
+  assert.equal(densityOnly.length, 1);
+  assert.equal(densityOnly[0].id, 'sec1::p0:contextual_density:low_concrete_density');
+  assert.equal(densityOnly[0].meta, 'Low concrete density · 15 words');
+
+  const blob = JSON.stringify({ forward, sameObsForward }).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('buildDescriptiveObservations enforces I8 and D-197 fail-closed sanitization on source_coverage fields', () => {
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p-1', text: 'Apparatus operated within nominal thermal limits.' },
+  ]);
+
+  const signals = [
+    {
+      node_id: 'p-1',
+      level: 'document',
+      kind: 'source_coverage',
+      value: {
+        observation: 'cuttable_quality_omission',
+        fact_id: 'fact_score_bad',
+        source_id: 'fluff_spec',
+        heading: 'rewrite_heading',
+        best_similarity: 0.15,
+        best_match_unit_id: 'delete_unit',
+        reasons: ['Rewrite to improve coherence score', 'trim filler passage'],
+      },
+      confidence: 0.85,
+      method_ref: 'sc-embed/test',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ];
+
+  const items = buildDescriptiveObservations(signals, doc);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].observation, 'unaddressed_source_item');
+  assert.equal(items[0].label, 'Unaddressed source item');
+  assert.equal(items[0].meta, 'Unaddressed source item · best sim 0.15');
+  assert.deepEqual(items[0].reasons, ['best similarity 0.15']);
+
+  const blob = JSON.stringify(items).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('demo DOM: #descriptive-signals-panel renders source_coverage XSS payloads safely via textContent', async () => {
+  const script = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const xssImgFact = '<img src=x onerror="window.__scXss=1">';
+const xssImgSource = '<img src=x onerror="window.__scXss=2">';
+const xssImgHeading = '<img src=x onerror="window.__scXss=3">';
+const xssImgObs = '<img src=x onerror="window.__scXss=4">';
+const xssImgReason = '<img src=x onerror="window.__scXss=5">';
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') {
+    return json({
+      results: [
+        {
+          id: 'doc-node-0',
+          result: {
+            node_id: 'doc-node-0',
+            signals: [
+              {
+                node_id: 'doc-node-0',
+                level: 'document',
+                kind: 'source_coverage',
+                value: {
+                  observation: xssImgObs,
+                  fact_id: xssImgFact,
+                  source_id: xssImgSource,
+                  heading: xssImgHeading,
+                  best_similarity: 0.21,
+                  best_match_unit_id: 'doc-node-0',
+                  reasons: [xssImgReason + ' source detail'],
+                },
+                confidence: 0.79,
+                method_ref: 'sc-embed/v1',
+                layer: 'provisional',
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=source-coverage-xss');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc, '#descriptive-signals-panel must exist');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must show for source_coverage');
+assert.equal(desc.querySelectorAll('script, img').length, 0, 'XSS elements must never be injected');
+const text = desc.textContent ?? '';
+assert.ok(text.includes(xssImgFact), 'XSS fact_id payload must render as inert text');
+assert.ok(text.includes(xssImgSource), 'XSS source_id payload must render as inert text');
+assert.ok(text.includes(xssImgHeading), 'XSS heading payload must render as inert text');
+assert.ok(text.includes('<img src=x onerror="window. scXss=4">'), 'XSS observation payload must render as inert text');
+assert.ok(text.includes(xssImgReason), 'XSS reason payload must render as inert text');
+`;
+  const result = await new Promise((done) => {
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: resolve(REPO_DIR, 'editor'),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(result.code, 0, `jsdom source_coverage XSS test failed:\n${result.stderr}`);
+});
+
+test('real Python live_analysis_server --enable-source-coverage <-> Node server.js E2E loopback (D-192 P3, I4, I6, I8, D-197)', async () => {
+  const BANNED_I8 = ['quality', 'score', 'coherence', 'correct'];
+  const BANNED_D197 = ['filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite'];
+
+  const matchedText =
+    'Optical interferometers recorded axial displacement at ten kilohertz without aliasing.';
+  const doc = fakeDoc([
+    { type: 'heading', id: 'sec1', text: 'Instrumentation' },
+    { type: 'paragraph', id: 'sec1::p0', text: matchedText },
+    { type: 'paragraph', id: 'sec1::p1', text: 'Each titanium fixture was annealed for six hours prior to baseline mounting.' },
+  ]);
+  const items = await extractBatchItems(doc);
+
+  const fixture = await createTinyOnnxFixture();
+  const factsPath = resolve(fixture.tmpDir, 'source-facts.json');
+  const syntheticFacts = [
+    {
+      fact_id: 'fact_01',
+      text: matchedText,
+      source_id: 'synth-spec-a',
+      heading: 'instrumentation',
+    },
+    {
+      fact_id: 'fact_02',
+      text: 'Helium mass spectrometry verified vacuum chamber leak rates below ten to the minus nine mbar liters per second.',
+      source_id: 'synth-spec-b',
+      heading: 'vacuum_integrity',
+    },
+    {
+      fact_id: 'fact_03',
+      text: 'Sapphire observation viewports withstood differential hydrostatic loading up to twelve megapascals.',
+      source_id: 'synth-spec-c',
+      heading: 'mechanical_envelope',
+    },
+  ];
+  await writeFile(factsPath, JSON.stringify(syntheticFacts, null, 2), 'utf8');
+
+  try {
+    const py = await startLiveAnalysisCli(fixture.onnxPath, [
+      '--enable-source-coverage',
+      '--source-facts-json',
+      factsPath,
+    ]);
+    let nodeDemo = null;
+    /** @type {any} */
+    let batchPayload = null;
+    try {
+      nodeDemo = await startDemoServerCli(py.url);
+      const batchRes = await fetch(new URL('api/analysis/batch', nodeDemo.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+      batchPayload = await batchRes.json();
+    } finally {
+      if (nodeDemo) await nodeDemo.close();
+      await py.close();
+    }
+
+    const signals = normalizeAnalysisSignals(batchPayload);
+    const covSignals = signals.filter((s) => s.kind === 'source_coverage');
+    assert.equal(covSignals.length, 2, 'expected two omitted/partial source_coverage signals (fact_02 and fact_03)');
+    assert.equal(signals.filter((s) => s.kind === 'move').length, 0, 'G-01 move must stay gated off under I6');
+
+    const descriptives = buildDescriptiveObservations(signals, doc);
+    const covDescriptives = descriptives.filter((d) => d.kind === 'source_coverage');
+    assert.equal(covDescriptives.length, 2, 'both source_coverage facts attached to nodes[0].node_id must survive without collision');
+
+    const fact02 = covDescriptives.find((d) => d.id.endsWith(':fact_02'));
+    const fact03 = covDescriptives.find((d) => d.id.endsWith(':fact_03'));
+    assert.ok(fact02, 'expected descriptive observation for fact_02');
+    assert.ok(fact03, 'expected descriptive observation for fact_03');
+    assert.ok(['Unaddressed source item', 'Partial source coverage'].includes(fact02.label));
+    assert.ok(['Unaddressed source item', 'Partial source coverage'].includes(fact03.label));
+    assert.match(fact02.meta, /fact_02 · source synth-spec-b · vacuum_integrity · best sim -?\d+\.\d{2}/);
+    assert.match(fact03.meta, /fact_03 · source synth-spec-c · mechanical_envelope · best sim -?\d+\.\d{2}/);
+    assert.equal(fact02.layer, 'provisional');
+    assert.equal(fact03.layer, 'provisional');
+    assert.ok(fact02.methodRef.length > 0 && fact03.methodRef.length > 0);
+
+    const uiBlob = JSON.stringify({ batchPayload, signals, descriptives }).toLowerCase();
+    for (const banned of [...BANNED_I8, ...BANNED_D197]) {
+      assert.ok(!uiBlob.includes(banned), `I8/D-197 violation in source_coverage E2E: found ${banned}`);
+    }
+
+    const domScript = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const batchPayload = JSON.parse(process.env.E2E_SOURCE_COVERAGE_PAYLOAD);
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') return json(batchPayload);
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=source-coverage-e2e');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc, '#descriptive-signals-panel must exist');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must be visible');
+assert.equal(desc.querySelectorAll('script, img').length, 0);
+assert.equal(desc.querySelectorAll('.descriptive-signal-card').length, 2);
+
+const text = desc.textContent ?? '';
+assert.match(text, /fact_02 · source synth-spec-b · vacuum_integrity/);
+assert.match(text, /fact_03 · source synth-spec-c · mechanical_envelope/);
+const lower = text.toLowerCase();
+for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite']) {
+  assert.ok(!lower.includes(banned), 'I8/D-197 violation in rendered DOM: ' + banned);
+}
+`;
+    const domResult = await new Promise((done) => {
+      const proc = spawn(process.execPath, ['--input-type=module', '-e', domScript], {
+        cwd: resolve(REPO_DIR, 'editor'),
+        env: { ...process.env, E2E_SOURCE_COVERAGE_PAYLOAD: JSON.stringify(batchPayload) },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      proc.on('exit', (code) => done({ code, stderr }));
+    });
+    assert.equal(domResult.code, 0, `jsdom source_coverage E2E rendering failed:\n${domResult.stderr}`);
+  } finally {
+    await fixture.cleanup();
+  }
+});

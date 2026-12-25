@@ -299,6 +299,21 @@ function extractMentionText(raw) {
 }
 
 /**
+ * Return the default objective observation token for a known signal kind.
+ * @param {string} kind
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+function defaultObservationForKind(kind, fallback = 'paired_passage') {
+  if (kind === 'redundancy') return 'repeated_passage';
+  if (kind === 'contextual_density') return 'low_concrete_density';
+  if (kind === 'contextual_restatement') return 'contextual_restatement';
+  if (kind === 'section_pacing') return 'section_pacing_envelope';
+  if (kind === 'source_coverage') return 'unaddressed_source_item';
+  return fallback;
+}
+
+/**
  * Sanitize an observation identifier to enforce I8 and D-197 (strictly objective, non-directive).
  * @param {unknown} rawObservation
  * @param {string} kind
@@ -308,11 +323,7 @@ function extractMentionText(raw) {
 function sanitizeObservation(rawObservation, kind, fallback = 'paired_passage') {
   const clean = sanitizeObjectiveText(rawObservation);
   if (clean) return clean;
-  if (kind === 'redundancy') return 'repeated_passage';
-  if (kind === 'contextual_density') return 'low_concrete_density';
-  if (kind === 'contextual_restatement') return 'contextual_restatement';
-  if (kind === 'section_pacing') return 'section_pacing_envelope';
-  return fallback;
+  return defaultObservationForKind(kind, fallback);
 }
 
 /**
@@ -327,6 +338,9 @@ function formatObservationLabel(observation, fallbackLabel = 'Paired passage') {
   if (observation === 'low_concrete_density' || observation === 'low_contextual_density') return 'Low concrete density';
   if (observation === 'contextual_restatement') return 'Contextual restatement';
   if (observation === 'section_pacing_envelope') return 'Section pacing';
+  if (observation === 'unaddressed_source_item') return 'Unaddressed source item';
+  if (observation === 'partial_source_coverage') return 'Partial source coverage';
+  if (observation === 'addressed_source_item') return 'Addressed source item';
   if (observation === 'descriptive_observation') return 'Descriptive observation';
   const words = observation
     .replace(/[_-]+/g, ' ')
@@ -622,9 +636,41 @@ function formatSectionPacingMeta(label, val, metric, direction) {
 }
 
 /**
- * D-192 P1 / D-197 / I8: Extract unpaired, strictly objective descriptive observations
- * (e.g., `contextual_density`, `contextual_restatement`, `section_pacing`, or any non-paired
- * signal with an objective `value.observation`), deterministically ordered by document block order.
+ * Build a concise, strictly objective, non-directive `meta` string for `source_coverage` observations.
+ * @param {string} label
+ * @param {Record<string, unknown>} val
+ * @returns {string}
+ */
+function formatSourceCoverageMeta(label, val) {
+  const parts = [label];
+  const factId = sanitizeObjectiveText(val.fact_id);
+  const sourceId = sanitizeObjectiveText(val.source_id);
+  const heading = sanitizeObjectiveText(val.heading);
+  const bestSim = typeof val.best_similarity === 'number' && Number.isFinite(val.best_similarity)
+    ? val.best_similarity
+    : null;
+  const bestMatchUnitId = sanitizeObjectiveText(val.best_match_unit_id);
+
+  if (factId) parts.push(factId);
+  if (sourceId) parts.push(`source ${sourceId}`);
+  if (heading) parts.push(heading);
+  if (bestSim !== null) {
+    parts.push(
+      bestMatchUnitId
+        ? `best sim ${bestSim.toFixed(2)} (${bestMatchUnitId})`
+        : `best sim ${bestSim.toFixed(2)}`,
+    );
+  } else if (bestMatchUnitId) {
+    parts.push(`nearest ${bestMatchUnitId}`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * D-192 P1/P3 / D-197 / I8: Extract unpaired, strictly objective descriptive observations
+ * (e.g., `contextual_density`, `contextual_restatement`, `section_pacing`, `source_coverage`,
+ * or any non-paired signal with an objective `value.observation`), deterministically ordered
+ * by document block order.
  * @param {Array<{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
  * @param {import('prosemirror-model').Node | null} [doc]
  */
@@ -647,7 +693,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
    *   sectionId: string,
    *   sectionLabel: string,
    *   text: string,
-   *   sortOrder: [number, string, string, string, string, string],
+   *   sortOrder: [number, string, string, string, string, string, string],
    * }>}
    */
   const byKey = new Map();
@@ -673,7 +719,8 @@ export function buildDescriptiveObservations(signals, doc = null) {
     const isKnownDescriptiveKind =
       kind === 'contextual_density'
       || kind === 'contextual_restatement'
-      || kind === 'section_pacing';
+      || kind === 'section_pacing'
+      || kind === 'source_coverage';
     const hasRawObservation = typeof val.observation === 'string' && val.observation.trim().length > 0;
     if (!isKnownDescriptiveKind && !hasRawObservation) continue;
 
@@ -681,16 +728,22 @@ export function buildDescriptiveObservations(signals, doc = null) {
     const metric = sanitizeObjectiveText(val.metric);
     const direction = sanitizeObjectiveText(val.direction);
     const sectionType = sanitizeObjectiveText(val.section_type);
+    const factId = kind === 'source_coverage' ? sanitizeObjectiveText(val.fact_id) : '';
     const hasMetricAxis = kind === 'section_pacing' || (typeof val.metric === 'string' && val.metric.trim().length > 0);
+    const hasFactAxis = kind === 'source_coverage' && factId.length > 0;
     const key = hasMetricAxis
       ? `${nodeId}\0${kind}\0${observation}\0${metric}\0${direction}`
-      : `${nodeId}\0${kind}\0${observation}`;
+      : (hasFactAxis
+        ? `${nodeId}\0${kind}\0${observation}\0${factId}`
+        : `${nodeId}\0${kind}\0${observation}`);
     if (byKey.has(key)) continue;
 
     const label = formatObservationLabel(observation, 'Descriptive observation');
     let meta;
     if (kind === 'section_pacing') {
       meta = formatSectionPacingMeta(label, val, metric, direction);
+    } else if (kind === 'source_coverage') {
+      meta = formatSourceCoverageMeta(label, val);
     } else {
       const wordCount = typeof val.word_count === 'number' && Number.isFinite(val.word_count) && val.word_count > 0
         ? Math.round(val.word_count)
@@ -717,6 +770,28 @@ export function buildDescriptiveObservations(signals, doc = null) {
     if (typeof val.message === 'string') {
       pushReason(val.message);
     }
+    if (kind === 'source_coverage' && reasons.length === 0) {
+      /** @type {string[]} */
+      const noteParts = [];
+      const sourceId = sanitizeObjectiveText(val.source_id);
+      const heading = sanitizeObjectiveText(val.heading);
+      const bestSim = typeof val.best_similarity === 'number' && Number.isFinite(val.best_similarity)
+        ? val.best_similarity
+        : null;
+      const bestMatchUnitId = sanitizeObjectiveText(val.best_match_unit_id);
+      if (sourceId) noteParts.push(`source ${sourceId}`);
+      if (heading) noteParts.push(`heading ${heading}`);
+      if (bestSim !== null) {
+        noteParts.push(
+          bestMatchUnitId
+            ? `best similarity ${bestSim.toFixed(2)} (${bestMatchUnitId})`
+            : `best similarity ${bestSim.toFixed(2)}`,
+        );
+      }
+      if (noteParts.length > 0) {
+        pushReason(noteParts.join(' · '));
+      }
+    }
 
     const seg = resolveSegment(
       nodeId,
@@ -728,7 +803,9 @@ export function buildDescriptiveObservations(signals, doc = null) {
     const order = blocks.get(nodeId)?.order ?? Number.POSITIVE_INFINITY;
     const id = hasMetricAxis
       ? [nodeId, kind, observation, metric, direction].filter(Boolean).join(':')
-      : `${nodeId}:${kind}:${observation}`;
+      : (hasFactAxis
+        ? `${nodeId}:${kind}:${observation}:${factId}`
+        : `${nodeId}:${kind}:${observation}`);
 
     byKey.set(key, {
       id,
@@ -744,7 +821,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       sectionId: seg.sectionId,
       sectionLabel: seg.sectionLabel,
       text: seg.text,
-      sortOrder: [order, nodeId, kind, observation, metric, direction],
+      sortOrder: [order, nodeId, kind, observation, metric, direction, factId],
     });
   }
 
@@ -756,6 +833,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       || x.sortOrder[3].localeCompare(y.sortOrder[3])
       || x.sortOrder[4].localeCompare(y.sortOrder[4])
       || x.sortOrder[5].localeCompare(y.sortOrder[5])
+      || x.sortOrder[6].localeCompare(y.sortOrder[6])
     ))
     .map(({ sortOrder: _sortOrder, ...entry }) => entry);
 }
