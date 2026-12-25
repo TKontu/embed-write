@@ -9,28 +9,61 @@ excluding ``current_document_id`` and optionally enforcing EX-03's
 G-03 passed (operator ruling D-193, ``experiments/results/G-03.md``, ``MV-137``):
 supports optional ``128``-dim document-centered PCA projection
 (``DEFAULT_PCA_DIMS = 128``, ``PcaProjection``, ``fit_pca_projection``) before
-L2 normalization and cosine retrieval. ``numpy`` is imported lazily inside
-``fit_pca_projection`` so importing this module remains stdlib-only.
+L2 normalization and cosine retrieval. ``numpy`` is imported lazily on demand
+(with a pure-stdlib fallback when ``numpy`` is absent) so importing this module
+remains stdlib-only.
 
 Zero-norm passage and query vectors are rejected with ``ValueError`` (matching
 ``service.vectors.cosine`` and ``analysis.retrieval``). Cross-level comparisons
 raise ``CrossLevelError`` (invariant I2).
 
 Scale: bucketed lookup scans only the target ``(genre, section_type, move)``
-bucket in a single pass; time O(B * d + B log B) where B is bucket size and d
-is vector dimension. Untested 100k-passage memory bound is a residual.
+bucket, caching a per-bucket float64 unit-vector matrix (``O(B * d)`` memory,
+invalidated on ``add()``) for vectorized cosine scoring; ``from_passages``
+holds ``O(N * d)`` float64 memory during batch projection. Untested
+100k-passage memory bound is a residual.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
+from typing import Any
 
 from generation.exemplars import Exemplar
 from service.vectors import CrossLevelError
 
 DEFAULT_PCA_DIMS = 128
+
+
+def _get_numpy() -> Any:
+    """Lazily import numpy; return None when unavailable so module import stays stdlib-only."""
+    try:
+        import numpy as np
+    except ImportError:  # pragma: no cover - exercised via mock in tests
+        return None
+    return np
+
+
+def _normalize_1d_np(np: Any, name: str, vec: Any) -> Any:
+    """Overflow/underflow-safe L2 normalization of a 1D float64 NumPy vector."""
+    scale = float(np.max(np.abs(vec)))
+    if scale == 0.0:
+        raise ValueError(f"{name} must be non-zero")
+    scaled = vec / scale
+    norm = float(np.linalg.norm(scaled))
+    return scaled / norm
+
+
+def _normalize_rows_np(np: Any, name: str, mat: Any) -> Any:
+    """Overflow/underflow-safe row-wise L2 normalization of a 2D float64 NumPy matrix."""
+    scales = np.max(np.abs(mat), axis=1, keepdims=True)
+    if bool(np.any(scales == 0.0)):
+        raise ValueError(f"{name} must be non-zero")
+    scaled = mat / scales
+    norms = np.linalg.norm(scaled, axis=1, keepdims=True)
+    return scaled / norms
 
 __all__ = [
     "CrossLevelError",
@@ -141,6 +174,8 @@ class PcaProjection:
     mean: tuple[float, ...]
     components: tuple[tuple[float, ...], ...]
     center_by_document: bool = True
+    _np_mean: Any = field(default=None, init=False, repr=False, compare=False)
+    _np_components: Any = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _require_non_empty_str("level", self.level)
@@ -204,6 +239,16 @@ class PcaProjection:
             center_by_document=data.get("center_by_document", True),  # type: ignore[arg-type]
         )
 
+    def _get_np_arrays(self, np: Any) -> tuple[Any, Any]:
+        mean_arr = self._np_mean
+        comps_arr = self._np_components
+        if mean_arr is None or comps_arr is None:
+            mean_arr = np.asarray(self.mean, dtype=np.float64)
+            comps_arr = np.asarray(self.components, dtype=np.float64)
+            object.__setattr__(self, "_np_mean", mean_arr)
+            object.__setattr__(self, "_np_components", comps_arr)
+        return mean_arr, comps_arr
+
     def project(
         self,
         vector: Sequence[float],
@@ -218,10 +263,26 @@ class PcaProjection:
                 f"Cannot project level {level!r} vector with {self.level!r} projection"
             )
         vals = _validate_finite_vector("vector", vector, expected_dim=self.input_dim)
-        if document_mean is not None:
-            doc_mean = _validate_finite_vector(
+        doc_mean = (
+            _validate_finite_vector(
                 "document_mean", document_mean, expected_dim=self.input_dim
             )
+            if document_mean is not None
+            else None
+        )
+        np = _get_numpy()
+        if np is not None:
+            mean_arr, comps_arr = self._get_np_arrays(np)
+            arr = np.asarray(vals, dtype=np.float64)
+            if doc_mean is not None:
+                centered_np = (arr - np.asarray(doc_mean, dtype=np.float64)) - mean_arr
+            else:
+                centered_np = arr - mean_arr
+            projected_np = comps_arr @ centered_np
+            unit_np = _normalize_1d_np(np, "projected vector", projected_np)
+            return tuple(unit_np.tolist())
+
+        if doc_mean is not None:
             centered = tuple(
                 v - dm - m for v, dm, m in zip(vals, doc_mean, self.mean)
             )
@@ -326,6 +387,7 @@ class ExemplarIndex:
         self._buckets: dict[
             tuple[str, str, str], list[tuple[IndexedPassage, tuple[float, ...]]]
         ] = {}
+        self._bucket_matrices: dict[tuple[str, str, str], Any] = {}
         self._seen_ids: set[str] = set()
         self._dimension: int | None = (
             projection.output_dim if projection is not None else None
@@ -346,8 +408,63 @@ class ExemplarIndex:
         """
         if projection is not None and not isinstance(projection, PcaProjection):
             raise TypeError("projection must be a PcaProjection or None")
-        if projection is not None and projection.center_by_document:
+
+        np = _get_numpy()
+        if np is not None:
             items: list[IndexedPassage] = []
+            seen_ids: set[str] = set()
+            expected_dim: int | None = (
+                projection.input_dim if projection is not None else None
+            )
+            for passage in passages:
+                if not isinstance(passage, IndexedPassage):
+                    raise TypeError("passage must be an IndexedPassage")
+                if passage.id in seen_ids:
+                    raise ValueError(f"duplicate passage id: {passage.id!r}")
+                if projection is not None and passage.level != projection.level:
+                    raise CrossLevelError(
+                        f"Cannot index level {passage.level!r} passage with "
+                        f"{projection.level!r} projection"
+                    )
+                dim = len(passage.vector)
+                if expected_dim is None:
+                    expected_dim = dim
+                elif dim != expected_dim:
+                    raise ValueError(
+                        f"vector dimension mismatch: expected {expected_dim}, "
+                        f"got {dim}"
+                    )
+                seen_ids.add(passage.id)
+                items.append(passage)
+
+            index = cls(projection=projection)
+            if not items:
+                return index
+
+            mat = np.asarray([p.vector for p in items], dtype=np.float64)
+            if projection is not None:
+                if projection.center_by_document:
+                    by_doc_idx: dict[str, list[int]] = {}
+                    for idx, passage in enumerate(items):
+                        by_doc_idx.setdefault(passage.document_id, []).append(idx)
+                    for indices in by_doc_idx.values():
+                        mat[indices] -= mat[indices].mean(axis=0)
+                mean_arr, comps_arr = projection._get_np_arrays(np)
+                projected = (mat - mean_arr) @ comps_arr.T
+                unit_mat = _normalize_rows_np(np, "projected vector", projected)
+            else:
+                unit_mat = _normalize_rows_np(np, "vector", mat)
+                index._dimension = expected_dim
+
+            for passage, unit_list in zip(items, unit_mat.tolist()):
+                key = (passage.genre, passage.section_type, passage.move)
+                index._buckets.setdefault(key, []).append((passage, tuple(unit_list)))
+            index._seen_ids = seen_ids
+            index._count = len(items)
+            return index
+
+        if projection is not None and projection.center_by_document:
+            items = []
             by_doc: dict[str, list[tuple[float, ...]]] = {}
             for passage in passages:
                 if not isinstance(passage, IndexedPassage):
@@ -421,6 +538,7 @@ class ExemplarIndex:
                 self._dimension = dim
         key = (passage.genre, passage.section_type, passage.move)
         self._buckets.setdefault(key, []).append((passage, unit))
+        self._bucket_matrices.pop(key, None)
         self._seen_ids.add(passage.id)
         self._count += 1
 
@@ -501,29 +619,50 @@ class ExemplarIndex:
                     f"got {len(query_unit)}"
                 )
 
-        bucket = self._buckets.get((genre, section_type, move))
+        key = (genre, section_type, move)
+        bucket = self._buckets.get(key)
         if not bucket:
             return ()
 
-        scored: list[tuple[float, IndexedPassage]] = []
-        for passage, unit in bucket:
+        for passage, _ in bucket:
             if passage.level != query_level:
                 raise CrossLevelError(
                     f"Cannot compare query level {query_level!r} with passage "
                     f"{passage.id!r} level {passage.level!r}"
                 )
-            if passage.document_id == current_document_id or limit == 0:
-                continue
-            sim = math.fsum(q * p for q, p in zip(query_unit, unit))
-            if sim > 1.0:
-                sim = 1.0
-            elif sim < -1.0:
-                sim = -1.0
-            if sim < min_similarity:
-                continue
-            scored.append((sim, passage))
 
-        if limit == 0 or not scored:
+        if limit == 0:
+            return ()
+
+        scored: list[tuple[float, IndexedPassage]] = []
+        np = _get_numpy()
+        if np is not None:
+            mat = self._bucket_matrices.get(key)
+            if mat is None:
+                mat = np.asarray([unit for _, unit in bucket], dtype=np.float64)
+                self._bucket_matrices[key] = mat
+            sims = mat @ np.asarray(query_unit, dtype=np.float64)
+            np.clip(sims, -1.0, 1.0, out=sims)
+            for (passage, _), sim in zip(bucket, sims.tolist()):
+                if passage.document_id == current_document_id:
+                    continue
+                if sim < min_similarity:
+                    continue
+                scored.append((sim, passage))
+        else:
+            for passage, unit in bucket:
+                if passage.document_id == current_document_id:
+                    continue
+                sim = math.fsum(q * p for q, p in zip(query_unit, unit))
+                if sim > 1.0:
+                    sim = 1.0
+                elif sim < -1.0:
+                    sim = -1.0
+                if sim < min_similarity:
+                    continue
+                scored.append((sim, passage))
+
+        if not scored:
             return ()
 
         scored.sort(key=lambda item: (-item[0], item[1].id))

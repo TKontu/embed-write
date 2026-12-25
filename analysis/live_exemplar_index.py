@@ -527,9 +527,7 @@ def build_and_benchmark_exemplar_index(
     doc_means = _compute_doc_means(passages, input_dim)
 
     t_pca_build = time.perf_counter()
-    pca_index = ExemplarIndex(projection=projection)
-    for passage in passages:
-        pca_index.add(passage, document_mean=doc_means[passage.document_id])
+    pca_index = ExemplarIndex.from_passages(passages, projection=projection)
     pca_index_build_seconds = time.perf_counter() - t_pca_build
 
     t_full_build = time.perf_counter()

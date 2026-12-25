@@ -77,3 +77,39 @@ Evaluated on `200` deterministic queries sampled from the `9` PT-01 held-out doc
 1. **Unwired by design (`I6`):** `analysis/live_exemplar_index.py` is a standalone CLI builder/benchmark unwired in `generation/propose.py` by design; no editor signal flag or gate was changed.
 2. **LLM-built provisional labels (`expert_count = 0`):** All move labels come from `mv135p-r313/bundle` on public OOD papers, not expert judgment on the private corpus.
 3. **100k-passage scale bound untested:** This live run indexed `7,581` passages (`40` docs). In pure-Python `PcaProjection.project`, indexing `7,581` passages took `73.49 s` (`~9.7 ms/passage`), so scaling to `100k` passages would benefit from vectorized NumPy batch projection during index construction; memory and latency at `100k` passages remain untested.
+
+---
+
+## Vectorized NumPy re-benchmark (R313 / A754)
+
+Lazy-imported NumPy vectorization (with pure-stdlib fallback preserving stdlib-only module import) was added to `PcaProjection.project`, `ExemplarIndex.from_passages`, and `ExemplarIndex.retrieve` (with a per-bucket `float64` unit-vector matrix cache invalidated on `add()`), and `analysis/live_exemplar_index.py` was updated to build `pca_index` via `ExemplarIndex.from_passages`.
+
+- **Basis:** **LLM-built / public open-license (provisional)** — same `40` public open-license OOD documents (`7,581` sentences, identical input SHA-256 digests), `reference_provenance = "llm_built"`, `expert_count = 0`, `$0.00` USD, offline (`I9`), sentence-level only (`I2`), no signal flag changed (`I6`), zero `I8` score keys, zero raw text persisted.
+- **Execution environment & `gq` lease:** Lease `87af003b97` (`cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, Gate Python `/work/embed-write/.venv/bin/python`).
+- **Gitignored summary artifact:** `/work/embed-write/output/ex01-r313-vec/ex01_summary.json` (counts-only, atomic write).
+
+### Before vs. after speedup (`N = 7,581` passages, `200` held-out queries)
+
+| Metric | Before (R313 / A740, pure-Python) | After (R313 / A754, vectorized NumPy) | Speedup |
+|---|---:|---:|---:|
+| Total CLI wall time | `94.8942 s` | `9.7979 s` | **9.69x** |
+| PCA SVD fit (`128`-dim) | `1.9659 s` | `1.7266 s` | **1.14x** |
+| `128`-dim PCA `ExemplarIndex` build | `73.4900 s` | `0.3180 s` | **231.10x** |
+| `1024`-dim full `ExemplarIndex` build | `3.2062 s` | `0.6881 s` | **4.66x** |
+| `128`-dim PCA retrieval — min | `8.7588 ms` | `0.7673 ms` | **11.42x** |
+| `128`-dim PCA retrieval — median | `15.3492 ms` | `0.9961 ms` | **15.41x** |
+| `128`-dim PCA retrieval — p95 | `19.6150 ms` | `1.9894 ms` | **9.86x** |
+| `128`-dim PCA retrieval — mean | `15.2511 ms` | `1.1681 ms` | **13.06x** |
+| `128`-dim PCA retrieval — max | `26.8284 ms` | `8.1897 ms` | **3.28x** |
+| `1024`-dim full retrieval — median | `19.6241 ms` | `0.7165 ms` | **27.39x** |
+| `1024`-dim full retrieval — p95 | `53.2022 ms` | `6.5432 ms` | **8.13x** |
+
+### Parity & integrity verification (`200` queries, `k = 5`, `max_per_document = 2`)
+
+- **Same-document leaks (`current_document_id` exclusion):** `0 / 200` (**PASSED**).
+- **`max_per_document = 2` diversity violations (`EX-03`):** `0 / 200` (**PASSED**).
+- **Non-empty queries:** `200 / 200`.
+- **Mean `overlap@5`:** `0.5050` (exact match to prior `0.5050`, delta `0.0`).
+- **Median `overlap@5`:** `0.6000` (exact match to prior `0.6000`).
+- **Exact top-1 agreement rate:** `0.3900` (exact match to prior `0.3900`).
+- **Residual:** `100k`-passage memory and latency bound (`O(N * d)` float64 during `from_passages` batch projection, `O(B * d)` cached per bucket) remains untested (`scale_bound_100k_tested = false`).
