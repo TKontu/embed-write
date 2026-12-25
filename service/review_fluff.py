@@ -378,6 +378,29 @@ def _build_entailment_pairs(
     return pairs
 
 
+def _resolve_local_model_path(model_id: str) -> str:
+    """Resolve a HuggingFace repo ID to its local cached snapshot directory if present."""
+    if Path(model_id).is_dir():
+        return model_id
+    hub_dir = Path(
+        os.environ.get('HF_HUB_CACHE')
+        or (Path(os.environ['HF_HOME']) / 'hub' if 'HF_HOME' in os.environ else Path.home() / '.cache/huggingface/hub')
+    )
+    repo_dir = hub_dir / f'models--{model_id.replace("/", "--")}'
+    snaps_dir = repo_dir / 'snapshots'
+    if snaps_dir.is_dir():
+        ref_main = repo_dir / 'refs' / 'main'
+        if ref_main.is_file():
+            rev = ref_main.read_text(encoding='utf-8').strip()
+            cand = snaps_dir / rev
+            if (cand / 'config.json').is_file():
+                return str(cand)
+        for cand in sorted(snaps_dir.iterdir()):
+            if cand.is_dir() and (cand / 'config.json').is_file():
+                return str(cand)
+    return model_id
+
+
 def _score_pairs_deberta(
     pairs: list[tuple[str, str]],
     *,
@@ -395,8 +418,9 @@ def _score_pairs_deberta(
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
-    model = AutoModelForSequenceClassification.from_pretrained(model_id, local_files_only=True)
+    resolved = _resolve_local_model_path(model_id)
+    tokenizer = AutoTokenizer.from_pretrained(resolved, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(resolved, local_files_only=True)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     model.to(device)
     model.eval()
