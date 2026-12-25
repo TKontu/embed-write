@@ -142,7 +142,7 @@ export function normalizeAnalysisSignals(batchResponse) {
         : (group.fallbackNodeId ?? '');
       if (!nodeId) continue;
       if (typeof s.kind !== 'string' || !s.kind.trim()) continue;
-      if (FORBIDDEN_I8_RE.test(s.kind)) continue;
+      if (FORBIDDEN_I8_RE.test(s.kind) || FORBIDDEN_D197_RE.test(s.kind)) continue;
       if (typeof s.confidence !== 'number' || !Number.isFinite(s.confidence) || s.confidence < 0 || s.confidence > 1) {
         continue;
       }
@@ -263,38 +263,81 @@ export function createLiveAnalysisClient(opts = {}) {
 }
 
 /**
+ * Return a trimmed string if it is non-empty and free of I8/D-197 forbidden vocabulary, else ''.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function sanitizeObjectiveText(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || FORBIDDEN_I8_RE.test(trimmed) || FORBIDDEN_D197_RE.test(trimmed)) return '';
+  return trimmed;
+}
+
+/**
  * Sanitize an observation identifier to enforce I8 and D-197 (strictly objective, non-directive).
  * @param {unknown} rawObservation
  * @param {string} kind
+ * @param {string} [fallback]
  * @returns {string}
  */
-function sanitizeObservation(rawObservation, kind) {
-  if (typeof rawObservation === 'string') {
-    const trimmed = rawObservation.trim();
-    if (trimmed && !FORBIDDEN_I8_RE.test(trimmed) && !FORBIDDEN_D197_RE.test(trimmed)) {
-      return trimmed;
-    }
-  }
+function sanitizeObservation(rawObservation, kind, fallback = 'paired_passage') {
+  const clean = sanitizeObjectiveText(rawObservation);
+  if (clean) return clean;
   if (kind === 'redundancy') return 'repeated_passage';
-  return 'paired_passage';
+  if (kind === 'contextual_density') return 'low_concrete_density';
+  if (kind === 'contextual_restatement') return 'contextual_restatement';
+  return fallback;
 }
 
 /**
  * Convert a sanitized observation token into a strictly descriptive human label (I8, D-197).
  * @param {string} observation
+ * @param {string} [fallbackLabel]
  * @returns {string}
  */
-function formatObservationLabel(observation) {
+function formatObservationLabel(observation, fallbackLabel = 'Paired passage') {
   if (observation === 'repeated_passage') return 'Repeated passage';
   if (observation === 'paired_passage') return 'Paired passage';
+  if (observation === 'low_concrete_density' || observation === 'low_contextual_density') return 'Low concrete density';
+  if (observation === 'contextual_restatement') return 'Contextual restatement';
+  if (observation === 'descriptive_observation') return 'Descriptive observation';
   const words = observation
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!words || FORBIDDEN_I8_RE.test(words) || FORBIDDEN_D197_RE.test(words)) {
-    return 'Paired passage';
+    return fallbackLabel;
   }
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Format sanitized shared_anchors metadata (array of tokens or positive count) for paired observations.
+ * @param {unknown} rawAnchors
+ * @returns {string}
+ */
+function formatSharedAnchors(rawAnchors) {
+  if (Array.isArray(rawAnchors)) {
+    /** @type {string[]} */
+    const clean = [];
+    const seen = new Set();
+    for (const entry of rawAnchors) {
+      const tok = sanitizeObjectiveText(entry);
+      if (tok && !seen.has(tok)) {
+        seen.add(tok);
+        clean.push(tok);
+      }
+    }
+    if (clean.length === 0) return '';
+    const head = clean.slice(0, 2).join(', ');
+    return clean.length > 2 ? `anchors: ${head} (+${clean.length - 2})` : `anchors: ${head}`;
+  }
+  if (typeof rawAnchors === 'number' && Number.isFinite(rawAnchors) && rawAnchors > 0) {
+    const n = Math.round(rawAnchors);
+    return `${n} shared anchor${n === 1 ? '' : 's'}`;
+  }
+  return '';
 }
 
 /**
@@ -385,7 +428,7 @@ export function buildPairedObservations(signals, doc = null) {
    *   layer: 'provisional' | 'confirmed',
    *   segmentA: { nodeId: string, sectionId: string, sectionLabel: string, text: string },
    *   segmentB: { nodeId: string, sectionId: string, sectionLabel: string, text: string },
-   *   sortOrder: [number, number, string, string],
+   *   sortOrder: [number, number, string, string, string, string],
    * }>}
    */
   const byPairKey = new Map();
@@ -401,7 +444,7 @@ export function buildPairedObservations(signals, doc = null) {
     if (!selfId || !rawOther || selfId === rawOther) continue;
 
     const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
-    if (!kind || FORBIDDEN_I8_RE.test(kind)) continue;
+    if (!kind || FORBIDDEN_I8_RE.test(kind) || FORBIDDEN_D197_RE.test(kind)) continue;
 
     const selfSeg = resolveSegment(selfId, val.self_text, val.section_a, blocks, headings);
     const otherSeg = resolveSegment(rawOther, val.other_text, val.section_b, blocks, headings);
@@ -412,7 +455,8 @@ export function buildPairedObservations(signals, doc = null) {
     const segmentA = swap ? otherSeg : selfSeg;
     const segmentB = swap ? selfSeg : otherSeg;
 
-    const pairKey = `${segmentA.nodeId}\0${segmentB.nodeId}\0${kind}`;
+    const observation = sanitizeObservation(val.observation, kind, 'paired_passage');
+    const pairKey = `${segmentA.nodeId}\0${segmentB.nodeId}\0${kind}\0${observation}`;
     const existing = byPairKey.get(pairKey);
     if (existing) {
       if (!existing.segmentA.text && segmentA.text) existing.segmentA.text = segmentA.text;
@@ -428,15 +472,39 @@ export function buildPairedObservations(signals, doc = null) {
       continue;
     }
 
-    const observation = sanitizeObservation(val.observation, kind);
-    const label = formatObservationLabel(observation);
+    const label = formatObservationLabel(observation, 'Paired passage');
     const similarity = typeof val.similarity === 'number' && Number.isFinite(val.similarity)
       ? val.similarity
       : null;
-    const meta = similarity !== null ? `${label} · cosine ${similarity.toFixed(2)}` : label;
+    const metaParts = [label];
+    if (similarity !== null) {
+      metaParts.push(`cosine ${similarity.toFixed(2)}`);
+    }
+    const rawMentionA = swap ? val.mention_b : val.mention_a;
+    const rawMentionB = swap ? val.mention_a : val.mention_b;
+    const mentionA = sanitizeObjectiveText(rawMentionA);
+    const mentionB = sanitizeObjectiveText(rawMentionB);
+    if (mentionA && mentionB) {
+      metaParts.push(`${mentionA} vs ${mentionB}`);
+    }
+    if (
+      typeof val.contradiction_prob === 'number'
+      && Number.isFinite(val.contradiction_prob)
+      && val.contradiction_prob >= 0
+      && val.contradiction_prob <= 1
+    ) {
+      metaParts.push(`p=${val.contradiction_prob.toFixed(2)}`);
+    }
+    const anchorSummary = formatSharedAnchors(val.shared_anchors);
+    if (anchorSummary) {
+      metaParts.push(anchorSummary);
+    }
+    const meta = metaParts.join(' · ');
 
     byPairKey.set(pairKey, {
-      id: `${segmentA.nodeId}<->${segmentB.nodeId}:${kind}`,
+      id: kind === 'redundancy'
+        ? `${segmentA.nodeId}<->${segmentB.nodeId}:${kind}`
+        : `${segmentA.nodeId}<->${segmentB.nodeId}:${kind}:${observation}`,
       kind,
       observation,
       label,
@@ -452,6 +520,8 @@ export function buildPairedObservations(signals, doc = null) {
         Math.max(selfOrder, otherOrder),
         segmentA.nodeId,
         segmentB.nodeId,
+        kind,
+        observation,
       ],
     });
   }
@@ -460,6 +530,123 @@ export function buildPairedObservations(signals, doc = null) {
     .sort((x, y) => (
       x.sortOrder[0] - y.sortOrder[0]
       || x.sortOrder[1] - y.sortOrder[1]
+      || x.sortOrder[2].localeCompare(y.sortOrder[2])
+      || x.sortOrder[3].localeCompare(y.sortOrder[3])
+      || x.sortOrder[4].localeCompare(y.sortOrder[4])
+      || x.sortOrder[5].localeCompare(y.sortOrder[5])
+    ))
+    .map(({ sortOrder: _sortOrder, ...entry }) => entry);
+}
+
+/**
+ * D-192 P1 / D-197 / I8: Extract unpaired, strictly objective descriptive observations
+ * (e.g., `contextual_density`, `contextual_restatement`, or any non-paired signal with an
+ * objective `value.observation`), deterministically ordered by document block order.
+ * @param {Array<{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
+ * @param {import('prosemirror-model').Node | null} [doc]
+ */
+export function buildDescriptiveObservations(signals, doc = null) {
+  if (!Array.isArray(signals) || signals.length === 0) return [];
+  const { blocks, headings } = indexDocBlocks(doc);
+
+  /**
+   * @type {Map<string, {
+   *   id: string,
+   *   nodeId: string,
+   *   kind: string,
+   *   observation: string,
+   *   label: string,
+   *   meta: string,
+   *   reasons: string[],
+   *   confidence: number,
+   *   methodRef: string,
+   *   layer: 'provisional' | 'confirmed',
+   *   sectionId: string,
+   *   sectionLabel: string,
+   *   text: string,
+   *   sortOrder: [number, string, string, string],
+   * }>}
+   */
+  const byKey = new Map();
+
+  for (const sig of signals) {
+    if (!sig || typeof sig !== 'object') continue;
+    if (!sig.value || typeof sig.value !== 'object' || Array.isArray(sig.value)) continue;
+    const val = /** @type {Record<string, unknown>} */ (sig.value);
+
+    // Skip paired signals (handled by buildPairedObservations).
+    if (
+      (typeof val.other_node_id === 'string' && val.other_node_id.trim())
+      || (typeof val.paired_node_id === 'string' && val.paired_node_id.trim())
+    ) {
+      continue;
+    }
+
+    const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
+    if (!nodeId || !kind) continue;
+    if (FORBIDDEN_I8_RE.test(kind) || FORBIDDEN_D197_RE.test(kind)) continue;
+
+    const isKnownDescriptiveKind = kind === 'contextual_density' || kind === 'contextual_restatement';
+    const hasRawObservation = typeof val.observation === 'string' && val.observation.trim().length > 0;
+    if (!isKnownDescriptiveKind && !hasRawObservation) continue;
+
+    const observation = sanitizeObservation(val.observation, kind, 'descriptive_observation');
+    const key = `${nodeId}\0${kind}\0${observation}`;
+    if (byKey.has(key)) continue;
+
+    const label = formatObservationLabel(observation, 'Descriptive observation');
+    const wordCount = typeof val.word_count === 'number' && Number.isFinite(val.word_count) && val.word_count > 0
+      ? Math.round(val.word_count)
+      : null;
+    const meta = wordCount !== null
+      ? `${label} · ${wordCount} word${wordCount === 1 ? '' : 's'}`
+      : label;
+
+    /** @type {string[]} */
+    const reasons = [];
+    if (Array.isArray(val.reasons)) {
+      const seenReasons = new Set();
+      for (const rawReason of val.reasons) {
+        const clean = sanitizeObjectiveText(rawReason);
+        if (clean && !seenReasons.has(clean)) {
+          seenReasons.add(clean);
+          reasons.push(clean);
+        }
+      }
+    }
+
+    const seg = resolveSegment(
+      nodeId,
+      val.text ?? val.self_text,
+      val.section_id ?? val.section,
+      blocks,
+      headings,
+    );
+    const order = blocks.get(nodeId)?.order ?? Number.POSITIVE_INFINITY;
+
+    byKey.set(key, {
+      id: `${nodeId}:${kind}:${observation}`,
+      nodeId,
+      kind,
+      observation,
+      label,
+      meta,
+      reasons,
+      confidence: sig.confidence,
+      methodRef: sig.method_ref,
+      layer: sig.layer,
+      sectionId: seg.sectionId,
+      sectionLabel: seg.sectionLabel,
+      text: seg.text,
+      sortOrder: [order, nodeId, kind, observation],
+    });
+  }
+
+  return [...byKey.values()]
+    .sort((x, y) => (
+      x.sortOrder[0] - y.sortOrder[0]
+      || x.sortOrder[1].localeCompare(y.sortOrder[1])
       || x.sortOrder[2].localeCompare(y.sortOrder[2])
       || x.sortOrder[3].localeCompare(y.sortOrder[3])
     ))
