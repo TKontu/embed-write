@@ -26,6 +26,7 @@ from experiments import move_tagger_multi as mtm
 from experiments import moves_targets as mt
 from tests.test_d132_definition_round import VIEW, _asked
 from tests.test_public_checkers import repository_files
+from tests.test_llm_unload import D089_UNLOAD_BEFORE_D196
 
 REPO = Path(__file__).resolve().parents[1]
 OWN = 'states_own_conclusion'
@@ -980,7 +981,7 @@ class Commands(Base):
                 self.assertIn(f' -c llm={model} -e ', its[f'{what}_{who}'])
                 self.assertIn(f'{what} --reader {who} --model "$GQ_MODEL"', its[f'{what}_{who}'])
                 self.assertEqual(its[f'{what}_{who}'].count(' -c llm='), 1)
-        block = (REPO / 'AGENTS.md').read_text(encoding='utf-8').split('```sh\n')[1].split('\n```')[0]
+        block = D089_UNLOAD_BEFORE_D196  # the contract this closed row froze (D-196 changed the live one)
         for who, model in MODEL.items():
             self.assertEqual(its[f'unload_{who}'], block.replace('<row/lane>', f'embed-write MV-134 {who}').replace(
                 '<model id>', model))

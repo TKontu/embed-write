@@ -1594,8 +1594,8 @@ def check_queue(reason: str, run: Run) -> int:
         return 0
     print(
         f"queue empty: no {NAMES['slug']} lease is queued or granted on {' or '.join(empty)} (D-102). "
-        f"Queue a frozen run there ({GQ} run -c llm=c0.<model> or gpu.3090#1 for c0, "
-        "llm=c2.<model> or gpu.3090#0 for c2; begin its note with "
+        f"Queue a frozen run there ({GQ} run -c llm=<model> or gpu.3090:1, plain names that gq places "
+        "on a free card (D-196); begin its note with "
         f"\"{NAMES['slug']}\") and run complete again. If nothing frozen can run, add "
         '--queue-empty-reason "<why>"; it is posted as an issue.', file=sys.stderr)
     return 1

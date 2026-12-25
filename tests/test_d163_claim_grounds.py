@@ -28,6 +28,7 @@ from experiments import d132_definition_round as d132
 from experiments import d135_own_conclusion as d135
 from experiments import d163_claim_grounds as exp
 from tests.test_public_checkers import repository_files
+from tests.test_llm_unload import D089_UNLOAD_BEFORE_D196
 
 REPO = Path(__file__).resolve().parents[1]
 MODEL = {'gemma': 'c2.gemma-26b', 'qwen': 'c0.qwen3.8-27b-hq'}
@@ -1408,7 +1409,7 @@ class Commands(Offline):
                 self.assertIn('OMP_NUM_THREADS=1', text)
 
     def test_the_unload_is_the_contracts(self):
-        want = (REPO / 'AGENTS.md').read_text().split('```sh\n', 1)[1].split('\n```', 1)[0]
+        want = D089_UNLOAD_BEFORE_D196  # the contract this closed row froze (D-196 changed the live one)
         for who in WHO:
             self.assertEqual(exp.step2_commands()[f'unload_{who}'], want.replace('<model id>', MODEL[who]).replace(
                 '<row/lane>', f'embed-write MV-130 {who}'))

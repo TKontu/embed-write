@@ -12,7 +12,7 @@
   file, or a record, merge or audit on origin/main where the row demands one); the job that follows this one and
   who submits it; otherwise N/A>
 - Model unload: <for a lane that loads a llama-swap model: the model, and the step that unloads it when the
-  run ends, fails or stops (command in AGENTS.md, "Local compute"; D-089); otherwise N/A>
+  run ends, fails or stops (command in AGENTS.md, "Local compute"; D-089, D-196: no lease of its own); otherwise N/A>
 - Acceptance: <observable behavior and expected results>
 - Connections / scale: <production caller of each new public symbol, producer/consumer of each data
   shape (or "unwired by design" plus the item that wires it); bounds on memory, batch sizes and

@@ -32,6 +32,7 @@ from experiments import d135_own_conclusion as d135
 from experiments import d162_limitation_mark as exp
 from tests.test_d132_definition_round import VIEW, _asked, _grams
 from tests.test_public_checkers import repository_files
+from tests.test_llm_unload import D089_UNLOAD_BEFORE_D196
 
 REPO = Path(__file__).resolve().parents[1]
 ood_segment = ood.segment_sentences
@@ -1350,8 +1351,7 @@ class Commands(Base):
             if 'read_' in name or 'repair_' in name and 'score' not in name and 'table' not in name:
                 self.assertIn('--model "$GQ_MODEL"', text)
                 self.assertIn('OPENBLAS_NUM_THREADS=1', text)
-        agents = (REPO / 'AGENTS.md').read_text(encoding='utf-8')
-        unload = agents.split('```sh\n')[1].split('\n```')[0]
+        unload = D089_UNLOAD_BEFORE_D196  # the contract this closed row froze (D-196 changed the live one)
         self.assertEqual(its['unload_gemma'], unload.replace('<model id>', MODEL['gemma']).replace(
             '<row/lane>', 'embed-write MV-136 gemma'))
 
