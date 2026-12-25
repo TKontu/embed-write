@@ -1,0 +1,413 @@
+"""Unit and loopback integration tests for service/live_analysis_server.py (LY-01, PT-05, D-194)."""
+
+from __future__ import annotations
+
+import http.client
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+from analysis.classifier_head import LogisticRegression
+from analysis.fast_path import DirtyNode
+from analysis.onnx_export import export_onnx
+from analysis.signals import BANNED_WORDS
+from service.contract import node_hash
+from service.live_analysis_server import (
+    build_live_analysis_service,
+    main,
+    make_hash_stub_embedder,
+    make_objective_redundancy_detector,
+    make_onnx_move_classifier,
+    validate_safe_out_path,
+)
+from service.network_guard import NetworkGuardError
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _export_tiny_onnx(path: Path, dim: int = 16) -> Path:
+    """Export a tiny deterministic LogisticRegression ONNX model for unit tests."""
+    rng = np.random.default_rng(7)
+    labels = ["provide_background_or_context", "report_finding_or_observation", "state_limitation_or_caveat"]
+    rows: list[tuple[str, str, str, str]] = []
+    vectors: dict[str, list[float]] = {}
+    idx_counter = 0
+    for idx, label in enumerate(labels):
+        center = np.zeros(dim, dtype=np.float64)
+        center[idx] = 1.0
+        for _ in range(6):
+            nid = f"n{idx_counter}"
+            idx_counter += 1
+            vec = center + rng.normal(0.0, 0.05, size=dim)
+            vec = vec / np.linalg.norm(vec)
+            rows.append((nid, "doc0", label, "llm_consensus"))
+            vectors[nid] = vec.tolist()
+    model = LogisticRegression(epochs=40, learning_rate=0.5, l2=1e-3, seed=0)
+    model.fit(rows, vectors)
+    export_onnx(model, path)
+    return path
+
+
+def _post_batch(host: str, port: int, items: list[dict]) -> tuple[int, dict]:
+    body = json.dumps({"items": items}).encode("utf-8")
+    conn = http.client.HTTPConnection(host, port, timeout=10.0)
+    try:
+        conn.request(
+            "POST",
+            "/v1/batch",
+            body=body,
+            headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+        )
+        resp = conn.getresponse()
+        raw = resp.read()
+        return resp.status, json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+
+
+class ModuleLoadIsolationTest(unittest.TestCase):
+    def test_module_loads_without_torch_or_transformers(self):
+        code = "\n".join(
+            [
+                "import sys",
+                "import service.live_analysis_server as m",
+                "for banned in ('torch', 'transformers'):",
+                "    assert banned not in sys.modules, f'{banned} imported at module load'",
+                "assert callable(m.make_onnx_move_classifier)",
+                "assert callable(m.make_objective_redundancy_detector)",
+                "assert callable(m.make_hash_stub_embedder)",
+                "assert callable(m.make_bge_m3_embedder)",
+                "assert callable(m.build_live_analysis_service)",
+            ]
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+
+class HashStubEmbedderTest(unittest.TestCase):
+    def test_deterministic_unit_vectors_and_exact_repeat_identity(self):
+        embed_fn = make_hash_stub_embedder(dim=32)
+        nodes = (
+            DirtyNode(node_id="sec1::s0", text="Synthetic calibration reduces thermal drift across cycles.", section_id="sec1"),
+            DirtyNode(node_id="sec2::s0", text="Another unrelated synthetic sentence describing sensor layout.", section_id="sec2"),
+            DirtyNode(node_id="sec3::s0", text="Synthetic calibration reduces thermal drift across cycles.", section_id="sec3"),
+        )
+        vecs_a = embed_fn(nodes)
+        vecs_b = embed_fn(nodes)
+        self.assertEqual(vecs_a, vecs_b)
+        self.assertEqual(len(vecs_a), 3)
+        for vec in vecs_a:
+            self.assertEqual(len(vec), 32)
+            norm = float(np.linalg.norm(np.asarray(vec, dtype=np.float64)))
+            self.assertAlmostEqual(norm, 1.0, places=5)
+        self.assertEqual(vecs_a[0], vecs_a[2])
+        self.assertNotEqual(vecs_a[0], vecs_a[1])
+
+    def test_rejects_invalid_dim(self):
+        with self.assertRaises(ValueError):
+            make_hash_stub_embedder(dim=0)
+        with self.assertRaises(ValueError):
+            make_hash_stub_embedder(dim=True)  # type: ignore[arg-type]
+
+
+class OnnxMoveClassifierTest(unittest.TestCase):
+    def test_emits_provisional_move_signals_and_validates_shapes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            classify_fn = make_onnx_move_classifier(onnx_path)
+            embed_fn = make_hash_stub_embedder(dim=16)
+
+            nodes = (
+                DirtyNode(node_id="sec1::s0", text="First synthetic technical statement.", section_id="sec1"),
+                DirtyNode(node_id="sec2::s0", text="Second synthetic technical statement.", section_id="sec2"),
+            )
+            embs = embed_fn(nodes)
+            signals = classify_fn(nodes, embs)
+            self.assertIsInstance(signals, tuple)
+            self.assertEqual(len(signals), 2)
+            for node, sig in zip(nodes, signals, strict=True):
+                self.assertEqual(sig.node_id, node.node_id)
+                self.assertEqual(sig.level, "sentence")
+                self.assertEqual(sig.kind, "move")
+                self.assertEqual(sig.layer, "provisional")
+                self.assertGreaterEqual(sig.confidence, 0.0)
+                self.assertLessEqual(sig.confidence, 1.0)
+                self.assertIn("tiny.onnx", sig.method_ref)
+
+            # Empty input returns empty tuple
+            self.assertEqual(classify_fn((), []), ())
+
+            # Mismatched count or dim raises ValueError
+            with self.assertRaises(ValueError):
+                classify_fn(nodes, embs[:1])
+            with self.assertRaises(ValueError):
+                classify_fn(nodes[:1], [[1.0, 0.0]])
+
+
+class ObjectiveRedundancyDetectorTest(unittest.TestCase):
+    def test_d194_paired_surfacing_cross_section_and_adjacent_exclusion(self):
+        embed_fn = make_hash_stub_embedder(dim=32)
+        detector = make_objective_redundancy_detector(threshold=0.85, limit=25, min_chars=20)
+
+        repeated_text = "Baseline throughput scales linearly with batch size up to thirty-two items."
+        nodes = (
+            # idx 0 (sec1) repeats idx 3 (sec3): non-adjacent, cross-section -> MUST pair
+            DirtyNode(node_id="sec1::s0", text=repeated_text, section_id="sec1"),
+            # idx 1 (sec1) repeats idx 0 (sec1): same section -> MUST NOT pair
+            DirtyNode(node_id="sec1::s1", text=repeated_text, section_id="sec1"),
+            # idx 2 (sec2) distinct spacer sentence
+            DirtyNode(node_id="sec2::s0", text="Memory bandwidth saturates before arithmetic units on small matrices.", section_id="sec2"),
+            # idx 3 (sec3) repeats idx 0 (sec1) -> MUST pair with sec1::s0
+            DirtyNode(node_id="sec3::s0", text=repeated_text, section_id="sec3"),
+            # idx 4 (sec4) adjacent to idx 3 (sec3) with same text -> adjacent (4 - 3 == 1) MUST NOT pair with idx 3
+            # (note: idx 4 WILL pair with idx 0 and idx 1 since non-adjacent & cross-section)
+            DirtyNode(node_id="sec4::s0", text="Short.", section_id="sec4"),  # < min_chars -> skipped
+        )
+        embs = embed_fn(nodes)
+        signals = detector(nodes, embs)
+        self.assertIsInstance(signals, tuple)
+        self.assertGreaterEqual(len(signals), 2)
+
+        # Verify sec1::s0 and sec3::s0 are paired symmetrically (D-194)
+        pairs = {(s.node_id, s.value["other_node_id"]) for s in signals}
+        self.assertIn(("sec1::s0", "sec3::s0"), pairs)
+        self.assertIn(("sec3::s0", "sec1::s0"), pairs)
+        # Same-section pair excluded
+        self.assertNotIn(("sec1::s0", "sec1::s1"), pairs)
+        # Short sentence excluded
+        self.assertTrue(all(s.node_id != "sec4::s0" for s in signals))
+
+        for sig in signals:
+            self.assertEqual(sig.level, "sentence")
+            self.assertEqual(sig.kind, "redundancy")
+            self.assertEqual(sig.layer, "provisional")
+            self.assertEqual(sig.method_ref, "rd01-d194-cosine")
+            self.assertGreaterEqual(sig.confidence, 0.85)
+            self.assertLessEqual(sig.confidence, 1.0)
+            self.assertEqual(
+                set(sig.value.keys()),
+                {"other_node_id", "similarity", "section_a", "section_b"},
+            )
+            # D-194: no intentional/redundant judgment keys
+            serialized = json.dumps(sig.value).lower()
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, serialized)
+            self.assertNotIn("intentional", serialized)
+
+    def test_adjacent_cross_section_excluded(self):
+        embed_fn = make_hash_stub_embedder(dim=32)
+        detector = make_objective_redundancy_detector(threshold=0.85, min_chars=20)
+        text = "Adjacent cross-section repetition should be excluded by RD-01."
+        nodes = (
+            DirtyNode(node_id="sec1::s0", text=text, section_id="sec1"),
+            DirtyNode(node_id="sec2::s0", text=text, section_id="sec2"),
+        )
+        signals = detector(nodes, embed_fn(nodes))
+        self.assertEqual(signals, ())
+
+
+class LoopbackLiveServiceTest(unittest.TestCase):
+    def test_loopback_http_v1_batch_g04_redundancy_live_and_g01_move_gated_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+
+            # Reject non-loopback host (I9)
+            with self.assertRaises((ValueError, NetworkGuardError)):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=make_hash_stub_embedder(dim=16),
+                    host="0.0.0.0",
+                )
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=make_hash_stub_embedder(dim=16),
+                host="127.0.0.1",
+                port=0,
+            )
+            with service:
+                host, port = service.address
+                self.assertEqual(host, "127.0.0.1")
+
+                rep = "Thermal drift stabilizes after fifteen minutes of steady load."
+                raw_items = [
+                    ("sec1::s0", rep),
+                    ("sec2::s0", "Optical encoders sample angular position at four kilohertz."),
+                    ("sec3::s0", rep),
+                ]
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in raw_items
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                self.assertEqual(len(payload["results"]), 3)
+
+                by_id = {entry["id"]: entry["result"]["signals"] for entry in payload["results"]}
+                # G-04 redundancy is live for the cross-section repeated pair
+                self.assertEqual(len(by_id["sec1::s0"]), 1)
+                self.assertEqual(len(by_id["sec3::s0"]), 1)
+                self.assertEqual(by_id["sec2::s0"], [])
+
+                sig0 = by_id["sec1::s0"][0]
+                sig2 = by_id["sec3::s0"][0]
+                self.assertEqual(sig0["kind"], "redundancy")
+                self.assertEqual(sig0["value"]["other_node_id"], "sec3::s0")
+                self.assertEqual(sig2["kind"], "redundancy")
+                self.assertEqual(sig2["value"]["other_node_id"], "sec1::s0")
+
+                # G-01 move is gated off by default under I6
+                all_kinds = {
+                    s["kind"]
+                    for entry in payload["results"]
+                    for s in entry["result"]["signals"]
+                }
+                self.assertEqual(all_kinds, {"redundancy"})
+                self.assertNotIn("move", all_kinds)
+
+                # I4 + I8 checks on every emitted signal
+                for entry in payload["results"]:
+                    for sig in entry["result"]["signals"]:
+                        self.assertIn("confidence", sig)
+                        self.assertIn("method_ref", sig)
+                        self.assertIn("layer", sig)
+                        self.assertEqual(sig["layer"], "provisional")
+                        text_blob = json.dumps(sig).lower()
+                        for banned in BANNED_WORDS:
+                            self.assertNotIn(banned, text_blob)
+            handler.shutdown()
+
+
+class BenchCliAndPathGuardTest(unittest.TestCase):
+    def test_path_guard_refuses_tracked_repo_and_private_paths(self):
+        with self.assertRaises(ValueError):
+            validate_safe_out_path(REPO / "docs" / "bad.json")
+        with self.assertRaises(ValueError):
+            validate_safe_out_path(REPO / "service" / "bad.json")
+        with self.assertRaises(ValueError):
+            validate_safe_out_path("/work/embed-write/output/private/bench.json")
+        with self.assertRaises(ValueError):
+            validate_safe_out_path("/work/embed-write/output/corpus/bench.json")
+
+        # Allowed: repo output/ and /tmp
+        ok_out = validate_safe_out_path("/work/embed-write/output/ly01-live-bench/test.json")
+        self.assertTrue(str(ok_out).endswith("test.json"))
+
+    def test_bench_subcommand_hash_stub_writes_counts_only_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=1024)
+            out_path = tmp_dir / "bench_summary.json"
+
+            rc = main(
+                [
+                    "bench",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--out",
+                    str(out_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--warmup",
+                    "2",
+                    "--repeats",
+                    "5",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(out_path.is_file())
+            summary = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(summary["embedder"], "hash-stub")
+            self.assertTrue(summary["offline"])
+            self.assertIn("LLM-built", summary["basis"])
+            self.assertNotIn("expert", summary["basis"].lower())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertTrue(summary["gate_verification"]["redundancy_emitted_for_repeat_pair"])
+            self.assertTrue(summary["gate_verification"]["move_gated_off_under_i6"])
+            self.assertTrue(summary["gate_verification"]["i4_fields_valid"])
+            self.assertTrue(summary["gate_verification"]["i8_clean"])
+            self.assertEqual(summary["latency_ms"]["target_ms"], 100.0)
+            self.assertIn("median_ms", summary["latency_ms"])
+            self.assertIn("p95_ms", summary["latency_ms"])
+            self.assertIn("max_ms", summary["latency_ms"])
+            self.assertIn("under_100ms_median", summary["latency_ms"])
+            self.assertIn("under_100ms_p95", summary["latency_ms"])
+            self.assertIn("embed_ms", summary["stage_breakdown_ms"])
+            self.assertIn("classify_ms", summary["stage_breakdown_ms"])
+            self.assertIn("redundancy_ms", summary["stage_breakdown_ms"])
+            # Zero raw text in counts-only JSON
+            serialized = json.dumps(summary).lower()
+            self.assertNotIn("thermal", serialized)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, serialized)
+
+    def test_serve_subcommand_prints_ready_json_and_stops_on_sigterm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "service.live_analysis_server",
+                    "serve",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    "0",
+                ],
+                cwd=str(REPO),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                assert proc.stdout is not None
+                ready_line = proc.stdout.readline()
+                ready = json.loads(ready_line)
+                self.assertTrue(ready["url"].startswith("http://127.0.0.1:"))
+                self.assertEqual(ready["embedder"], "hash-stub")
+                self.assertIn("redundancy", ready["enabled_kinds"])
+                self.assertNotIn("move", ready["enabled_kinds"])
+
+                port = int(ready["url"].rsplit(":", 1)[1])
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+                try:
+                    conn.request("GET", "/v1/health")
+                    resp = conn.getresponse()
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(json.loads(resp.read().decode("utf-8")), {"status": "ok"})
+                finally:
+                    conn.close()
+            finally:
+                proc.terminate()
+                proc.wait(timeout=10)
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
+            self.assertEqual(proc.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
