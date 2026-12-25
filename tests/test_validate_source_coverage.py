@@ -17,9 +17,11 @@ from analysis.entailment import (
 )
 from analysis.validate_source_coverage import (
     DEFAULT_SWEEP_THRESHOLDS,
+    generate_paraphrases,
     mann_whitney_auroc,
     run_validation,
     threshold_sweep,
+    validate_gateway_url,
     validate_input_path,
     validate_output_path,
 )
@@ -348,6 +350,253 @@ class TestValidateSourceCoverage(unittest.TestCase):
             0,
             f"subprocess failed: stdout={proc.stdout!r} stderr={proc.stderr!r}",
         )
+
+    def test_validate_gateway_url_local_only(self) -> None:
+        self.assertEqual(
+            validate_gateway_url("http://192.168.0.94:9292/v1"),
+            "http://192.168.0.94:9292/v1",
+        )
+        self.assertEqual(
+            validate_gateway_url("http://127.0.0.1:9292/v1/"),
+            "http://127.0.0.1:9292/v1",
+        )
+        self.assertEqual(
+            validate_gateway_url("http://localhost:9292/v1"),
+            "http://localhost:9292/v1",
+        )
+        for bad_url in (
+            "https://api.openai.com/v1",
+            "http://example.com:9292/v1",
+            "http://8.8.8.8:9292/v1",
+            "ftp://127.0.0.1:9292/v1",
+            "http://user:pass@127.0.0.1:9292/v1",
+        ):
+            with self.assertRaises(ValueError, msg=f"Should refuse {bad_url}"):
+                validate_gateway_url(bad_url)
+
+    def test_generate_paraphrases_offline_retry_metrics_and_atomic_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            jsonl_path = tmp_dir / "public_synthetic.jsonl"
+            out_path = tmp_dir / "paraphrases.jsonl"
+            _write_synthetic_jsonl(jsonl_path)
+
+            # Inject a fake transport:
+            # - First call returns empty -> triggers retry, second call returns valid paraphrase
+            # - Third call returns exact match of original -> triggers retry, fourth returns paraphrase
+            # - Remaining calls return clean paraphrases with unique sentinel tokens
+            call_count = 0
+
+            def _fake_transport(url: str, payload: dict[str, object]) -> dict[str, object]:
+                nonlocal call_count
+                call_count += 1
+                self.assertTrue(url.startswith("http://127.0.0.1:9292/v1"))
+                messages = payload["messages"]
+                assert isinstance(messages, list)
+                user_msg = str(messages[-1]["content"])
+                orig_line = user_msg.splitlines()[-1].strip()
+                if call_count == 1:
+                    content = ""
+                elif call_count == 3:
+                    content = orig_line
+                else:
+                    # Preserve section tag for embedding alignment, change wording, add sentinel
+                    tag = orig_line.split()[0]
+                    content = f"PARA_SENTINEL_{call_count} restated claim for {tag} with 42 units."
+                return {"choices": [{"message": {"content": content}}]}
+
+            # Path guard check: refuse writing paraphrases to tracked repo path outside output/
+            repo_root = Path(__file__).resolve().parent.parent
+            with self.assertRaises(ValueError):
+                generate_paraphrases(
+                    input_path=jsonl_path,
+                    out_path=repo_root / "docs" / "bad_paraphrases.jsonl",
+                    model="c0.gemma-26b-gguf",
+                    gateway_url="http://127.0.0.1:9292/v1",
+                    seed=192301,
+                    facts_per_doc=2,
+                    transport_fn=_fake_transport,
+                )
+
+            stats = generate_paraphrases(
+                input_path=jsonl_path,
+                out_path=out_path,
+                model="c0.gemma-26b-gguf",
+                gateway_url="http://127.0.0.1:9292/v1",
+                seed=192301,
+                facts_per_doc=2,
+                transport_fn=_fake_transport,
+            )
+
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(os.stat(out_path).st_mode & 0o777, 0o600)
+            self.assertEqual(stats["total"], 6)
+            self.assertEqual(stats["non_exact_count"], 6)
+            self.assertEqual(stats["retried_count"], 2)
+            self.assertEqual(stats["failed_count"], 0)
+            self.assertEqual(stats["fallback_count"], 0)
+            self.assertEqual(stats["paraphrase_model"], "c0.gemma-26b-gguf")
+            self.assertEqual(len(stats["paraphrases_sha256"]), 64)
+            # 6 facts + 2 retries = 8 transport calls
+            self.assertEqual(call_count, 8)
+
+            lines = [
+                json.loads(line)
+                for line in out_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(lines), 6)
+            for rec in lines:
+                for key in (
+                    "doc_id",
+                    "fact_id",
+                    "paraphrase",
+                    "token_jaccard",
+                    "exact_match",
+                    "numbers_preserved",
+                    "length_ratio",
+                    "model",
+                ):
+                    self.assertIn(key, rec)
+                self.assertFalse(rec["exact_match"])
+                self.assertGreaterEqual(rec["token_jaccard"], 0.0)
+                self.assertLess(rec["token_jaccard"], 1.0)
+                self.assertGreaterEqual(rec["numbers_preserved"], 0.0)
+                self.assertLessEqual(rec["numbers_preserved"], 1.0)
+
+    def test_four_condition_offline_validation_and_zero_paraphrase_text_leakage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            jsonl_path = tmp_dir / "public_synthetic.jsonl"
+            para_path = tmp_dir / "paraphrases.jsonl"
+            out_path = tmp_dir / "validation_paraphrase_summary.json"
+            _write_synthetic_jsonl(jsonl_path)
+
+            def _fake_transport(_url: str, payload: dict[str, object]) -> dict[str, object]:
+                messages = payload["messages"]
+                assert isinstance(messages, list)
+                orig_line = str(messages[-1]["content"]).splitlines()[-1].strip()
+                tag = orig_line.split()[0]
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": f"PARAPHRASE_UNIQUE_SECRET {tag} rephrased fact."
+                            }
+                        }
+                    ]
+                }
+
+            generate_paraphrases(
+                input_path=jsonl_path,
+                out_path=para_path,
+                model="c0.gemma-26b-gguf",
+                gateway_url="http://127.0.0.1:9292/v1",
+                seed=192301,
+                facts_per_doc=2,
+                transport_fn=_fake_transport,
+            )
+
+            def _paraphrase_aware_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                if premise == hypothesis:
+                    return EntailmentResult(
+                        label=LABEL_ENTAILS,
+                        entailment_prob=0.96,
+                        neutral_prob=0.03,
+                        contradiction_prob=0.01,
+                        rationale="",
+                    )
+                # Paraphrase shares the section sentinel token (e.g. SENTINEL_ALPHA_S1_A)
+                prem_tag = premise.split()[0]
+                if prem_tag in hypothesis:
+                    return EntailmentResult(
+                        label=LABEL_ENTAILS,
+                        entailment_prob=0.84,
+                        neutral_prob=0.14,
+                        contradiction_prob=0.02,
+                        rationale="",
+                    )
+                return EntailmentResult(
+                    label=LABEL_NEUTRAL,
+                    entailment_prob=0.04,
+                    neutral_prob=0.92,
+                    contradiction_prob=0.04,
+                    rationale="",
+                )
+
+            summary = run_validation(
+                input_path=jsonl_path,
+                out_path=out_path,
+                paraphrases_path=para_path,
+                seed=192301,
+                facts_per_doc=2,
+                top_k=3,
+                embed_fn=_orthogonal_fake_embed,
+                nli_fn=_paraphrase_aware_nli,
+            )
+
+            raw_json = out_path.read_text(encoding="utf-8")
+            # Zero raw text leakage from either original docs or paraphrases.
+            self.assertNotIn("SENTINEL_", raw_json)
+            self.assertNotIn("PARAPHRASE_UNIQUE_SECRET", raw_json)
+            self.assertNotIn("rephrased fact", raw_json)
+            lower_json = raw_json.lower()
+            for banned in ("quality", "coherence"):
+                self.assertNotIn(banned, lower_json)
+
+            # paraphrase_stats checks
+            pstats = summary["paraphrase_stats"]
+            self.assertEqual(pstats["total"], 6)
+            self.assertEqual(pstats["non_exact_count"], 6)
+            self.assertEqual(pstats["paraphrase_model"], "c0.gemma-26b-gguf")
+            self.assertEqual(len(pstats["paraphrases_sha256"]), 64)
+            for key in (
+                "mean_token_jaccard",
+                "median_token_jaccard",
+                "p90_token_jaccard",
+                "numbers_preserved_rate",
+                "mean_length_ratio",
+            ):
+                self.assertIsNotNone(pstats[key])
+
+            # 4 conditions present in both modes
+            for mode_name in ("retrieval_only", "retrieval_plus_nli"):
+                for cond in (
+                    "present_intact",
+                    "present_paraphrased",
+                    "omitted_section_drop",
+                    "omitted_cross_doc",
+                ):
+                    self.assertIn(cond, summary["conditions"][mode_name])
+                    self.assertEqual(
+                        summary["conditions"][mode_name][cond]["total_facts"], 6
+                    )
+                for pair_name in (
+                    "present_intact_vs_omitted_cross_doc",
+                    "present_intact_vs_omitted_section_drop",
+                    "present_paraphrased_vs_omitted_cross_doc",
+                    "present_paraphrased_vs_omitted_section_drop",
+                ):
+                    sep = summary["separation"][mode_name][pair_name]
+                    self.assertEqual(sep["auroc_similarity"], 1.0)
+                    if mode_name == "retrieval_plus_nli":
+                        self.assertEqual(sep["auroc_entailment"], 1.0)
+
+            self.assertEqual(
+                summary["conditions"]["retrieval_plus_nli"]["present_paraphrased"][
+                    "addressed_count"
+                ],
+                6,
+            )
+            for metric_kind in ("similarity", "entailment"):
+                for pair_name in (
+                    "present_paraphrased_vs_omitted_cross_doc",
+                    "present_paraphrased_vs_omitted_section_drop",
+                ):
+                    self.assertEqual(
+                        len(summary["threshold_sweep"][metric_kind][pair_name]),
+                        len(DEFAULT_SWEEP_THRESHOLDS),
+                    )
 
 
 if __name__ == "__main__":
