@@ -1,0 +1,253 @@
+{
+  "check": "OV-03-live-open-issues-browser",
+  "assignment": "R313/A826",
+  "all_passed": true,
+  "cases_total": 8,
+  "cases_passed": 8,
+  "cases": [
+    {
+      "mode": "live",
+      "viewport": "1440x900",
+      "theme": "light",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unsupported-claim",
+          "block": "12"
+        },
+        {
+          "kind": "off-register",
+          "block": "16"
+        }
+      ],
+      "has_unsupported_block_12": true,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": true,
+      "clicks": {
+        "unsupported": {
+          "found": true,
+          "selectedBlock": 12,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 53,
+          "blockTop": 61
+        },
+        "offRegister": {
+          "found": true,
+          "selectedBlock": 16,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 53,
+          "blockTop": 357
+        }
+      },
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "live",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unsupported-claim",
+          "block": "12"
+        },
+        {
+          "kind": "off-register",
+          "block": "16"
+        }
+      ],
+      "has_unsupported_block_12": true,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": true,
+      "clicks": {
+        "unsupported": {
+          "found": true,
+          "selectedBlock": 12,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 53,
+          "blockTop": 61
+        },
+        "offRegister": {
+          "found": true,
+          "selectedBlock": 16,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 53,
+          "blockTop": 357
+        }
+      },
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "live",
+      "viewport": "390x844",
+      "theme": "light",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unsupported-claim",
+          "block": "12"
+        },
+        {
+          "kind": "off-register",
+          "block": "16"
+        }
+      ],
+      "has_unsupported_block_12": true,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": true,
+      "clicks": {
+        "unsupported": {
+          "found": true,
+          "selectedBlock": 12,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 177,
+          "blockTop": 185
+        },
+        "offRegister": {
+          "found": true,
+          "selectedBlock": 16,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 177,
+          "blockTop": 250
+        }
+      },
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "live",
+      "viewport": "390x844",
+      "theme": "dark",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unsupported-claim",
+          "block": "12"
+        },
+        {
+          "kind": "off-register",
+          "block": "16"
+        }
+      ],
+      "has_unsupported_block_12": true,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": true,
+      "clicks": {
+        "unsupported": {
+          "found": true,
+          "selectedBlock": 12,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 177,
+          "blockTop": 185
+        },
+        "offRegister": {
+          "found": true,
+          "selectedBlock": 16,
+          "clearOfHeader": true,
+          "inViewport": true,
+          "barBottom": 177,
+          "blockTop": 250
+        }
+      },
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "static",
+      "viewport": "1440x900",
+      "theme": "light",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unlabeled",
+          "block": "4"
+        }
+      ],
+      "has_unsupported_block_12": false,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": false,
+      "clicks": null,
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "static",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unlabeled",
+          "block": "4"
+        }
+      ],
+      "has_unsupported_block_12": false,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": false,
+      "clicks": null,
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "static",
+      "viewport": "390x844",
+      "theme": "light",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unlabeled",
+          "block": "4"
+        }
+      ],
+      "has_unsupported_block_12": false,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": false,
+      "clicks": null,
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    },
+    {
+      "mode": "static",
+      "viewport": "390x844",
+      "theme": "dark",
+      "passed": true,
+      "console_or_page_errors": [],
+      "horizontal_overflow_px": 0,
+      "issue_kinds": [
+        {
+          "kind": "unlabeled",
+          "block": "4"
+        }
+      ],
+      "has_unsupported_block_12": false,
+      "omits_supported_block_14": true,
+      "has_off_register_block_16": false,
+      "clicks": null,
+      "doc_steps_total": 0,
+      "doc_unchanged": true
+    }
+  ]
+}

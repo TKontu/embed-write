@@ -9,12 +9,16 @@ import { openIssues, renderIssues } from './issues.js';
 /**
  * @param {{ minimapMount: HTMLElement, issuesMount: HTMLElement,
  *   moves: Array<{ block: number, move: string }>, blockCount: number, genre: any,
+ *   supportFlags?: Array<{ block: number, candidates?: unknown[] }>,
+ *   registerFlags?: Array<{ block: number, feature?: string }>,
  *   onNavigate: (block: number) => void }} opts
  * @returns {import('./issues.js').Issue[]} the issues now shown
  */
-export function refreshOverview({ minimapMount, issuesMount, moves, blockCount, genre, onNavigate }) {
+export function refreshOverview({ minimapMount, issuesMount, moves, blockCount, genre, supportFlags, registerFlags, onNavigate }) {
   mountCollapsibleMinimap(minimapMount, moves, blockCount, genre);
-  const issues = openIssues(moves, blockCount, genre);
+  const issues = (supportFlags !== undefined || registerFlags !== undefined)
+    ? openIssues(moves, blockCount, genre, { supportFlags, registerFlags })
+    : openIssues(moves, blockCount, genre);
   issuesMount.replaceChildren(renderIssues(issuesMount.ownerDocument, issues, onNavigate));
   return issues;
 }

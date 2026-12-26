@@ -1362,14 +1362,17 @@ function inspectorMount() {
   return inspectorEl;
 }
 
-/** OV-01/OV-03: render the minimap and the open-issues list; clicking an unlabeled passage selects and reveals its block. */
+/** OV-01/OV-03: render the minimap and the open-issues list; clicking a block issue selects and reveals its block. */
 function mountIssues(/** @type {any} */ editor) {
   if (!issuesMount) {
     issuesMount = document.createElement('div');
     issuesMount.className = 'issues-mount';
     ui.minimap.after(issuesMount);
   }
-  refreshOverview({ minimapMount: ui.minimap, issuesMount, moves, blockCount: editor.view.state.doc.childCount, genre, onNavigate: (block) => {
+  const liveOpts = liveAnalysisEnabled && !placementActive
+    ? { supportFlags: liveSupportFlags, registerFlags: liveRegisterFlags }
+    : {};
+  refreshOverview({ minimapMount: ui.minimap, issuesMount, moves, blockCount: editor.view.state.doc.childCount, genre, ...liveOpts, onNavigate: (block) => {
     const view = editor.view;
     if (block >= view.state.doc.childCount) return;
     let pos = 0;
