@@ -23,23 +23,27 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 import contextlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import gc
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import random
 import re
 import statistics
 import sys
 import tempfile
 import time
+import tracemalloc
 from typing import Any
 
 from analysis.exemplar_index import (
+    CrossLevelError,
     DEFAULT_PCA_DIMS,
     ExemplarIndex,
     IndexedPassage,
@@ -57,6 +61,10 @@ MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/ex03-retrieval-bench-r313")
+DEFAULT_SCALE_OUT_PATH = Path(
+    "/work/embed-write/output/ex03-retrieval-scale-bench-r313/summary.json"
+)
+DEFAULT_SCALE_PASSAGE_COUNTS: tuple[int, ...] = (10_000, 50_000, 100_000)
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_MAX_PER_DOCUMENT_GRID: tuple[int | None, ...] = (None, 2, 1)
 
@@ -156,6 +164,44 @@ def validate_safe_out_dir(out_dir: Path | str) -> Path:
                     "outside output/"
                 )
     return resolved
+
+
+def _resolve_summary_path(out_path: Path | str) -> Path:
+    """Resolve either a target .json file path or output directory safely."""
+    candidate = Path(out_path)
+    if candidate.suffix.lower() == ".json":
+        resolved_file = candidate.resolve()
+        bad_tok = _has_forbidden_path_token(resolved_file)
+        if bad_tok is not None:
+            raise ValueError(
+                f"refused output path {out_path}: contains forbidden private token {bad_tok!r}"
+            )
+        safe_parent = validate_safe_out_dir(resolved_file.parent)
+        return safe_parent / resolved_file.name
+    safe_dir = validate_safe_out_dir(candidate)
+    return safe_dir / "summary.json"
+
+
+def _read_proc_status_mb() -> dict[str, float]:
+    """Read Linux /proc/self/status VmRSS and VmHWM in MiB (0.0 if unavailable)."""
+    rss_mb = 0.0
+    hwm_mb = 0.0
+    status_path = Path("/proc/self/status")
+    if status_path.is_file():
+        try:
+            with status_path.open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith("VmRSS:"):
+                        parts = line.split()
+                        if len(parts) >= 2:
+                            rss_mb = float(parts[1]) / 1024.0
+                    elif line.startswith("VmHWM:"):
+                        parts = line.split()
+                        if len(parts) >= 2:
+                            hwm_mb = float(parts[1]) / 1024.0
+        except OSError:
+            pass
+    return {"vmrss_mb": round(rss_mb, 3), "vmhwm_mb": round(hwm_mb, 3)}
 
 
 def _assert_no_i8_keys(obj: object, prefix: str = "") -> None:
@@ -608,13 +654,33 @@ class _GlobalRetriever:
             q_unit = tuple(x / norm for x in query_vector)
 
         candidates: list[tuple[float, IndexedPassage]] = []
+        used_subset = False
         if self._np is not None and self._mat is not None:
             sims = self._mat @ self._np.asarray(q_unit, dtype=self._np.float64)
             self._np.clip(sims, -1.0, 1.0, out=sims)
-            for passage, sim in zip(self._passages, sims.tolist()):
-                if passage.document_id == current_document_id:
-                    continue
-                candidates.append((float(sim), passage))
+            n_total = len(self._passages)
+            k_part = min(n_total, max(256, limit * 32))
+            if n_total > 512 and k_part < n_total:
+                part_idx = self._np.argpartition(-sims, k_part - 1)[:k_part]
+                cutoff = float(sims[part_idx].min())
+                cand_idx = self._np.flatnonzero(sims >= cutoff)
+                if len(cand_idx) < n_total // 2:
+                    used_subset = True
+                    for idx in cand_idx.tolist():
+                        passage = self._passages[idx]
+                        if passage.document_id == current_document_id:
+                            continue
+                        candidates.append((float(sims[idx]), passage))
+                else:
+                    for passage, sim in zip(self._passages, sims.tolist()):
+                        if passage.document_id == current_document_id:
+                            continue
+                        candidates.append((float(sim), passage))
+            else:
+                for passage, sim in zip(self._passages, sims.tolist()):
+                    if passage.document_id == current_document_id:
+                        continue
+                    candidates.append((float(sim), passage))
         else:
             for passage, unit in zip(self._passages, self._unit_rows):
                 if passage.document_id == current_document_id:
@@ -626,18 +692,29 @@ class _GlobalRetriever:
                     sim = -1.0
                 candidates.append((sim, passage))
 
-        candidates.sort(key=lambda item: (-item[0], item[1].id))
-        selected: list[tuple[float, IndexedPassage]] = []
-        per_doc: dict[str, int] = {}
-        for sim, passage in candidates:
-            if max_per_document is not None:
-                cnt = per_doc.get(passage.document_id, 0)
-                if cnt >= max_per_document:
-                    continue
-                per_doc[passage.document_id] = cnt + 1
-            selected.append((sim, passage))
-            if len(selected) == limit:
-                break
+        def _select_top(items: list[tuple[float, IndexedPassage]]) -> list[tuple[float, IndexedPassage]]:
+            items.sort(key=lambda item: (-item[0], item[1].id))
+            chosen: list[tuple[float, IndexedPassage]] = []
+            per_doc: dict[str, int] = {}
+            for sim, passage in items:
+                if max_per_document is not None:
+                    cnt = per_doc.get(passage.document_id, 0)
+                    if cnt >= max_per_document:
+                        continue
+                    per_doc[passage.document_id] = cnt + 1
+                chosen.append((sim, passage))
+                if len(chosen) == limit:
+                    break
+            return chosen
+
+        selected = _select_top(candidates)
+        if used_subset and len(selected) < limit and self._np is not None and self._mat is not None:
+            full_candidates = [
+                (float(sim), passage)
+                for passage, sim in zip(self._passages, sims.tolist())
+                if passage.document_id != current_document_id
+            ]
+            selected = _select_top(full_candidates)
         return selected
 
 
@@ -652,7 +729,8 @@ def run_bench(
     distill_dir: Path | str = DEFAULT_DISTILL_DIR,
     public_jsonl: Path | str = DEFAULT_PUBLIC_JSONL,
     out_dir: Path | str = DEFAULT_OUT_DIR,
-    n_queries: int = 100,
+    n_queries: int | None = 100,
+    full_heldout: bool = False,
     pca_dims: int = DEFAULT_PCA_DIMS,
     bucket_limit: int = 5,
     global_k_values: tuple[int, ...] = (5, 10),
@@ -662,10 +740,12 @@ def run_bench(
     embedder: QueryEmbedder | None = None,
     model_id: str = DEFAULT_BGE_M3_MODEL_ID,
     precision: str = "bf16",
+    write_summary: bool = True,
 ) -> dict[str, Any]:
     """Run the EX-03 diversity & MT-03 retrieval benchmark across 6 configs."""
-    if type(n_queries) is not int or n_queries < 1:
-        raise ValueError("n_queries must be a positive integer")
+    use_full_heldout = bool(full_heldout) or (n_queries is None)
+    if not use_full_heldout and (type(n_queries) is not int or n_queries < 1):
+        raise ValueError("n_queries must be a positive integer or None")
     if type(pca_dims) is not int or pca_dims < 1:
         raise ValueError("pca_dims must be a positive integer")
     if type(bucket_limit) is not int or bucket_limit < 1:
@@ -681,7 +761,7 @@ def run_bench(
     documents_path = validate_public_input_path(distill_root / "documents.jsonl")
     vectors_path = validate_public_input_path(distill_root / "vectors.jsonl")
     public_path = validate_public_input_path(public_jsonl)
-    safe_out_dir = validate_safe_out_dir(out_dir)
+    summary_path = _resolve_summary_path(out_dir) if write_summary else None
 
     t_total_start = time.perf_counter()
 
@@ -807,7 +887,10 @@ def run_bench(
     fallback_eligible.sort(
         key=lambda q: hashlib.sha256(f"{seed}:{q.node_id}".encode("utf-8")).hexdigest()
     )
-    selected_queries = (bucket_eligible + fallback_eligible)[:n_queries]
+    all_eligible = bucket_eligible + fallback_eligible
+    selected_queries = (
+        all_eligible if use_full_heldout else all_eligible[:n_queries]
+    )
     if not selected_queries:
         raise ValueError("no held-out query sentences available")
 
@@ -1173,7 +1256,8 @@ def run_bench(
             "held_out_documents": len(held_out_doc_ids),
             "held_out_passages": len(held_out_rows),
             "bucket_eligible_held_out": len(bucket_eligible),
-            "queries_requested": n_queries,
+            "full_heldout": use_full_heldout,
+            "queries_requested": len(all_eligible) if use_full_heldout else n_queries,
             "queries_evaluated": len(selected_queries),
             "train_buckets": len(full_index.buckets()),
         },
@@ -1194,9 +1278,416 @@ def run_bench(
         "pca_vs_full_overlap": pca_vs_full_overlap,
     }
 
-    summary_path = safe_out_dir / "summary.json"
-    _write_json_atomic(summary_path, summary)
+    if write_summary and summary_path is not None:
+        _write_json_atomic(summary_path, summary)
     return summary
+
+
+def _iter_synthetic_passages(
+    *,
+    n_passages: int,
+    dim: int,
+    n_docs: int,
+    n_moves: int,
+    seed: int,
+    batch_size: int,
+) -> Iterator[IndexedPassage]:
+    """Stream deterministic unit-norm synthetic sentence passages in bounded batches."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+
+    if np is not None:
+        rng_np = np.random.default_rng(seed)
+        produced = 0
+        while produced < n_passages:
+            take = min(batch_size, n_passages - produced)
+            mat = rng_np.standard_normal((take, dim), dtype=np.float64)
+            norms = np.linalg.norm(mat, axis=1, keepdims=True)
+            norms[norms == 0.0] = 1.0
+            mat /= norms
+            rows = mat.tolist()
+            del mat, norms
+            for offset, row in enumerate(rows):
+                idx = produced + offset
+                yield IndexedPassage(
+                    id=f"synth_p_{idx:07d}",
+                    document_id=f"synth_doc_{idx % n_docs:03d}",
+                    genre="synthetic",
+                    section_type="body",
+                    move=f"move_{idx % n_moves}",
+                    level="sentence",
+                    text="",
+                    vector=tuple(row),
+                )
+            produced += take
+        return
+
+    rng_py = random.Random(seed)
+    for idx in range(n_passages):
+        raw = [rng_py.gauss(0.0, 1.0) for _ in range(dim)]
+        norm = math.sqrt(math.fsum(x * x for x in raw)) or 1.0
+        yield IndexedPassage(
+            id=f"synth_p_{idx:07d}",
+            document_id=f"synth_doc_{idx % n_docs:03d}",
+            genre="synthetic",
+            section_type="body",
+            move=f"move_{idx % n_moves}",
+            level="sentence",
+            text="",
+            vector=tuple(x / norm for x in raw),
+        )
+
+
+def _make_synthetic_queries(
+    *,
+    n_queries: int,
+    dim: int,
+    seed: int,
+) -> list[tuple[float, ...]]:
+    """Generate deterministic unit-norm synthetic query vectors."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+
+    if np is not None:
+        rng_np = np.random.default_rng(seed)
+        mat = rng_np.standard_normal((n_queries, dim), dtype=np.float64)
+        norms = np.linalg.norm(mat, axis=1, keepdims=True)
+        norms[norms == 0.0] = 1.0
+        mat /= norms
+        return [tuple(row) for row in mat.tolist()]
+
+    rng_py = random.Random(seed)
+    out: list[tuple[float, ...]] = []
+    for _ in range(n_queries):
+        raw = [rng_py.gauss(0.0, 1.0) for _ in range(dim)]
+        norm = math.sqrt(math.fsum(x * x for x in raw)) or 1.0
+        out.append(tuple(x / norm for x in raw))
+    return out
+
+
+def run_synthetic_scale_bench(
+    *,
+    passage_counts: Sequence[int] = DEFAULT_SCALE_PASSAGE_COUNTS,
+    full_dim: int = 1024,
+    pca_dim: int = DEFAULT_PCA_DIMS,
+    n_docs: int = 100,
+    n_moves: int = 9,
+    n_queries: int = 50,
+    limit: int = 5,
+    max_per_document: int | None = 1,
+    batch_size: int = 2048,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Benchmark streaming ExemplarIndex build, RAM/RSS, and retrieval latency at scale.
+
+    Measures ``pca_<pca_dim>`` and ``full_<full_dim>`` across ``passage_counts``
+    (default 10k, 50k, 100k) with ``tracemalloc`` + ``/proc/self/status``
+    ``VmHWM``/``VmRSS``, verifying ``I2`` ``CrossLevelError``, ``EX-02``
+    same-document exclusion, and ``EX-03`` diversity caps at every scale cell.
+    """
+    counts = tuple(int(c) for c in passage_counts)
+    if not counts or any(c < 1 for c in counts):
+        raise ValueError("passage_counts must contain positive integers")
+    if type(full_dim) is not int or full_dim < 1:
+        raise ValueError("full_dim must be a positive integer")
+    if type(pca_dim) is not int or pca_dim < 1:
+        raise ValueError("pca_dim must be a positive integer")
+    if type(n_docs) is not int or n_docs < 2:
+        raise ValueError("n_docs must be >= 2")
+    if type(n_moves) is not int or n_moves < 1:
+        raise ValueError("n_moves must be a positive integer")
+    if type(n_queries) is not int or n_queries < 1:
+        raise ValueError("n_queries must be a positive integer")
+    if type(limit) is not int or limit < 1:
+        raise ValueError("limit must be a positive integer")
+    if max_per_document is not None and (
+        type(max_per_document) is not int or max_per_document < 1
+    ):
+        raise ValueError("max_per_document must be a positive integer or None")
+    if type(batch_size) is not int or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
+
+    started_tm = False
+    if not tracemalloc.is_tracing():
+        tracemalloc.start()
+        started_tm = True
+
+    arms: tuple[tuple[str, int, bool], ...] = (
+        (f"pca_{pca_dim}", pca_dim, True),
+        (f"full_{full_dim}", full_dim, False),
+    )
+
+    cells: dict[str, dict[str, Any]] = {}
+    try:
+        for arm_name, dim, is_pca in arms:
+            query_vecs = _make_synthetic_queries(
+                n_queries=n_queries,
+                dim=dim,
+                seed=seed + dim + 10007,
+            )
+            for n_passages in sorted(counts):
+                cell_key = f"{arm_name}_{n_passages}"
+                gc.collect()
+                proc_before = _read_proc_status_mb()
+                tracemalloc.reset_peak()
+
+                t_build_start = time.perf_counter()
+                index = ExemplarIndex(projection=None)
+                for passage in _iter_synthetic_passages(
+                    n_passages=n_passages,
+                    dim=dim,
+                    n_docs=n_docs,
+                    n_moves=n_moves,
+                    seed=seed + dim,
+                    batch_size=batch_size,
+                ):
+                    index.add(passage)
+                build_seconds = time.perf_counter() - t_build_start
+
+                if len(index) != n_passages or index.dimension != dim:
+                    raise RuntimeError(
+                        f"unexpected index state in {cell_key}: "
+                        f"len={len(index)}, dim={index.dimension}"
+                    )
+
+                # Verify I2 CrossLevelError on populated index
+                i2_rejected = False
+                try:
+                    index.retrieve(
+                        genre="synthetic",
+                        section_type="body",
+                        move="move_0",
+                        query_vector=query_vecs[0],
+                        query_level="paragraph",
+                        current_document_id="synth_doc_000",
+                        limit=limit,
+                        max_per_document=max_per_document,
+                    )
+                except CrossLevelError:
+                    i2_rejected = True
+                if not i2_rejected:
+                    raise RuntimeError(
+                        f"I2 violation: CrossLevelError not raised in {cell_key}"
+                    )
+
+                # Warm up each bucket matrix once and record cold first-query latency
+                cold_first_ms = 0.0
+                for m_idx in range(n_moves):
+                    tw0 = time.perf_counter()
+                    _ = index.retrieve(
+                        genre="synthetic",
+                        section_type="body",
+                        move=f"move_{m_idx}",
+                        query_vector=query_vecs[m_idx % len(query_vecs)],
+                        query_level="sentence",
+                        current_document_id=f"synth_doc_{m_idx % n_docs:03d}",
+                        limit=limit,
+                        max_per_document=max_per_document,
+                    )
+                    w_ms = (time.perf_counter() - tw0) * 1000.0
+                    if m_idx == 0:
+                        cold_first_ms = w_ms
+
+                # Measure steady-state single-query retrieval latency + invariants
+                lat_ms: list[float] = []
+                top1_sims: list[float] = []
+                same_doc_leaks = 0
+                div_violations = 0
+                for q_idx, q_vec in enumerate(query_vecs):
+                    move_name = f"move_{q_idx % n_moves}"
+                    cur_doc = f"synth_doc_{q_idx % n_docs:03d}"
+                    tq0 = time.perf_counter()
+                    res = index.retrieve(
+                        genre="synthetic",
+                        section_type="body",
+                        move=move_name,
+                        query_vector=q_vec,
+                        query_level="sentence",
+                        current_document_id=cur_doc,
+                        limit=limit,
+                        max_per_document=max_per_document,
+                    )
+                    lat_ms.append((time.perf_counter() - tq0) * 1000.0)
+
+                    doc_counts: Counter[str] = Counter()
+                    for ex in res:
+                        if ex.passage.document_id == cur_doc:
+                            same_doc_leaks += 1
+                        doc_counts[ex.passage.document_id] += 1
+                    if max_per_document is not None and any(
+                        c > max_per_document for c in doc_counts.values()
+                    ):
+                        div_violations += 1
+                    if res:
+                        top1_sims.append(res[0].similarity)
+
+                if same_doc_leaks != 0:
+                    raise RuntimeError(
+                        f"EX-02 leak in {cell_key}: {same_doc_leaks}"
+                    )
+                if div_violations != 0:
+                    raise RuntimeError(
+                        f"EX-03 cap violation in {cell_key}: {div_violations}"
+                    )
+
+                tm_current_bytes, tm_peak_bytes = tracemalloc.get_traced_memory()
+                proc_after = _read_proc_status_mb()
+
+                cells[cell_key] = {
+                    "arm": arm_name,
+                    "dimension": dim,
+                    "is_pca": is_pca,
+                    "n_passages": n_passages,
+                    "n_docs": n_docs,
+                    "n_moves": n_moves,
+                    "n_buckets": len(index.buckets()),
+                    "n_queries": n_queries,
+                    "limit": limit,
+                    "max_per_document": max_per_document,
+                    "batch_size": batch_size,
+                    "build_seconds": round(build_seconds, 4),
+                    "passages_per_second": round(
+                        n_passages / build_seconds, 2
+                    )
+                    if build_seconds > 0.0
+                    else 0.0,
+                    "cold_first_query_ms": round(cold_first_ms, 4),
+                    "retrieval_latency_ms": _summarize_latency(lat_ms),
+                    "mean_top1_similarity": round(statistics.fmean(top1_sims), 6)
+                    if top1_sims
+                    else 0.0,
+                    "same_document_leaks": same_doc_leaks,
+                    "diversity_violations": div_violations,
+                    "i2_cross_level_rejected": i2_rejected,
+                    "memory": {
+                        "tracemalloc_current_mb": round(
+                            tm_current_bytes / (1024.0 ** 2), 3
+                        ),
+                        "tracemalloc_peak_mb": round(
+                            tm_peak_bytes / (1024.0 ** 2), 3
+                        ),
+                        "vmrss_before_mb": proc_before["vmrss_mb"],
+                        "vmrss_after_mb": proc_after["vmrss_mb"],
+                        "vmrss_delta_mb": round(
+                            proc_after["vmrss_mb"] - proc_before["vmrss_mb"], 3
+                        ),
+                        "vmhwm_mb": proc_after["vmhwm_mb"],
+                    },
+                }
+
+                del index
+                gc.collect()
+    finally:
+        if started_tm:
+            tracemalloc.stop()
+
+    return {
+        "seed": seed,
+        "passage_counts": list(sorted(counts)),
+        "full_dim": full_dim,
+        "pca_dim": pca_dim,
+        "n_docs": n_docs,
+        "n_moves": n_moves,
+        "n_queries": n_queries,
+        "limit": limit,
+        "max_per_document": max_per_document,
+        "batch_size": batch_size,
+        "scale_bound_100k_tested": 100_000 in counts,
+        "cells": cells,
+    }
+
+
+def run_scale_bench(
+    *,
+    distill_dir: Path | str = DEFAULT_DISTILL_DIR,
+    public_jsonl: Path | str = DEFAULT_PUBLIC_JSONL,
+    out_path: Path | str = DEFAULT_SCALE_OUT_PATH,
+    pca_dims: int = DEFAULT_PCA_DIMS,
+    bucket_limit: int = 5,
+    global_k_values: tuple[int, ...] = (5, 10),
+    max_per_document_grid: Sequence[int | None] = DEFAULT_MAX_PER_DOCUMENT_GRID,
+    held_out_fraction: float = 0.2,
+    seed: int = 0,
+    embedder: QueryEmbedder | None = None,
+    model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    precision: str = "bf16",
+    passage_counts: Sequence[int] = DEFAULT_SCALE_PASSAGE_COUNTS,
+    scale_full_dim: int = 1024,
+    scale_pca_dim: int = DEFAULT_PCA_DIMS,
+    scale_n_docs: int = 100,
+    scale_n_moves: int = 9,
+    scale_n_queries: int = 50,
+    scale_max_per_document: int | None = 1,
+    scale_batch_size: int = 2048,
+) -> dict[str, Any]:
+    """Run full held-out PT-01 live retrieval + streaming 100k synthetic scale bench."""
+    summary_path = _resolve_summary_path(out_path)
+    t_total_start = time.perf_counter()
+
+    full_heldout = run_bench(
+        distill_dir=distill_dir,
+        public_jsonl=public_jsonl,
+        out_dir=summary_path.parent,
+        n_queries=None,
+        full_heldout=True,
+        pca_dims=pca_dims,
+        bucket_limit=bucket_limit,
+        global_k_values=global_k_values,
+        max_per_document_grid=max_per_document_grid,
+        held_out_fraction=held_out_fraction,
+        seed=seed,
+        embedder=embedder,
+        model_id=model_id,
+        precision=precision,
+        write_summary=False,
+    )
+
+    synthetic_scale = run_synthetic_scale_bench(
+        passage_counts=passage_counts,
+        full_dim=scale_full_dim,
+        pca_dim=scale_pca_dim,
+        n_docs=scale_n_docs,
+        n_moves=scale_n_moves,
+        n_queries=scale_n_queries,
+        limit=bucket_limit,
+        max_per_document=scale_max_per_document,
+        batch_size=scale_batch_size,
+        seed=seed,
+    )
+
+    total_wall_seconds = time.perf_counter() - t_total_start
+    combined: dict[str, Any] = {
+        "schema": "ex03-live-retrieval-scale-bench/1",
+        "basis": (
+            "LLM-built / public-OOD & synthetic scale provisional "
+            "(expert_count = 0, $0.00 USD, not a gate verdict)"
+        ),
+        "reference_provenance": "llm_built",
+        "expert_count": int(full_heldout["expert_count"]),
+        "monetary_cost_usd": 0.0,
+        "level": "sentence",
+        "signal_flags_changed": False,
+        "unwired_by_design": True,
+        "zero_doc_leakage": bool(full_heldout["zero_doc_leakage"]),
+        "scale_bound_100k_tested": bool(synthetic_scale["scale_bound_100k_tested"]),
+        "computed_at": _utc_now_iso(),
+        "total_wall_seconds": round(total_wall_seconds, 4),
+        "full_heldout": full_heldout,
+        "synthetic_scale": synthetic_scale,
+    }
+    _write_json_atomic(summary_path, combined)
+    return combined
+
+
+def _parse_passage_counts(raw: str) -> tuple[int, ...]:
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if not parts:
+        raise ValueError("passage-counts must be a non-empty comma-separated list")
+    return tuple(int(p) for p in parts)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1213,12 +1704,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_p.add_argument("--public-jsonl", default=str(DEFAULT_PUBLIC_JSONL))
     run_p.add_argument("--out", "--out-dir", dest="out_dir", default=str(DEFAULT_OUT_DIR))
     run_p.add_argument("--n-queries", type=int, default=100)
+    run_p.add_argument(
+        "--full-heldout",
+        action="store_true",
+        help="Evaluate all held-out PT-01 sentences instead of --n-queries.",
+    )
     run_p.add_argument("--pca-dims", type=int, default=DEFAULT_PCA_DIMS)
     run_p.add_argument("--bucket-limit", type=int, default=5)
     run_p.add_argument("--held-out-fraction", type=float, default=0.2)
     run_p.add_argument("--seed", type=int, default=0)
     run_p.add_argument("--model-id", default=DEFAULT_BGE_M3_MODEL_ID)
     run_p.add_argument("--precision", default="bf16", choices=("bf16", "fp32"))
+
+    scale_p = sub.add_parser(
+        "scale-bench",
+        help="Run full held-out PT-01 live retrieval + 100k-passage streaming scale benchmark.",
+    )
+    scale_p.add_argument("--distill-dir", default=str(DEFAULT_DISTILL_DIR))
+    scale_p.add_argument("--public-jsonl", default=str(DEFAULT_PUBLIC_JSONL))
+    scale_p.add_argument(
+        "--out",
+        "--out-dir",
+        dest="out_path",
+        default=str(DEFAULT_SCALE_OUT_PATH),
+    )
+    scale_p.add_argument("--pca-dims", type=int, default=DEFAULT_PCA_DIMS)
+    scale_p.add_argument("--bucket-limit", type=int, default=5)
+    scale_p.add_argument("--held-out-fraction", type=float, default=0.2)
+    scale_p.add_argument("--seed", type=int, default=0)
+    scale_p.add_argument("--model-id", default=DEFAULT_BGE_M3_MODEL_ID)
+    scale_p.add_argument("--precision", default="bf16", choices=("bf16", "fp32"))
+    scale_p.add_argument("--passage-counts", default="10000,50000,100000")
+    scale_p.add_argument("--scale-n-docs", type=int, default=100)
+    scale_p.add_argument("--scale-n-moves", type=int, default=9)
+    scale_p.add_argument("--scale-n-queries", type=int, default=50)
+    scale_p.add_argument("--scale-max-per-doc", type=int, default=1)
+    scale_p.add_argument("--scale-batch-size", type=int, default=2048)
 
     args = parser.parse_args(argv)
     if args.command == "run":
@@ -1227,6 +1748,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             public_jsonl=args.public_jsonl,
             out_dir=args.out_dir,
             n_queries=args.n_queries,
+            full_heldout=args.full_heldout,
             pca_dims=args.pca_dims,
             bucket_limit=args.bucket_limit,
             held_out_fraction=args.held_out_fraction,
@@ -1234,7 +1756,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_id=args.model_id,
             precision=args.precision,
         )
-        out_path = Path(args.out_dir).resolve() / "summary.json"
+        out_path = _resolve_summary_path(args.out_dir)
         json.dump(
             {
                 "summary_path": str(out_path),
@@ -1252,6 +1774,55 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "recall_at_10": cfg["global_mt03"]["recall_at_10"],
                     }
                     for name, cfg in summary["configurations"].items()
+                },
+            },
+            sys.stdout,
+            sort_keys=True,
+            indent=2,
+        )
+        sys.stdout.write("\n")
+        return 0
+
+    if args.command == "scale-bench":
+        counts = _parse_passage_counts(args.passage_counts)
+        combined = run_scale_bench(
+            distill_dir=args.distill_dir,
+            public_jsonl=args.public_jsonl,
+            out_path=args.out_path,
+            pca_dims=args.pca_dims,
+            bucket_limit=args.bucket_limit,
+            held_out_fraction=args.held_out_fraction,
+            seed=args.seed,
+            model_id=args.model_id,
+            precision=args.precision,
+            passage_counts=counts,
+            scale_pca_dim=args.pca_dims,
+            scale_n_docs=args.scale_n_docs,
+            scale_n_moves=args.scale_n_moves,
+            scale_n_queries=args.scale_n_queries,
+            scale_max_per_document=args.scale_max_per_doc,
+            scale_batch_size=args.scale_batch_size,
+        )
+        out_path = _resolve_summary_path(args.out_path)
+        fh = combined["full_heldout"]
+        sc = combined["synthetic_scale"]
+        json.dump(
+            {
+                "summary_path": str(out_path),
+                "summary_sha256": _sha256_file(out_path),
+                "total_wall_seconds": combined["total_wall_seconds"],
+                "full_heldout_queries": fh["dataset"]["queries_evaluated"],
+                "peak_vram_mb": fh["embedding"].get("peak_vram_mb"),
+                "scale_bound_100k_tested": sc["scale_bound_100k_tested"],
+                "scale_cells": {
+                    k: {
+                        "build_seconds": v["build_seconds"],
+                        "tracemalloc_peak_mb": v["memory"]["tracemalloc_peak_mb"],
+                        "vmhwm_mb": v["memory"]["vmhwm_mb"],
+                        "retr_median_ms": v["retrieval_latency_ms"]["median_ms"],
+                        "retr_p95_ms": v["retrieval_latency_ms"]["p95_ms"],
+                    }
+                    for k, v in sc["cells"].items()
                 },
             },
             sys.stdout,

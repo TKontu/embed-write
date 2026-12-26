@@ -18,11 +18,15 @@ import unittest
 from analysis.live_retrieval_bench import (
     BENCH_BASIS,
     DEFAULT_MAX_PER_DOCUMENT_GRID,
+    _GlobalRetriever,
     main,
     run_bench,
+    run_scale_bench,
+    run_synthetic_scale_bench,
     validate_public_input_path,
     validate_safe_out_dir,
 )
+from analysis.exemplar_index import IndexedPassage
 from analysis.signals import BANNED_WORDS
 from analysis.signal_gates import default_flags
 
@@ -340,7 +344,228 @@ class TestRunBenchOffline(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 main(["run", "--help"])
         self.assertEqual(ctx.exception.code, 0)
+        out = buf.getvalue()
+        self.assertIn("--out", out)
+        self.assertIn("--full-heldout", out)
+
+    def test_cli_scale_bench_subcommand_parses_out_flag(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["scale-bench", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
         self.assertIn("--out", buf.getvalue())
+
+    def test_run_bench_full_heldout_evaluates_all_heldout_queries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill_dir, public_path, text_to_vec = _make_synthetic_dataset(
+                root, n_docs=15, sents_per_doc=8, dim=16, seed=11
+            )
+            out_dir = root / "output" / "bench-full-out"
+
+            def fake_embedder(texts: list[str]) -> tuple[list[list[float]], dict[str, object]]:
+                vecs = [text_to_vec[t] for t in texts]
+                return vecs, {
+                    "model_id": "BAAI/bge-m3",
+                    "dim": 16,
+                    "precision": "bf16",
+                    "device": "cuda",
+                    "card": "Fake RTX 3090",
+                    "load_s": 0.01,
+                    "infer_s": 0.02,
+                    "peak_vram_mb": 256.0,
+                    "warmup_queries": 2,
+                    "per_query_latency_ms": [0.4 for _ in texts],
+                }
+
+            summary = run_bench(
+                distill_dir=distill_dir,
+                public_jsonl=public_path,
+                out_dir=out_dir,
+                full_heldout=True,
+                pca_dims=4,
+                embedder=fake_embedder,
+            )
+
+            ds = summary["dataset"]
+            self.assertEqual(ds["queries_evaluated"], ds["held_out_passages"])
+            self.assertTrue(ds["full_heldout"])
+            self.assertEqual(len(summary["configurations"]), 6)
+            for cfg in summary["configurations"].values():
+                self.assertEqual(cfg["bucketed"]["same_document_leaks"], 0)
+                self.assertEqual(cfg["bucketed"]["diversity_violations"], 0)
+                self.assertEqual(cfg["global_mt03"]["same_document_leaks"], 0)
+                self.assertEqual(cfg["global_mt03"]["diversity_violations"], 0)
+
+
+class TestSyntheticScaleBench(unittest.TestCase):
+    def test_synthetic_scale_bench_streaming_memory_and_i2(self) -> None:
+        res_a = run_synthetic_scale_bench(
+            passage_counts=(100, 200),
+            full_dim=16,
+            pca_dim=4,
+            n_docs=10,
+            n_moves=3,
+            n_queries=9,
+            limit=5,
+            max_per_document=1,
+            batch_size=32,
+            seed=7,
+        )
+        res_b = run_synthetic_scale_bench(
+            passage_counts=(100, 200),
+            full_dim=16,
+            pca_dim=4,
+            n_docs=10,
+            n_moves=3,
+            n_queries=9,
+            limit=5,
+            max_per_document=1,
+            batch_size=32,
+            seed=7,
+        )
+
+        self.assertFalse(res_a["scale_bound_100k_tested"])
+        expected_cells = {"pca_4_100", "pca_4_200", "full_16_100", "full_16_200"}
+        self.assertEqual(set(res_a["cells"].keys()), expected_cells)
+
+        for key in expected_cells:
+            cell = res_a["cells"][key]
+            self.assertTrue(cell["i2_cross_level_rejected"], key)
+            self.assertEqual(cell["same_document_leaks"], 0, key)
+            self.assertEqual(cell["diversity_violations"], 0, key)
+            self.assertGreater(cell["memory"]["tracemalloc_peak_mb"], 0.0, key)
+            self.assertGreaterEqual(cell["memory"]["vmhwm_mb"], 0.0, key)
+            self.assertGreaterEqual(cell["build_seconds"], 0.0, key)
+            self.assertIn("median_ms", cell["retrieval_latency_ms"])
+            self.assertIn("p95_ms", cell["retrieval_latency_ms"])
+            # Deterministic passage count & top-1 similarity checksum across runs
+            self.assertEqual(cell["n_passages"], res_b["cells"][key]["n_passages"])
+            self.assertAlmostEqual(
+                cell["mean_top1_similarity"],
+                res_b["cells"][key]["mean_top1_similarity"],
+                places=6,
+            )
+
+    def test_run_scale_bench_end_to_end_file_out_and_invariants(self) -> None:
+        flags_before = dict(default_flags())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill_dir, public_path, text_to_vec = _make_synthetic_dataset(
+                root, n_docs=15, sents_per_doc=8, dim=16, seed=11
+            )
+            out_file = root / "output" / "scale-out" / "summary.json"
+
+            def fake_embedder(texts: list[str]) -> tuple[list[list[float]], dict[str, object]]:
+                vecs = [text_to_vec[t] for t in texts]
+                return vecs, {
+                    "model_id": "BAAI/bge-m3",
+                    "dim": 16,
+                    "precision": "bf16",
+                    "device": "cuda",
+                    "card": "Fake RTX 3090",
+                    "load_s": 0.01,
+                    "infer_s": 0.02,
+                    "peak_vram_mb": 256.0,
+                    "warmup_queries": 2,
+                    "per_query_latency_ms": [0.4 for _ in texts],
+                }
+
+            summary = run_scale_bench(
+                distill_dir=distill_dir,
+                public_jsonl=public_path,
+                out_path=out_file,
+                pca_dims=4,
+                passage_counts=(100, 200),
+                scale_full_dim=16,
+                scale_pca_dim=4,
+                scale_n_docs=10,
+                scale_n_moves=3,
+                scale_n_queries=9,
+                scale_batch_size=32,
+                embedder=fake_embedder,
+            )
+
+            self.assertEqual(dict(default_flags()), flags_before)
+            self.assertEqual(summary["schema"], "ex03-live-retrieval-scale-bench/1")
+            self.assertEqual(summary["reference_provenance"], "llm_built")
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["monetary_cost_usd"], 0.0)
+            self.assertEqual(summary["level"], "sentence")
+            self.assertFalse(summary["signal_flags_changed"])
+            self.assertTrue(summary["zero_doc_leakage"])
+            self.assertEqual(
+                summary["full_heldout"]["dataset"]["queries_evaluated"],
+                summary["full_heldout"]["dataset"]["held_out_passages"],
+            )
+            self.assertEqual(len(summary["synthetic_scale"]["cells"]), 4)
+
+            self.assertTrue(out_file.is_file())
+            mode = stat.S_IMODE(os.stat(out_file).st_mode)
+            self.assertEqual(mode, 0o600)
+            raw_text = out_file.read_text(encoding="utf-8")
+            self.assertNotIn("SYNTHETIC_SENTENCE_TOKEN_", raw_text)
+            loaded = json.loads(raw_text)
+            for key in _iter_all_keys(loaded):
+                low = key.lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(banned, low, f"I8 banned token {banned!r} in key {key!r}")
+
+    def test_global_retriever_fast_path_matches_exact_sort(self) -> None:
+        rng = random.Random(42)
+        dim = 8
+        passages: list[IndexedPassage] = []
+        for i in range(600):
+            raw = [rng.gauss(0.0, 1.0) for _ in range(dim)]
+            norm = math.sqrt(sum(x * x for x in raw))
+            vec = tuple(x / norm for x in raw)
+            passages.append(
+                IndexedPassage(
+                    id=f"p_{i:04d}",
+                    document_id=f"doc_{i % 20:02d}",
+                    genre="synth",
+                    section_type="body",
+                    move=f"move_{i % 3}",
+                    level="sentence",
+                    text="",
+                    vector=vec,
+                )
+            )
+        retriever = _GlobalRetriever(passages, projection=None)
+        q_raw = [rng.gauss(0.0, 1.0) for _ in range(dim)]
+        q_norm = math.sqrt(sum(x * x for x in q_raw))
+        q_vec = [x / q_norm for x in q_raw]
+
+        for cap in (None, 2, 1):
+            got = retriever.retrieve(
+                query_vector=q_vec,
+                current_document_id="doc_00",
+                limit=10,
+                max_per_document=cap,
+            )
+            # Brute-force reference
+            scored = []
+            for p in passages:
+                if p.document_id == "doc_00":
+                    continue
+                sim = max(-1.0, min(1.0, math.fsum(a * b for a, b in zip(q_vec, p.vector))))
+                scored.append((sim, p))
+            scored.sort(key=lambda item: (-item[0], item[1].id))
+            expected = []
+            per_doc: dict[str, int] = {}
+            for sim, p in scored:
+                if cap is not None:
+                    cnt = per_doc.get(p.document_id, 0)
+                    if cnt >= cap:
+                        continue
+                    per_doc[p.document_id] = cnt + 1
+                expected.append((sim, p))
+                if len(expected) == 10:
+                    break
+            self.assertEqual([p.id for _, p in got], [p.id for _, p in expected])
+            for (gs, _), (es, _) in zip(got, expected):
+                self.assertAlmostEqual(gs, es, places=10)
 
 
 if __name__ == "__main__":
