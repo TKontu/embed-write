@@ -1,0 +1,70 @@
+{
+  "schema": "d207-demo-ux-polish-browser/1",
+  "decision": "D-207",
+  "doc_id": "arxiv_physics__2612.21702",
+  "all_passed": true,
+  "checks": {
+    "compact_header_zero_internal_ids": true,
+    "details_toggle_exists_and_closed_by_default": true,
+    "all_body_pages_1_to_6_non_empty": true,
+    "page_3_has_continuous_scroll_overlays": true,
+    "both_columns_render_role_and_marks_with_zero_overlaps": true,
+    "cutoff_toggle_reduces_and_restores_with_zero_reflow": true,
+    "zero_console_and_page_errors": true,
+    "zero_horizontal_overflow_desktop_and_mobile": true,
+    "zero_external_network_requests": true,
+    "zero_copied_prose_hits": true
+  },
+  "desktop_1440x900": {
+    "overflow_px": 0,
+    "intro_height_px": 127,
+    "leaked_internal_ids": [],
+    "details_closed_by_default": true,
+    "per_page_annotations": {
+      "1": 29,
+      "2": 28,
+      "3": 27,
+      "4": 25,
+      "5": 33,
+      "6": 21,
+      "7": 0
+    },
+    "total_annotations": 163,
+    "reflow_show_all_px": 0,
+    "reflow_strict_px": 0,
+    "reflow_restore_px": 0,
+    "page1_scroll_demo": {
+      "leftCount": 10,
+      "rightCount": 7,
+      "leftOverlaps": 0,
+      "rightOverlaps": 0,
+      "leftRolePills": 10,
+      "rightRolePills": 7,
+      "leftMarkTags": 17,
+      "rightMarkTags": 6
+    },
+    "page3_scroll_demo": {
+      "leftCount": 8,
+      "rightCount": 9,
+      "leftOverlaps": 0,
+      "rightOverlaps": 0,
+      "leftRolePills": 8,
+      "rightRolePills": 9,
+      "leftMarkTags": 8,
+      "rightMarkTags": 14
+    },
+    "page3_scroll_highlights": 71,
+    "demo_all_role_pills": 149,
+    "demo_all_mark_tags": 227,
+    "strict_all_role_pills": 71,
+    "strict_all_mark_tags": 222,
+    "restored_demo_role_pills": 149
+  },
+  "mobile_390x844": {
+    "overflow_px": 0,
+    "margin_hidden": true
+  },
+  "console_errors": [],
+  "external_network_requests": [],
+  "copied_prose_hits": 0
+}
