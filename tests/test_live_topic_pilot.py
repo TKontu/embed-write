@@ -301,5 +301,110 @@ class TestEndToEndPilotRun(unittest.TestCase):
         self.assertTrue(ltp.verify_i2_cross_level_error(s_unit, b_unit))
 
 
+class TestVectorizedBenchmark(unittest.TestCase):
+    def test_run_vectorized_benchmark_parity_fidelity_invariants_and_zero_raw_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "output" / "bench"
+            pub_path = root / "public.jsonl"
+            sent_vec_path = root / "sentence_vectors.jsonl"
+            out_dir = root / "bench_out"
+
+            _make_public_jsonl(pub_path)
+            sents, _ = ltp.load_public_sentences(pub_path)
+            vec_by_text: dict[str, list[float]] = {}
+            sent_vec_path.parent.mkdir(parents=True, exist_ok=True)
+            with sent_vec_path.open("w", encoding="utf-8") as fh:
+                for idx, s in enumerate(sents):
+                    vec = _synthetic_vector(idx, dim=16)
+                    vec_by_text[s.text] = vec
+                    fh.write(json.dumps({"node_id": s.node_id, "vector": vec}) + "\n")
+
+            def _mock_embed(
+                texts,
+                *,
+                model_id="BAAI/bge-m3",
+                precision="bf16",
+                batch_size=32,
+                max_length=512,
+            ):
+                vecs = [vec_by_text[t] for t in texts]
+                return vecs, {
+                    "model_id": model_id,
+                    "dim": 16,
+                    "precision": precision,
+                    "device": "cuda:mock",
+                    "card": "Mock RTX 3090",
+                    "local_files_only": True,
+                    "batch_size": batch_size,
+                    "max_length": max_length,
+                    "batches": 1,
+                    "items_embedded": len(vecs),
+                    "load_s": 0.01,
+                    "infer_s": 0.02,
+                    "peak_vram_mib": 128.0,
+                }
+
+            summary = ltp.run_vectorized_benchmark(
+                public_jsonl=pub_path,
+                sentence_vectors_jsonl=sent_vec_path,
+                out_dir=out_dir,
+                k_values=(2, 3),
+                pca_dims=4,
+                seed=0,
+                sample_size=4,
+                embed_fn=_mock_embed,
+            )
+
+            summary_path = out_dir / "summary.json"
+            self.assertTrue(summary_path.is_file())
+            mode = stat.S_IMODE(os.stat(summary_path).st_mode)
+            self.assertEqual(mode, 0o600)
+
+            # Basis & provenance
+            self.assertEqual(summary["basis"]["expert_count"], 0)
+            self.assertEqual(summary["basis"]["cost_usd"], 0.0)
+            self.assertFalse(summary["basis"]["is_gate_verdict"])
+
+            # Live GPU cosine fidelity
+            fidelity = summary["live_embed_fidelity"]
+            self.assertEqual(fidelity["sample_count"], 4)
+            self.assertAlmostEqual(fidelity["cosine_min"], 1.0, places=6)
+            self.assertAlmostEqual(fidelity["cosine_median"], 1.0, places=6)
+
+            # Stdlib vs NumPy parity across both 1024-dim (here 16-dim) full and PCA
+            for regime in ("sentence_full", "sentence_pca"):
+                self.assertIn(regime, summary["regimes"])
+                for k_str in ("2", "3"):
+                    entry = summary["regimes"][regime][k_str]
+                    parity = entry["parity"]
+                    self.assertTrue(parity["partition_identity_verified"])
+                    self.assertEqual(parity["assignment_mismatches"], 0)
+                    self.assertEqual(parity["keyword_mismatches"], 0)
+                    self.assertAlmostEqual(parity["ari_min"], 1.0, places=12)
+                    self.assertLessEqual(parity["max_confidence_diff"], 1e-12)
+                    self.assertGreater(entry["speedup_median_x"], 0.0)
+                    self.assertGreater(entry["speedup_total_x"], 0.0)
+
+            # Invariants I2, I4, I6, I8, I9
+            self.assertTrue(summary["invariants"]["i2_cross_level_error_raised_stdlib"])
+            self.assertTrue(summary["invariants"]["i2_cross_level_error_raised_numpy"])
+            self.assertFalse(summary["invariants"]["i6_default_off"]["g11_gate_passed"])
+            self.assertEqual(
+                summary["invariants"]["i6_default_off"]["default_emitted_signal_count"], 0
+            )
+            self.assertTrue(summary["invariants"]["i8_clean"])
+            ltp.assert_no_i8_keys(summary)
+
+            # Zero raw text leaked
+            raw_text = summary_path.read_text(encoding="utf-8")
+            for sentinel in (
+                "Neural networks optimize",
+                "Classical rhetoric examines",
+                "Botanical gardens catalog",
+                "Gradient descent updates",
+            ):
+                self.assertNotIn(sentinel, raw_text)
+
+
 if __name__ == "__main__":
     unittest.main()

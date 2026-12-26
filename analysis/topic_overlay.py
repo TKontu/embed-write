@@ -653,6 +653,143 @@ def _extract_keywords(
     return keywords_per_cluster
 
 
+def _try_import_numpy(force_numpy: bool | None) -> Any:
+    """Lazy-import numpy while preserving zero top-level ML imports (I9)."""
+    if force_numpy is False:
+        return None
+    if force_numpy is True:
+        import numpy as np
+
+        return np
+    try:
+        import numpy as np
+
+        return np
+    except ImportError:
+        return None
+
+
+def _init_centroids_numpy(
+    unit_mat: Any,
+    n_clusters: int,
+    seed: int,
+    np: Any,
+) -> Any:
+    """Deterministic seeded k-means++ initialization over unit vectors (NumPy)."""
+    rng = random.Random(seed)
+    n_units = int(unit_mat.shape[0])
+    first_idx = rng.randrange(n_units)
+    chosen = [first_idx]
+    chosen_set = {first_idx}
+
+    sims = np.clip(unit_mat @ unit_mat[first_idx], -1.0, 1.0)
+    min_dist = np.maximum(0.0, 1.0 - sims)
+
+    for _ in range(1, n_clusters):
+        weights = min_dist * min_dist
+        weights[chosen] = 0.0
+        weights_list = weights.tolist()
+        total_weight = math.fsum(weights_list)
+        if total_weight > 0.0:
+            threshold = rng.random() * total_weight
+            cumulative = 0.0
+            next_idx = -1
+            for i, w in enumerate(weights_list):
+                if w <= 0.0:
+                    continue
+                cumulative += w
+                if cumulative >= threshold:
+                    next_idx = i
+                    break
+            if next_idx < 0:
+                next_idx = next(i for i in range(n_units) if i not in chosen_set)
+        else:
+            next_idx = next(i for i in range(n_units) if i not in chosen_set)
+
+        chosen.append(next_idx)
+        chosen_set.add(next_idx)
+        new_sims = np.clip(unit_mat @ unit_mat[next_idx], -1.0, 1.0)
+        new_dist = np.maximum(0.0, 1.0 - new_sims)
+        np.minimum(min_dist, new_dist, out=min_dist)
+
+    return unit_mat[chosen].copy()
+
+
+def _cluster_spherical_kmeans_numpy(
+    consumed: Sequence[TopicUnit],
+    *,
+    n_clusters: int,
+    max_iter: int,
+    seed: int,
+    np: Any,
+) -> tuple[list[int], Any, Any]:
+    """Vectorized float64 spherical k-means with exact stdlib parity."""
+    n_units = len(consumed)
+    raw_mat = np.asarray([u.vector for u in consumed], dtype=np.float64)
+    if not np.all(np.isfinite(raw_mat)):
+        raise ValueError("unit.vector components must be finite")
+    scales = np.max(np.abs(raw_mat), axis=1, keepdims=True)
+    if np.any(scales == 0.0):
+        raise ValueError("unit.vector must be non-zero")
+    scaled = raw_mat / scales
+    norms = np.linalg.norm(scaled, axis=1, keepdims=True)
+    unit_mat = scaled / norms
+
+    centroids = _init_centroids_numpy(unit_mat, n_clusters, seed, np)
+    assignments: Any = None
+    row_idx = np.arange(n_units)
+
+    for _ in range(max_iter):
+        sims_mat = np.clip(unit_mat @ centroids.T, -1.0, 1.0)
+        new_assignments = np.argmax(sims_mat, axis=1)
+        counts = np.bincount(new_assignments, minlength=n_clusters)
+
+        if np.any(counts == 0):
+            new_sims = sims_mat[row_idx, new_assignments].tolist()
+            new_assign_list = new_assignments.tolist()
+            counts_list = counts.tolist()
+            for empty_c in range(n_clusters):
+                if counts_list[empty_c] > 0:
+                    continue
+                donor_idx = min(
+                    (
+                        idx
+                        for idx in range(n_units)
+                        if counts_list[new_assign_list[idx]] > 1
+                    ),
+                    key=lambda idx: (new_sims[idx], consumed[idx].node_id),
+                )
+                old_c = new_assign_list[donor_idx]
+                counts_list[old_c] -= 1
+                counts_list[empty_c] += 1
+                new_assign_list[donor_idx] = empty_c
+                new_sims[donor_idx] = 1.0
+            new_assignments = np.asarray(new_assign_list, dtype=np.intp)
+
+        new_centroids = np.empty_like(centroids)
+        for c in range(n_clusters):
+            mask = new_assignments == c
+            summed = unit_mat[mask].sum(axis=0)
+            scale = float(np.max(np.abs(summed)))
+            if scale <= _ZERO_NORM_TOL:
+                new_centroids[c] = unit_mat[int(np.flatnonzero(mask)[0])]
+            else:
+                scaled_c = summed / scale
+                scaled_norm = float(np.linalg.norm(scaled_c))
+                if scale * scaled_norm <= _ZERO_NORM_TOL:
+                    new_centroids[c] = unit_mat[int(np.flatnonzero(mask)[0])]
+                else:
+                    new_centroids[c] = scaled_c / scaled_norm
+        centroids = new_centroids
+
+        if assignments is not None and np.array_equal(new_assignments, assignments):
+            break
+        assignments = new_assignments
+
+    assert assignments is not None
+    return assignments.tolist(), centroids, unit_mat
+
+
 def cluster_topics(
     units: Iterable[TopicUnit],
     *,
@@ -660,8 +797,13 @@ def cluster_topics(
     max_iter: int = DEFAULT_MAX_ITER,
     top_k_keywords: int = DEFAULT_TOP_K_KEYWORDS,
     seed: int = 0,
+    _use_numpy: bool | None = None,
 ) -> TopicOverlay:
     """Cluster same-level units via deterministic spherical k-means and label them.
+
+    Uses a lazy-imported NumPy float64 vectorized fast path when available (or
+    controlled explicitly via ``_use_numpy``), with exact pure-stdlib fallback
+    and zero top-level NumPy import (invariant I9).
 
     Raises ``CrossLevelError`` if units span multiple granularity levels
     (invariant I2), ``TypeError`` if any item is not a ``TopicUnit``, and
@@ -672,6 +814,10 @@ def cluster_topics(
     _require_positive_int("max_iter", max_iter)
     _require_positive_int("top_k_keywords", top_k_keywords)
     _require_int("seed", seed)
+    if _use_numpy is not None and type(_use_numpy) is not bool:
+        raise ValueError("_use_numpy must be a bool or None")
+
+    np_mod = _try_import_numpy(_use_numpy)
 
     consumed: list[TopicUnit] = []
     unit_vectors: list[tuple[float, ...]] = []
@@ -695,17 +841,28 @@ def cluster_topics(
                 f"Cannot mix unit level {item.level!r} with level {level!r}"
             )
 
-        _, norm_vec, _ = _validate_and_normalize("unit.vector", item.vector)
-        vec_dim = len(norm_vec)
-        if dimension is None:
-            dimension = vec_dim
-        elif vec_dim != dimension:
-            raise ValueError(
-                f"vector dimension mismatch: expected {dimension}, got {vec_dim}"
-            )
+        if np_mod is None:
+            _, norm_vec, _ = _validate_and_normalize("unit.vector", item.vector)
+            vec_dim = len(norm_vec)
+            if dimension is None:
+                dimension = vec_dim
+            elif vec_dim != dimension:
+                raise ValueError(
+                    f"vector dimension mismatch: expected {dimension}, got {vec_dim}"
+                )
+            unit_vectors.append(norm_vec)
+        else:
+            vec_dim = len(item.vector)
+            if vec_dim == 0:
+                raise ValueError("unit.vector must be non-empty")
+            if dimension is None:
+                dimension = vec_dim
+            elif vec_dim != dimension:
+                raise ValueError(
+                    f"vector dimension mismatch: expected {dimension}, got {vec_dim}"
+                )
 
         consumed.append(item)
-        unit_vectors.append(norm_vec)
 
     if not consumed or level is None:
         raise ValueError("units must not be empty")
@@ -714,59 +871,69 @@ def cluster_topics(
             f"n_clusters ({n_clusters}) cannot exceed number of units ({len(consumed)})"
         )
 
-    centroids = _init_centroids(unit_vectors, n_clusters, seed)
     n_units = len(consumed)
-    assignments = [-1] * n_units
-    assigned_sims = [0.0] * n_units
+    centroids_mat: Any = None
+    unit_mat: Any = None
+    centroids: list[tuple[float, ...]] = []
 
-    for _ in range(max_iter):
-        new_assignments = [0] * n_units
-        new_sims = [0.0] * n_units
-        members_by_cluster: list[list[int]] = [[] for _ in range(n_clusters)]
+    if np_mod is not None:
+        assignments, centroids_mat, unit_mat = _cluster_spherical_kmeans_numpy(
+            consumed,
+            n_clusters=n_clusters,
+            max_iter=max_iter,
+            seed=seed,
+            np=np_mod,
+        )
+    else:
+        centroids = _init_centroids(unit_vectors, n_clusters, seed)
+        assignments = [-1] * n_units
 
-        for i, vec in enumerate(unit_vectors):
-            best_c = 0
-            best_sim = _unit_cosine(vec, centroids[0])
-            for c in range(1, n_clusters):
-                sim = _unit_cosine(vec, centroids[c])
-                if sim > best_sim:
-                    best_sim = sim
-                    best_c = c
-            new_assignments[i] = best_c
-            new_sims[i] = best_sim
-            members_by_cluster[best_c].append(i)
+        for _ in range(max_iter):
+            new_assignments = [0] * n_units
+            new_sims = [0.0] * n_units
+            members_by_cluster: list[list[int]] = [[] for _ in range(n_clusters)]
 
-        # Deterministic empty-cluster recovery: move the unit with lowest
-        # similarity to its current centroid (tie-broken by node_id) from a
-        # cluster with more than one member.
-        for empty_c in range(n_clusters):
-            if members_by_cluster[empty_c]:
-                continue
-            donor_idx = min(
-                (
-                    idx
-                    for c in range(n_clusters)
-                    if len(members_by_cluster[c]) > 1
-                    for idx in members_by_cluster[c]
-                ),
-                key=lambda idx: (new_sims[idx], consumed[idx].node_id),
-            )
-            old_c = new_assignments[donor_idx]
-            members_by_cluster[old_c].remove(donor_idx)
-            members_by_cluster[empty_c].append(donor_idx)
-            new_assignments[donor_idx] = empty_c
-            new_sims[donor_idx] = 1.0
+            for i, vec in enumerate(unit_vectors):
+                best_c = 0
+                best_sim = _unit_cosine(vec, centroids[0])
+                for c in range(1, n_clusters):
+                    sim = _unit_cosine(vec, centroids[c])
+                    if sim > best_sim:
+                        best_sim = sim
+                        best_c = c
+                new_assignments[i] = best_c
+                new_sims[i] = best_sim
+                members_by_cluster[best_c].append(i)
 
-        centroids = [
-            _normalize_sum([unit_vectors[idx] for idx in members_by_cluster[c]])
-            for c in range(n_clusters)
-        ]
+            # Deterministic empty-cluster recovery: move the unit with lowest
+            # similarity to its current centroid (tie-broken by node_id) from a
+            # cluster with more than one member.
+            for empty_c in range(n_clusters):
+                if members_by_cluster[empty_c]:
+                    continue
+                donor_idx = min(
+                    (
+                        idx
+                        for c in range(n_clusters)
+                        if len(members_by_cluster[c]) > 1
+                        for idx in members_by_cluster[c]
+                    ),
+                    key=lambda idx: (new_sims[idx], consumed[idx].node_id),
+                )
+                old_c = new_assignments[donor_idx]
+                members_by_cluster[old_c].remove(donor_idx)
+                members_by_cluster[empty_c].append(donor_idx)
+                new_assignments[donor_idx] = empty_c
+                new_sims[donor_idx] = 1.0
 
-        if new_assignments == assignments:
-            assigned_sims = new_sims
-            break
-        assignments = new_assignments
-        assigned_sims = new_sims
+            centroids = [
+                _normalize_sum([unit_vectors[idx] for idx in members_by_cluster[c]])
+                for c in range(n_clusters)
+            ]
+
+            if new_assignments == assignments:
+                break
+            assignments = new_assignments
 
     # Group final members per raw cluster and sort canonically by
     # (-len(member_ids), member_ids[0]).
@@ -783,7 +950,12 @@ def cluster_topics(
     )
 
     ordered_member_indices = [raw_members[old_c] for old_c in raw_order]
-    ordered_centroids = [centroids[old_c] for old_c in raw_order]
+    if np_mod is not None:
+        ordered_centroids_mat = centroids_mat[raw_order]
+        ordered_centroids = [tuple(row) for row in ordered_centroids_mat.tolist()]
+    else:
+        ordered_centroids_mat = None
+        ordered_centroids = [centroids[old_c] for old_c in raw_order]
     old_to_new = {old_c: new_c for new_c, old_c in enumerate(raw_order)}
 
     cluster_texts = [
@@ -809,22 +981,46 @@ def cluster_topics(
         )
 
     topic_assignments: list[TopicAssignment] = []
-    for i, unit in enumerate(consumed):
-        new_c = old_to_new[assignments[i]]
-        cluster = topic_clusters[new_c]
-        similarity = _unit_cosine(unit_vectors[i], cluster.centroid)
-        confidence = max(0.0, min(1.0, similarity))
-        topic_assignments.append(
-            TopicAssignment(
-                node_id=unit.node_id,
-                level=level,
-                cluster_id=new_c,
-                label=cluster.label,
-                keywords=cluster.keywords,
-                similarity=similarity,
-                confidence=confidence,
+    if np_mod is not None:
+        new_c_list = [old_to_new[c] for c in assignments]
+        final_sims = np_mod.clip(
+            np_mod.einsum("ij,ij->i", unit_mat, ordered_centroids_mat[new_c_list]),
+            -1.0,
+            1.0,
+        ).tolist()
+        for i, unit in enumerate(consumed):
+            new_c = new_c_list[i]
+            cluster = topic_clusters[new_c]
+            similarity = float(final_sims[i])
+            confidence = max(0.0, min(1.0, similarity))
+            topic_assignments.append(
+                TopicAssignment(
+                    node_id=unit.node_id,
+                    level=level,
+                    cluster_id=new_c,
+                    label=cluster.label,
+                    keywords=cluster.keywords,
+                    similarity=similarity,
+                    confidence=confidence,
+                )
             )
-        )
+    else:
+        for i, unit in enumerate(consumed):
+            new_c = old_to_new[assignments[i]]
+            cluster = topic_clusters[new_c]
+            similarity = _unit_cosine(unit_vectors[i], cluster.centroid)
+            confidence = max(0.0, min(1.0, similarity))
+            topic_assignments.append(
+                TopicAssignment(
+                    node_id=unit.node_id,
+                    level=level,
+                    cluster_id=new_c,
+                    label=cluster.label,
+                    keywords=cluster.keywords,
+                    similarity=similarity,
+                    confidence=confidence,
+                )
+            )
 
     return TopicOverlay(
         level=level,

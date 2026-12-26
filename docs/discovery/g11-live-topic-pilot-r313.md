@@ -96,3 +96,41 @@ Fitted via `analysis.exemplar_index.fit_pca_projection(..., n_components=128, ce
 2. **Corpus scale bound:** `analysis/live_topic_pilot.py` holds the `7,581` sentence and `1,920` block vectors in memory during PCA fitting and per-document clustering; a `100k`-unit corpus bound remains untested.
 3. **Raw `1024`-dim vs `128`-dim document-centered PCA choice:** Document-centered `128`-dim PCA is `6.8×–8.5×` faster and yields more balanced clusters, but median ARI vs raw `1024`-dim is `0.31–0.36`; future `G-11` expert evaluation should compare both variants.
 4. **PCA function naming note:** The assignment referenced `analysis.exemplar_index.fit_document_centered_pca`; the implemented symbol in `analysis/exemplar_index.py` is `fit_pca_projection(..., center_by_document=True)` (used directly here without modifying `analysis/exemplar_index.py`).
+
+---
+
+## 7. Vectorized Spherical K-Means Fast Path & Live RTX 3090 Benchmark (`R313/A808`)
+
+- **Round / Assignment:** `R313` / `A808` (`TP-01-vectorized-topic-cluster-bench`)
+- **Pinned Base SHA:** `fb583989e05013d3840a8534a83f746759156f92`
+- **Branch:** `task/r313-tp01-vectorized-topic-cluster-bench`
+- **Basis:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a `G-11` gate verdict)**
+- **Compute Lease (`D-069`, `D-081`):** `gq` lease `dc04f35c17` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, NVIDIA GeForce RTX 3090, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `/opt/venv/bin/python3`, duration `3m14s` of `15m` estimate; no `llama-swap` model loaded, `$0.00` USD)
+- **Output Artifact (gitignored, atomic `0o600`, counts only, zero raw text):** `/work/embed-write/output/g11-topic-vectorized-bench-r313/summary.json` (SHA-256 `bdca0abfbb02bab8d7a7f095106ff97cedff9ed4f4971280ef2e5053f91691a0`, `7,818` bytes)
+
+> **Provisional caveat:** All figures in this section are **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a `G-11` gate verdict)**. `experiments/results/G-11.md` remains absent and `"topic"` remains default-OFF (`I6`).
+
+### 7.1 Live RTX 3090 `BAAI/bge-m3` Embedding Fidelity Check (`40` Sampled Public OOD-01 Sentences)
+
+A deterministic round-robin sample of `40` public OOD-01 sentences (`1` per document across all `40` documents) was live-embedded on RTX 3090 with `BAAI/bge-m3` (`bf16`, `1024`-dim CLS+L2, `local_files_only=True`, `HF_HUB_OFFLINE=1`, `batch_size=32`, `max_length=512`) and compared against cached `output/distill-r313/vectors.jsonl`:
+
+- **Cosine fidelity vs cached vectors (`n = 40`):** min **`0.999968`**, median **`0.999979`**, mean **`0.999979`**, max **`0.999991`**
+- **GPU runtime:** model load `3.5638 s`, inference `0.4121 s` (`97.07 items/s`, `10.3017 s / 1k items`), peak PyTorch allocated VRAM **`2,256.60 MiB`**
+
+### 7.2 `TP-01` `stdlib` vs Lazy-NumPy Vectorized Clustering Latency & Exact Parity (`40` Docs, `7,581` Sentences, `seed=0`)
+
+`analysis/topic_overlay.py` (`cluster_topics(..., _use_numpy: bool | None = None)`) adds a lazy-imported `float64` NumPy spherical k-means fast path with exact pure-stdlib fallback and zero top-level NumPy import (`I9`). Document-centered `128`-dim PCA was fitted via `analysis.exemplar_index.fit_pca_projection(..., n_components=128, center_by_document=True)` (`fit_ms = 2,114.416 ms`, `project_ms = 5,202.132 ms`).
+
+| Regime | `k` | `stdlib` Median / p95 / Total (ms) | `numpy` Median / p95 / Total (ms) | Speedup Median / p95 / Total | ARI Min / Median | Assignment / Keyword Mismatches | Max Confidence Diff |
+|---|---:|---|---|---|---:|---:|---:|
+| `sentence_full` (`1024`-dim) | `3` | `641.958` / `1,536.497` / `27,911.079` | **`17.589`** / `29.826` / `757.649` | **`36.50×`** / `51.52×` / `36.84×` | `1.000000` / `1.000000` | `0` / `0` | `1.44e-15` |
+| `sentence_full` (`1024`-dim) | `5` | `962.076` / `2,516.845` / `45,203.048` | **`25.745`** / `61.783` / `1,170.082` | **`37.37×`** / `40.74×` / `38.63×` | `1.000000` / `1.000000` | `0` / `0` | `1.33e-15` |
+| `sentence_full` (`1024`-dim) | `8` | `1,404.256` / `3,678.558` / `67,717.181` | **`46.761`** / `116.521` / `2,197.589` | **`30.03×`** / `31.57×` / `30.81×` | `1.000000` / `1.000000` | `0` / `0` | `1.33e-15` |
+| `sentence_pca` (`128`-dim doc-centered) | `3` | `75.290` / `195.559` / `3,432.591` | **`6.097`** / `9.548` / `262.035` | **`12.35×`** / `20.48×` / `13.10×` | `1.000000` / `1.000000` | `0` / `0` | `5.55e-16` |
+| `sentence_pca` (`128`-dim doc-centered) | `5` | `111.481` / `346.017` / `5,364.424` | **`6.850`** / `12.214` / `289.731` | **`16.27×`** / `28.33×` / `18.52×` | `1.000000` / `1.000000` | `0` / `0` | `6.66e-16` |
+| `sentence_pca` (`128`-dim doc-centered) | `8` | `143.964` / `301.724` / `6,736.286` | **`7.548`** / `13.397` / `308.490` | **`19.07×`** / `22.52×` / `21.84×` | `1.000000` / `1.000000` | `0` / `0` | `6.66e-16` |
+
+**Summary (provisional, `expert_count = 0`, `$0.00` USD, not a `G-11` gate verdict):**
+- **Exact Partition Identity:** Across all `40` public OOD-01 documents (`7,581` sentences), all `k in {3, 5, 8}`, and both `1024`-dim full and `128`-dim PCA regimes, the vectorized NumPy path achieved **`ARI = 1.000000`**, **`0` assignment mismatches**, **`0` keyword mismatches**, and **`max_confidence_diff <= 1.44e-15`** (`<= 1e-12`).
+- **Interactive Latency Achieved:** Full `1024`-dim sentence topic clustering dropped from `642–1,404 ms` median/doc to **`17.6–46.8 ms`** median/doc (**`30.0×–37.4×`** faster); `128`-dim document-centered PCA dropped from `75–144 ms` median/doc to **`6.1–7.5 ms`** median/doc (**`12.4×–19.1×`** faster).
+- **Invariants Verified:** `I2` (`CrossLevelError` raised in both `stdlib` and `numpy` paths), `I6` (`G-11` absent, default `emit_topic_signals` returns `0` signals), `I4` (counterfactual enabled-flag emission verified on `118/118` signals), `I8` (zero aggregate quality/coherence/score keys), `I9` (zero top-level `numpy`/ML imports verified by AST test).

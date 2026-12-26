@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import math
+from pathlib import Path
+import random
 import unittest
+import analysis.topic_overlay as topic_overlay_mod
 
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import Signal
@@ -443,6 +447,130 @@ class TestClusterTopicsValidationRefusals(unittest.TestCase):
             with self.subTest(seed=bad_seed):
                 with self.assertRaises(ValueError):
                     cluster_topics(units, n_clusters=2, seed=bad_seed)  # type: ignore[arg-type]
+        for bad_use_np in (0, 1, "yes", 1.0):
+            with self.subTest(_use_numpy=bad_use_np):
+                with self.assertRaises(ValueError):
+                    cluster_topics(units, n_clusters=2, _use_numpy=bad_use_np)  # type: ignore[arg-type]
+
+
+class TestVectorizedNumpyParity(unittest.TestCase):
+    def test_i9_zero_top_level_numpy_import(self) -> None:
+        source_path = Path(topic_overlay_mod.__file__).resolve()
+        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+        forbidden = {"numpy", "scipy", "sklearn", "torch", "transformers"}
+        top_level_imports: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top_level_imports.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top_level_imports.add(node.module.split(".")[0])
+        self.assertEqual(top_level_imports & forbidden, set())
+
+    def test_numpy_and_stdlib_exact_parity_across_sizes_k_seeds(self) -> None:
+        vocab = [
+            "glacier", "moraine", "volcano", "caldera", "turbine", "coolant",
+            "orchard", "botanical", "nebula", "telescope", "quantum", "lattice",
+            "archive", "treaty", "syntax", "rhetoric", "spectra", "isotope",
+        ]
+        for n_units, dim, k_vals in ((12, 8, (1, 2, 3, 5)), (45, 32, (3, 5, 8))):
+            rng = random.Random(1000 + n_units * 17 + dim)
+            units: list[TopicUnit] = []
+            for i in range(n_units):
+                vec = tuple(rng.gauss(0.0, 1.0) for _ in range(dim))
+                words = [vocab[(i * 3 + j) % len(vocab)] for j in range(4)]
+                units.append(
+                    TopicUnit(
+                        node_id=f"u_{i:03d}",
+                        level="sentence",
+                        text=" ".join(words),
+                        vector=vec,
+                    )
+                )
+            for k in k_vals:
+                for seed in (0, 7, 42):
+                    with self.subTest(n_units=n_units, dim=dim, k=k, seed=seed):
+                        ov_std = cluster_topics(
+                            units, n_clusters=k, seed=seed, _use_numpy=False
+                        )
+                        ov_np = cluster_topics(
+                            units, n_clusters=k, seed=seed, _use_numpy=True
+                        )
+                        self.assertEqual(ov_std.level, ov_np.level)
+                        self.assertEqual(len(ov_std.clusters), len(ov_np.clusters))
+                        for c_std, c_np in zip(ov_std.clusters, ov_np.clusters, strict=True):
+                            self.assertEqual(c_std.cluster_id, c_np.cluster_id)
+                            self.assertEqual(c_std.member_ids, c_np.member_ids)
+                            self.assertEqual(c_std.keywords, c_np.keywords)
+                            self.assertEqual(c_std.label, c_np.label)
+                            for x, y in zip(c_std.centroid, c_np.centroid, strict=True):
+                                self.assertLessEqual(abs(x - y), 1e-12)
+                        for a_std, a_np in zip(
+                            ov_std.assignments, ov_np.assignments, strict=True
+                        ):
+                            self.assertEqual(a_std.node_id, a_np.node_id)
+                            self.assertEqual(a_std.cluster_id, a_np.cluster_id)
+                            self.assertEqual(a_std.keywords, a_np.keywords)
+                            self.assertEqual(a_std.label, a_np.label)
+                            self.assertLessEqual(
+                                abs(a_std.similarity - a_np.similarity), 1e-12
+                            )
+                            self.assertLessEqual(
+                                abs(a_std.confidence - a_np.confidence), 1e-12
+                            )
+
+    def test_numpy_and_stdlib_parity_ties_and_empty_cluster_recovery(self) -> None:
+        # Exact duplicate vectors + orthogonal tie vectors
+        units = [
+            TopicUnit("a", "sentence", "alpha quartz crystal", (1.0, 0.0, 0.0)),
+            TopicUnit("b", "sentence", "beta granite basalt", (1.0, 0.0, 0.0)),
+            TopicUnit("c", "sentence", "gamma feldspar mica", (0.0, 1.0, 0.0)),
+            TopicUnit("d", "sentence", "delta obsidian pumice", (1.0, 1.0, 0.0)),
+            TopicUnit("e", "sentence", "epsilon slate shale", (0.0, 0.0, 1.0)),
+        ]
+        for k in (2, 3, 5):
+            for seed in (0, 1, 2):
+                with self.subTest(k=k, seed=seed):
+                    ov_std = cluster_topics(
+                        units, n_clusters=k, seed=seed, _use_numpy=False
+                    )
+                    ov_np = cluster_topics(
+                        units, n_clusters=k, seed=seed, _use_numpy=True
+                    )
+                    self.assertEqual(
+                        [a.cluster_id for a in ov_std.assignments],
+                        [a.cluster_id for a in ov_np.assignments],
+                    )
+                    self.assertEqual(
+                        [c.keywords for c in ov_std.clusters],
+                        [c.keywords for c in ov_np.clusters],
+                    )
+                    for a_std, a_np in zip(ov_std.assignments, ov_np.assignments, strict=True):
+                        self.assertLessEqual(abs(a_std.confidence - a_np.confidence), 1e-12)
+
+    def test_numpy_path_enforces_i2_and_validation_refusals(self) -> None:
+        mixed = [
+            TopicUnit("u1", "sentence", "alpha topic", (1.0, 0.0)),
+            TopicUnit("u2", "block", "beta topic", (0.0, 1.0)),
+        ]
+        with self.assertRaises(CrossLevelError):
+            cluster_topics(mixed, n_clusters=2, seed=0, _use_numpy=True)
+
+        dim_mismatch = [
+            TopicUnit("u1", "sentence", "alpha", (1.0, 0.0)),
+            TopicUnit("u2", "sentence", "beta", (0.0, 1.0, 0.0)),
+        ]
+        with self.assertRaises(ValueError):
+            cluster_topics(dim_mismatch, n_clusters=1, seed=0, _use_numpy=True)
+
+        # Default _use_numpy=None runs cleanly and matches stdlib
+        units = _separable_units("sentence")
+        ov_default = cluster_topics(units, n_clusters=3, seed=7)
+        ov_std = cluster_topics(units, n_clusters=3, seed=7, _use_numpy=False)
+        self.assertEqual(
+            [a.cluster_id for a in ov_default.assignments],
+            [a.cluster_id for a in ov_std.assignments],
+        )
 
 
 if __name__ == "__main__":
