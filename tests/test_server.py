@@ -58,6 +58,66 @@ class AnalysisServiceTest(unittest.TestCase):
         )
         self.assertEqual(handler.calls, [items])
 
+    def test_batch_preserves_optional_metadata_fields(self):
+        from service.contract import node_hash
+
+        handler = RecordingHandler()
+        text = "Measured latency was 12 ms."
+        items = [
+            {
+                "id": "b1",
+                "text": text,
+                "hash": node_hash(text),
+                "level": "block",
+                "section_id": "sec-results",
+                "section_heading": "3. Results",
+            },
+            {
+                "id": "b2",
+                "text": "Minimal item without optional fields.",
+            },
+        ]
+        with AnalysisService(handler, contract=False) as svc:
+            status, body = _post(svc, {"items": items})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["results"]), 2)
+        self.assertEqual(handler.calls, [items])
+
+        # Also verify with SV-03 contract=True enabled
+        handler_c = RecordingHandler()
+        t2 = "Second block."
+        items_c = [
+            {
+                "id": "b1",
+                "text": text,
+                "hash": node_hash(text),
+                "level": "block",
+                "section_id": "sec-results",
+                "section_heading": "3. Results",
+            },
+            {
+                "id": "b2",
+                "text": t2,
+                "hash": node_hash(t2),
+            },
+        ]
+        with AnalysisService(handler_c, contract=True) as svc:
+            status, _ = _post(svc, {"items": items_c})
+        self.assertEqual(status, 200)
+        self.assertEqual(handler_c.calls, [items_c])
+
+    def test_batch_rejects_non_string_optional_metadata_400(self):
+        with AnalysisService(echo_handler, contract=False) as svc:
+            for field in ("hash", "level", "section_id", "section_heading"):
+                for bad_val in (123, True, None, ["a"], {"k": "v"}):
+                    with self.subTest(field=field, bad_val=bad_val):
+                        status, body = _post(
+                            svc,
+                            {"items": [{"id": "a", "text": "x", field: bad_val}]},
+                        )
+                        self.assertEqual(status, 400)
+                        self.assertIn("error", body)
+
     def test_bad_requests_400(self):
         with AnalysisService(echo_handler, max_batch=2, contract=False) as svc:
             cases = [
