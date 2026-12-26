@@ -15,7 +15,8 @@ from unittest import mock
 
 import numpy as np
 
-from analysis.classifier_head import LogisticRegression
+from analysis.calibration import TemperatureScaling
+from analysis.classifier_head import LogisticRegression, MLP
 from analysis.entailment import EntailmentResult
 from analysis.fast_path import DirtyNode
 from analysis.fluff_pacing import SectionProfile, fit_pacing_envelope
@@ -35,12 +36,14 @@ from service.live_analysis_server import (
     build_parser,
     embed_source_facts,
     load_local_nli_scorer,
+    load_mark_onnx_heads,
     load_pacing_envelope,
     load_source_facts_specs,
     main,
     make_contextual_density_detector,
     make_cross_section_consistency_detector,
     make_hash_stub_embedder,
+    make_marks_onnx_detector,
     make_objective_redundancy_detector,
     make_onnx_move_classifier,
     make_section_pacing_detector,
@@ -110,6 +113,8 @@ class ModuleLoadIsolationTest(unittest.TestCase):
                 "assert callable(m.load_source_facts_specs)",
                 "assert callable(m.embed_source_facts)",
                 "assert callable(m.make_source_coverage_detector)",
+                "assert callable(m.load_mark_onnx_heads)",
+                "assert callable(m.make_marks_onnx_detector)",
                 "assert len(m.SYNTHETIC_D192_SOURCE_FACTS) == 3",
                 "assert callable(m.make_hash_stub_embedder)",
                 "assert callable(m.make_bge_m3_embedder)",
@@ -2432,6 +2437,384 @@ class D192LiveNLIWiringTest(unittest.TestCase):
             self.assertEqual(opt_in_args.nli_model, "local/custom-nli")
 
         # I9 subprocess check: importing service.live_analysis_server loads zero torch/transformers
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys, service.live_analysis_server; "
+                    "bad = [m for m in ('torch', 'transformers') if m in sys.modules]; "
+                    "assert not bad, f'unexpected top-level ML imports: {bad}'"
+                ),
+            ],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"I9 import check failed: {proc.stderr}")
+
+
+def _export_tiny_binary_mark_onnx(
+    path: Path,
+    *,
+    dim: int = 16,
+    model_type: str = "logreg",
+    present_dir_idx: int = 0,
+    temperature: float | None = None,
+) -> Path:
+    """Export a tiny deterministic binary ('absent', 'present') ONNX mark head for unit tests."""
+    rng = np.random.default_rng(100 + present_dir_idx)
+    rows: list[tuple[str, str, str, str]] = []
+    vectors: dict[str, list[float]] = {}
+    pos_center = np.zeros(dim, dtype=np.float64)
+    pos_center[present_dir_idx % dim] = 1.0
+    neg_center = -pos_center
+    idx_counter = 0
+    for label, center in (("absent", neg_center), ("present", pos_center)):
+        for _ in range(8):
+            nid = f"m{idx_counter}"
+            idx_counter += 1
+            vec = center + rng.normal(0.0, 0.05, size=dim)
+            vec = vec / np.linalg.norm(vec)
+            rows.append((nid, "doc0", label, "llm_consensus"))
+            vectors[nid] = vec.tolist()
+    if model_type == "mlp":
+        model: LogisticRegression | MLP = MLP(
+            hidden=8, epochs=40, learning_rate=0.2, l2=1e-3, seed=0
+        )
+    else:
+        model = LogisticRegression(epochs=40, learning_rate=0.5, l2=1e-3, seed=0)
+    model.fit(rows, vectors)
+    cal = TemperatureScaling(temperature) if temperature is not None else None
+    export_onnx(model, path, calibrator=cal)
+    return path
+
+
+class LiveMarksOnnxWiringTest(unittest.TestCase):
+    def _build_mixed_marks_summary(self, tmp_dir: Path, dim: int = 16) -> Path:
+        cand_onnx = _export_tiny_binary_mark_onnx(
+            tmp_dir / "cand_hedged.onnx",
+            dim=dim,
+            model_type="mlp",
+            present_dir_idx=0,
+            temperature=1.25,
+        )
+        base_onnx = _export_tiny_binary_mark_onnx(
+            tmp_dir / "base_soc.onnx",
+            dim=dim,
+            model_type="logreg",
+            present_dir_idx=1,
+            temperature=0.85,
+        )
+        summary = {
+            "schema": "ds03-live-mark-distill-run/1",
+            "marks": {
+                "states_own_conclusion": {
+                    "active_source": "baseline",
+                    "adopted": False,
+                    "baseline_onnx_path": str(base_onnx),
+                    "onnx_path": str(tmp_dir / "unused_candidate.onnx"),
+                    "calibration": {
+                        "onnx_path": str(base_onnx),
+                        "temperature": 0.85,
+                    },
+                    "threshold_tuning": {"tau_present": 0.30},
+                },
+                "hedged": {
+                    "active_source": "candidate",
+                    "adopted": True,
+                    "baseline_onnx_path": str(tmp_dir / "unused_baseline.onnx"),
+                    "onnx_path": str(cand_onnx),
+                    "calibration": {
+                        "onnx_path": str(cand_onnx),
+                        "temperature": 1.25,
+                    },
+                    "threshold_tuning": {"tau_present": 0.25},
+                },
+            },
+        }
+        summary_path = tmp_dir / "distill_marks_summary.json"
+        summary_path.write_text(json.dumps(summary), encoding="utf-8")
+        return summary_path
+
+    def test_enable_marks_default_off_and_strict_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=16)
+            embed_fn = make_hash_stub_embedder(dim=16)
+
+            # Default OFF emits zero mark signals (I6)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=embed_fn,
+                host="127.0.0.1",
+                port=0,
+            )
+            with service:
+                host, port = service.address
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in SYNTHETIC_BENCH_ITEMS
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                kinds = {
+                    s["kind"]
+                    for entry in payload["results"]
+                    for s in entry["result"]["signals"]
+                }
+                self.assertNotIn("mark", kinds)
+            handler.shutdown()
+
+            # Non-bool enable_marks rejected
+            for bad in (1, 0, "true", None):
+                with self.assertRaises((TypeError, ValueError)):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        embed_fn=embed_fn,
+                        enable_marks=bad,  # type: ignore[arg-type]
+                    )
+                with self.assertRaises((TypeError, ValueError)):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=tmp_dir / "bad_marks.json",
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_marks=bad,  # type: ignore[arg-type]
+                    )
+
+            # enable_marks=True without marks_summary_path or marks_fn raises ValueError
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    embed_fn=embed_fn,
+                    enable_marks=True,
+                )
+            with self.assertRaises(ValueError):
+                run_benchmark(
+                    onnx_path=onnx_path,
+                    out_path=tmp_dir / "missing_marks.json",
+                    embedder="hash-stub",
+                    device="cpu",
+                    warmup=0,
+                    repeats=1,
+                    enable_marks=True,
+                )
+
+    def test_load_mark_onnx_heads_mixed_sources_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            summary_path = self._build_mixed_marks_summary(tmp_dir, dim=16)
+
+            heads = load_mark_onnx_heads(summary_path)
+            self.assertIsInstance(heads, tuple)
+            self.assertEqual(len(heads), 2)
+            # Deterministic sorted order
+            self.assertEqual([h["mark"] for h in heads], ["hedged", "states_own_conclusion"])
+
+            h_hedged, h_soc = heads
+            self.assertEqual(h_hedged["active_source"], "candidate")
+            self.assertEqual(h_hedged["model_kind"], "mlp")
+            self.assertAlmostEqual(h_hedged["temperature"], 1.25, places=6)
+            self.assertAlmostEqual(h_hedged["tau_present"], 0.25, places=6)
+
+            self.assertEqual(h_soc["active_source"], "baseline")
+            self.assertEqual(h_soc["model_kind"], "logreg")
+            self.assertAlmostEqual(h_soc["temperature"], 0.85, places=6)
+            self.assertAlmostEqual(h_soc["tau_present"], 0.30, places=6)
+
+            # Missing ONNX path raises FileNotFoundError or ValueError
+            missing_summary = tmp_dir / "missing_onnx.json"
+            missing_summary.write_text(
+                json.dumps(
+                    {
+                        "marks": {
+                            "hedged": {
+                                "active_source": "candidate",
+                                "calibration": {"onnx_path": str(tmp_dir / "does_not_exist.onnx")},
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises((FileNotFoundError, ValueError)):
+                load_mark_onnx_heads(missing_summary)
+
+            # Non-existent summary file raises FileNotFoundError
+            with self.assertRaises(FileNotFoundError):
+                load_mark_onnx_heads(tmp_dir / "nonexistent_summary.json")
+
+            # Empty marks mapping raises ValueError
+            empty_summary = tmp_dir / "empty_marks.json"
+            empty_summary.write_text(json.dumps({"marks": {}}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_mark_onnx_heads(empty_summary)
+
+    def test_make_marks_onnx_detector_threshold_filtering_i4_i8_d197_and_registry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            summary_path = self._build_mixed_marks_summary(tmp_dir, dim=16)
+            heads = load_mark_onnx_heads(summary_path)
+            detector = make_marks_onnx_detector(heads)
+
+            before_kinds = set(registered_kinds())
+            nodes = (
+                DirtyNode(node_id="sec1::s0", text="Pos direction 0", section_id="sec1"),
+                DirtyNode(node_id="sec1::s1", text="Pos direction 1", section_id="sec1"),
+                DirtyNode(node_id="sec1::s2", text="Neg both", section_id="sec1"),
+            )
+            vec0 = [1.0] + [0.0] * 15
+            vec1 = [0.0, 1.0] + [0.0] * 14
+            vec_neg = [-1.0, -1.0] + [0.0] * 14
+
+            sigs = detector(nodes, [vec0, vec1, vec_neg])
+            self.assertIsInstance(sigs, tuple)
+            self.assertEqual(set(registered_kinds()), before_kinds)
+            self.assertEqual(len(registered_kinds()), 6)
+
+            by_node: dict[str, list[dict]] = {}
+            for sig in sigs:
+                by_node.setdefault(sig["node_id"], []).append(sig)
+                self.assertEqual(sig["level"], "sentence")
+                self.assertEqual(sig["kind"], "mark")
+                self.assertEqual(sig["layer"], "provisional")
+                self.assertEqual(sig["method_ref"], "ds03-live-marks-onnx-r313")
+                self.assertGreaterEqual(sig["confidence"], 0.0)
+                self.assertLessEqual(sig["confidence"], 1.0)
+                val = sig["value"]
+                self.assertIs(val["present"], True)
+                self.assertGreaterEqual(val["prob"], val["threshold"])
+                self.assertAlmostEqual(sig["confidence"], val["prob"], places=6)
+                self.assertIn(val["active_source"], ("candidate", "baseline"))
+                self.assertIn(val["model_kind"], ("mlp", "logreg"))
+                lint_non_directive_label(sig["kind"])
+                lint_non_directive_label(sig["method_ref"])
+                lint_non_directive_label(val["mark"])
+                blob = json.dumps(sig).lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(banned, blob)
+
+            # vec0 should fire hedged, vec1 should fire states_own_conclusion, vec_neg should fire neither
+            self.assertIn("hedged", {s["value"]["mark"] for s in by_node.get("sec1::s0", [])})
+            self.assertIn(
+                "states_own_conclusion",
+                {s["value"]["mark"] for s in by_node.get("sec1::s1", [])},
+            )
+            self.assertEqual(by_node.get("sec1::s2", []), [])
+
+    def test_loopback_and_benchmark_single_embed_call_with_source_coverage_and_marks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dim = 16
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=dim)
+            summary_path = self._build_mixed_marks_summary(tmp_dir, dim=dim)
+
+            raw_embed = make_hash_stub_embedder(dim=dim)
+            facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, raw_embed)
+
+            embed_calls = 0
+
+            def counting_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+                nonlocal embed_calls
+                embed_calls += 1
+                return raw_embed(nodes)
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                embed_fn=counting_embed,
+                host="127.0.0.1",
+                port=0,
+                enable_source_coverage=True,
+                source_facts=facts,
+                enable_marks=True,
+                marks_summary_path=summary_path,
+            )
+            with service:
+                host, port = service.address
+                items = [
+                    {"id": nid, "text": txt, "hash": node_hash(txt)}
+                    for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+                ]
+                status, payload = _post_batch(host, port, items)
+                self.assertEqual(status, 200)
+                self.assertEqual(
+                    embed_calls,
+                    1,
+                    "embed_fn must be called exactly once per /v1/batch request even with source_coverage + marks",
+                )
+                all_sigs = [
+                    s
+                    for entry in payload["results"]
+                    for s in entry["result"]["signals"]
+                ]
+                kinds = {s["kind"] for s in all_sigs}
+                self.assertIn("redundancy", kinds)
+                self.assertIn("source_coverage", kinds)
+                self.assertIn("mark", kinds)
+                self.assertNotIn("move", kinds)
+            handler.shutdown()
+
+            # End-to-end run_benchmark with --enable-marks + --enable-source-coverage
+            out_path = tmp_dir / "bench_marks.json"
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=2,
+                enable_source_coverage=True,
+                enable_marks=True,
+                marks_summary_path=summary_path,
+            )
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertIs(summary["enable_marks"], True)
+            self.assertEqual(summary["marks_summary_path"], str(summary_path))
+            self.assertEqual(summary["marks_head_count"], 2)
+            self.assertIn("marks_ms", summary["stage_breakdown_ms"])
+            gv = summary["gate_verification"]
+            self.assertTrue(gv["marks_emitted"])
+            self.assertGreater(gv["marks_count"], 0)
+            self.assertTrue(gv["marks_d197_clean"])
+            self.assertTrue(gv["marks_i4_valid"])
+            self.assertTrue(gv["single_embed_call_per_request"])
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertEqual(len(registered_kinds()), 6)
+
+        # CLI parser flags for serve and bench
+        parser = build_parser()
+        for subcmd, extra in (
+            ("serve", ["--onnx-model", "tiny.onnx"]),
+            ("bench", ["--onnx-model", "tiny.onnx", "--out", "/tmp/out.json"]),
+        ):
+            default_args = parser.parse_args([subcmd, *extra])
+            self.assertIs(default_args.enable_marks, False)
+            self.assertIsNone(default_args.marks_summary_json)
+
+            opt_in_args = parser.parse_args(
+                [
+                    subcmd,
+                    *extra,
+                    "--enable-marks",
+                    "--marks-summary-json",
+                    "/tmp/distill_marks_summary.json",
+                ]
+            )
+            self.assertIs(opt_in_args.enable_marks, True)
+            self.assertEqual(
+                opt_in_args.marks_summary_json, "/tmp/distill_marks_summary.json"
+            )
+
+        # I9 subprocess check: zero top-level torch/transformers imports
         proc = subprocess.run(
             [
                 sys.executable,

@@ -100,6 +100,7 @@ MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 DEFAULT_REDUNDANCY_METHOD_REF = "rd01-d194-cosine"
+DEFAULT_MARKS_METHOD_REF = "ds03-live-marks-onnx-r313"
 TARGET_WARM_LATENCY_MS = 100.0
 
 FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
@@ -698,6 +699,263 @@ def make_onnx_move_classifier(
     classify_fn.calibrator_method = clf.calibrator_method  # type: ignore[attr-defined]
     classify_fn.method_ref = resolved_ref  # type: ignore[attr-defined]
     return classify_fn
+
+
+def _apply_temperature_to_probs(probs: Sequence[float], temperature: float) -> list[float]:
+    """Apply PT-04 temperature scaling to a probability vector (matching analysis.calibration._scale)."""
+    eps = 1e-12
+    scaled = [math.log(max(float(v), eps)) / temperature for v in probs]
+    max_val = max(scaled)
+    exps = [math.exp(v - max_val) for v in scaled]
+    total = sum(exps)
+    if total <= 0.0 or not math.isfinite(total):
+        n = len(scaled)
+        return [1.0 / n] * n if n else []
+    return [e / total for e in exps]
+
+
+def load_mark_onnx_heads(
+    summary_path: str | os.PathLike[str],
+    *,
+    intra_op_num_threads: int = 1,
+) -> tuple[dict[str, Any], ...]:
+    """Load distilled G-04 binary mark CPU ONNX heads from a distill_marks_summary.json (I4, I8, I9)."""
+    if isinstance(summary_path, str) and not summary_path.strip():
+        raise ValueError("marks summary path must be non-empty")
+    resolved = Path(summary_path)
+    if not resolved.is_file():
+        raise FileNotFoundError(f"marks summary JSON not found: {resolved}")
+    raw_text = resolved.read_text(encoding="utf-8")
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed marks summary JSON at {resolved}: {exc}") from exc
+
+    if not isinstance(data, Mapping):
+        raise ValueError(f"marks summary JSON at {resolved} must be an object")
+    marks_map = data.get("marks")
+    if not isinstance(marks_map, Mapping) or not marks_map:
+        raise ValueError(f"marks summary JSON at {resolved} must contain a non-empty 'marks' mapping")
+
+    heads: list[dict[str, Any]] = []
+    for mark_name in sorted(marks_map.keys()):
+        if not isinstance(mark_name, str) or not mark_name.strip():
+            raise ValueError(f"invalid mark name {mark_name!r} in {resolved}")
+        clean_mark = lint_non_directive_label(mark_name.strip())
+        entry = marks_map[mark_name]
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"mark entry for {clean_mark!r} must be a mapping")
+
+        active_source = entry.get("active_source")
+        calibration = entry.get("calibration")
+        if active_source == "candidate":
+            raw_onnx_path = None
+            if isinstance(calibration, Mapping):
+                cal_path = calibration.get("onnx_path")
+                if isinstance(cal_path, str) and cal_path.strip():
+                    raw_onnx_path = cal_path.strip()
+            if raw_onnx_path is None:
+                entry_path = entry.get("onnx_path")
+                if isinstance(entry_path, str) and entry_path.strip():
+                    raw_onnx_path = entry_path.strip()
+        elif active_source == "baseline":
+            base_path = entry.get("baseline_onnx_path")
+            raw_onnx_path = base_path.strip() if isinstance(base_path, str) and base_path.strip() else None
+        else:
+            raise ValueError(
+                f"mark {clean_mark!r} has unsupported active_source {active_source!r}; "
+                "expected 'candidate' or 'baseline'"
+            )
+
+        if raw_onnx_path is None:
+            raise ValueError(
+                f"mark {clean_mark!r} (active_source={active_source!r}) missing ONNX model path"
+            )
+        onnx_file = Path(raw_onnx_path)
+        if not onnx_file.is_file():
+            raise FileNotFoundError(
+                f"ONNX model for mark {clean_mark!r} does not exist: {onnx_file}"
+            )
+
+        clf = OnnxClassifier.load(onnx_file, intra_op_num_threads=intra_op_num_threads)
+        if "present" not in clf.labels:
+            raise ValueError(
+                f"mark {clean_mark!r} ONNX head labels {clf.labels!r} missing 'present'"
+            )
+        present_index = clf.labels.index("present")
+
+        temperature = 1.0
+        if isinstance(calibration, Mapping):
+            raw_temp = calibration.get("temperature")
+            if (
+                not _is_bool(raw_temp)
+                and isinstance(raw_temp, (int, float))
+                and math.isfinite(float(raw_temp))
+                and float(raw_temp) > 0.0
+            ):
+                temperature = float(raw_temp)
+
+        tau_present = 0.50
+        threshold_tuning = entry.get("threshold_tuning")
+        if isinstance(threshold_tuning, Mapping):
+            raw_tau = threshold_tuning.get("tau_present")
+            if (
+                not _is_bool(raw_tau)
+                and isinstance(raw_tau, (int, float))
+                and math.isfinite(float(raw_tau))
+                and 0.0 < float(raw_tau) < 1.0
+            ):
+                tau_present = float(raw_tau)
+
+        heads.append(
+            {
+                "mark": clean_mark,
+                "classifier": clf,
+                "onnx_path": str(onnx_file),
+                "active_source": active_source,
+                "model_kind": clf.kind,
+                "temperature": temperature,
+                "tau_present": tau_present,
+                "present_index": present_index,
+                "calibrator_baked": clf.calibrator_method == "temperature",
+            }
+        )
+
+    return tuple(heads)
+
+
+def make_marks_onnx_detector(
+    heads: Sequence[Mapping[str, Any]],
+    *,
+    method_ref: str = DEFAULT_MARKS_METHOD_REF,
+) -> Callable[[tuple[DirtyNode, ...], Sequence[Sequence[float]]], tuple[dict[str, Any], ...]]:
+    """Return a CPU ONNX multi-mark detector reusing batch embeddings (I4, I6, I8, D-197, I9)."""
+    if not isinstance(heads, Sequence) or isinstance(heads, (str, bytes)) or not heads:
+        raise ValueError("heads must be a non-empty sequence of loaded mark head mappings")
+    if not isinstance(method_ref, str) or not method_ref.strip():
+        raise ValueError(f"method_ref must be a non-empty string, got {method_ref!r}")
+
+    clean_ref = lint_non_directive_label(method_ref.strip())
+    signal_kind = lint_non_directive_label("mark")
+    signal_layer = lint_non_directive_label("provisional")
+
+    resolved_heads: list[dict[str, Any]] = []
+    for idx, head in enumerate(heads):
+        if not isinstance(head, Mapping):
+            raise ValueError(f"head at index {idx} must be a mapping")
+        mark_name = head.get("mark")
+        if not isinstance(mark_name, str) or not mark_name.strip():
+            raise ValueError(f"head at index {idx} missing non-empty 'mark' name")
+        clean_mark = lint_non_directive_label(mark_name.strip())
+        clf = head.get("classifier")
+        if clf is None or not callable(getattr(clf, "predict_proba", None)):
+            raise ValueError(f"head {clean_mark!r} missing classifier with predict_proba")
+        labels = getattr(clf, "labels", ())
+        if "present" in labels:
+            present_idx = int(head.get("present_index", labels.index("present")))
+        elif "present_index" in head:
+            present_idx = int(head["present_index"])
+        else:
+            raise ValueError(f"head {clean_mark!r} missing 'present' label")
+
+        raw_temp = head.get("temperature", 1.0)
+        if (
+            _is_bool(raw_temp)
+            or not isinstance(raw_temp, (int, float))
+            or not math.isfinite(float(raw_temp))
+            or float(raw_temp) <= 0.0
+        ):
+            raise ValueError(f"head {clean_mark!r} temperature must be finite and > 0, got {raw_temp!r}")
+        temperature = float(raw_temp)
+
+        raw_tau = head.get("tau_present", 0.50)
+        if (
+            _is_bool(raw_tau)
+            or not isinstance(raw_tau, (int, float))
+            or not math.isfinite(float(raw_tau))
+            or not (0.0 < float(raw_tau) < 1.0)
+        ):
+            raise ValueError(f"head {clean_mark!r} tau_present must be in (0, 1), got {raw_tau!r}")
+        tau_present = float(raw_tau)
+
+        head_kind = str(head.get("model_kind") or getattr(clf, "kind", "unknown"))
+        active_source = str(head.get("active_source") or "candidate")
+        lint_non_directive_label(head_kind)
+        lint_non_directive_label(active_source)
+        calibrator_baked = bool(
+            head.get("calibrator_baked", getattr(clf, "calibrator_method", None) == "temperature")
+        )
+        resolved_heads.append(
+            {
+                "mark": clean_mark,
+                "classifier": clf,
+                "present_index": present_idx,
+                "temperature": temperature,
+                "tau_present": tau_present,
+                "model_kind": head_kind,
+                "active_source": active_source,
+                "calibrator_baked": calibrator_baked,
+            }
+        )
+
+    def marks_fn(
+        nodes: tuple[DirtyNode, ...],
+        embeddings: Sequence[Sequence[float]],
+    ) -> tuple[dict[str, Any], ...]:
+        if len(embeddings) != len(nodes):
+            raise ValueError(
+                f"embedding count {len(embeddings)} does not match node count {len(nodes)}"
+            )
+        if not nodes:
+            return ()
+
+        computed_at = _utc_now_iso()
+        emitted: list[dict[str, Any]] = []
+        for head in resolved_heads:
+            clf = head["classifier"]
+            present_idx = head["present_index"]
+            temperature = head["temperature"]
+            tau_present = head["tau_present"]
+            mark_name = head["mark"]
+            head_kind = head["model_kind"]
+            active_source = head["active_source"]
+            calibrator_baked = head["calibrator_baked"]
+
+            probs_batch = clf.predict_proba(embeddings, level="sentence")
+            for node, raw_probs in zip(nodes, probs_batch, strict=True):
+                probs = (
+                    raw_probs
+                    if calibrator_baked or temperature == 1.0
+                    else _apply_temperature_to_probs(raw_probs, temperature)
+                )
+                prob_present = max(0.0, min(1.0, float(probs[present_idx])))
+                if prob_present >= tau_present:
+                    rounded_prob = round(prob_present, 6)
+                    emitted.append(
+                        {
+                            "node_id": node.node_id,
+                            "level": "sentence",
+                            "kind": signal_kind,
+                            "value": {
+                                "mark": mark_name,
+                                "present": True,
+                                "prob": rounded_prob,
+                                "threshold": round(tau_present, 6),
+                                "model_kind": head_kind,
+                                "active_source": active_source,
+                            },
+                            "confidence": rounded_prob,
+                            "method_ref": clean_ref,
+                            "layer": signal_layer,
+                            "computed_at": computed_at,
+                        }
+                    )
+        return tuple(emitted)
+
+    marks_fn.head_count = len(resolved_heads)  # type: ignore[attr-defined]
+    marks_fn.mark_names = tuple(h["mark"] for h in resolved_heads)  # type: ignore[attr-defined]
+    marks_fn.method_ref = clean_ref  # type: ignore[attr-defined]
+    return marks_fn
 
 
 def make_objective_redundancy_detector(
@@ -1572,6 +1830,13 @@ def build_live_analysis_service(
     enable_nli: bool = False,
     nli_model: str = DEFAULT_NLI_MODEL_ID,
     nli_fn: Callable[[str, str], Any] | None = None,
+    enable_marks: bool = False,
+    marks_summary_path: str | os.PathLike[str] | None = None,
+    marks_fn: Callable[
+        [tuple[DirtyNode, ...], Sequence[Sequence[float]]],
+        Iterable[Mapping[str, Any]],
+    ]
+    | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
@@ -1597,6 +1862,9 @@ def build_live_analysis_service(
         )
     if type(enable_nli) is not bool:
         raise ValueError(f"enable_nli must be a bool, got {enable_nli!r}")
+    if not _is_bool(enable_marks):
+        raise ValueError(f"enable_marks must be a bool, got {enable_marks!r}")
+    enable_marks = bool(enable_marks)
     if not isinstance(nli_model, str) or not nli_model.strip():
         raise ValueError(f"nli_model must be a non-empty string, got {nli_model!r}")
     if nli_fn is not None and not callable(nli_fn):
@@ -1609,6 +1877,19 @@ def build_live_analysis_service(
         raise TypeError("pacing_fn must be callable or None")
     if source_coverage_fn is not None and not callable(source_coverage_fn):
         raise TypeError("source_coverage_fn must be callable or None")
+    if marks_fn is not None and not callable(marks_fn):
+        raise TypeError("marks_fn must be callable or None")
+    if enable_marks:
+        if marks_fn is None and marks_summary_path is None:
+            raise ValueError(
+                "enable_marks=True requires marks_summary_path or marks_fn"
+            )
+        if (
+            marks_fn is None
+            and isinstance(marks_summary_path, str)
+            and not marks_summary_path.strip()
+        ):
+            raise ValueError("marks_summary_path must be non-empty")
     if enable_section_pacing:
         if pacing_envelope is not None and pacing_envelope_path is not None:
             raise ValueError(
@@ -1672,6 +1953,7 @@ def build_live_analysis_service(
         and not enable_cross_section_consistency
         and not enable_section_pacing
         and not enable_source_coverage
+        and not enable_marks
     ):
         return create_analysis_service(
             embed_fn=resolved_embed,
@@ -1757,8 +2039,21 @@ def build_live_analysis_service(
                 entailment_fn=shared_entailment_result_fn,
             )
 
+    resolved_marks = None
+    if enable_marks:
+        if marks_fn is not None:
+            resolved_marks = marks_fn
+        else:
+            assert marks_summary_path is not None
+            loaded_mark_heads = load_mark_onnx_heads(
+                marks_summary_path,
+                intra_op_num_threads=intra_op_num_threads,
+            )
+            resolved_marks = make_marks_onnx_detector(loaded_mark_heads)
+
+    needs_embed_capture = (resolved_source_coverage is not None) or (resolved_marks is not None)
     embed_capture = threading.local()
-    if resolved_source_coverage is not None:
+    if needs_embed_capture:
         def handler_embed(nodes: tuple[DirtyNode, ...]) -> Any:
             vecs = resolved_embed(nodes)
             embed_capture.last_nodes = nodes
@@ -1779,7 +2074,7 @@ def build_live_analysis_service(
     )
 
     def wrapped_handler(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        if resolved_source_coverage is not None:
+        if needs_embed_capture:
             embed_capture.last_nodes = None
             embed_capture.last_vectors = None
         try:
@@ -1809,17 +2104,28 @@ def build_live_analysis_service(
                 for sig in resolved_pacing(nodes):
                     sig_dict = dict(sig)
                     extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-            if resolved_source_coverage is not None:
-                sc_nodes = getattr(embed_capture, "last_nodes", None)
-                sc_vectors = getattr(embed_capture, "last_vectors", None)
+            shared_nodes = None
+            shared_vectors = None
+            if needs_embed_capture:
+                cap_nodes = getattr(embed_capture, "last_nodes", None)
+                cap_vectors = getattr(embed_capture, "last_vectors", None)
                 if (
-                    sc_nodes is None
-                    or sc_vectors is None
-                    or len(sc_nodes) != len(nodes)
+                    cap_nodes is None
+                    or cap_vectors is None
+                    or len(cap_nodes) != len(nodes)
                 ):
-                    sc_nodes = nodes
-                    sc_vectors = resolved_embed(nodes)
-                for sig in resolved_source_coverage(sc_nodes, sc_vectors):
+                    cap_nodes = nodes
+                    cap_vectors = resolved_embed(nodes)
+                shared_nodes = cap_nodes
+                shared_vectors = cap_vectors
+            if resolved_source_coverage is not None:
+                assert shared_nodes is not None and shared_vectors is not None
+                for sig in resolved_source_coverage(shared_nodes, shared_vectors):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+            if resolved_marks is not None:
+                assert shared_nodes is not None and shared_vectors is not None
+                for sig in resolved_marks(shared_nodes, shared_vectors):
                     sig_dict = dict(sig)
                     extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
             if not extra_by_node:
@@ -1833,7 +2139,7 @@ def build_live_analysis_service(
                     merged.append(entry)
             return merged
         finally:
-            if resolved_source_coverage is not None:
+            if needs_embed_capture:
                 embed_capture.last_nodes = None
                 embed_capture.last_vectors = None
 
@@ -1889,6 +2195,8 @@ def _verify_batch_response(
     pacing_envelope: PacingEnvelope | None = None,
     enable_source_coverage: bool = False,
     enable_nli: bool = False,
+    enable_marks: bool = False,
+    single_embed_call_per_request: bool | None = None,
 ) -> dict[str, Any]:
     if status != 200:
         raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
@@ -1902,6 +2210,7 @@ def _verify_batch_response(
     csc_signals: list[dict[str, Any]] = []
     sp_signals: list[dict[str, Any]] = []
     sc_signals: list[dict[str, Any]] = []
+    mark_signals: list[dict[str, Any]] = []
     i4_ok = True
     i8_clean = True
     total_signals = 0
@@ -1924,6 +2233,8 @@ def _verify_batch_response(
                 sp_signals.append(sig)
             elif kind == "source_coverage":
                 sc_signals.append(sig)
+            elif kind == "mark":
+                mark_signals.append(sig)
             conf = sig.get("confidence")
             mref = sig.get("method_ref")
             layer = sig.get("layer")
@@ -1973,6 +2284,8 @@ def _verify_batch_response(
         raise RuntimeError("I6 verification failed: section_pacing emitted while disabled")
     if not enable_source_coverage and sc_signals:
         raise RuntimeError("I6 verification failed: source_coverage emitted while disabled")
+    if not enable_marks and mark_signals:
+        raise RuntimeError("I6 verification failed: mark emitted while disabled")
 
     verification: dict[str, Any] = {
         "http_status": status,
@@ -2123,6 +2436,73 @@ def _verify_batch_response(
         if enable_nli:
             verification["source_coverage_confirmed_layer"] = True
 
+    if enable_marks:
+        marks_i4_ok = True
+        for sig in mark_signals:
+            if sig.get("level") != "sentence":
+                raise RuntimeError(
+                    f"G-04 mark verification failed: expected sentence level, got {sig.get('level')!r}"
+                )
+            if sig.get("layer") != "provisional":
+                raise RuntimeError(
+                    f"G-04 mark verification failed: expected provisional layer, got {sig.get('layer')!r}"
+                )
+            val = sig.get("value")
+            if not isinstance(val, dict):
+                raise RuntimeError("G-04 mark verification failed: signal value must be a dict")
+            mark_name = val.get("mark")
+            if not isinstance(mark_name, str) or not mark_name.strip():
+                raise RuntimeError("G-04 mark verification failed: missing mark name")
+            if val.get("present") is not True:
+                raise RuntimeError("G-04 mark verification failed: present must be True")
+            prob = val.get("prob")
+            thr = val.get("threshold")
+            if (
+                _is_bool(prob)
+                or not isinstance(prob, (int, float))
+                or not (0.0 <= float(prob) <= 1.0)
+                or _is_bool(thr)
+                or not isinstance(thr, (int, float))
+                or not (0.0 < float(thr) < 1.0)
+                or float(prob) < float(thr)
+            ):
+                raise RuntimeError(
+                    f"G-04 mark verification failed: invalid prob/threshold ({prob!r}, {thr!r})"
+                )
+            model_kind = val.get("model_kind")
+            active_source = val.get("active_source")
+            if not isinstance(model_kind, str) or not model_kind.strip():
+                raise RuntimeError("G-04 mark verification failed: missing model_kind")
+            if active_source not in ("candidate", "baseline"):
+                raise RuntimeError(
+                    f"G-04 mark verification failed: unexpected active_source {active_source!r}"
+                )
+            conf = sig.get("confidence")
+            mref = sig.get("method_ref")
+            if (
+                _is_bool(conf)
+                or not isinstance(conf, (int, float))
+                or not math.isfinite(float(conf))
+                or not (0.0 <= float(conf) <= 1.0)
+                or not isinstance(mref, str)
+                or not mref.strip()
+            ):
+                marks_i4_ok = False
+            lint_non_directive_label(str(sig.get("kind", "")))
+            lint_non_directive_label(str(sig.get("method_ref", "")))
+            lint_non_directive_label(str(sig.get("layer", "")))
+            lint_non_directive_label(mark_name)
+            lint_non_directive_label(model_kind)
+            lint_non_directive_label(active_source)
+        if not marks_i4_ok:
+            raise RuntimeError("I4 verification failed on mark signal")
+        verification["marks_emitted"] = len(mark_signals) > 0
+        verification["marks_count"] = len(mark_signals)
+        verification["marks_d197_clean"] = True
+        verification["marks_i4_valid"] = marks_i4_ok
+        if single_embed_call_per_request is not None:
+            verification["single_embed_call_per_request"] = bool(single_embed_call_per_request)
+
     return verification
 
 
@@ -2145,6 +2525,13 @@ def run_benchmark(
     enable_nli: bool = False,
     nli_model: str = DEFAULT_NLI_MODEL_ID,
     nli_fn: Callable[[str, str], Any] | None = None,
+    enable_marks: bool = False,
+    marks_summary_path: Path | str | None = None,
+    marks_fn: Callable[
+        [tuple[DirtyNode, ...], Sequence[Sequence[float]]],
+        Iterable[Mapping[str, Any]],
+    ]
+    | None = None,
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
@@ -2171,10 +2558,15 @@ def run_benchmark(
         )
     if type(enable_nli) is not bool:
         raise ValueError(f"enable_nli must be a bool, got {enable_nli!r}")
+    if not _is_bool(enable_marks):
+        raise ValueError(f"enable_marks must be a bool, got {enable_marks!r}")
+    enable_marks = bool(enable_marks)
     if not isinstance(nli_model, str) or not nli_model.strip():
         raise ValueError(f"nli_model must be a non-empty string, got {nli_model!r}")
     if nli_fn is not None and not callable(nli_fn):
         raise TypeError("nli_fn must be callable or None")
+    if marks_fn is not None and not callable(marks_fn):
+        raise TypeError("marks_fn must be callable or None")
 
     envelope: PacingEnvelope | None = None
     base_pacing = None
@@ -2252,6 +2644,26 @@ def run_benchmark(
             entailment_fn=shared_entailment_result_fn,
         )
 
+    base_marks = None
+    marks_head_count = 0
+    if enable_marks:
+        if marks_fn is not None:
+            base_marks = marks_fn
+            marks_head_count = int(getattr(marks_fn, "head_count", 0))
+        else:
+            if marks_summary_path is None or (
+                isinstance(marks_summary_path, str) and not marks_summary_path.strip()
+            ):
+                raise ValueError(
+                    "enable_marks=True requires a non-empty marks_summary_path or marks_fn"
+                )
+            loaded_mark_heads = load_mark_onnx_heads(
+                marks_summary_path,
+                intra_op_num_threads=intra_op_num_threads,
+            )
+            marks_head_count = len(loaded_mark_heads)
+            base_marks = make_marks_onnx_detector(loaded_mark_heads)
+
     stage_state: dict[str, float] = {
         "embed_ms": 0.0,
         "classify_ms": 0.0,
@@ -2260,9 +2672,12 @@ def run_benchmark(
         "cross_section_consistency_ms": 0.0,
         "section_pacing_ms": 0.0,
         "source_coverage_ms": 0.0,
+        "marks_ms": 0.0,
     }
+    embed_call_tracker = {"count": 0}
 
     def timed_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+        embed_call_tracker["count"] += 1
         t0 = time.perf_counter()
         out = base_embed(nodes)
         stage_state["embed_ms"] = (time.perf_counter() - t0) * 1000.0
@@ -2315,6 +2730,17 @@ def run_benchmark(
             stage_state["source_coverage_ms"] = (time.perf_counter() - t0) * 1000.0
             return out
 
+    timed_marks = None
+    if base_marks is not None:
+        def timed_marks(
+            nodes: tuple[DirtyNode, ...],
+            vectors: Sequence[Sequence[float]],
+        ) -> tuple[dict[str, Any], ...]:
+            t0 = time.perf_counter()
+            out = tuple(base_marks(nodes, vectors))
+            stage_state["marks_ms"] = (time.perf_counter() - t0) * 1000.0
+            return out
+
     service, handler = build_live_analysis_service(
         onnx_path=onnx_path,
         embedder=embedder,
@@ -2340,6 +2766,9 @@ def run_benchmark(
         enable_nli=enable_nli,
         nli_model=nli_model,
         nli_fn=resolved_nli,
+        enable_marks=enable_marks,
+        marks_summary_path=marks_summary_path,
+        marks_fn=timed_marks,
     )
 
     use_d192_fixture = (
@@ -2365,13 +2794,18 @@ def run_benchmark(
     cross_section_consistency_samples: list[float] = []
     section_pacing_samples: list[float] = []
     source_coverage_samples: list[float] = []
+    marks_samples: list[float] = []
     gate_verification: dict[str, Any] = {}
+    all_single_embed_calls = True
 
     try:
         with service:
             host, port = service.address
             for _ in range(warmup):
+                embed_call_tracker["count"] = 0
                 status, payload = _post_loopback_batch(host, port, items)
+                if embed_call_tracker["count"] != 1:
+                    all_single_embed_calls = False
                 gate_verification = _verify_batch_response(
                     status,
                     payload,
@@ -2383,12 +2817,17 @@ def run_benchmark(
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
                     enable_nli=enable_nli,
+                    enable_marks=enable_marks,
+                    single_embed_call_per_request=all_single_embed_calls,
                 )
 
             for _ in range(repeats):
+                embed_call_tracker["count"] = 0
                 t0 = time.perf_counter()
                 status, payload = _post_loopback_batch(host, port, items)
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                if embed_call_tracker["count"] != 1:
+                    all_single_embed_calls = False
                 gate_verification = _verify_batch_response(
                     status,
                     payload,
@@ -2400,6 +2839,8 @@ def run_benchmark(
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
                     enable_nli=enable_nli,
+                    enable_marks=enable_marks,
+                    single_embed_call_per_request=all_single_embed_calls,
                 )
                 e2e_samples.append(elapsed_ms)
                 embed_samples.append(stage_state["embed_ms"])
@@ -2415,6 +2856,8 @@ def run_benchmark(
                     section_pacing_samples.append(stage_state["section_pacing_ms"])
                 if enable_source_coverage:
                     source_coverage_samples.append(stage_state["source_coverage_ms"])
+                if enable_marks:
+                    marks_samples.append(stage_state["marks_ms"])
     finally:
         handler.shutdown()
 
@@ -2437,6 +2880,8 @@ def run_benchmark(
         stage_breakdown_ms["section_pacing_ms"] = _summarize_ms(section_pacing_samples)
     if enable_source_coverage:
         stage_breakdown_ms["source_coverage_ms"] = _summarize_ms(source_coverage_samples)
+    if enable_marks:
+        stage_breakdown_ms["marks_ms"] = _summarize_ms(marks_samples)
 
     summary: dict[str, Any] = {
         "schema": "ly01-live-onnx-service-bench/1",
@@ -2469,6 +2914,13 @@ def run_benchmark(
         "enable_nli": enable_nli,
         "nli_model_id": nli_model if enable_nli else None,
         "nli_load_s": round(nli_load_s, 4),
+        "enable_marks": enable_marks,
+        "marks_summary_path": (
+            str(Path(marks_summary_path))
+            if (enable_marks and marks_summary_path is not None)
+            else None
+        ),
+        "marks_head_count": marks_head_count,
         "warmup": warmup,
         "repeats": repeats,
         "synthetic_sections": 3,
@@ -2516,6 +2968,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         source_facts_path=args.source_facts_json,
         enable_nli=args.enable_nli,
         nli_model=args.nli_model,
+        enable_marks=args.enable_marks,
+        marks_summary_path=args.marks_summary_json,
     )
     stop_event = threading.Event()
 
@@ -2561,6 +3015,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         source_facts_path=args.source_facts_json,
         enable_nli=args.enable_nli,
         nli_model=args.nli_model,
+        enable_marks=args.enable_marks,
+        marks_summary_path=args.marks_summary_json,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
@@ -2623,6 +3079,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_NLI_MODEL_ID,
         help="Local NLI model identifier (used with --enable-nli)",
     )
+    serve_p.add_argument(
+        "--enable-marks",
+        action="store_true",
+        default=False,
+        help="Opt-in distilled G-04 8-mark CPU ONNX signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--marks-summary-json",
+        default=None,
+        help="Path to distill_marks_summary.json (used with --enable-marks)",
+    )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
     bench_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
@@ -2676,6 +3143,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--nli-model",
         default=DEFAULT_NLI_MODEL_ID,
         help="Local NLI model identifier (used with --enable-nli)",
+    )
+    bench_p.add_argument(
+        "--enable-marks",
+        action="store_true",
+        default=False,
+        help="Opt-in distilled G-04 8-mark CPU ONNX signals (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--marks-summary-json",
+        default=None,
+        help="Path to distill_marks_summary.json (used with --enable-marks)",
     )
     return parser
 

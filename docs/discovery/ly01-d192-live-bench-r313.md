@@ -299,3 +299,46 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 
 - **Synchronous 3-detector NLI total (~`140.7 ms` median vs `< 100 ms` fast-path target):** Batching reduced confirmed NLI latency from `3.32 s` to `140.7 ms` median (`under_100ms_median=false`, `under_100ms_p95=false`) because the three detectors still execute sequentially across 3 separate `score_batch` calls (`~35–39 ms` each). Keeping `--enable-nli` default-OFF (`I6`) preserves `< 100 ms` fast-path latency; if sub-100 ms confirmed NLI is later required, coalescing pairs across detectors or routing NLI to an async slow path remains an option.
 - **Synthetic workload & public-OOD pacing envelope (`expert_count = 0`):** Benchmark remains on `12` newly invented synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`40` public open-license docs, zero private corpus documents or expert annotations); `G-01` `move` remains gated off under `I6`.
+
+## 6-Layer + 8-Mark CPU ONNX Benchmark (R313/A770)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional)** — `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections, 3 warmup + 10 timed loopback `POST /v1/batch` requests) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` newly invented synthetic technical source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, fitted on `40` public open-license docs) + `8` distilled `G-04` (`show_provisional`, `D-194`) binary mark CPU ONNX heads from `/work/embed-write/output/distill-marks-mlp-r313/distill_marks_summary.json` (`7` adopted `R313/A769` MLP heads + `1` surviving `R313/A767` logreg baseline head for `states_own_conclusion`, with baked temperature calibration and train-calibrated `tau_present` thresholds), `expert_count = 0`, `$0.00` USD (strictly local offline compute per `I9`), zero private corpus text and zero expert judgments.
+- **`gq` lease:** `999dcb448d` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 19s wall time of 8m estimated; executed via `/opt/venv/bin/python3`).
+- **GPU / VRAM / Embedder:** `NVIDIA GeForce RTX 3090`, peak CUDA VRAM **`2201.47 MiB`** (`+0.00 MiB` over the 5-layer retrieval-only stack; all 8 mark heads execute on CPU via `CPUExecutionProvider`, `intra_op_num_threads=1`), `BAAI/bge-m3` (`bf16`, `local_files_only=True`, load time `3.1682 s`).
+- **ONNX heads:** move head `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`mlp`, 1024-dim, 9 labels, `temperature` calibrator, gated off under `I6`) + `8` binary mark heads (`marks_head_count=8`: `7` `mlp` candidate heads + `1` `logreg` baseline head, `CPUExecutionProvider`, `intra_op_num_threads=1`), reusing the single per-request batch embedding pass (`single_embed_call_per_request=true`, `--enable-nli` OFF).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_6layer_marks.json` (SHA-256: `cdc9bb056f189be72363f3b08ea8fa557b6819ad6783e96a7913ba6a10a7786f`).
+
+### End-to-End Warm HTTP `/v1/batch` Latency (6-Layer + 8-Mark Stack, Target `< 100.0 ms`)
+
+| Metric | Measured (ms) | Target (ms) | Status |
+| --- | ---: | ---: | --- |
+| Mean | `59.5335` | `< 100.0` | Under target |
+| Median (p50) | `61.7344` | `< 100.0` | Under target (`under_100ms_median=true`) |
+| p95 | `67.5129` | `< 100.0` | Under target (`under_100ms_p95=true`) |
+| Max | `67.6217` | `< 100.0` | Under target |
+
+### Full 8-Stage Breakdown (12-Sentence, 3-Section, 3-Fact, 8-Mark Batch)
+
+| Stage | Mean (ms) | Median (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `embed_ms` (BGE-M3 `bf16`, RTX 3090, 1 call/req) | `23.5942` | `24.3930` | `25.5456` | `25.6840` |
+| `classify_ms` (move ONNX MLP, CPU 1-thread) | `3.3666` | `3.5290` | `3.9121` | `3.9521` |
+| `redundancy_ms` (RD-01 NumPy vectorized) | `1.8421` | `1.8439` | `2.1793` | `2.1921` |
+| `contextual_density_ms` (D-192 P1, CPU) | `0.6837` | `0.7324` | `0.7673` | `0.7774` |
+| `cross_section_consistency_ms` (D-192 P2, CPU) | `0.6984` | `0.7580` | `0.8200` | `0.8387` |
+| `section_pacing_ms` (D-192 P1 pacing envelope) | `0.3680` | `0.3770` | `0.4260` | `0.4288` |
+| `source_coverage_ms` (D-192 P3 retrieval, reused vectors) | `1.2336` | `1.3050` | `1.4741` | `1.5131` |
+| `marks_ms` (8 G-04 mark CPU ONNX heads, reused vectors) | `25.2369` | `26.6395` | `29.6701` | `30.1480` |
+
+**Key finding:** Wiring all `8` distilled `G-04` binary mark CPU ONNX heads (`7` MLP + `1` logreg) into the live 6-layer retrieval-only stack (`--enable-nli` OFF) adds **`26.6395 ms` median** (`29.6701 ms` p95) on CPU with **`0.00 MiB`** additional GPU VRAM and zero duplicate embedder calls (`single_embed_call_per_request=true`), keeping full-stack warm end-to-end HTTP `/v1/batch` latency well under the `< 100.0 ms` `LY-01` target at **`61.7344 ms` median**, **`67.5129 ms` p95**, and **`67.6217 ms` max**.
+
+### Gate & Invariant Verification (6-Layer + 8-Mark Live HTTP 200 Responses)
+
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=22`, `emitted_kinds=["contextual_density", "cross_section_consistency", "mark", "redundancy", "section_pacing", "source_coverage"]`.
+- **`I6` signal-gate enforcement (`enforce_gates=True`):** `enable_marks=true` (`marks_head_count=8`), `enable_nli=false`, `enabled_kinds=["redundancy"]`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`; `--enable-marks` remains strictly default-OFF (`I6`) and `analysis.signals._REGISTRY` remains untouched at 6 pre-registered kinds (`0` violations).
+- **`I4` / `I8` / `D-197` / `D-198` / `I9` flags:** `i4_fields_valid=true`, `i8_clean=true`, `marks_emitted=true` (`marks_count=8`), `marks_d197_clean=true`, `marks_i4_valid=true`, `single_embed_call_per_request=true`, `contextual_density_emitted=true` (`count=1`), `contextual_density_d197_clean=true`, `cross_section_consistency_emitted=true` (`count=2`), `cross_section_consistency_d197_clean=true`, `cross_section_consistency_d198_symmetric=true`, `section_pacing_emitted=true` (`count=6`), `section_pacing_d197_clean=true`, `section_pacing_zero_role_share_hints=true`, `source_coverage_emitted=true` (`count=1`), `source_coverage_d197_clean=true`, `offline=true` (zero top-level `torch`/`transformers` imports in Gate Python).
+
+### Updated Residuals (6-Layer + 8-Mark Stack)
+
+- **Provisional LLM-built mark heads & synthetic workload (`expert_count = 0`):** All 8 mark ONNX heads were distilled from `mv135p-r313/bundle` on public open-license OOD docs (`LLM-built`, `expert_count = 0`), and the live benchmark remains on `12` synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`$0.00` USD, zero private corpus text); `--enable-marks` remains strictly opt-in default-OFF (`I6`), and `G-01` `move` remains gated off under `I6`.
+- **Per-head batch vector validation overhead in `marks_ms`:** Running 8 sequential `OnnxClassifier.predict_proba` calls on a 12×1024 batch took `26.64 ms` median (largely repeated per-element Python vector validation inside `OnnxClassifier.predict_proba` across 8 heads); sharing a single pre-validated float32 `np.ndarray` across heads or running heads concurrently is an easy follow-up if larger batches are needed.
