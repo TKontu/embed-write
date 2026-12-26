@@ -50,6 +50,11 @@ DEFAULT_MAIN_ROOT = Path("/work/embed-write")
 DEFAULT_MANIFEST_PATH = DEFAULT_MAIN_ROOT / "output/public-ood-eval/manifest.json"
 DEFAULT_PDF_PATH = DEFAULT_MAIN_ROOT / "output/public-ood-eval/raw/arxiv_physics__2612.21702.pdf"
 DEFAULT_OUTPUT_DIR = DEFAULT_MAIN_ROOT / "output/showcase"
+DEFAULT_D206_CHECKPOINT_DIR = DEFAULT_MAIN_ROOT / "output/d206-public-modernbert-r313/best_model"
+DEFAULT_D206_CALIBRATION_PATH = DEFAULT_MAIN_ROOT / "output/d206-public-modernbert-r313/calibration.json"
+DEFAULT_BACKBONE_DIR = Path(
+    "/work/embed-write-train/ModernBERT-large/45bb4654a4d5aaff24dd11d4781fa46d39bf8c13"
+)
 DEFAULT_D206_BUNDLE_DIR = DEFAULT_MAIN_ROOT / "output/d206-public-modernbert-r313/bundle"
 DEFAULT_MV135_BUNDLE_DIR = DEFAULT_MAIN_ROOT / "output/moves/mv135p-r313/bundle"
 
@@ -240,6 +245,13 @@ STATIC_UI_COPY: tuple[str, ...] = (
     "High-confidence (tau)",
     "Filters",
     "Clear filters",
+    "Legend",
+    "Rhetorical Roles",
+    "Discourse Marks",
+    "Confidence key",
+    "Solid pill: high confidence at or above tau",
+    "Outlined pill: moderate confidence in demo overlay",
+    "Close",
     "Theme",
     "Details",
     "Left column",
@@ -253,11 +265,75 @@ STATIC_UI_COPY: tuple[str, ...] = (
 )
 
 
+def _find_calibration_for_checkpoint(
+    checkpoint_dir: Path,
+    calibration_path: Path | None = None,
+) -> Path | None:
+    if calibration_path is not None:
+        return calibration_path if calibration_path.is_file() else None
+    for candidate in (checkpoint_dir / "calibration.json", checkpoint_dir.parent / "calibration.json"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def resolve_default_model_source(
+    *,
+    checkpoint_dir: Path = DEFAULT_D206_CHECKPOINT_DIR,
+    calibration_path: Path | None = None,
+    bundle_dir: Path = DEFAULT_D206_BUNDLE_DIR,
+    fallback_bundle_dir: Path = DEFAULT_MV135_BUNDLE_DIR,
+) -> tuple[str, Path]:
+    """Prefer the public-only HF ModernBERT-large checkpoint when present, else serve bundle."""
+    cal_file = _find_calibration_for_checkpoint(checkpoint_dir, calibration_path)
+    if (
+        (checkpoint_dir / "model.safetensors").is_file()
+        and (checkpoint_dir / "architecture_config.json").is_file()
+        and cal_file is not None
+    ):
+        return ("d206_checkpoint", checkpoint_dir)
+    if (bundle_dir / "bundle_manifest.json").is_file():
+        return ("bundle", bundle_dir)
+    return ("bundle", fallback_bundle_dir)
+
+
 def resolve_default_bundle_dir() -> Path:
     """Prefer the public-only HF bundle when present, else fall back to mv135p-r313."""
     if (DEFAULT_D206_BUNDLE_DIR / "bundle_manifest.json").is_file():
         return DEFAULT_D206_BUNDLE_DIR
     return DEFAULT_MV135_BUNDLE_DIR
+
+
+def load_d206_calibration(calibration_path: Path) -> dict[str, Any]:
+    """Load calibrated T_role, tau_5pct, per-mark T_m, and per-mark tau_m from calibration.json."""
+    raw = json.loads(calibration_path.read_text(encoding="utf-8"))
+    t_role = float(raw.get("t_role", DEFAULT_ROLE_TEMPERATURE))
+    tau_5pct = raw.get("tau_5pct") or {}
+    role_tau = float(
+        raw.get("role_accept_tau")
+        if raw.get("role_accept_tau") is not None
+        else tau_5pct.get("tau", DEFAULT_ROLE_TAU)
+    )
+    raw_t_marks = raw.get("t_marks") or {}
+    raw_mark_taus = raw.get("mark_taus") or {}
+    mark_temperatures = {
+        k: round(float(raw_t_marks.get(k, DEFAULT_MARK_TEMPERATURES.get(k, 1.0))), 6)
+        for k in MARK_KEYS
+    }
+    mark_thresholds = {
+        k: round(float(raw_mark_taus.get(k, DEFAULT_MARK_THRESHOLD)), 6)
+        for k in MARK_KEYS
+    }
+    return {
+        "role_tau": round(role_tau, 6),
+        "role_temperature": round(t_role, 6),
+        "mark_threshold": DEFAULT_MARK_THRESHOLD,
+        "demo_role_cutoff": DEFAULT_DEMO_ROLE_CUTOFF,
+        "demo_mark_cutoff": DEFAULT_DEMO_MARK_CUTOFF,
+        "mark_temperatures": mark_temperatures,
+        "mark_thresholds": mark_thresholds,
+        "model_source": "public-modernbert-large",
+    }
 
 
 def apply_temperature_row(
@@ -557,6 +633,7 @@ def extract_body_sentences_from_page_words(
     section_number = 0
     sec_sent_idx = 0
     global_idx = 0
+    para_counter = 0
 
     for pinfo in page_words:
         if in_references:
@@ -638,6 +715,9 @@ def extract_body_sentences_from_page_words(
             if _is_display_equation_or_noise_block(block_text):
                 continue
 
+            current_para_id = para_counter
+            para_counter += 1
+
             # Split block into sentences while retaining exact word-box entries
             cur_toks: list[str] = []
             cur_entries: list[tuple[int, Sequence[Any]]] = []
@@ -674,6 +754,7 @@ def extract_body_sentences_from_page_words(
                         "anchor_x_left": anchor_x_left,
                         "anchor_x_right": anchor_x_right,
                         "column_side": column_side,
+                        "para_id": current_para_id,
                         "text": sent_text,
                     }
                 )
@@ -835,9 +916,267 @@ def _score_sentences_with_bundle(
         "mark_temperatures": {
             k: round(float(metadata.temperatures[k]), 6) for k in metadata.marks
         },
+        "mark_thresholds": {
+            k: round(float(metadata.mark_thresholds.get(k, DEFAULT_MARK_THRESHOLD)), 6)
+            for k in metadata.marks
+        },
         "bundle_sha256": metadata.bundle_sha256,
-        "bundle_name": bdir.parent.name,
+        "model_source": "modernbert-large-serve-bundle",
     }
+    return predictions, cal_info
+
+
+def _score_sentences_with_d206_checkpoint(
+    extracted: Sequence[Mapping[str, Any]],
+    checkpoint_dir: Path,
+    *,
+    calibration_path: Path | None = None,
+    backbone_dir: Path | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run CPU inference with the public ModernBERT-large + HybridSpanPool checkpoint.
+
+    Groups sentences by section/page and paragraph within ``max_tokens`` (4096)
+    so ``HybridSpanPool`` gets full surrounding paragraph/section context.
+    Lazy-imports torch, transformers, and safetensors inside the function (I9).
+    """
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    import hashlib
+    import torch
+    import torch.nn as nn
+    from safetensors.torch import load_file
+    from transformers import AutoConfig, AutoModel, AutoTokenizer
+
+    arch_path = checkpoint_dir / "architecture_config.json"
+    weights_path = checkpoint_dir / "model.safetensors"
+    if not arch_path.is_file() or not weights_path.is_file():
+        raise FileNotFoundError(
+            f"missing architecture_config.json or model.safetensors in {checkpoint_dir}"
+        )
+    cal_file = _find_calibration_for_checkpoint(checkpoint_dir, calibration_path)
+    if cal_file is None:
+        raise FileNotFoundError(f"missing calibration.json for checkpoint {checkpoint_dir}")
+
+    arch_cfg = json.loads(arch_path.read_text(encoding="utf-8"))
+    cal_info = load_d206_calibration(cal_file)
+
+    bb_candidate = backbone_dir or Path(str(arch_cfg.get("backbone_path") or DEFAULT_BACKBONE_DIR))
+    if not bb_candidate.is_dir():
+        bb_candidate = DEFAULT_BACKBONE_DIR
+    if not bb_candidate.is_dir():
+        raise FileNotFoundError(f"local ModernBERT-large backbone not found: {bb_candidate}")
+
+    role_classes = tuple(arch_cfg.get("role_classes") or ROLE_CLASSES)
+    marks = tuple(arch_cfg.get("marks") or MARK_KEYS)
+    pooling_mode = str(arch_cfg.get("pooling") or "hybrid_span")
+    dropout = float(arch_cfg.get("dropout", 0.15))
+    max_tokens = int(arch_cfg.get("max_tokens", 4096))
+
+    class _HybridSpanPool(nn.Module):
+        def __init__(self, hidden_size: int, use_attn: bool = True) -> None:
+            super().__init__()
+            self.hidden_size = hidden_size
+            self.use_attn = use_attn
+            self.out_dim = hidden_size * (3 if use_attn else 2)
+            self.attn_proj = nn.Linear(hidden_size, 1) if use_attn else None
+
+        def forward(
+            self,
+            hidden: torch.Tensor,
+            span_starts: torch.Tensor,
+            span_ends: torch.Tensor,
+        ) -> torch.Tensor:
+            seq_len = hidden.size(0)
+            pos = torch.arange(seq_len, device=hidden.device).unsqueeze(0)
+            starts = span_starts.unsqueeze(1)
+            ends = span_ends.unsqueeze(1)
+            mask = (pos >= starts) & (pos < ends)
+            has_tokens = mask.any(dim=1, keepdim=True)
+            sep_pool = hidden[span_ends]
+
+            mask_f = mask.to(hidden.dtype)
+            counts = mask_f.sum(dim=1, keepdim=True).clamp(min=1.0)
+            mean_raw = (mask_f @ hidden) / counts
+            mean_pool = torch.where(has_tokens, mean_raw, sep_pool)
+
+            if not self.use_attn or self.attn_proj is None:
+                return torch.cat([mean_pool, sep_pool], dim=-1)
+
+            attn_logits = self.attn_proj(hidden).squeeze(-1).unsqueeze(0)
+            attn_logits = attn_logits.masked_fill(~mask, -1.0e4)
+            attn_weights = torch.softmax(attn_logits.float(), dim=-1).to(hidden.dtype)
+            attn_raw = attn_weights @ hidden
+            attn_pool = torch.where(has_tokens, attn_raw, sep_pool)
+            return torch.cat([mean_pool, attn_pool, sep_pool], dim=-1)
+
+    class _ModernBertForRhetoricalMoves(nn.Module):
+        def __init__(self, cfg: Any, pool_mode: str, drop: float) -> None:
+            super().__init__()
+            self.encoder = AutoModel.from_config(
+                cfg, dtype=torch.float32, attn_implementation="sdpa"
+            )
+            hidden_size = int(cfg.hidden_size)
+            use_attn = pool_mode == "hybrid_span"
+            self.pool = _HybridSpanPool(hidden_size, use_attn=use_attn)
+            pool_dim = self.pool.out_dim
+            self.role_head = nn.Sequential(
+                nn.Linear(pool_dim, hidden_size),
+                nn.GELU(),
+                nn.LayerNorm(hidden_size),
+                nn.Dropout(drop),
+                nn.Linear(hidden_size, len(role_classes)),
+            )
+            self.mark_head = nn.Sequential(
+                nn.Linear(pool_dim, hidden_size),
+                nn.GELU(),
+                nn.LayerNorm(hidden_size),
+                nn.Dropout(drop),
+                nn.Linear(hidden_size, len(marks)),
+            )
+
+        def forward_section(
+            self,
+            input_ids: torch.Tensor,
+            attention_mask: torch.Tensor,
+            span_starts: torch.Tensor,
+            span_ends: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor]:
+            out = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
+            hidden = out.last_hidden_state[0]
+            pooled = self.pool(hidden, span_starts, span_ends)
+            return self.role_head(pooled), self.mark_head(pooled)
+
+    cfg = AutoConfig.from_pretrained(str(bb_candidate), local_files_only=True)
+    cfg._attn_implementation = "sdpa"
+    model = _ModernBertForRhetoricalMoves(cfg, pooling_mode, dropout)
+    state = load_file(str(weights_path), device="cpu")
+    model.load_state_dict(state, strict=True)
+    del state
+    model.eval()
+
+    tokenizer = AutoTokenizer.from_pretrained(str(bb_candidate), local_files_only=True)
+    cls_id = int(tokenizer.cls_token_id)
+    sep_id = int(tokenizer.sep_token_id)
+
+    # Group sentences by section (or page for front abstract) and paragraph so HybridSpanPool
+    # gets full surrounding paragraph/section context within max_tokens (4096).
+    groups: list[list[tuple[int, int, str]]] = []
+    group_map: dict[tuple[int, int], int] = {}
+    for global_i, item in enumerate(extracted):
+        sec_num = int(item.get("section_number", 0))
+        page_num = int(item.get("page", 1))
+        gkey = (sec_num, page_num if sec_num == 0 else 0)
+        if gkey not in group_map:
+            group_map[gkey] = len(groups)
+            groups.append([])
+        para_id = int(item.get("para_id", global_i))
+        groups[group_map[gkey]].append((global_i, para_id, str(item["text"])))
+
+    chunks: list[dict[str, list[int]]] = []
+    max_single = max(max_tokens - 6, 64)
+    for grp in groups:
+        para_order: list[int] = []
+        by_para: dict[int, list[tuple[int, list[int]]]] = {}
+        for global_i, para_id, text in grp:
+            s_ids = tokenizer.encode(text, add_special_tokens=False)
+            if len(s_ids) > max_single:
+                s_ids = s_ids[:max_single]
+            if para_id not in by_para:
+                para_order.append(para_id)
+                by_para[para_id] = []
+            by_para[para_id].append((global_i, s_ids))
+
+        encoded_paras = [by_para[pid] for pid in para_order]
+
+        def _para_len(ep: list[tuple[int, list[int]]]) -> int:
+            return sum(len(ids) + 1 for _, ids in ep)
+
+        chunk_paras: list[list[list[tuple[int, list[int]]]]] = []
+        cur: list[list[tuple[int, list[int]]]] = []
+        cur_len = 1  # [CLS]
+        for ep in encoded_paras:
+            add_len = _para_len(ep) + (1 if cur else 0)
+            if cur and cur_len + add_len > max_tokens:
+                chunk_paras.append(cur)
+                cur = [ep]
+                cur_len = 1 + _para_len(ep)
+            else:
+                cur.append(ep)
+                cur_len += add_len
+        if cur:
+            chunk_paras.append(cur)
+
+        for cp in chunk_paras:
+            input_ids = [cls_id]
+            span_starts: list[int] = []
+            span_ends: list[int] = []
+            sent_indices: list[int] = []
+            for p_i, ep in enumerate(cp):
+                if p_i > 0:
+                    input_ids.append(sep_id)
+                for global_i, s_ids in ep:
+                    start = len(input_ids)
+                    input_ids.extend(s_ids)
+                    end = len(input_ids)
+                    input_ids.append(sep_id)
+                    span_starts.append(start)
+                    span_ends.append(end)
+                    sent_indices.append(global_i)
+            chunks.append(
+                {
+                    "input_ids": input_ids,
+                    "span_starts": span_starts,
+                    "span_ends": span_ends,
+                    "sent_indices": sent_indices,
+                }
+            )
+
+    predictions: list[dict[str, Any]] = [{} for _ in range(len(extracted))]
+    role_temp = float(cal_info["role_temperature"])
+    mark_temps = cal_info["mark_temperatures"]
+
+    with torch.inference_mode():
+        for ch in chunks:
+            ids_t = torch.tensor([ch["input_ids"]], dtype=torch.long)
+            attn_t = torch.ones_like(ids_t)
+            starts_t = torch.tensor(ch["span_starts"], dtype=torch.long)
+            ends_t = torch.tensor(ch["span_ends"], dtype=torch.long)
+            role_logits_t, mark_logits_t = model.forward_section(
+                ids_t, attn_t, starts_t, ends_t
+            )
+            role_probs_t = torch.softmax(role_logits_t.float() / max(role_temp, 1e-6), dim=-1)
+            role_probs_np = role_probs_t.cpu().tolist()
+            mark_logits_np = mark_logits_t.float().cpu().tolist()
+
+            for local_i, global_i in enumerate(ch["sent_indices"]):
+                r_row = role_probs_np[local_i]
+                role_probs = {
+                    cls: round(float(r_row[c_i]), 4) for c_i, cls in enumerate(role_classes)
+                }
+                m_row = mark_logits_np[local_i]
+                all_marks: dict[str, float] = {}
+                for m_i, m_key in enumerate(marks):
+                    t_m = max(float(mark_temps.get(m_key, 1.0)), 1e-6)
+                    z = float(m_row[m_i]) / t_m
+                    if z >= 0.0:
+                        ez = math.exp(-z)
+                        p_pos = 1.0 / (1.0 + ez)
+                    else:
+                        ez = math.exp(z)
+                        p_pos = ez / (1.0 + ez)
+                    all_marks[m_key] = round(p_pos, 4)
+                predictions[global_i] = {
+                    "role_probs": role_probs,
+                    "all_marks": all_marks,
+                }
+
+    h = hashlib.sha256()
+    with weights_path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    cal_info["checkpoint_sha256"] = h.hexdigest()
     return predictions, cal_info
 
 
@@ -955,6 +1294,8 @@ def build_showcase_data(
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
     pdf_path: Path = DEFAULT_PDF_PATH,
+    checkpoint_dir: Path | None = None,
+    calibration_path: Path | None = None,
     bundle_dir: Path | None = None,
     predictions_json_path: Path | None = None,
     pages_dir: Path | None = None,
@@ -968,7 +1309,7 @@ def build_showcase_data(
     dpi: int = DEFAULT_RENDER_DPI,
     page_words_override: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Assemble deterministic D-207 full-paper PDF-overlay payload (zero copied prose)."""
+    """Assemble deterministic full-paper PDF-overlay payload (zero copied prose)."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     docs_by_id = {d["doc_id"]: d for d in manifest.get("documents", [])}
     if doc_id not in docs_by_id:
@@ -991,9 +1332,33 @@ def build_showcase_data(
     texts_in_memory = [item["text"] for item in extracted]
     if predictions_json_path is not None:
         pred_rows, pred_cal = _load_predictions_json(predictions_json_path, len(extracted))
+    elif checkpoint_dir is not None:
+        pred_rows, pred_cal = _score_sentences_with_d206_checkpoint(
+            extracted,
+            checkpoint_dir,
+            calibration_path=calibration_path,
+        )
+    elif bundle_dir is not None:
+        if (bundle_dir / "architecture_config.json").is_file():
+            pred_rows, pred_cal = _score_sentences_with_d206_checkpoint(
+                extracted,
+                bundle_dir,
+                calibration_path=calibration_path,
+            )
+        else:
+            pred_rows, pred_cal = _score_sentences_with_bundle(texts_in_memory, bundle_dir)
     else:
-        resolved_bundle = bundle_dir if bundle_dir is not None else resolve_default_bundle_dir()
-        pred_rows, pred_cal = _score_sentences_with_bundle(texts_in_memory, resolved_bundle)
+        source_kind, source_path = resolve_default_model_source(
+            calibration_path=calibration_path,
+        )
+        if source_kind == "d206_checkpoint":
+            pred_rows, pred_cal = _score_sentences_with_d206_checkpoint(
+                extracted,
+                source_path,
+                calibration_path=calibration_path,
+            )
+        else:
+            pred_rows, pred_cal = _score_sentences_with_bundle(texts_in_memory, source_path)
 
     eff_role_tau = float(pred_cal.get("role_tau", role_tau))
     eff_role_temp = float(pred_cal.get("role_temperature", role_temperature))
@@ -1001,6 +1366,10 @@ def build_showcase_data(
     eff_demo_role = float(pred_cal.get("demo_role_cutoff", demo_role_cutoff))
     eff_demo_mark = float(pred_cal.get("demo_mark_cutoff", demo_mark_cutoff))
     eff_mark_temps = dict(pred_cal.get("mark_temperatures") or mark_temperatures)
+    raw_mark_thrs = pred_cal.get("mark_thresholds") or {}
+    eff_mark_thresholds: dict[str, float] = {
+        k: float(raw_mark_thrs.get(k, eff_mark_thr)) for k in MARK_KEYS
+    }
 
     role_counts_demo: dict[str, int] = {k: 0 for k in ROLE_CLASSES}
     role_counts_strict: dict[str, int] = {k: 0 for k in ROLE_CLASSES}
@@ -1040,10 +1409,12 @@ def build_showcase_data(
             m_key = m_spec["key"]
             p_pos = round(float(raw_marks.get(m_key, 0.0)), 4)
             all_marks[m_key] = p_pos
-            if p_pos >= eff_demo_mark:
+            strict_thr = eff_mark_thresholds[m_key]
+            demo_thr = min(eff_demo_mark, strict_thr)
+            if p_pos >= demo_thr:
                 mark_counts_demo[m_key] += 1
                 demo_marks.append({"key": m_key, "label": m_spec["label"], "prob": p_pos})
-            if p_pos >= eff_mark_thr:
+            if p_pos >= strict_thr:
                 mark_counts_strict[m_key] += 1
                 strict_marks.append({"key": m_key, "label": m_spec["label"], "prob": p_pos})
 
@@ -1118,11 +1489,11 @@ def build_showcase_data(
 
     # Technical provenance & calibration details live inside collapsed <details>
     meta: dict[str, str] = {
-        "Model": "ModernBERT-large 9-head (1 rhetorical role + 8 discourse marks, LLM-distilled, provisional)",
+        "Model": "ModernBERT-large 9-head (1 rhetorical role + 8 discourse marks, public open-license release, provisional)",
         "Calibration": (
-            f"Demo default: role p >= {eff_demo_role:.2f}, marks p >= {eff_demo_mark:.2f}; "
+            f"Demo default: role p >= {eff_demo_role:.2f}, marks p >= min({eff_demo_mark:.2f}, per-mark tau); "
             f"high-confidence: role tau = {eff_role_tau:.4f} (T = {eff_role_temp:.4f}), "
-            f"marks p >= {eff_mark_thr:.2f}"
+            f"per-mark calibrated thresholds"
         ),
         "Coverage": (
             f"{len(annotations)} body sentences across {body_pages_covered} body pages "
@@ -1131,8 +1502,16 @@ def build_showcase_data(
         ),
         "Provenance": "Model-generated descriptive labels (no human annotations); original PDF rendered as-is",
     }
-    if pred_cal.get("bundle_sha256"):
-        meta["Bundle"] = f"{pred_cal.get('bundle_name', 'serve-bundle')} ({str(pred_cal['bundle_sha256'])[:12]})"
+    if pred_cal.get("checkpoint_sha256"):
+        meta["Checkpoint"] = (
+            f"{pred_cal.get('model_source', 'public-modernbert-large')} "
+            f"({str(pred_cal['checkpoint_sha256'])[:12]})"
+        )
+    elif pred_cal.get("bundle_sha256"):
+        meta["Checkpoint"] = (
+            f"{pred_cal.get('model_source', 'modernbert-large-serve-bundle')} "
+            f"({str(pred_cal['bundle_sha256'])[:12]})"
+        )
 
     roles_list = [
         {
@@ -1176,6 +1555,7 @@ def build_showcase_data(
             "demo_role_cutoff": round(eff_demo_role, 4),
             "demo_mark_cutoff": round(eff_demo_mark, 4),
             "mark_temperatures": {k: round(float(v), 6) for k, v in eff_mark_temps.items()},
+            "mark_thresholds": {k: round(float(v), 4) for k, v in eff_mark_thresholds.items()},
         },
         "summary": {
             "page_count": len(pages_meta),
@@ -1488,6 +1868,26 @@ body[data-mode="clean"] .margin-card{{
   border:1px dashed var(--chip-border);
 }}
 
+/* ---------- floating collapsible Legend popover (0 px PDF reflow) ---------- */
+#legend-panel{{
+  position:fixed;top:56px;right:16px;z-index:38;
+  width:min(540px,calc(100vw - 24px));max-height:min(78vh,680px);overflow:auto;
+  background:var(--surface);border:1px solid var(--chrome-line);border-radius:10px;
+  box-shadow:0 12px 36px rgba(0,0,0,.20);padding:14px 16px;font-size:12.5px;line-height:1.45;
+}}
+#legend-panel[hidden]{{display:none}}
+#legend-panel .lh{{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--rule)}}
+#legend-panel .lh strong{{font-size:13.5px;font-weight:650}}
+#legend-panel .lsec{{margin:12px 0 0}}
+#legend-panel .lsec:first-of-type{{margin-top:0}}
+#legend-panel .lsec h3{{font:650 11px/1.3 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:0 0 8px}}
+.legend-conf-key{{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:7px 10px;margin:0 0 10px;background:var(--chip-bg);border:1px solid var(--rule);border-radius:7px;font-size:11.5px;color:var(--ink-2)}}
+.legend-conf-item{{display:inline-flex;align-items:center;gap:6px}}
+.legend-list{{display:grid;gap:6px;margin:0;padding:0;list-style:none}}
+.legend-row{{display:grid;grid-template-columns:116px minmax(0,1fr);align-items:baseline;gap:10px}}
+.legend-badge-cell{{display:flex;align-items:center;justify-content:flex-start}}
+.legend-desc{{color:var(--ink-2);font-size:12px;line-height:1.4}}
+
 /* ---------- compact descriptive detail popover (zero prose) ---------- */
 #detail{{
   position:fixed;right:20px;bottom:20px;z-index:40;
@@ -1525,6 +1925,8 @@ body[data-mode="clean"] .margin-card{{
   .margin-col{{display:none}}
   .page-stack{{gap:12px}}
   #detail{{left:0;right:0;bottom:0;width:100%;border-radius:14px 14px 0 0;max-height:60vh}}
+  #legend-panel{{left:8px;right:8px;top:auto;bottom:12px;width:auto;max-height:70vh;border-radius:12px}}
+  .legend-row{{grid-template-columns:104px minmax(0,1fr);gap:8px}}
 }}
 </style>
 </head>
@@ -1547,6 +1949,7 @@ body[data-mode="clean"] .margin-card{{
       <button type="button" class="ib" id="filter-toggle" aria-expanded="false" aria-controls="filterstrip">
         Filters <span class="badge" id="filter-count" hidden>0</span>
       </button>
+      <button type="button" class="ib" id="legend-toggle" aria-expanded="false" aria-controls="legend-panel">Legend</button>
       <button type="button" class="ib" id="theme-toggle" aria-label="Toggle light or dark theme">Theme</button>
     </div>
   </div>
@@ -1572,6 +1975,22 @@ body[data-mode="clean"] .margin-card{{
   </section>
   <div id="pages" class="page-stack"></div>
 </main>
+
+<aside id="legend-panel" hidden aria-label="Rhetorical roles and discourse marks legend">
+  <div class="lh">
+    <strong>Legend</strong>
+    <button type="button" class="close-btn" id="legend-close">Close</button>
+  </div>
+  <section class="lsec" aria-label="Rhetorical Roles">
+    <h3>Rhetorical Roles</h3>
+    <div class="legend-conf-key" id="legend-conf-key"></div>
+    <ul class="legend-list" id="legend-roles"></ul>
+  </section>
+  <section class="lsec" aria-label="Discourse Marks">
+    <h3>Discourse Marks</h3>
+    <ul class="legend-list" id="legend-marks"></ul>
+  </section>
+</aside>
 
 <aside id="detail" hidden aria-live="polite" aria-label="Sentence annotation detail">
   <div class="dh">
@@ -1640,15 +2059,18 @@ body[data-mode="clean"] .margin-card{{
     return state.cutoff === "strict" ? CAL.role_tau : CAL.demo_role_cutoff;
   }}
 
-  function getMarkThreshold() {{
-    return state.cutoff === "strict" ? CAL.mark_threshold : CAL.demo_mark_cutoff;
+  function getMarkThresholdFor(mk) {{
+    const strictThr = (CAL.mark_thresholds && CAL.mark_thresholds[mk] != null)
+      ? CAL.mark_thresholds[mk]
+      : CAL.mark_threshold;
+    if (state.cutoff === "strict") return strictThr;
+    return Math.min(CAL.demo_mark_cutoff, strictThr);
   }}
 
   function getActiveMarks(ann) {{
-    const thr = getMarkThreshold();
     const out = [];
     for (const [mk, prob] of Object.entries(ann.all_marks || {{}})) {{
-      if (prob >= thr) {{
+      if (prob >= getMarkThresholdFor(mk)) {{
         out.push({{ key: mk, label: markLabelByKey.get(mk) || mk, prob }});
       }}
     }}
@@ -1666,6 +2088,61 @@ body[data-mode="clean"] .margin-card{{
 
   function isAnnotationEligible(ann) {{
     return isRoleShown(ann) || getActiveMarks(ann).length > 0;
+  }}
+
+  function renderLegend() {{
+    const confKey = document.getElementById("legend-conf-key");
+    confKey.textContent = "";
+
+    const solidItem = el("span", "legend-conf-item");
+    const solidPill = el("span", "role-pill", "Solid pill");
+    solidPill.style.setProperty("--rc", "#0077BB");
+    solidItem.appendChild(solidPill);
+    solidItem.appendChild(
+      el("span", "", "High confidence (>= tau " + CAL.role_tau.toFixed(2) + ")")
+    );
+    confKey.appendChild(solidItem);
+
+    const softItem = el("span", "legend-conf-item");
+    const softPill = el("span", "role-pill soft", "Outlined pill");
+    softPill.style.setProperty("--rc", "#0077BB");
+    softItem.appendChild(softPill);
+    softItem.appendChild(
+      el("span", "", "Moderate confidence in Demo overlay")
+    );
+    confKey.appendChild(softItem);
+
+    const rolesList = document.getElementById("legend-roles");
+    rolesList.textContent = "";
+    for (const role of DATA.roles) {{
+      const li = el("li", "legend-row");
+      const badgeCell = el("span", "legend-badge-cell");
+      const pill = el("span", "role-pill", role.short);
+      pill.style.setProperty("--rc", role.color);
+      pill.title = role.label;
+      badgeCell.appendChild(pill);
+      li.appendChild(badgeCell);
+      li.appendChild(el("span", "legend-desc", role.description));
+      rolesList.appendChild(li);
+    }}
+
+    const marksList = document.getElementById("legend-marks");
+    marksList.textContent = "";
+    for (const mark of DATA.marks) {{
+      const li = el("li", "legend-row");
+      const badgeCell = el("span", "legend-badge-cell");
+      badgeCell.appendChild(el("span", "mark-tag", mark.label));
+      li.appendChild(badgeCell);
+      li.appendChild(el("span", "legend-desc", mark.description));
+      marksList.appendChild(li);
+    }}
+  }}
+
+  function setLegendOpen(open) {{
+    const panel = document.getElementById("legend-panel");
+    const toggle = document.getElementById("legend-toggle");
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
   }}
 
   function renderDetailsMeta() {{
@@ -2143,9 +2620,9 @@ body[data-mode="clean"] .margin-card{{
 
     const markSec = el("div", "dsec");
     markSec.appendChild(el("div", "dlabel", "All discourse mark probabilities"));
-    const curMarkThr = getMarkThreshold();
     const sortedMarks = Object.entries(ann.all_marks).sort((a, b) => b[1] - a[1]);
     for (const [mk, prob] of sortedMarks) {{
+      const curMarkThr = getMarkThresholdFor(mk);
       const row = el("div", "prob-row");
       const tag = (prob >= curMarkThr ? "● " : "○ ") + (markLabelByKey.get(mk) || mk);
       row.appendChild(el("span", "", tag));
@@ -2165,6 +2642,7 @@ body[data-mode="clean"] .margin-card{{
 
   initTheme();
   renderDetailsMeta();
+  renderLegend();
   renderPages();
   refreshCutoffVisuals();
 
@@ -2190,9 +2668,30 @@ body[data-mode="clean"] .margin-card{{
     strip.hidden = !strip.hidden;
     toggle.setAttribute("aria-expanded", String(!strip.hidden));
   }});
+  document.getElementById("legend-toggle").addEventListener("click", () => {{
+    const panel = document.getElementById("legend-panel");
+    setLegendOpen(panel.hidden);
+  }});
+  document.getElementById("legend-close").addEventListener("click", () => {{
+    setLegendOpen(false);
+    document.getElementById("legend-toggle").focus();
+  }});
+  document.addEventListener("click", (ev) => {{
+    const panel = document.getElementById("legend-panel");
+    const toggle = document.getElementById("legend-toggle");
+    if (!panel.hidden && !panel.contains(ev.target) && !toggle.contains(ev.target)) {{
+      setLegendOpen(false);
+    }}
+  }});
   document.addEventListener("keydown", (ev) => {{
-    if (ev.key === "Escape" && state.pinnedId !== null) {{
-      closeDetail();
+    if (ev.key === "Escape") {{
+      const panel = document.getElementById("legend-panel");
+      if (!panel.hidden) {{
+        setLegendOpen(false);
+        document.getElementById("legend-toggle").focus();
+      }} else if (state.pinnedId !== null) {{
+        closeDetail();
+      }}
     }}
   }});
 }})();
@@ -2206,6 +2705,8 @@ def build_showcase(
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
     pdf_path: Path = DEFAULT_PDF_PATH,
+    checkpoint_dir: Path | None = None,
+    calibration_path: Path | None = None,
     bundle_dir: Path | None = None,
     predictions_json_path: Path | None = None,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
@@ -2219,12 +2720,14 @@ def build_showcase(
     dpi: int = DEFAULT_RENDER_DPI,
     page_words_override: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build deterministic D-207 showcase-data.json, index.html, and rendered PDF pages."""
+    """Build deterministic showcase-data.json, index.html, and rendered PDF pages."""
     output_dir.mkdir(parents=True, exist_ok=True)
     pages_dir = output_dir / "pages"
     data = build_showcase_data(
         manifest_path=manifest_path,
         pdf_path=pdf_path,
+        checkpoint_dir=checkpoint_dir,
+        calibration_path=calibration_path,
         bundle_dir=bundle_dir,
         predictions_json_path=predictions_json_path,
         pages_dir=pages_dir,
@@ -2253,10 +2756,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST_PATH)
     parser.add_argument("--pdf", type=Path, default=DEFAULT_PDF_PATH)
     parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=None,
+        help="Path to public ModernBERT-large + HybridSpanPool checkpoint dir (default: d206 best_model if present).",
+    )
+    parser.add_argument(
+        "--calibration-json",
+        type=Path,
+        default=None,
+        help="Path to calibration.json paired with --checkpoint-dir (default: sibling calibration.json).",
+    )
+    parser.add_argument(
         "--bundle-dir",
         type=Path,
         default=None,
-        help="Path to ModernBERT-large 9-head serve bundle (default: d206 if present, else mv135p-r313).",
+        help="Path to ModernBERT-large 9-head serve bundle (fallback when checkpoint-dir is absent).",
     )
     parser.add_argument(
         "--predictions-json",
@@ -2272,6 +2787,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     data = build_showcase(
         manifest_path=args.manifest,
         pdf_path=args.pdf,
+        checkpoint_dir=args.checkpoint_dir,
+        calibration_path=args.calibration_json,
         bundle_dir=args.bundle_dir,
         predictions_json_path=args.predictions_json,
         output_dir=args.output_dir,

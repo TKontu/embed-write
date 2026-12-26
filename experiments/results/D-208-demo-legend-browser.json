@@ -1,0 +1,113 @@
+{
+  "schema": "d208-demo-legend-browser/1",
+  "decision": "D-208",
+  "doc_id": "arxiv_physics__2612.21702",
+  "all_passed": true,
+  "checks": {
+    "public_d206_calibration_loaded": true,
+    "all_body_pages_1_to_6_non_empty_and_p7_skipped": true,
+    "legend_collapsed_on_load": true,
+    "legend_opens_all_roles_confidence_key_and_8_marks_desktop_light_and_dark": true,
+    "legend_opens_all_roles_and_8_marks_mobile_light_and_dark": true,
+    "legend_closes_on_escape_second_click_and_outside_click": true,
+    "zero_pdf_reflow_all_toggles": true,
+    "zero_leaked_internal_ids_and_details_closed": true,
+    "zero_margin_overlaps_page1_and_page3": true,
+    "zero_horizontal_overflow_desktop_and_mobile": true,
+    "zero_console_and_page_errors": true,
+    "zero_external_network_requests": true,
+    "zero_copied_prose_hits": true
+  },
+  "calibration": {
+    "role_tau": 0.887082,
+    "role_temperature": 0.887248,
+    "mark_thresholds": {
+      "hedged": 0.45,
+      "cites_source": 0.425,
+      "quantified": 0.4,
+      "evaluative": 0.55,
+      "comparative_or_contrastive": 0.425,
+      "causal_or_explanatory": 0.5,
+      "signposting_or_metadiscourse": 0.425,
+      "states_own_conclusion": 0.475
+    }
+  },
+  "summary": {
+    "page_count": 7,
+    "body_pages_covered": 6,
+    "total_sentences": 163,
+    "demo_role_sentences": 160,
+    "accepted_role_sentences": 79,
+    "below_cutoff_sentences": 84,
+    "per_page_annotations": {
+      "1": 29,
+      "2": 28,
+      "3": 27,
+      "4": 25,
+      "5": 33,
+      "6": 21,
+      "7": 0
+    }
+  },
+  "desktop_1440x900": {
+    "light_overflow_px": 0,
+    "dark_overflow_px": 0,
+    "legend_open_reflow_px": 0,
+    "legend_escape_reflow_px": 0,
+    "dark_legend_open_reflow_px": 0,
+    "reflow_show_all_px": 0,
+    "reflow_strict_px": 0,
+    "reflow_restore_px": 0,
+    "legend_role_count": 9,
+    "legend_mark_count": 8,
+    "legend_mark_labels": [
+      "hedged",
+      "cites source",
+      "quantified",
+      "evaluative",
+      "comparative",
+      "causal",
+      "signposting",
+      "own conclusion"
+    ],
+    "has_confidence_key": true,
+    "leaked_internal_ids": [],
+    "details_closed_by_default": true,
+    "page1_scroll_demo": {
+      "leftCount": 10,
+      "rightCount": 7,
+      "leftOverlaps": 0,
+      "rightOverlaps": 0,
+      "leftRolePills": 10,
+      "rightRolePills": 7,
+      "leftMarkTags": 15,
+      "rightMarkTags": 9
+    },
+    "page3_scroll_demo": {
+      "leftCount": 8,
+      "rightCount": 10,
+      "leftOverlaps": 0,
+      "rightOverlaps": 0,
+      "leftRolePills": 8,
+      "rightRolePills": 10,
+      "leftMarkTags": 6,
+      "rightMarkTags": 11
+    },
+    "demo_all_role_pills": 160,
+    "demo_all_mark_tags": 195,
+    "strict_all_role_pills": 79,
+    "strict_all_mark_tags": 188,
+    "restored_demo_role_pills": 160
+  },
+  "mobile_390x844": {
+    "light_overflow_px": 0,
+    "dark_overflow_px": 0,
+    "light_legend_reflow_px": 0,
+    "dark_legend_reflow_px": 0,
+    "legend_role_count": 9,
+    "legend_mark_count": 8
+  },
+  "console_errors": [],
+  "external_network_requests": [],
+  "copied_prose_hits": 0
+}
