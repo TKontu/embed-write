@@ -1137,6 +1137,25 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-199 side-by-side paired review ruling, D-192 5-layer source_coverage + paraphrase validation & 23.62× batched GPU DeBERTa-NLI live wiring, and DS-03 NumPy vectorization + 8-mark CPU ONNX distillation",
     },
     {
+        "item": "D-203",
+        "path": "docs/decisions.md",
+        "also": (
+            "docs/discovery/ly01-d192-live-bench-r313.md "
+            "docs/discovery/d199-consistency-diff-review-v3-r313.md "
+            "docs/discovery/d202-apache2-teacher-screen-r313.md "
+            "docs/discovery/d203-scroll-folding-showcase-r313.md"
+        ),
+        "kind": "d203_d200_refresh",
+        "gate": "D-200–D-203",
+        "lead": "D-200–D-203: <100 ms stack, D-199 v3, D-202 & showcase",
+        "limit": "LLM-built or synthetic provisional runs, no expert labels, opt-in flags off, move gated off",
+        "scope": (
+            "LY-01 ONNX batch validation (<100 ms warm e2e), D-200 burning-mode steering & D-199 v3 "
+            "side-by-side consistency review, D-201/D-202 public-only HF checkpoint & Apache-2.0 teacher screen, "
+            "and D-203 static scroll-folding model showcase"
+        ),
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -9983,6 +10002,165 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "tracked",
             "outcome": "D-192/--enable-nli opt-in off, G-01 move off (I6)",
+        }
+
+    if kind == "d203_d200_refresh":
+        rec = _Record(rel_path, text)
+        d200_sec = rec.fig(r"(## D-200 —[\s\S]*?)(?=\n## D-|\Z)")
+        lane_cap = rec.fig(r"at most \*\*(\d+) active carried lanes\*\*", within=d200_sec)
+        rec.fig(r"(Stage-1 Workbench UI)", within=d200_sec)
+        rec.fig(r"(todo-05)", within=d200_sec)
+        rec.fig(r"(todo-06)", within=d200_sec)
+        rec.fig(r"(/work/reviewserver/templates/diff-review/)", within=d200_sec)
+        rec.fig(r"(d192-consistency-r313-v3)", within=d200_sec)
+        rec.fig(r"(LP-18)", within=d200_sec)
+        pr_1877 = rec.fig(r"(PR #1877)", within=d200_sec)
+
+        d201_sec = rec.fig(r"(## D-201 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(ModernBERT-large)", within=d201_sec)
+        rec.fig(r"(9-head)", within=d201_sec)
+        rec.fig(r"(arXiv \+ Gutenberg)", within=d201_sec)
+        rec.fig(r"(Zero private data)", within=d201_sec)
+        rec.fig(r"(never auto-push)", within=d201_sec)
+        rec.fig(r"(NOTICE)", within=d201_sec)
+
+        d202_sec = rec.fig(r"(## D-202 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(Apache-2\.0)", within=d202_sec)
+        d202_bar = rec.fig(r"role κ >= ([0-9.]+)", within=d202_sec)
+        d202_deadline = rec.fig(r"\*\*(\d{4}-\d{2}-\d{2})\*\*", within=d202_sec)
+        rec.fig(r"(#1 P0 priority)", within=d202_sec)
+
+        d203_sec = rec.fig(r"(## D-203 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(embed-write-demo)", within=d203_sec)
+        rec.fig(r"(scroll-folding)", within=d203_sec)
+        rec.fig(r"(D-197)", within=d203_sec)
+
+        also_rels = entry["also"].split()
+        if len(also_rels) != 4:
+            raise SystemExit(f"dev-log: {rel_path}: wanted 4 secondary records for {entry['item']}, got {len(also_rels)}.")
+        bench_rel, v3_rel, d202_rel, d203_rel = also_rels
+        recs: dict[str, _Record] = {}
+        for sec_rel in also_rels:
+            sec_path = repo_root / sec_rel
+            if not sec_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted the results record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            recs[sec_rel] = _Record(sec_rel, sanitize_text(sec_path.read_text(encoding="utf-8")))
+
+        def _q(val: str, places: str) -> str:
+            return str(Decimal(val).quantize(Decimal(places), rounding=ROUND_HALF_UP))
+
+        # 1. LY-01 ONNX shared batch validation (< 100 ms warm e2e at 12s & 30s; A792 / PR #1877).
+        bench_rec = recs[bench_rel]
+        sec_a792 = bench_rec.fig(
+            r"(## Post-ONNX Shared Batch Validation Optimization Scaling Re-Benchmark \(R313/A792, 2026-12-26\)[\s\S]*)\Z"
+        )
+        bench_rec.fig(r"(LLM-built / synthetic benchmark \(provisional\))", within=sec_a792)
+        bench_rec.fig(r"(`expert_count = 0`, `\$0\.00` USD)", within=sec_a792)
+        bench_rec.fig(r"(validate_sentence_batch)", within=sec_a792)
+        a792_row_re = (
+            r"\| `%s` [^\n]* \| `([0-9.]+)` -> \*\*`([0-9.]+)`\*\* \| \*\*([0-9.]+)×\*\* \| "
+            r"`[0-9.]+` -> \*\*`[0-9.]+`\*\* \| `[0-9.]+` -> \*\*`([0-9.]+)`\*\* \|"
+        )
+        m12_old = _q(bench_rec.fig(a792_row_re % "12", 1, within=sec_a792), "0.01")
+        m12_new = _q(bench_rec.fig(a792_row_re % "12", 2, within=sec_a792), "0.01")
+        m12_sp = bench_rec.fig(a792_row_re % "12", 3, within=sec_a792)
+        e2e_12 = _q(bench_rec.fig(a792_row_re % "12", 4, within=sec_a792), "0.01")
+        m30_old = _q(bench_rec.fig(a792_row_re % "30", 1, within=sec_a792), "0.01")
+        m30_new = _q(bench_rec.fig(a792_row_re % "30", 2, within=sec_a792), "0.01")
+        e2e_30 = _q(bench_rec.fig(a792_row_re % "30", 4, within=sec_a792), "0.01")
+        m60_old = _q(bench_rec.fig(a792_row_re % "60", 1, within=sec_a792), "0.01")
+        m60_new = _q(bench_rec.fig(a792_row_re % "60", 2, within=sec_a792), "0.01")
+        m60_sp = bench_rec.fig(a792_row_re % "60", 3, within=sec_a792)
+
+        # 2. D-199 v3 side-by-side consistency review (A816 / PR #1903).
+        v3_rec = recs[v3_rel]
+        v3_rec.fig(r"(LLM-built / public-OOD provisional \(`expert_count = 0`, `\$0\.00` USD\))")
+        v3_rec.fig(r"(d192-consistency-r313-v3)")
+        v3_rec.fig(r"(diff-review/1)")
+        v3_pairs = v3_rec.fig(r"Total frozen pairs:\*\* `(\d+)` across `(\d+)` public OOD-01 documents", 1)
+        v3_docs = v3_rec.fig(r"Total frozen pairs:\*\* `(\d+)` across `(\d+)` public OOD-01 documents", 2)
+        v3_rec.fig(r"(1440x900)")
+        v3_rec.fig(r"(390x844)")
+        v3_rec.fig(r"(`all_passed: true`)")
+
+        # 3. D-202 single-3090 Apache-2.0 teacher screen (A813 / PR #1901).
+        d202_rec = recs[d202_rel]
+        d202_rec.fig(r"(\*\*LLM-built / public-OOD provisional\*\* \(`expert_count = 0`, `\$0\.00` USD)")
+        d202_rec.fig(r"Recommendation: `(gemma_fallback)`")
+        d202_rec.fig(r"(`gemma-26b` \+ `qwen3\.8-27b-hq`)")
+        d202_n = d202_rec.fig(r"\| `qwen3\.8-27b-hq` \+ `ministral-3-14b` \| (\d+) \| (\d+) \| \*\*([0-9.]+)\*\* \|", 1)
+        d202_docs = d202_rec.fig(r"\| `qwen3\.8-27b-hq` \+ `ministral-3-14b` \| (\d+) \| (\d+) \| \*\*([0-9.]+)\*\* \|", 2)
+        k_min = d202_rec.fig(r"\| `qwen3\.8-27b-hq` \+ `ministral-3-14b` \| \d+ \| \d+ \| \*\*([0-9.]+)\*\* \|")
+        k_gra = d202_rec.fig(r"\| `qwen3\.8-27b-hq` \+ `granite-4\.1-30b` \| \d+ \| \d+ \| \*\*([0-9.]+)\*\* \|")
+        d202_rec.fig(r"\| `granite-4\.1-30b` \|[^\n]*\| `(48 / 0 / 0)` \|")
+        d202_rec.fig(r"\| `ministral-3-14b` \|[^\n]*\| `(48 / 0 / 0)` \|")
+        d202_rec.fig(r"\| `qwen3\.8-27b-hq` \|[^\n]*\| `(48 / 0 / 0)` \|")
+
+        # 4. D-203 static scroll-folding model showcase (A815 / PR #1902).
+        d203_rec = recs[d203_rel]
+        d203_rec.fig(r"(`scripts/build_showcase\.py`)")
+        d203_rec.fig(r"(embed-write-demo)")
+        d203_rec.fig(r"(`CC BY 4\.0`)")
+        sc_doc_id = d203_rec.fig(r"\(`(arxiv_[a-z]+__[0-9.]+)`, arXiv `([0-9.]+)v\d+`", 1)
+        sc_arxiv = d203_rec.fig(r"\(`(arxiv_[a-z]+__[0-9.]+)`, arXiv `([0-9.]+)v\d+`", 2)
+        sc_tot = d203_rec.fig(r"`(\d+)` sentences total \(`(\d+)` evaluated", 1)
+        sc_eval = d203_rec.fig(r"`(\d+)` sentences total \(`(\d+)` evaluated", 2)
+        sc_tau = d203_rec.fig(r"`tau = ([0-9.]+)`")
+        sc_temp = d203_rec.fig(r"`T = ([0-9.]+)`")
+        d203_rec.fig(r"(`expert_count = 0`, provisional)")
+        d203_rec.fig(r"(`0` private data hits)")
+        d203_rec.fig(r"(`\$0\.00` USD)")
+        d203_rec.fig(r"(1440x900)")
+        d203_rec.fig(r"(390x844)")
+
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']} ({pr_1877}): "
+                f"LY-01 vectorized validate_sentence_batch + single-pass 8-mark batch check cut marks_ms median "
+                f"{m12_sp}×–{m60_sp}× ({m12_old}→{m12_new} ms at 12s, {m30_old}→{m30_new} ms at 30s, {m60_old}→{m60_new} ms at 60s), "
+                f"<100 ms warm e2e median ({e2e_12} ms at 12s, {e2e_30} ms at 30s; synthetic provisional, expert_count=0, $0.00); "
+                f"D-200 caps carried lanes <={lane_cap}, shifts burning mode to Stage-1 UI (todo-05/todo-06), "
+                f"unblocks D-199 v3 (d192-consistency-r313-v3: {v3_pairs} public OOD-01 pairs/{v3_docs} docs on unmodified diff-review/1, "
+                f"Chromium 1440×900 & 390×844 light/dark; LLM-built provisional, expert_count=0, $0.00), and refreshes LP-18; "
+                f"#1 P0 D-201/D-202 public-only ModernBERT-large 9-head HF checkpoint (arXiv+Gutenberg, 0 private data, target {d202_deadline}, never auto-push): "
+                f"single-3090 Apache-2.0 teacher screen (48/48 jobs ok/teacher, {d202_n} sents/{d202_docs} docs, LLM-built public-OOD provisional, expert_count=0, $0.00) "
+                f"missed role κ >={d202_bar} (qwen+ministral {k_min}, qwen+granite {k_gra}), selecting gemma_fallback (gemma-26b+qwen3.8-27b-hq + Gemma NOTICE/Terms); "
+                f"D-203 static scroll-folding showcase (scripts/build_showcase.py, embed-write-demo, CC BY 4.0 {sc_doc_id}: "
+                f"{sc_tot} sents/{sc_eval} scored, tau {sc_tau}, T {sc_temp}, 0 private hits, D-197/I8, Chromium 1440×900 & 390×844; LLM-built provisional, expert_count=0, $0.00)."
+            ),
+            "population": f"12–60 synthetic sents + {v3_docs}/{d202_docs} public OOD docs + 1 CC BY 4.0 arXiv excerpt (0 expert labels)",
+            "basis": "LLM-built / synthetic provisional (public OOD & open-license only, expert_count=0, $0.00 USD) + D-200–D-203 rulings",
+            "source": rel_path,
+            "verdict": "LLM-built/synth prov (0 expert, $0.00), flags off (I6) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"LY-01 8-mark {m12_sp}×–{m60_sp}× ({m12_old}→{m12_new}/{m30_old}→{m30_new}/{m60_old}→{m60_new} ms, <100 ms e2e {e2e_12}/{e2e_30} ms synth); "
+                f"D-200 <={lane_cap} lanes, Stage-1 UI, D-199 v3 ({v3_pairs}p/{v3_docs}d diff-review/1); "
+                f"D-201/D-202 P0 HF ({d202_deadline}, 0 priv): Apache-2.0 48/48 ({k_min}/{k_gra}<{d202_bar})→gemma_fallback+NOTICE; "
+                f"D-203 embed-write-demo ({sc_tot}/{sc_eval}s, tau {sc_tau}, T {sc_temp}, 0 priv)"
+            ),
+            "tldr": (
+                f"LY-01 8-mark ONNX batch cut marks med {m12_sp}×–{m60_sp}× "
+                f"({m12_old}→{m12_new} ms 12s, {m30_old}→{m30_new} ms 30s, {m60_old}→{m60_new} ms 60s), "
+                f"<100 ms e2e ({e2e_12}/{e2e_30} ms; synthetic provisional, 0 expert, $0.00); "
+                f"D-200 caps lanes <={lane_cap}, shifts to Stage-1 UI (todo-05/todo-06), "
+                f"unblocks D-199 v3 (d192-consistency-r313-v3: {v3_pairs} OOD pairs/{v3_docs}d, diff-review/1, 1440×900/390×844; LLM-built provisional, 0 expert, $0.00) & LP-18; "
+                f"P0 D-201/D-202 public ModernBERT-large 9-head HF (arXiv+Gutenberg, 0 private, {d202_deadline}, no auto-push): "
+                f"Apache-2.0 screen (48/48, {d202_n}s/{d202_docs}d, LLM-built public-OOD provisional, 0 expert, $0.00) "
+                f"missed κ >={d202_bar} (qwen+ministral {k_min}, qwen+granite {k_gra})→Gemma fallback (gemma-26b+qwen3.8-27b-hq+NOTICE); "
+                f"D-203 scroll-folding showcase (embed-write-demo, CC BY 4.0 arXiv {sc_arxiv}: {sc_tot}s/{sc_eval} scored, "
+                f"tau {sc_tau}, T {sc_temp}, 0 private hits, D-197/I8, 1440×900/390×844; LLM-built provisional, 0 expert, $0.00)"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "D-192/opt-in flags off, G-01 move off (I6)",
         }
 
     if kind == "mv126_topup_effect":
