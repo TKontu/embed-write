@@ -2957,3 +2957,15 @@ Mark-Dropped: states_a_limitation
   3. **Non-directive & honest provenance (`D-197`, `I8`):** Strictly descriptive, non-directive labels (no quality scores, no edit instructions), with an honest `subtitle`/`meta` provenance line (LLM-consensus distilled, public open-license text, calibrated cutoff).
   4. **Scheduling (`D-200`/`D-202` compliant):** Pure CPU/static build (`$0`, zero GPU) running as one small lane alongside the `D-201`/`D-202` RTX 3090 HF release pipeline (never delaying `D-201`/`D-202`), Chromium-verified at desktop & mobile (`1440x900`, `390x844`), and surfaced to loop-manager for browser check & `review link embed-write-demo`.
 - **Overturn:** the operator only.
+
+## D-204 — Dual-GPU local `gpt-oss-120b` (Apache-2.0) teacher upgrade for the `D-201` public-only HF checkpoint, keeping `A814` Gemma+Qwen labels as instant `2026-12-28` fallback (2026-12-26, operator ruling via loop-manager; refines D-201/D-202)
+
+- **Operator's words:** "Can we apply better models to achieve higher result?" / "Cloud is authorized. Or dual gpu"
+- **Why dual-GPU local `gpt-oss-120b` (Apache-2.0) is chosen over cloud API for public HF training weights:**
+  - Zero cloud-API distillation TOS ambiguity, `$0.00` USD cost, and **pure `apache-2.0`** HF licensing when paired with `A814`'s already-running `qwen3.8-27b-hq` (Apache-2.0) labels — while keeping `A814`'s `gemma-26b` + `qwen3.8-27b-hq` labels intact on disk so the `2026-12-28` deadline is never at risk.
+- **Decided:**
+  1. **Do NOT halt `R313/A814`:** Let `A814` finish `qwen3.8-27b-hq` on `public-mv127` and save both `gemma-26b` and `qwen3.8-27b-hq` public labels cleanly.
+  2. **Quick dual-GPU `gpt-oss-120b` screen (immediately after `A814`):** Run a bounded dual-GPU `llm=gpt-oss-120b` (`D-196` plain claim + `scripts/llm_unload.py`) speed & agreement probe against `A814`'s saved `qwen3.8-27b-hq` labels on the public screen slice (strictly open-license public text, zero private data).
+  3. **Promote to pure Apache-2.0 if it clears quality & schedule:** If `gpt-oss-120b` + `qwen3.8-27b-hq` passes validity, clears `role κ >= 0.55` (and matches or improves over `gemma-26b`), **and** its full public-set runtime fits comfortably inside the **`2026-12-28`** deadline (leaving time for `ModernBERT-large` training, calibration, held-out eval, and HF packaging), run `gpt-oss-120b` on the full public training set, train the `ModernBERT-large` 9-head checkpoint on **`gpt-oss-120b` + `qwen3.8-27b-hq`** consensus, and package under **pure `apache-2.0`**.
+  4. **Instant fallback to guarantee `2026-12-28`:** If `gpt-oss-120b` is too slow for the deadline or fails validity/agreement, immediately train & package `ModernBERT-large` from `A814`'s already-saved `gemma-26b` + `qwen3.8-27b-hq` labels (bundled with Gemma `NOTICE`/Terms per `D-201`).
+- **Overturn:** the operator only.
