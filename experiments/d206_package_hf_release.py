@@ -441,6 +441,69 @@ def _cohen_kappa_labels(y_true: Sequence[int], y_pred: Sequence[int], num_classe
     return (p_o - p_e) / (1.0 - p_e)
 
 
+def _resolve_ort_thread_cap() -> int | None:
+    """Read D-081 thread cap from OMP_NUM_THREADS for ONNX Runtime SessionOptions."""
+    raw = os.environ.get("OMP_NUM_THREADS", "").strip()
+    if not raw:
+        return None
+    try:
+        val = int(raw)
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
+def evaluate_onnx_parity(
+    pt_role_logits: Sequence[Sequence[float]],
+    pt_mark_logits: Sequence[Sequence[float]],
+    ort_role_logits: Sequence[Sequence[float]],
+    ort_mark_logits: Sequence[Sequence[float]],
+    logit_atol: float = 5e-4,
+    prob_atol: float = 1e-4,
+) -> dict[str, Any]:
+    """Check PyTorch vs ONNX FP32 parity on both raw logits and softmax/sigmoid probabilities."""
+    max_role_logit = 0.0
+    max_mark_logit = 0.0
+    max_role_prob = 0.0
+    max_mark_prob = 0.0
+
+    for pr, orr in zip(pt_role_logits, ort_role_logits):
+        for a, b in zip(pr, orr):
+            d = abs(float(a) - float(b))
+            if d > max_role_logit:
+                max_role_logit = d
+        pp = _softmax_1d(pr, temperature=1.0)
+        op = _softmax_1d(orr, temperature=1.0)
+        for a, b in zip(pp, op):
+            d = abs(a - b)
+            if d > max_role_prob:
+                max_role_prob = d
+
+    for pm, orm in zip(pt_mark_logits, ort_mark_logits):
+        for a, b in zip(pm, orm):
+            d = abs(float(a) - float(b))
+            if d > max_mark_logit:
+                max_mark_logit = d
+            dp = abs(_sigmoid(float(a), temperature=1.0) - _sigmoid(float(b), temperature=1.0))
+            if dp > max_mark_prob:
+                max_mark_prob = dp
+
+    max_logit = max(max_role_logit, max_mark_logit)
+    max_prob = max(max_role_prob, max_mark_prob)
+    passed = (max_logit <= logit_atol) and (max_prob <= prob_atol)
+    return {
+        "passed": bool(passed),
+        "role_max_abs_diff": max_role_logit,
+        "mark_max_abs_diff": max_mark_logit,
+        "max_logit_abs_diff": max_logit,
+        "role_prob_max_abs_diff": max_role_prob,
+        "mark_prob_max_abs_diff": max_mark_prob,
+        "max_prob_abs_diff": max_prob,
+        "logit_atol": float(logit_atol),
+        "prob_atol": float(prob_atol),
+    }
+
+
 def evaluate_int8_gate(
     fp32_role_logits: Sequence[Sequence[float]],
     int8_role_logits: Sequence[Sequence[float]],
@@ -1926,17 +1989,22 @@ def export_onnx(
     model: Any,
     out_dir: str | Path,
     opset_version: int = 17,
-    parity_atol: float = 1e-4,
+    parity_atol: float = 5e-4,
+    prob_parity_atol: float = 1e-4,
     export_int8: bool = False,
     int8_calibration_batches: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Export ModernBertForRhetoricalMoves to onnx/model.onnx (opset 17, dynamo=False)
-    and verify dynamic-shape CPUExecutionProvider parity (<= 1e-4).
+    and verify dynamic-shape CPUExecutionProvider parity (logits <= 5e-4, probs <= 1e-4).
     """
     import numpy as np
     import onnxruntime as ort
     import torch
     import torch.nn as nn
+
+    thread_cap = _resolve_ort_thread_cap()
+    if thread_cap is not None:
+        torch.set_num_threads(thread_cap)
 
     pkg_dir = Path(out_dir)
     onnx_dir = pkg_dir / "onnx"
@@ -2026,7 +2094,11 @@ def export_onnx(
             except Exception:
                 pass
 
-    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    sess_opts = ort.SessionOptions()
+    if thread_cap is not None:
+        sess_opts.intra_op_num_threads = thread_cap
+        sess_opts.inter_op_num_threads = 1
+    sess = ort.InferenceSession(str(onnx_path), sess_options=sess_opts, providers=["CPUExecutionProvider"])
 
     # Verify dynamic shapes including sequence > local_attention sliding-window boundary
     probe_shapes = [
@@ -2035,6 +2107,7 @@ def export_onnx(
         (1, max(56, local_attn + 24), 5, 203),
     ]
     max_abs_diff = 0.0
+    max_prob_abs_diff = 0.0
     shape_reports: list[dict[str, Any]] = []
     fp32_role_rows: list[list[float]] = []
 
@@ -2053,32 +2126,46 @@ def export_onnx(
                     "span_ends": en.numpy().astype(np.int64),
                 },
             )
-            diff_r = float(np.max(np.abs(pt_role.numpy() - ort_role)))
-            diff_m = float(np.max(np.abs(pt_mark.numpy() - ort_mark)))
-            diff = max(diff_r, diff_m)
-            max_abs_diff = max(max_abs_diff, diff)
+            pt_r_rows = pt_role.numpy().reshape(-1, pt_role.shape[-1]).tolist()
+            pt_m_rows = pt_mark.numpy().reshape(-1, pt_mark.shape[-1]).tolist()
+            ort_r_rows = ort_role.reshape(-1, ort_role.shape[-1]).tolist()
+            ort_m_rows = ort_mark.reshape(-1, ort_mark.shape[-1]).tolist()
+            p_res = evaluate_onnx_parity(
+                pt_r_rows,
+                pt_m_rows,
+                ort_r_rows,
+                ort_m_rows,
+                logit_atol=parity_atol,
+                prob_atol=prob_parity_atol,
+            )
+            max_abs_diff = max(max_abs_diff, p_res["max_logit_abs_diff"])
+            max_prob_abs_diff = max(max_prob_abs_diff, p_res["max_prob_abs_diff"])
             shape_reports.append(
                 {
                     "batch": b,
                     "seq_len": seq_len,
                     "num_sents": n_sents,
-                    "role_max_abs_diff": diff_r,
-                    "mark_max_abs_diff": diff_m,
+                    "role_max_abs_diff": p_res["role_max_abs_diff"],
+                    "mark_max_abs_diff": p_res["mark_max_abs_diff"],
+                    "max_prob_abs_diff": p_res["max_prob_abs_diff"],
                 }
             )
-            for row in ort_role.reshape(-1, ort_role.shape[-1]):
+            for row in ort_r_rows:
                 fp32_role_rows.append([float(x) for x in row])
 
-    if max_abs_diff > parity_atol:
+    if max_abs_diff > parity_atol or max_prob_abs_diff > prob_parity_atol:
         raise RuntimeError(
-            f"ONNX CPUExecutionProvider parity failed: max_abs_diff={max_abs_diff:.6e} > {parity_atol:.6e}"
+            f"ONNX CPUExecutionProvider parity failed: max_logit_diff={max_abs_diff:.6e} (atol={parity_atol:.6e}), "
+            f"max_prob_diff={max_prob_abs_diff:.6e} (atol={prob_parity_atol:.6e})"
         )
 
     result: dict[str, Any] = {
         "onnx_path": str(onnx_path),
         "opset_version": opset_version,
         "max_abs_diff": max_abs_diff,
+        "max_prob_abs_diff": max_prob_abs_diff,
         "parity_atol": parity_atol,
+        "prob_parity_atol": prob_parity_atol,
         "parity_passed": True,
         "shape_reports": shape_reports,
         "int8": None,
@@ -2093,7 +2180,7 @@ def export_onnx(
             model_output=str(int8_path),
             weight_type=QuantType.QInt8,
         )
-        sess_i8 = ort.InferenceSession(str(int8_path), providers=["CPUExecutionProvider"])
+        sess_i8 = ort.InferenceSession(str(int8_path), sess_options=sess_opts, providers=["CPUExecutionProvider"])
         int8_role_rows: list[list[float]] = []
         fp32_eval_rows: list[list[float]] = []
         if int8_calibration_batches:

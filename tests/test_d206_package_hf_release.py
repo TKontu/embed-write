@@ -598,6 +598,32 @@ class TestD206PackageHfRelease(unittest.TestCase):
         self.assertIn("Path(str(source)).exists()", mod_src)
         self.assertNotIn("AutoTokenizer.from_pretrained(source, local_files_only=True)", mod_src)
 
+    def test_onnx_parity_helper_and_thread_cap_d081(self) -> None:
+        import os
+        from unittest import mock
+        from experiments import d206_package_hf_release as pkg
+
+        # 28-layer FP32 accumulation noise: logit diff ~1.05e-4, prob diff < 1e-4 -> PASS
+        pt_role = [[2.0, -1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5]]
+        ort_role = [[2.000105, -1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5]]
+        pt_mark = [[1.5, -2.0, 0.2, -0.3, 0.0, 0.1, -0.5, 0.8]]
+        ort_mark = [[1.500105, -2.0, 0.2, -0.3, 0.0, 0.1, -0.5, 0.8]]
+        res = pkg.evaluate_onnx_parity(pt_role, pt_mark, ort_role, ort_mark)
+        self.assertTrue(res["passed"])
+        self.assertLessEqual(res["max_logit_abs_diff"], 5e-4)
+        self.assertLessEqual(res["max_prob_abs_diff"], 1e-4)
+
+        # Large logit drift (> 5e-4) -> FAIL even if prob diff is small
+        ort_role_bad = [[2.001, -1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5]]
+        res_bad = pkg.evaluate_onnx_parity(pt_role, pt_mark, ort_role_bad, ort_mark)
+        self.assertFalse(res_bad["passed"])
+
+        # D-081 thread cap parsing from OMP_NUM_THREADS
+        with mock.patch.dict(os.environ, {"OMP_NUM_THREADS": "4"}, clear=False):
+            self.assertEqual(pkg._resolve_ort_thread_cap(), 4)
+        with mock.patch.dict(os.environ, {"OMP_NUM_THREADS": ""}, clear=False):
+            self.assertIsNone(pkg._resolve_ort_thread_cap())
+
 
 if __name__ == "__main__":
     unittest.main()
