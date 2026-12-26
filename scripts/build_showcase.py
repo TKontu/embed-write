@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
-"""Build the static original-PDF overlay model showcase webpage (D-205, D-197, I8, I9).
+"""Build the static original-PDF overlay model showcase webpage (D-205, D-207, D-197, I8, I9).
 
 Caller: standalone CLI, unwired by design in product code::
 
     /opt/venv/bin/python3 scripts/build_showcase.py --output-dir /work/embed-write/output/showcase
 
 Renders an open-license (CC BY 4.0) public arXiv paper PDF as high-DPI page
-images via PyMuPDF (``pymupdf``), aligns OOD-01 sentence predictions
-(``mv134-r313/table-public.jsonl`` + ``mv141-r313/predictions.npz``) to exact
-normalized PDF bounding boxes, and writes a 100% offline, zero-CDN static site
+images via PyMuPDF (``pymupdf``), extracts all body prose sentences with exact
+normalized PDF bounding boxes across every body page (skipping references,
+standalone display equations, and figure/table-only blocks), runs CPU inference
+with our ModernBERT-large 9-head serve bundle (or reads ``--predictions-json``
+for fast deterministic tests), and writes a 100% offline, zero-CDN static site
 (``index.html``, ``showcase-data.json``, ``pages/page-01.png`` .. ``page-NN.png``).
 
-Strict D-205 invariants:
+Strict invariants:
 - Original PDF rendered as-is (zero copied paper prose in JSON or HTML).
-- Zero text reflow (0 px PDF page shift across all display modes & filters).
-- Left side margin for rhetorical roles, right side margin for objective
-  discourse marks, with deterministic non-overlapping vertical layout.
-- Zero GPU, zero network/CDN calls, lazy ``numpy`` and ``pymupdf`` imports
-  (I9), zero private data, and strictly descriptive non-directive UI copy
-  (D-197, I8).
+- Zero text reflow (0 px PDF page shift across all display modes & toggles).
+- Column-side margins: left-column sentences render role + discourse marks on
+  the left margin; right-column sentences render role + discourse marks on the
+  right margin, with deterministic non-overlapping vertical layout.
+- Permissive demo cutoff by default (role p >= 0.35 with softer visual tint
+  below tau; marks p >= 0.45) plus quiet client-side toggle to high-confidence
+  cutoff (role p >= tau; marks p >= 0.50).
+- Zero GPU, zero network/CDN calls, lazy heavy/PDF imports (I9), zero private
+  data, and strictly descriptive non-directive UI copy (D-197, I8).
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ import argparse
 import html
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -42,23 +48,24 @@ from analysis.signals import lint_non_directive_label
 DEFAULT_MAIN_ROOT = Path("/work/embed-write")
 
 DEFAULT_MANIFEST_PATH = DEFAULT_MAIN_ROOT / "output/public-ood-eval/manifest.json"
-DEFAULT_SECTIONS_PATH = DEFAULT_MAIN_ROOT / "output/public-ood-eval/sections.jsonl"
-DEFAULT_TABLE_PATH = DEFAULT_MAIN_ROOT / "output/moves/mv134-r313/table-public.jsonl"
-DEFAULT_PREDICTIONS_PATH = DEFAULT_MAIN_ROOT / "output/moves/mv141-r313/predictions.npz"
 DEFAULT_PDF_PATH = DEFAULT_MAIN_ROOT / "output/public-ood-eval/raw/arxiv_physics__2612.21702.pdf"
 DEFAULT_OUTPUT_DIR = DEFAULT_MAIN_ROOT / "output/showcase"
+DEFAULT_D206_BUNDLE_DIR = DEFAULT_MAIN_ROOT / "output/d206-public-modernbert-r313/bundle"
+DEFAULT_MV135_BUNDLE_DIR = DEFAULT_MAIN_ROOT / "output/moves/mv135p-r313/bundle"
 
-# Default open-license CC BY 4.0 arXiv paper (7 pages, 104 sentences, 84 evaluated in OOD-01).
+# Default open-license CC BY 4.0 arXiv paper (7 pages; pages 1-6 body prose, page 7 references).
 DEFAULT_DOC_ID = "arxiv_physics__2612.21702"
 DEFAULT_RENDER_DPI = 160
 
-SCHEMA_VERSION = "embed-write-showcase/2"
-PAGE_ID = "d205-pdf-overlay-showcase-v2"
+SCHEMA_VERSION = "embed-write-showcase/3"
+PAGE_ID = "pdf-overlay-showcase-v3"
 
 LOG_CLIP_EPS = 1e-12
 DEFAULT_ROLE_TAU = 0.7301686230853879
 DEFAULT_ROLE_TEMPERATURE = 1.7187544612595582
 DEFAULT_MARK_THRESHOLD = 0.50
+DEFAULT_DEMO_ROLE_CUTOFF = 0.35
+DEFAULT_DEMO_MARK_CUTOFF = 0.45
 
 DEFAULT_MARK_TEMPERATURES: dict[str, float] = {
     "hedged": 1.2365209259631722,
@@ -71,7 +78,7 @@ DEFAULT_MARK_TEMPERATURES: dict[str, float] = {
     "states_own_conclusion": 1.422979423915388,
 }
 
-# Exact 9-class role order from mv141-r313/freeze.json with Paul Tol palette.
+# Exact 9-class role order with Paul Tol palette.
 ROLE_SPECS: tuple[dict[str, str], ...] = (
     {
         "key": "propose_or_recommend",
@@ -191,24 +198,66 @@ _PRIVATE_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 
+_ABBREVIATIONS: frozenset[str] = frozenset(
+    {
+        "eq.",
+        "eqs.",
+        "fig.",
+        "figs.",
+        "sec.",
+        "secs.",
+        "ref.",
+        "refs.",
+        "tab.",
+        "tabs.",
+        "al.",
+        "e.g.",
+        "i.e.",
+        "vs.",
+        "cf.",
+        "etc.",
+        "dr.",
+        "mr.",
+        "mrs.",
+        "ms.",
+        "prof.",
+        "no.",
+        "vol.",
+        "approx.",
+        "ca.",
+        "ch.",
+        "pp.",
+        "st.",
+    }
+)
+
 STATIC_UI_COPY: tuple[str, ...] = (
-    "Semantic Text Workbench — Original PDF Overlay Showcase",
+    "Semantic Text Workbench",
     "Highlight on scroll",
     "Show all",
     "Clean paper",
+    "Demo overlay",
+    "High-confidence (tau)",
     "Filters",
     "Clear filters",
     "Theme",
-    "Rhetorical role",
-    "Discourse marks",
+    "Details",
+    "Left column",
+    "Right column",
     "below cutoff",
-    "below cutoff · slow-layer triage",
     "Calibrated rhetorical role",
     "Top role probabilities",
     "All discourse mark probabilities",
-    "Scroll to illuminate sentence overlays on the original PDF; left margin shows rhetorical role, right margin shows objective discourse marks.",
-    "Click any highlighted sentence or margin label to pin its calibrated probabilities.",
+    "Scroll to highlight each sentence's rhetorical role and discourse marks in the side margins.",
+    "Click any highlighted sentence or margin card to inspect its calibrated probabilities.",
 )
+
+
+def resolve_default_bundle_dir() -> Path:
+    """Prefer the public-only HF bundle when present, else fall back to mv135p-r313."""
+    if (DEFAULT_D206_BUNDLE_DIR / "bundle_manifest.json").is_file():
+        return DEFAULT_D206_BUNDLE_DIR
+    return DEFAULT_MV135_BUNDLE_DIR
 
 
 def apply_temperature_row(
@@ -248,18 +297,6 @@ def assert_public_document(meta: Mapping[str, Any]) -> None:
         raise ValueError(f"expected public https://arxiv.org/ URL, got {url!r}")
 
 
-def _load_predictions_npz(path: Path) -> dict[str, list[list[float]]]:
-    """Lazy-import numpy solely to read stored .npz probability arrays (I9)."""
-    import numpy as np  # lazy by design (invariant I9)
-
-    with np.load(path) as npz:
-        required = ("role", *MARK_KEYS)
-        missing = [k for k in required if k not in npz.files]
-        if missing:
-            raise ValueError(f"predictions.npz missing required head(s): {missing}")
-        return {k: npz[k].astype(np.float64).tolist() for k in required}
-
-
 def _render_pdf_pages(
     pdf_path: Path,
     pages_dir: Path,
@@ -294,25 +331,6 @@ def _render_pdf_pages(
                 }
             )
     return rendered
-
-
-def _split_norm_tokens(text: str) -> list[str]:
-    """Normalize unicode ligatures/punctuation and split into lowercase alphanumeric tokens."""
-    norm = unicodedata.normalize("NFKC", text).lower()
-    return [tok for tok in re.findall(r"[a-z0-9]+", norm) if tok]
-
-
-def _token_matches_pdf(pdf_tok: str, sent_tok: str) -> bool:
-    """Match a PDF token against a sentence token, tolerating attached superscript digits."""
-    if pdf_tok == sent_tok:
-        return True
-    if (
-        len(sent_tok) >= 4
-        and pdf_tok.startswith(sent_tok)
-        and pdf_tok[len(sent_tok) :].isdigit()
-    ):
-        return True
-    return False
 
 
 def _merge_word_boxes_by_line(
@@ -383,171 +401,463 @@ def _merge_word_boxes_by_line(
     return spans
 
 
-def match_sentences_to_page_words(
-    sentences: Sequence[Mapping[str, Any]],
-    page_words: Sequence[Mapping[str, Any]],
-    *,
-    min_match_ratio: float = 0.65,
-) -> dict[str, dict[str, Any]]:
-    """Align sentences to PyMuPDF word tuples across pages and emit normalized rects.
+def _is_sentence_boundary(token_text: str, next_token_text: str | None) -> bool:
+    """Return True if ``token_text`` terminates a prose sentence."""
+    cleaned = token_text.strip()
+    if not cleaned:
+        return False
 
-    Pure Python (zero pymupdf dependency). Handles hyphenated line breaks,
-    compound hyphenated words, ligatures/punctuation differences, inline math
-    gaps between HTML and PDF, and multi-line/multi-column/cross-page spans.
+    # Strip trailing closing quotes/parens/brackets/footnote digits after terminal punctuation.
+    stripped = re.sub(r"[\"'”’\)\]\d]+$", "", cleaned)
+    if not stripped or stripped[-1] not in ".?!":
+        return False
+
+    lower = stripped.lower()
+    if lower in _ABBREVIATIONS:
+        return False
+
+    # Single capital initial like "A." or "E."
+    if re.fullmatch(r"[A-Za-z]\.", stripped):
+        return False
+
+    # Roman numeral or list index like "I." or "II." or "1."
+    if re.fullmatch(r"(?:[IVXLC]+|\d+)\.", stripped):
+        return False
+
+    # Abbreviations with embedded dots like "e.g." / "i.e." / "U.S."
+    if re.fullmatch(r"(?:[A-Za-z]\.){2,}", stripped):
+        return False
+
+    if next_token_text is None:
+        return True
+
+    nxt = next_token_text.lstrip("\"'“‘([")
+    if not nxt:
+        return True
+
+    # Next token starting with uppercase or digit indicates a new sentence.
+    if nxt[0].isupper() or nxt[0].isdigit():
+        return True
+    return False
+
+
+def _is_reference_start_block(text: str) -> bool:
+    """Detect bibliography/references heading or APS/RevTeX numbered citation list."""
+    stripped = text.strip()
+    if re.match(
+        r"^(?:[IVXLC0-9]+\.?\s+)?(?:REFERENCES|BIBLIOGRAPHY)\b",
+        stripped,
+        re.IGNORECASE,
+    ):
+        return True
+    # RevTeX / APS style reference block without explicit heading (e.g. "1A. E. Elo, ... (1978)")
+    if re.match(r"^(?:\d+[A-Z]\.\s*[A-Z]\.|\[\d+\]\s+[A-Z]\.)", stripped):
+        if re.search(r"\b(?:19|20)\d{2}\b", stripped):
+            return True
+    return False
+
+
+def _is_section_heading_block(text: str, word_count: int) -> bool:
+    """Detect numbered/lettered section or subsection headings."""
+    stripped = text.strip()
+    if not stripped or word_count > 16:
+        return False
+    if stripped.endswith("."):
+        return False
+    if re.match(r"^(?:[IVXLC]+\.|[A-Z]\.|\d+(?:\.\d+)*\.?)\s+[A-Z]", stripped):
+        return True
+    # Short all-caps heading
+    letters = [c for c in stripped if c.isalpha()]
+    if letters and word_count <= 10 and all(c.isupper() for c in letters):
+        return True
+    return False
+
+
+def _is_figure_or_table_block(text: str) -> bool:
+    """Detect figure or table caption blocks."""
+    return bool(
+        re.match(r"^(?:FIG\.|FIGURE|TABLE|TAB\.)\s*\d+\b", text.strip(), re.IGNORECASE)
+    )
+
+
+def _is_front_matter_block(page_num: int, ny0: float, text: str, word_count: int) -> bool:
+    """Detect page-1 title, author, email, and date front-matter blocks."""
+    stripped = text.strip()
+    if "Electronic mail:" in stripped or stripped.startswith("(Dated:"):
+        return True
+    if page_num == 1 and ny0 < 0.17:
+        if not stripped.endswith(".") or word_count < 14:
+            return True
+    return False
+
+
+def _is_display_equation_or_noise_block(text: str) -> bool:
+    """Return True if a block is a standalone display equation or non-prose fragment."""
+    alpha_words = re.findall(r"[A-Za-z]{2,}", text)
+    if len(alpha_words) < 4:
+        return True
+    non_ws = [c for c in text if not c.isspace()]
+    if not non_ws:
+        return True
+    alpha_chars = sum(1 for c in non_ws if c.isalpha())
+    if (alpha_chars / len(non_ws)) < 0.48:
+        return True
+    if re.search(r"\(\d+\)\s*$", text.strip()) and len(alpha_words) < 7:
+        return True
+    return False
+
+
+def _build_logical_tokens(
+    page_num: int,
+    block_words: Sequence[Sequence[Any]],
+) -> list[tuple[str, list[tuple[int, Sequence[Any]]]]]:
+    """Convert block word tuples into logical tokens, de-hyphenating line breaks."""
+    tokens: list[tuple[str, list[tuple[int, Sequence[Any]]]]] = []
+    i = 0
+    n = len(block_words)
+    while i < n:
+        w = block_words[i]
+        txt = str(w[4])
+        if txt.endswith("-") and len(txt) > 1 and i + 1 < n:
+            nxt = block_words[i + 1]
+            cur_line = (int(w[5]), int(w[6])) if len(w) > 6 else (0, i)
+            nxt_line = (int(nxt[5]), int(nxt[6])) if len(nxt) > 6 else (0, i + 1)
+            if nxt_line != cur_line:
+                joined = txt[:-1] + str(nxt[4])
+                tokens.append((joined, [(page_num, w), (page_num, nxt)]))
+                i += 2
+                continue
+        tokens.append((txt, [(page_num, w)]))
+        i += 1
+    return tokens
+
+
+def extract_body_sentences_from_page_words(
+    page_words: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Extract all body prose sentences and exact normalized bboxes from page words.
+
+    Pure Python (zero pymupdf dependency). Walks pages in two-column reading
+    order (full-width blocks -> left column -> right column), skips running
+    headers/footers, rotated arXiv stamps, title/author front-matter, section
+    headings, figure/table captions, standalone display equations, and the
+    references/bibliography section.
+
+    Each returned item carries in-memory ``text`` (for model scoring only; never
+    persisted to JSON/HTML), exact normalized ``spans``, ``anchor_y``,
+    ``anchor_x_left``, ``anchor_x_right``, and ``column_side`` (``"left"`` if
+    ``anchor_x_left < 0.50`` else ``"right"``).
     """
-    stream: list[tuple[str, int, list[tuple[int, Sequence[Any]]]]] = []
     page_dims: dict[int, tuple[float, float]] = {}
+    for pinfo in page_words:
+        page_dims[int(pinfo["page"])] = (float(pinfo["width_pt"]), float(pinfo["height_pt"]))
+
+    extracted: list[dict[str, Any]] = []
+    in_references = False
+    section_number = 0
+    sec_sent_idx = 0
+    global_idx = 0
 
     for pinfo in page_words:
+        if in_references:
+            break
         page_num = int(pinfo["page"])
-        page_dims[page_num] = (float(pinfo["width_pt"]), float(pinfo["height_pt"]))
-        words = list(pinfo.get("words") or ())
-        i = 0
-        while i < len(words):
-            w = words[i]
-            txt = str(w[4])
-            if txt.endswith("-") and len(txt) > 1 and i + 1 < len(words):
-                nxt = words[i + 1]
-                cur_line = (int(w[5]), int(w[6])) if len(w) > 6 else (0, i)
-                nxt_line = (int(nxt[5]), int(nxt[6])) if len(nxt) > 6 else (0, i + 1)
-                if nxt_line != cur_line:
-                    joined_parts = _split_norm_tokens(txt[:-1] + str(nxt[4]))
-                    for pt in joined_parts:
-                        stream.append((pt, page_num, [(page_num, w), (page_num, nxt)]))
-                    i += 2
-                    continue
-            for pt in _split_norm_tokens(txt):
-                stream.append((pt, page_num, [(page_num, w)]))
-            i += 1
-
-    tok_pos: dict[str, list[int]] = {}
-    for idx, (tok, _, _) in enumerate(stream):
-        tok_pos.setdefault(tok, []).append(idx)
-
-    results: dict[str, dict[str, Any]] = {}
-    cursor = 0
-    stream_len = len(stream)
-    if stream_len == 0:
-        return results
-
-    for sent in sentences:
-        sid = str(sent["id"])
-        stoks = _split_norm_tokens(str(sent.get("text", "")))
-        if not stoks:
+        w_pt = float(pinfo["width_pt"])
+        h_pt = float(pinfo["height_pt"])
+        if w_pt <= 0.0 or h_pt <= 0.0:
             continue
 
-        n = len(stoks)
-        candidates: list[tuple[float, float, int, int, list[int]]] = []
+        raw_words = list(pinfo.get("words") or ())
+        if not raw_words:
+            continue
 
-        for k in (3, 2, 1):
-            if n < k:
+        # Group words by block_no
+        blocks_map: dict[int, list[Sequence[Any]]] = {}
+        for w in raw_words:
+            bno = int(w[5]) if len(w) > 5 else 0
+            blocks_map.setdefault(bno, []).append(w)
+
+        full_blocks: list[tuple[float, float, list[Sequence[Any]]]] = []
+        left_blocks: list[tuple[float, float, list[Sequence[Any]]]] = []
+        right_blocks: list[tuple[float, float, list[Sequence[Any]]]] = []
+
+        for bwords in blocks_map.values():
+            bwords.sort(
+                key=lambda w: (
+                    int(w[6]) if len(w) > 6 else 0,
+                    int(w[7]) if len(w) > 7 else 0,
+                    float(w[1]),
+                    float(w[0]),
+                )
+            )
+            bx0 = min(float(w[0]) for w in bwords)
+            by0 = min(float(w[1]) for w in bwords)
+            bx1 = max(float(w[2]) for w in bwords)
+            by1 = max(float(w[3]) for w in bwords)
+            nx0, ny0, nx1, ny1 = bx0 / w_pt, by0 / h_pt, bx1 / w_pt, by1 / h_pt
+
+            # Skip running headers, running footers, and rotated left-edge arXiv stamps
+            if ny1 < 0.055 or ny0 > 0.945 or nx1 < 0.075:
                 continue
-            max_off = min(n - k + 1, 14)
-            for off in range(max_off):
-                gram = stoks[off : off + k]
-                if k == 1 and len(gram[0]) < 4:
-                    continue
-                for p in tok_pos.get(gram[0], ()):
-                    if p + k > stream_len:
-                        continue
-                    if not all(
-                        _token_matches_pdf(stream[p + j][0], gram[j]) for j in range(k)
-                    ):
-                        continue
 
-                    est_start = max(0, p - off)
-                    matched_indices: list[int] = []
-                    cur_p = est_start
-                    scan_limit = min(stream_len, est_start + max(n * 4 + 60, 90))
-                    si = 0
-                    matched_tokens = 0
-                    while si < n and cur_p < scan_limit:
-                        target = stoks[si]
-                        compound = (target + stoks[si + 1]) if si + 1 < n else None
-                        found: int | None = None
-                        step_si = 1
-                        cur_page = stream[cur_p][1]
-                        local_lim = min(scan_limit, cur_p + 25)
-                        for q in range(cur_p, local_lim):
-                            st = stream[q][0]
-                            if _token_matches_pdf(st, target):
-                                found = q
-                                break
-                            if compound is not None and _token_matches_pdf(st, compound):
-                                found = q
-                                step_si = 2
-                                break
-                        # If not found in local window, allow jumping over a page header/caption
-                        if found is None and local_lim < scan_limit:
-                            ext_lim = min(scan_limit, cur_p + 80)
-                            for q in range(local_lim, ext_lim):
-                                if stream[q][1] != cur_page:
-                                    st = stream[q][0]
-                                    if _token_matches_pdf(st, target):
-                                        found = q
-                                        break
-                                    if compound is not None and _token_matches_pdf(
-                                        st, compound
-                                    ):
-                                        found = q
-                                        step_si = 2
-                                        break
-                        if found is not None:
-                            matched_indices.append(found)
-                            matched_tokens += step_si
-                            cur_p = found + 1
-                            si += step_si
-                        else:
-                            si += 1
+            if nx0 < 0.45 and nx1 > 0.55:
+                full_blocks.append((by0, bx0, bwords))
+            elif ((nx0 + nx1) * 0.5) < 0.50:
+                left_blocks.append((by0, bx0, bwords))
+            else:
+                right_blocks.append((by0, bx0, bwords))
 
-                    ratio = matched_tokens / n
-                    if ratio >= min_match_ratio and matched_indices:
-                        span_len = matched_indices[-1] - matched_indices[0] + 1
-                        dist_pen = 0.25 if matched_indices[0] < cursor - 15 else 0.0
-                        prox = abs(matched_indices[0] - cursor) / max(1, stream_len)
-                        score = (
-                            ratio
-                            - dist_pen
-                            - 0.15 * prox
-                            - 0.05 * max(0.0, (span_len - n) / max(1, n))
-                        )
-                        candidates.append(
-                            (score, ratio, matched_indices[0], matched_indices[-1], matched_indices)
-                        )
-            if candidates and max(c[1] for c in candidates) >= 0.85:
+        full_blocks.sort(key=lambda t: (t[0], t[1]))
+        left_blocks.sort(key=lambda t: (t[0], t[1]))
+        right_blocks.sort(key=lambda t: (t[0], t[1]))
+        ordered_blocks = full_blocks + left_blocks + right_blocks
+
+        for by0, _bx0, bwords in ordered_blocks:
+            ny0 = by0 / h_pt
+            logical = _build_logical_tokens(page_num, bwords)
+            block_text = " ".join(tok for tok, _ in logical).strip()
+            if not block_text:
+                continue
+
+            if _is_reference_start_block(block_text):
+                in_references = True
                 break
 
-        if not candidates:
-            continue
+            if _is_figure_or_table_block(block_text):
+                continue
 
-        candidates.sort(key=lambda item: item[0], reverse=True)
-        _, best_ratio, _, best_end, best_indices = candidates[0]
+            if _is_front_matter_block(page_num, ny0, block_text, len(logical)):
+                continue
 
-        word_entries: list[tuple[int, Sequence[Any]]] = []
-        for idx in best_indices:
-            word_entries.extend(stream[idx][2])
+            if _is_section_heading_block(block_text, len(logical)):
+                if re.match(r"^(?:[IVXLC]+|\d+)\.\s+[A-Z]", block_text):
+                    section_number += 1
+                    sec_sent_idx = 0
+                continue
 
-        spans = _merge_word_boxes_by_line(word_entries, page_dims)
-        if not spans:
-            continue
+            if _is_display_equation_or_noise_block(block_text):
+                continue
 
-        primary = spans[0]
-        first_rect = primary["rects"][0]
-        anchor_y = round((first_rect[1] + first_rect[3]) * 0.5, 5)
-        anchor_x_left = round(min(r[0] for r in primary["rects"]), 5)
-        anchor_x_right = round(max(r[2] for r in primary["rects"]), 5)
+            # Split block into sentences while retaining exact word-box entries
+            cur_toks: list[str] = []
+            cur_entries: list[tuple[int, Sequence[Any]]] = []
 
-        results[sid] = {
-            "page": int(primary["page"]),
-            "spans": spans,
-            "anchor_y": anchor_y,
-            "anchor_x_left": anchor_x_left,
-            "anchor_x_right": anchor_x_right,
-            "matched_ratio": round(best_ratio, 4),
-        }
-        cursor = best_end + 1
+            def _flush_sentence() -> None:
+                nonlocal sec_sent_idx, global_idx
+                if not cur_toks:
+                    return
+                sent_text = " ".join(cur_toks).strip()
+                alpha_words = re.findall(r"[A-Za-z]{2,}", sent_text)
+                if len(alpha_words) < 4:
+                    return
+                spans = _merge_word_boxes_by_line(cur_entries, page_dims)
+                if not spans:
+                    return
+                primary = spans[0]
+                first_rect = primary["rects"][0]
+                anchor_y = round((first_rect[1] + first_rect[3]) * 0.5, 5)
+                anchor_x_left = round(min(r[0] for r in primary["rects"]), 5)
+                anchor_x_right = round(max(r[2] for r in primary["rects"]), 5)
+                column_side = "left" if anchor_x_left < 0.50 else "right"
 
-    return results
+                eff_sec = section_number if section_number > 0 else 0
+                extracted.append(
+                    {
+                        "id": f"p{page_num}-s{global_idx}",
+                        "section_id": f"sec-{eff_sec}",
+                        "section_number": eff_sec,
+                        "section_index": sec_sent_idx,
+                        "global_index": global_idx,
+                        "page": int(primary["page"]),
+                        "spans": spans,
+                        "anchor_y": anchor_y,
+                        "anchor_x_left": anchor_x_left,
+                        "anchor_x_right": anchor_x_right,
+                        "column_side": column_side,
+                        "text": sent_text,
+                    }
+                )
+                sec_sent_idx += 1
+                global_idx += 1
+
+            for idx, (tok_text, entries) in enumerate(logical):
+                cur_toks.append(tok_text)
+                cur_entries.extend(entries)
+                next_tok = logical[idx + 1][0] if idx + 1 < len(logical) else None
+                if _is_sentence_boundary(tok_text, next_tok):
+                    _flush_sentence()
+                    cur_toks = []
+                    cur_entries = []
+            _flush_sentence()
+
+    return extracted
+
+
+def _score_sentences_with_bundle(
+    texts: Sequence[str],
+    bundle_dir: Path,
+    *,
+    chunk_max_tokens: int = 1024,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run ModernBERT-large 9-head CPU inference using an mv135-production-bundle/1.
+
+    Lazy-imports torch, transformers, safetensors, tokenizers, and bundle_fast_path
+    so offline unit tests stay stdlib-only and fast (invariant I9).
+    """
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    from analysis.bundle_fast_path import (
+        apply_mark_thresholds,
+        calibrate_role_logits,
+        load_bundle_metadata,
+    )
+    import tokenizers
+    import torch
+    from safetensors.torch import load_file
+    from transformers import AutoConfig, AutoModel
+
+    metadata = load_bundle_metadata(bundle_dir, apply_d191_overrides=True)
+    bdir = metadata.bundle_dir
+    weights_path = bdir / "model.safetensors"
+    if not weights_path.is_file():
+        raise FileNotFoundError(f"missing model.safetensors in {bdir}")
+
+    attention = str(metadata.encoder.get("attention", "sdpa"))
+    bundle_max_tokens = int(metadata.input_config.get("max_tokens", 2048))
+    max_tokens = min(bundle_max_tokens, max(128, int(chunk_max_tokens)))
+
+    config = AutoConfig.from_pretrained(bdir, local_files_only=True)
+    encoder = AutoModel.from_config(config, dtype=torch.float32, attn_implementation=attention)
+    head_classes: dict[str, int] = {
+        "role": len(metadata.role_classes),
+        **{m: 2 for m in metadata.marks},
+    }
+
+    class _MultiHeadTagger(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.encoder = encoder
+            self.drop = torch.nn.Dropout(metadata.dropout)
+            self.heads = torch.nn.ModuleDict(
+                {
+                    h: torch.nn.Linear(encoder.config.hidden_size, n_cls)
+                    for h, n_cls in head_classes.items()
+                }
+            )
+
+        def forward(self, ids: torch.Tensor, marks: torch.Tensor) -> dict[str, torch.Tensor]:
+            states = self.encoder(input_ids=ids[None]).last_hidden_state[0]
+            pooled = self.drop(states[marks].float())
+            return {h: layer(pooled) for h, layer in self.heads.items()}
+
+    net = _MultiHeadTagger()
+    state = load_file(str(weights_path), device="cpu")
+    net.load_state_dict(state, strict=True)
+    del state
+    net.eval()
+
+    tok = tokenizers.Tokenizer.from_file(str(bdir / "tokenizer.json"))
+    raw_cls_id = getattr(config, "cls_token_id", None)
+    raw_sep_id = getattr(config, "sep_token_id", None)
+    cls_id = int(50281 if raw_cls_id is None else raw_cls_id)
+    sep_id = int(50282 if raw_sep_id is None else raw_sep_id)
+
+    # Pack sentences into token-bounded chunks
+    encoded_sents: list[list[int]] = []
+    for text in texts:
+        s_ids = tok.encode(text, add_special_tokens=False).ids
+        if len(s_ids) > max_tokens - 2:
+            s_ids = s_ids[: max_tokens - 2]
+        encoded_sents.append(s_ids)
+
+    chunks: list[tuple[list[int], list[int], list[int]]] = []
+    cur_ids: list[int] = [cls_id]
+    cur_marks: list[int] = []
+    cur_sent_indices: list[int] = []
+
+    for idx, s_ids in enumerate(encoded_sents):
+        if cur_sent_indices and (len(cur_ids) + len(s_ids) + 1 > max_tokens):
+            chunks.append((cur_ids, cur_marks, cur_sent_indices))
+            cur_ids = [cls_id]
+            cur_marks = []
+            cur_sent_indices = []
+        cur_ids.extend(s_ids)
+        cur_ids.append(sep_id)
+        cur_marks.append(len(cur_ids) - 1)
+        cur_sent_indices.append(idx)
+
+    if cur_sent_indices:
+        chunks.append((cur_ids, cur_marks, cur_sent_indices))
+
+    predictions: list[dict[str, Any]] = [{} for _ in range(len(texts))]
+    role_temp = float(metadata.temperatures["role"])
+    role_tau = float(metadata.role_accept_tau if metadata.role_accept_tau is not None else DEFAULT_ROLE_TAU)
+
+    with torch.inference_mode():
+        for ids_list, marks_list, sent_indices in chunks:
+            ids_t = torch.tensor(ids_list, dtype=torch.long)
+            marks_t = torch.tensor(marks_list, dtype=torch.long)
+            out_map = net(ids_t, marks_t)
+            role_logits = out_map["role"].detach().cpu().numpy()
+            mark_logits = {m: out_map[m].detach().cpu().numpy() for m in metadata.marks}
+
+            for local_i, global_i in enumerate(sent_indices):
+                probs, _best_idx, _conf, _acc = calibrate_role_logits(
+                    role_logits[local_i],
+                    temperature=role_temp,
+                    tau=role_tau,
+                )
+                role_probs = {
+                    cls: round(float(probs[c_i]), 4)
+                    for c_i, cls in enumerate(metadata.role_classes)
+                }
+                row_marks = {m: mark_logits[m][local_i] for m in metadata.marks}
+                cal_marks = apply_mark_thresholds(
+                    row_marks,
+                    temperatures=metadata.temperatures,
+                    thresholds=metadata.mark_thresholds,
+                    is_logits=True,
+                )
+                all_marks = {m: round(float(cal_marks[m]["p"]), 4) for m in metadata.marks}
+                predictions[global_i] = {
+                    "role_probs": role_probs,
+                    "all_marks": all_marks,
+                }
+
+    cal_info = {
+        "role_tau": round(role_tau, 6),
+        "role_temperature": round(role_temp, 6),
+        "mark_threshold": DEFAULT_MARK_THRESHOLD,
+        "demo_role_cutoff": DEFAULT_DEMO_ROLE_CUTOFF,
+        "demo_mark_cutoff": DEFAULT_DEMO_MARK_CUTOFF,
+        "mark_temperatures": {
+            k: round(float(metadata.temperatures[k]), 6) for k in metadata.marks
+        },
+        "bundle_sha256": metadata.bundle_sha256,
+        "bundle_name": bdir.parent.name,
+    }
+    return predictions, cal_info
+
+
+def _load_predictions_json(path: Path, expected_count: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Load pre-computed calibrated sentence predictions from JSON for fast deterministic builds."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict):
+        items = raw.get("predictions", [])
+        cal = dict(raw.get("calibration") or {})
+    elif isinstance(raw, list):
+        items = raw
+        cal = {}
+    else:
+        raise ValueError(f"unsupported predictions JSON structure in {path}")
+
+    if len(items) < expected_count:
+        raise ValueError(
+            f"predictions JSON has {len(items)} rows, fewer than {expected_count} extracted sentences"
+        )
+    return list(items[:expected_count]), cal
 
 
 def layout_margin_labels(
@@ -557,12 +867,7 @@ def layout_margin_labels(
     top_bound: float = 0.01,
     bottom_bound: float = 0.99,
 ) -> list[dict[str, Any]]:
-    """Deterministic 1D non-overlapping vertical layout for side-margin labels.
-
-    Each item provides ``id``, ``target_y`` (desired vertical center), and
-    ``height`` (normalized in ``[0, 1]``). Returns placed records sorted by
-    final ``y`` with strictly zero vertical overlap (``next.y >= prev.bottom + min_gap``).
-    """
+    """Deterministic 1D non-overlapping vertical layout for side-margin labels."""
     if not items:
         return []
 
@@ -585,13 +890,11 @@ def layout_margin_labels(
         clamped = max(top_bound, min(bottom_bound - it["height"], desired_top))
         ys.append(clamped)
 
-    # Forward sweep: resolve overlaps downward
     for i in range(1, n):
         min_top = ys[i - 1] + ordered[i - 1]["height"] + min_gap
         if ys[i] < min_top:
             ys[i] = min_top
 
-    # Backward sweep: pull back inside bottom_bound if room exists above
     overflow = (ys[-1] + ordered[-1]["height"]) - bottom_bound
     if overflow > 0.0:
         ys[-1] = max(top_bound, ys[-1] - overflow)
@@ -599,8 +902,6 @@ def layout_margin_labels(
             max_top = ys[i + 1] - ordered[i]["height"] - min_gap
             if ys[i] > max_top:
                 ys[i] = max_top
-
-        # Final forward clamp from top_bound so top items never go negative
         if ys[0] < top_bound:
             ys[0] = top_bound
         for i in range(1, n):
@@ -653,58 +954,27 @@ def validate_ui_copy(data: Mapping[str, Any]) -> None:
 def build_showcase_data(
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
-    sections_path: Path = DEFAULT_SECTIONS_PATH,
-    table_path: Path = DEFAULT_TABLE_PATH,
-    predictions_path: Path = DEFAULT_PREDICTIONS_PATH,
     pdf_path: Path = DEFAULT_PDF_PATH,
+    bundle_dir: Path | None = None,
+    predictions_json_path: Path | None = None,
     pages_dir: Path | None = None,
     doc_id: str = DEFAULT_DOC_ID,
-    section_ids: Sequence[str] | None = None,
     role_tau: float = DEFAULT_ROLE_TAU,
     role_temperature: float = DEFAULT_ROLE_TEMPERATURE,
     mark_temperatures: Mapping[str, float] = DEFAULT_MARK_TEMPERATURES,
     mark_threshold: float = DEFAULT_MARK_THRESHOLD,
+    demo_role_cutoff: float = DEFAULT_DEMO_ROLE_CUTOFF,
+    demo_mark_cutoff: float = DEFAULT_DEMO_MARK_CUTOFF,
     dpi: int = DEFAULT_RENDER_DPI,
     page_words_override: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Assemble deterministic D-205 PDF-overlay showcase payload (zero copied prose)."""
+    """Assemble deterministic D-207 full-paper PDF-overlay payload (zero copied prose)."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     docs_by_id = {d["doc_id"]: d for d in manifest.get("documents", [])}
     if doc_id not in docs_by_id:
         raise ValueError(f"document {doc_id!r} not found in {manifest_path}")
     doc_meta = docs_by_id[doc_id]
     assert_public_document(doc_meta)
-
-    sections_in_order: list[dict[str, Any]] = []
-    with sections_path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            if row.get("doc") == doc_id:
-                sections_in_order.append(row)
-
-    if section_ids is not None:
-        by_sid = {s["section"]: s for s in sections_in_order}
-        missing_secs = [sid for sid in section_ids if sid not in by_sid]
-        if missing_secs:
-            raise ValueError(f"section(s) {missing_secs} not found for {doc_id!r} in {sections_path}")
-        selected_sections = [by_sid[sid] for sid in section_ids]
-    else:
-        if not sections_in_order:
-            raise ValueError(f"no sections found for {doc_id!r} in {sections_path}")
-        selected_sections = sections_in_order
-
-    row_index: dict[tuple[str, str, int], int] = {}
-    with table_path.open("r", encoding="utf-8") as fh:
-        for idx, line in enumerate(fh):
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            if row.get("doc") == doc_id:
-                row_index[(row["doc"], row["section"], int(row["sentence"]))] = idx
-
-    preds = _load_predictions_npz(predictions_path)
 
     if page_words_override is not None:
         page_words = list(page_words_override)
@@ -713,143 +983,118 @@ def build_showcase_data(
             raise ValueError("pages_dir is required when rendering a real PDF")
         page_words = _render_pdf_pages(pdf_path, pages_dir, dpi=dpi)
 
-    # Collect sentences in reading order strictly in memory for alignment (never written to JSON/HTML)
-    raw_sentences: list[dict[str, Any]] = []
-    global_idx = 0
-    for sec_ord, sec in enumerate(selected_sections, start=1):
-        sid = str(sec["section"])
-        sec_sent_idx = 0
-        for para in sec.get("paragraphs", []):
-            for sent_text in para.get("frame", []):
-                raw_sentences.append(
-                    {
-                        "id": f"{sid}-s{sec_sent_idx}",
-                        "section_id": sid,
-                        "section_number": sec_ord,
-                        "section_index": sec_sent_idx,
-                        "global_index": global_idx,
-                        "text": str(sent_text),
-                    }
-                )
-                sec_sent_idx += 1
-                global_idx += 1
+    # Extract all body prose sentences across every body page (text kept strictly in memory)
+    extracted = extract_body_sentences_from_page_words(page_words)
+    if not extracted:
+        raise ValueError(f"no body prose sentences extracted for {doc_id!r}")
 
-    alignment = match_sentences_to_page_words(raw_sentences, page_words)
+    texts_in_memory = [item["text"] for item in extracted]
+    if predictions_json_path is not None:
+        pred_rows, pred_cal = _load_predictions_json(predictions_json_path, len(extracted))
+    else:
+        resolved_bundle = bundle_dir if bundle_dir is not None else resolve_default_bundle_dir()
+        pred_rows, pred_cal = _score_sentences_with_bundle(texts_in_memory, resolved_bundle)
 
-    role_counts: dict[str, int] = {k: 0 for k in ROLE_CLASSES}
-    mark_counts: dict[str, int] = {k: 0 for k in MARK_KEYS}
+    eff_role_tau = float(pred_cal.get("role_tau", role_tau))
+    eff_role_temp = float(pred_cal.get("role_temperature", role_temperature))
+    eff_mark_thr = float(pred_cal.get("mark_threshold", mark_threshold))
+    eff_demo_role = float(pred_cal.get("demo_role_cutoff", demo_role_cutoff))
+    eff_demo_mark = float(pred_cal.get("demo_mark_cutoff", demo_mark_cutoff))
+    eff_mark_temps = dict(pred_cal.get("mark_temperatures") or mark_temperatures)
 
-    total_sentences = len(raw_sentences)
-    scored_sentences = 0
-    matched_total_sentences = 0
-    matched_scored_sentences = 0
+    role_counts_demo: dict[str, int] = {k: 0 for k in ROLE_CLASSES}
+    role_counts_strict: dict[str, int] = {k: 0 for k in ROLE_CLASSES}
+    mark_counts_demo: dict[str, int] = {k: 0 for k in MARK_KEYS}
+    mark_counts_strict: dict[str, int] = {k: 0 for k in MARK_KEYS}
+    per_page_annotations: dict[str, int] = {str(int(p["page"])): 0 for p in page_words}
+
+    demo_role_sentences = 0
     accepted_role_sentences = 0
     below_cutoff_sentences = 0
 
     annotations: list[dict[str, Any]] = []
-    for item in raw_sentences:
-        sent_id = item["id"]
-        sid = item["section_id"]
-        sec_sent_idx = item["section_index"]
-        match = alignment.get(sent_id)
-        if match is not None:
-            matched_total_sentences += 1
+    for item, pred in zip(extracted, pred_rows):
+        raw_role_probs = pred.get("role_probs") or {}
+        role_probs_map: dict[str, float] = {
+            cls: round(float(raw_role_probs.get(cls, 0.0)), 4) for cls in ROLE_CLASSES
+        }
+        best_role_key = max(ROLE_CLASSES, key=lambda k: role_probs_map[k])
+        role_prob = role_probs_map[best_role_key]
+        role_accepted = role_prob >= eff_role_tau
+        role_demo_accepted = role_prob >= eff_demo_role
 
-        pred_idx = row_index.get((doc_id, sid, sec_sent_idx))
-        if pred_idx is None:
-            continue
-        scored_sentences += 1
-        if match is None:
-            continue
-        matched_scored_sentences += 1
-
-        raw_role = preds["role"][pred_idx]
-        cal_role = apply_temperature_row(raw_role, role_temperature)
-        best_i = max(range(len(cal_role)), key=lambda i: cal_role[i])
-        role_key = ROLE_CLASSES[best_i]
-        role_prob = round(cal_role[best_i], 4)
-        role_accepted = cal_role[best_i] >= role_tau
+        if role_demo_accepted:
+            demo_role_sentences += 1
+            role_counts_demo[best_role_key] += 1
         if role_accepted:
             accepted_role_sentences += 1
-            role_counts[role_key] += 1
+            role_counts_strict[best_role_key] += 1
         else:
             below_cutoff_sentences += 1
 
-        role_probs_map = {
-            ROLE_CLASSES[i]: round(cal_role[i], 4) for i in range(len(ROLE_CLASSES))
-        }
-
-        active_marks: list[dict[str, Any]] = []
+        raw_marks = pred.get("all_marks") or {}
         all_marks: dict[str, float] = {}
+        demo_marks: list[dict[str, Any]] = []
+        strict_marks: list[dict[str, Any]] = []
         for m_spec in MARK_SPECS:
             m_key = m_spec["key"]
-            m_temp = float(mark_temperatures.get(m_key, 1.0))
-            m_cal = apply_temperature_row(preds[m_key][pred_idx], m_temp)
-            p_pos = round(m_cal[1], 4)
+            p_pos = round(float(raw_marks.get(m_key, 0.0)), 4)
             all_marks[m_key] = p_pos
-            if m_cal[1] >= mark_threshold:
-                mark_counts[m_key] += 1
-                active_marks.append(
-                    {
-                        "key": m_key,
-                        "label": m_spec["label"],
-                        "prob": p_pos,
-                    }
-                )
+            if p_pos >= eff_demo_mark:
+                mark_counts_demo[m_key] += 1
+                demo_marks.append({"key": m_key, "label": m_spec["label"], "prob": p_pos})
+            if p_pos >= eff_mark_thr:
+                mark_counts_strict[m_key] += 1
+                strict_marks.append({"key": m_key, "label": m_spec["label"], "prob": p_pos})
 
-        role_spec = ROLE_BY_KEY[role_key]
+        role_spec = ROLE_BY_KEY[best_role_key]
+        page_key = str(int(item["page"]))
+        per_page_annotations[page_key] = per_page_annotations.get(page_key, 0) + 1
+
         annotations.append(
             {
-                "id": sent_id,
-                "section_id": sid,
+                "id": item["id"],
+                "section_id": item["section_id"],
                 "section_number": item["section_number"],
-                "section_index": sec_sent_idx,
+                "section_index": item["section_index"],
                 "global_index": item["global_index"],
-                "page": match["page"],
-                "spans": match["spans"],
-                "anchor_y": match["anchor_y"],
-                "anchor_x_left": match["anchor_x_left"],
-                "anchor_x_right": match["anchor_x_right"],
-                "matched_ratio": match["matched_ratio"],
-                "role_key": role_key,
+                "page": item["page"],
+                "spans": item["spans"],
+                "anchor_y": item["anchor_y"],
+                "anchor_x_left": item["anchor_x_left"],
+                "anchor_x_right": item["anchor_x_right"],
+                "column_side": item["column_side"],
+                "role_key": best_role_key,
                 "role_label": role_spec["label"],
                 "role_short": role_spec["short"],
                 "role_color": role_spec["color"],
                 "role_prob": role_prob,
                 "role_accepted": role_accepted,
+                "role_demo_accepted": role_demo_accepted,
                 "role_probs": role_probs_map,
-                "marks": active_marks,
+                "marks": demo_marks,
+                "strict_marks": strict_marks,
                 "all_marks": all_marks,
             }
         )
 
-    # Precompute deterministic non-overlapping normalized margin positions per page
+    # Precompute deterministic non-overlapping normalized margin positions per page & column side
     ann_by_id = {a["id"]: a for a in annotations}
-    pages_grouped: dict[int, list[dict[str, Any]]] = {}
+    pages_grouped: dict[tuple[int, str], list[dict[str, Any]]] = {}
     for ann in annotations:
-        pages_grouped.setdefault(int(ann["page"]), []).append(ann)
+        pages_grouped.setdefault((int(ann["page"]), str(ann["column_side"])), []).append(ann)
 
-    for page_num, page_anns in pages_grouped.items():
-        left_items = [
-            {"id": a["id"], "target_y": a["anchor_y"], "height": 0.026}
-            for a in page_anns
-        ]
-        for placed in layout_margin_labels(left_items, min_gap=0.005):
-            ann_by_id[placed["id"]]["left_layout_y"] = placed["y"]
-
-        right_items = [
+    for (_page_num, _side), side_anns in pages_grouped.items():
+        layout_items = [
             {
                 "id": a["id"],
                 "target_y": a["anchor_y"],
-                "height": 0.026 + 0.014 * max(0, (len(a["marks"]) - 1) // 2),
+                "height": 0.028 + (0.015 if a["marks"] else 0.0),
             }
-            for a in page_anns
-            if a["marks"]
+            for a in side_anns
         ]
-        for placed in layout_margin_labels(right_items, min_gap=0.005):
-            ann_by_id[placed["id"]]["right_layout_y"] = placed["y"]
-        for a in page_anns:
-            a.setdefault("right_layout_y", None)
+        for placed in layout_margin_labels(layout_items, min_gap=0.005):
+            ann_by_id[placed["id"]]["layout_y"] = placed["y"]
 
     pages_meta = [
         {
@@ -863,32 +1108,31 @@ def build_showcase_data(
         for p in page_words
     ]
 
-    tau_str = f"{role_tau:.4f}"
-    temp_str = f"{role_temperature:.4f}"
+    source_id = str(doc_meta.get("source_id") or doc_id)
     abs_url = str(doc_meta.get("abs_url") or doc_meta["url"])
     license_url = str(doc_meta.get("license_url") or "https://creativecommons.org/licenses/by/4.0/")
+    body_pages_covered = sum(1 for v in per_page_annotations.values() if v > 0)
 
-    subtitle = (
-        f"Original CC BY 4.0 arXiv PDF rendered as-is with translucent sentence overlays "
-        f"from LLM-consensus distilled ModernBERT-large 9-head predictions (expert_count = 0, "
-        f"provisional; calibrated role cutoff tau = {tau_str}, T = {temp_str}, G-04 cautious mode). "
-        f"Refreshable from the D-201/D-204 public-only HF checkpoint."
-    )
+    # Compact, plain-English subtitle (zero internal decision/gate/invariant IDs)
+    subtitle = "Scroll to highlight each sentence's rhetorical role and discourse marks in the side margins."
 
-    meta = {
-        "Source": f"arXiv {doc_meta.get('source_id', doc_id)} ({doc_meta.get('arxiv_category', 'public')})",
-        "URL": abs_url,
-        "License": str(doc_meta["license"]),
-        "Model": "ModernBERT-large 9-head (1 role + 8 discourse marks, LLM-consensus distilled)",
-        "Provenance": "LLM-built, expert_count = 0, provisional (D-197 / I8 strictly descriptive)",
-        "Calibration": f"role cutoff tau = {tau_str}, T = {temp_str} (G-04 cautious mode); marks p >= {mark_threshold:.2f}",
-        "Coverage": (
-            f"{len(pages_meta)} original PDF pages; {matched_scored_sentences}/{scored_sentences} "
-            f"evaluated sentences aligned ({accepted_role_sentences} above role cutoff, "
-            f"{below_cutoff_sentences} below cutoff)"
+    # Technical provenance & calibration details live inside collapsed <details>
+    meta: dict[str, str] = {
+        "Model": "ModernBERT-large 9-head (1 rhetorical role + 8 discourse marks, LLM-distilled, provisional)",
+        "Calibration": (
+            f"Demo default: role p >= {eff_demo_role:.2f}, marks p >= {eff_demo_mark:.2f}; "
+            f"high-confidence: role tau = {eff_role_tau:.4f} (T = {eff_role_temp:.4f}), "
+            f"marks p >= {eff_mark_thr:.2f}"
         ),
-        "Refresh": "Refreshable from D-201/D-204 public-only HF checkpoint",
+        "Coverage": (
+            f"{len(annotations)} body sentences across {body_pages_covered} body pages "
+            f"({len(pages_meta)} total PDF pages; {demo_role_sentences} shown in demo overlay, "
+            f"{accepted_role_sentences} above tau)"
+        ),
+        "Provenance": "Model-generated descriptive labels (no human annotations); original PDF rendered as-is",
     }
+    if pred_cal.get("bundle_sha256"):
+        meta["Bundle"] = f"{pred_cal.get('bundle_name', 'serve-bundle')} ({str(pred_cal['bundle_sha256'])[:12]})"
 
     roles_list = [
         {
@@ -897,7 +1141,8 @@ def build_showcase_data(
             "short": spec["short"],
             "description": spec["description"],
             "color": spec["color"],
-            "count": role_counts[spec["key"]],
+            "count": role_counts_demo[spec["key"]],
+            "strict_count": role_counts_strict[spec["key"]],
         }
         for spec in ROLE_SPECS
     ]
@@ -907,7 +1152,8 @@ def build_showcase_data(
             "key": spec["key"],
             "label": spec["label"],
             "description": spec["description"],
-            "count": mark_counts[spec["key"]],
+            "count": mark_counts_demo[spec["key"]],
+            "strict_count": mark_counts_strict[spec["key"]],
         }
         for spec in MARK_SPECS
     ]
@@ -916,6 +1162,7 @@ def build_showcase_data(
         "schema": SCHEMA_VERSION,
         "id": PAGE_ID,
         "doc_id": doc_id,
+        "source_id": source_id,
         "title": str(doc_meta["title"]),
         "subtitle": subtitle,
         "source_url": abs_url,
@@ -923,20 +1170,21 @@ def build_showcase_data(
         "license_url": license_url,
         "meta": meta,
         "calibration": {
-            "role_tau": round(role_tau, 6),
-            "role_temperature": round(role_temperature, 6),
-            "mark_threshold": round(mark_threshold, 4),
-            "mark_temperatures": {k: round(float(v), 6) for k, v in mark_temperatures.items()},
+            "role_tau": round(eff_role_tau, 6),
+            "role_temperature": round(eff_role_temp, 6),
+            "mark_threshold": round(eff_mark_thr, 4),
+            "demo_role_cutoff": round(eff_demo_role, 4),
+            "demo_mark_cutoff": round(eff_demo_mark, 4),
+            "mark_temperatures": {k: round(float(v), 6) for k, v in eff_mark_temps.items()},
         },
         "summary": {
             "page_count": len(pages_meta),
-            "section_count": len(selected_sections),
-            "total_sentences": total_sentences,
-            "scored_sentences": scored_sentences,
-            "matched_total_sentences": matched_total_sentences,
-            "matched_scored_sentences": matched_scored_sentences,
+            "body_pages_covered": body_pages_covered,
+            "total_sentences": len(annotations),
+            "demo_role_sentences": demo_role_sentences,
             "accepted_role_sentences": accepted_role_sentences,
             "below_cutoff_sentences": below_cutoff_sentences,
+            "per_page_annotations": per_page_annotations,
         },
         "pages": pages_meta,
         "roles": roles_list,
@@ -958,6 +1206,11 @@ def render_showcase_html(data: Mapping[str, Any]) -> str:
     """Render a 100% offline, zero-CDN static HTML PDF-overlay showcase viewer."""
     validate_ui_copy(data)
     page_title = html.escape(str(data["title"]), quote=True)
+    source_id = html.escape(str(data.get("source_id") or data["doc_id"]), quote=True)
+    source_url = html.escape(str(data["source_url"]), quote=True)
+    license_label = html.escape(str(data["license"]), quote=True)
+    license_url = html.escape(str(data["license_url"]), quote=True)
+    subtitle_text = html.escape(str(data["subtitle"]), quote=False)
     inline_json = _safe_inline_json(data)
 
     return f"""<!DOCTYPE html>
@@ -966,7 +1219,7 @@ def render_showcase_html(data: Mapping[str, Any]) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>{page_title} — Original PDF Overlay Showcase</title>
+<title>{page_title} — Semantic Text Workbench</title>
 <style>
 :root{{
   --bg:#eaedf2; --surface:#ffffff; --ink:#1c2026; --ink-2:#4a515c; --ink-3:#69727f; --rule:#d8dde6;
@@ -995,61 +1248,67 @@ button{{font:inherit;color:inherit}}
 
 /* ---------- sticky top bar ---------- */
 #bar{{position:sticky;top:0;z-index:30;background:var(--chrome);border-bottom:1px solid var(--chrome-line)}}
-#bar .in{{min-height:52px;padding:6px 14px;display:flex;align-items:center;gap:10px;max-width:100%}}
-.ttl{{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;gap:10px}}
-#bar h1{{font:650 15px/1.3 var(--sans);letter-spacing:-.01em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-#bar .sub{{font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}}
-.controls{{display:flex;align-items:center;gap:6px;flex:none}}
+#bar .in{{min-height:48px;padding:6px 14px;display:flex;align-items:center;gap:10px;max-width:100%}}
+.ttl{{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;gap:8px}}
+#bar h1{{font:650 14.5px/1.3 var(--sans);letter-spacing:-.01em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.controls{{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap}}
 .seg{{display:inline-flex;align-items:center;background:var(--bg);border:1px solid var(--chrome-line);border-radius:7px;padding:2px;gap:2px}}
-.seg button{{border:0;background:transparent;border-radius:5px;padding:4px 9px;font-size:12px;line-height:1.25;cursor:pointer;color:var(--ink-2);white-space:nowrap;min-height:28px;transition:background .15s,color .15s}}
+.seg button{{border:0;background:transparent;border-radius:5px;padding:4px 8px;font-size:12px;line-height:1.25;cursor:pointer;color:var(--ink-2);white-space:nowrap;min-height:26px;transition:background .15s,color .15s}}
 .seg button:hover{{color:var(--ink)}}
 .seg button[aria-pressed=true]{{background:var(--chrome);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}}
-.ib{{border:1px solid transparent;background:transparent;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);min-height:30px;white-space:nowrap}}
+.seg.quiet{{background:transparent;border-color:var(--rule)}}
+.seg.quiet button{{font-size:11.5px;color:var(--ink-3)}}
+.seg.quiet button[aria-pressed=true]{{background:var(--hover);color:var(--ink);box-shadow:none}}
+.ib{{border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px;display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);min-height:28px;white-space:nowrap}}
 .ib:hover,.ib[aria-expanded=true]{{background:var(--hover);color:var(--ink)}}
 .ib .badge{{background:var(--focus);color:#fff;border-radius:999px;padding:0 5px;font-size:11px;font-weight:600;line-height:1.5;min-width:17px;text-align:center}}
 .ib .badge[hidden]{{display:none}}
 
 /* ---------- slim sticky filter strip ---------- */
-#filterstrip{{display:flex;align-items:center;gap:6px;min-height:38px;padding:4px 12px;border-top:1px solid var(--chrome-line);background:var(--chrome)}}
+#filterstrip{{display:flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border-top:1px solid var(--chrome-line);background:var(--chrome)}}
 #filterstrip[hidden]{{display:none}}
 #chips{{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;padding:2px 4px}}
 #chips::-webkit-scrollbar{{display:none}}
 .chip-sep{{width:1px;height:18px;background:var(--chrome-line);flex:none;margin:0 4px}}
-.fchip{{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--chip-border);background:var(--chip-bg);color:var(--ink-2);border-radius:999px;padding:2px 9px;font-size:12px;line-height:1.4;cursor:pointer;white-space:nowrap;flex:none;min-height:26px;transition:background .15s,border-color .15s,color .15s}}
+.fchip{{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--chip-border);background:var(--chip-bg);color:var(--ink-2);border-radius:999px;padding:2px 9px;font-size:12px;line-height:1.4;cursor:pointer;white-space:nowrap;flex:none;min-height:25px;transition:background .15s,border-color .15s,color .15s}}
 .fchip:hover{{border-color:var(--ink-3);color:var(--ink)}}
 .fchip[aria-pressed=true]{{background:var(--ink);color:var(--surface);border-color:var(--ink)}}
-.fchip .sw{{width:9px;height:9px;border-radius:50%;flex:none;background:var(--c)}}
+.fchip .sw{{width:8px;height:8px;border-radius:50%;flex:none;background:var(--c)}}
 .fchip .n{{opacity:.72;font-variant-numeric:tabular-nums;font-size:11px}}
 #clear-filters{{flex:none;border:0;background:transparent;color:var(--focus);cursor:pointer;font-size:12px;padding:4px 7px;border-radius:6px;white-space:nowrap}}
 #clear-filters:hover{{background:var(--hover)}}
 #clear-filters[hidden]{{display:none}}
 
-/* ---------- paper header card ---------- */
-#stage{{max-width:1260px;margin:16px auto 96px;padding:0 16px}}
-#intro-card{{max-width:760px;margin:0 auto 18px;background:var(--surface);border:1px solid var(--chrome-line);border-radius:6px;padding:18px 22px;box-shadow:var(--shadow)}}
-#intro-card h2{{font:650 18.5px/1.28 var(--sans);letter-spacing:-.01em;margin:0 0 6px}}
-#intro-card .dsub{{font:italic 13.5px/1.45 var(--serif);color:var(--ink-2);margin:0 0 10px}}
-.dmeta{{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:11.5px;line-height:1.45;color:var(--ink-3);margin:0 0 10px;padding:0 0 10px;border-bottom:1px solid var(--rule)}}
-.dmeta .mi{{display:inline-flex;gap:5px;max-width:100%}}
+/* ---------- compact paper header ---------- */
+#stage{{max-width:1300px;margin:14px auto 96px;padding:0 16px}}
+#intro-card{{max-width:760px;margin:0 auto 16px;background:var(--surface);border:1px solid var(--chrome-line);border-radius:6px;padding:14px 18px;box-shadow:var(--shadow)}}
+#intro-card h2{{font:650 17.5px/1.28 var(--sans);letter-spacing:-.01em;margin:0 0 4px}}
+.attrib{{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);margin:0 0 6px}}
+.attrib a{{color:var(--focus);text-decoration:none}}
+.attrib a:hover{{text-decoration:underline}}
+.hint-row{{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}}
+.hint-line{{font-size:12.5px;color:var(--ink-2);margin:0}}
+#details-disclosure{{margin-top:8px;font-size:12px;color:var(--ink-3)}}
+#details-disclosure summary{{cursor:pointer;user-select:none;display:inline-block;color:var(--ink-3);font-weight:500}}
+#details-disclosure summary:hover{{color:var(--ink)}}
+.dmeta{{display:grid;gap:4px;font-size:11.5px;line-height:1.45;color:var(--ink-3);margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--rule)}}
+.dmeta .mi{{display:flex;flex-wrap:wrap;gap:5px}}
 .dmeta dt{{font-weight:600;color:var(--ink-2)}}
 .dmeta dd{{margin:0;overflow-wrap:anywhere}}
-.dmeta a{{color:var(--focus);text-decoration:none}}
-.dmeta a:hover{{text-decoration:underline}}
-.hint-line{{font-size:12px;color:var(--ink-3);margin:0}}
 
 /* ---------- 3-column PDF overlay page rows (0 px reflow) ---------- */
-.page-stack{{display:flex;flex-direction:column;gap:24px}}
+.page-stack{{display:flex;flex-direction:column;gap:22px}}
 .page-row{{
   display:grid;
-  grid-template-columns:200px minmax(0,760px) 220px;
+  grid-template-columns:230px minmax(0,760px) 230px;
   justify-content:center;
   align-items:stretch;
   gap:14px;
 }}
 .margin-col{{position:relative;min-height:100%}}
 .margin-head{{
-  position:sticky;top:98px;z-index:5;
-  font:600 10.5px/1.2 var(--sans);text-transform:uppercase;letter-spacing:.06em;
+  position:sticky;top:94px;z-index:5;
+  font:600 10px/1.2 var(--sans);text-transform:uppercase;letter-spacing:.06em;
   color:var(--ink-3);padding:2px 4px;margin-bottom:4px;pointer-events:none;
 }}
 .margin-left .margin-head{{text-align:right}}
@@ -1084,14 +1343,18 @@ button{{font:inherit;color:inherit}}
   pointer-events:auto;
   cursor:pointer;
   border-radius:2px;
-  background:color-mix(in srgb,var(--rc) 20%,transparent);
-  border-bottom:1.5px solid color-mix(in srgb,var(--rc) 55%,transparent);
+  background:color-mix(in srgb,var(--rc) 21%,transparent);
+  border-bottom:1.5px solid color-mix(in srgb,var(--rc) 58%,transparent);
   opacity:0;
-  transition:opacity .28s ease,background-color .2s ease,box-shadow .2s ease;
+  transition:opacity .26s ease,background-color .2s ease,box-shadow .2s ease;
+}}
+.hl-rect.soft-confidence{{
+  background:color-mix(in srgb,var(--rc) 11%,transparent);
+  border-bottom:1.25px dashed color-mix(in srgb,var(--rc) 42%,transparent);
 }}
 .hl-rect.below-cutoff{{
-  background:rgba(107,114,128,.12);
-  border-bottom:1.25px dotted rgba(107,114,128,.65);
+  background:rgba(107,114,128,.08);
+  border-bottom:1px dotted rgba(107,114,128,.45);
 }}
 body[data-mode="scroll"] .hl-rect.in-band,
 body[data-mode="all"] .hl-rect.visible-all,
@@ -1101,6 +1364,10 @@ body[data-mode="all"] .hl-rect.visible-all,
 }}
 body[data-mode="scroll"] .hl-rect:not(.in-band):not(.pinned):not(.filter-hit){{
   opacity:.07;
+}}
+.hl-rect.cutoff-hidden{{
+  opacity:0!important;
+  pointer-events:none!important;
 }}
 .hl-rect.filter-dim{{
   opacity:.06!important;
@@ -1117,17 +1384,16 @@ body[data-mode="clean"] .hl-rect{{
   pointer-events:none!important;
 }}
 
-/* ---------- left & right margin cards with connector ticks ---------- */
+/* ---------- column-side margin cards (role pill + discourse micro-tags) ---------- */
 .margin-card{{
   position:absolute;
   left:0;right:0;
   display:flex;
-  align-items:center;
-  gap:4px;
+  align-items:flex-start;
   opacity:0;
   pointer-events:none;
   transform:translateY(3px);
-  transition:opacity .26s ease,transform .26s ease,top .18s ease;
+  transition:opacity .24s ease,transform .24s ease,top .18s ease;
 }}
 .margin-left .margin-card{{justify-content:flex-end;padding-right:10px}}
 .margin-right .margin-card{{justify-content:flex-start;padding-left:10px}}
@@ -1136,7 +1402,7 @@ body[data-mode="clean"] .hl-rect{{
 .margin-right .margin-card::before{{
   content:"";
   position:absolute;
-  top:50%;
+  top:11px;
   width:10px;
   height:1px;
   background:var(--tick);
@@ -1157,49 +1423,69 @@ body[data-mode="clean"] .margin-card{{
   pointer-events:none!important;
 }}
 
+.col-card{{
+  border:0;
+  background:transparent;
+  padding:0;
+  margin:0;
+  cursor:pointer;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  max-width:100%;
+}}
+.margin-left .col-card{{align-items:flex-end}}
+.margin-right .col-card{{align-items:flex-start}}
+
+/* Solid role-colored pill with bold label */
 .role-pill{{
-  border:1px solid color-mix(in srgb,var(--rc) 42%,transparent);
-  background:color-mix(in srgb,var(--rc) 11%,var(--surface));
-  color:var(--rc);
+  background:var(--rc);
+  color:#ffffff;
+  border:1px solid color-mix(in srgb,var(--rc) 85%,#000000);
   border-radius:999px;
   padding:2px 8px;
-  font:600 11px/1.3 var(--sans);
-  display:inline-flex;align-items:center;gap:5px;
-  cursor:pointer;max-width:100%;white-space:nowrap;
-  box-shadow:0 1px 2px rgba(0,0,0,.05);
+  font:700 10.5px/1.3 var(--sans);
+  letter-spacing:.01em;
+  display:inline-flex;align-items:center;gap:4px;
+  max-width:100%;white-space:nowrap;
+  box-shadow:0 1px 2px rgba(0,0,0,.08);
 }}
-:root[data-theme=dark] .role-pill{{
+.role-pill.soft{{
+  background:color-mix(in srgb,var(--rc) 14%,var(--surface));
+  color:var(--rc);
+  border:1px solid color-mix(in srgb,var(--rc) 48%,transparent);
+  font-weight:600;
+}}
+:root[data-theme=dark] .role-pill.soft{{
   color:color-mix(in srgb,var(--rc) 42%,#ffffff);
   background:color-mix(in srgb,var(--rc) 24%,var(--surface));
-  border-color:color-mix(in srgb,var(--rc) 52%,transparent);
 }}
-.role-pill .dot{{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}}
 .role-pill.muted{{
   color:var(--muted-pill-ink);
   background:var(--muted-pill-bg);
   border-color:var(--rule);
   font-weight:500;
 }}
-.margin-card.pinned .role-pill,
-.margin-card.pinned .mark-cluster{{
-  box-shadow:0 0 0 1.5px var(--focus);
+.margin-card.pinned .role-pill{{
+  box-shadow:0 0 0 2px var(--focus);
 }}
 
-.mark-cluster{{
-  display:inline-flex;flex-wrap:wrap;gap:3px;
-  background:var(--surface);
-  border:1px solid var(--chip-border);
-  border-radius:6px;
-  padding:2px 5px;
-  cursor:pointer;
-  max-width:100%;
-  box-shadow:0 1px 2px rgba(0,0,0,.04);
+/* Lighter outlined monospace micro-tags for discourse marks */
+.mark-tags{{
+  display:flex;flex-wrap:wrap;gap:3px;max-width:100%;
 }}
-.mark-pill{{
+.margin-left .mark-tags{{justify-content:flex-end}}
+.margin-right .mark-tags{{justify-content:flex-start}}
+.mark-tag{{
   display:inline-flex;align-items:center;
-  font:500 10px/1.25 var(--mono);
-  padding:1px 4px;border-radius:3px;
-  color:var(--ink-2);background:var(--chip-bg);
+  font:500 9.5px/1.2 var(--mono);
+  letter-spacing:.02em;
+  text-transform:lowercase;
+  padding:1px 5px;
+  border-radius:3px;
+  color:var(--ink-2);
+  background:var(--surface);
+  border:1px dashed var(--chip-border);
 }}
 
 /* ---------- compact descriptive detail popover (zero prose) ---------- */
@@ -1225,17 +1511,16 @@ body[data-mode="clean"] .margin-card{{
   .hl-rect,.margin-card,.seg button,.fchip{{transition:none!important}}
 }}
 
-/* ---------- responsive tablet & mobile <= 980px ---------- */
-@media (max-width:980px){{
+/* ---------- responsive tablet & mobile <= 1040px ---------- */
+@media (max-width:1040px){{
   #bar .in{{padding:6px 10px;flex-wrap:wrap;gap:6px}}
   .ttl{{flex:1 1 100%;min-width:0}}
-  #bar .sub{{display:none}}
-  .controls{{width:100%;justify-content:space-between;gap:4px}}
+  .controls{{width:100%;justify-content:flex-start;gap:5px}}
   .seg button{{padding:4px 7px;font-size:11.5px}}
   .ib{{padding:4px 7px;font-size:11.5px}}
   #stage{{margin:10px auto 72px;padding:0 8px}}
-  #intro-card{{padding:14px 14px;margin-bottom:12px}}
-  #intro-card h2{{font-size:16.5px}}
+  #intro-card{{padding:12px 14px;margin-bottom:12px}}
+  #intro-card h2{{font-size:16px}}
   .page-row{{grid-template-columns:minmax(0,1fr);gap:0}}
   .margin-col{{display:none}}
   .page-stack{{gap:12px}}
@@ -1243,12 +1528,11 @@ body[data-mode="clean"] .margin-card{{
 }}
 </style>
 </head>
-<body data-mode="scroll">
+<body data-mode="scroll" data-cutoff="demo">
 <header id="bar">
   <div class="in">
     <div class="ttl">
-      <h1 id="bar-title">Embed-Write PDF Overlay Showcase</h1>
-      <span class="sub" id="bar-sub"></span>
+      <h1 id="bar-title">Semantic Text Workbench</h1>
     </div>
     <div class="controls">
       <div class="seg" role="group" aria-label="Overlay display mode">
@@ -1256,24 +1540,35 @@ body[data-mode="clean"] .margin-card{{
         <button type="button" data-mode-btn="all" aria-pressed="false">Show all</button>
         <button type="button" data-mode-btn="clean" aria-pressed="false">Clean paper</button>
       </div>
-      <button type="button" class="ib" id="filter-toggle" aria-expanded="true" aria-controls="filterstrip">
+      <div class="seg quiet" role="group" aria-label="Calibration cutoff mode">
+        <button type="button" data-cutoff-btn="demo" aria-pressed="true">Demo overlay</button>
+        <button type="button" data-cutoff-btn="strict" aria-pressed="false">High-confidence (tau)</button>
+      </div>
+      <button type="button" class="ib" id="filter-toggle" aria-expanded="false" aria-controls="filterstrip">
         Filters <span class="badge" id="filter-count" hidden>0</span>
       </button>
       <button type="button" class="ib" id="theme-toggle" aria-label="Toggle light or dark theme">Theme</button>
     </div>
   </div>
-  <div id="filterstrip" aria-label="Role and discourse mark filters">
+  <div id="filterstrip" hidden aria-label="Role and discourse mark filters">
     <div id="chips"></div>
     <button type="button" id="clear-filters" hidden>Clear filters</button>
   </div>
 </header>
 
 <main id="stage">
-  <section id="intro-card" aria-label="Paper metadata and provenance">
-    <h2 id="doc-title"></h2>
-    <p class="dsub" id="doc-sub"></p>
-    <dl class="dmeta" id="doc-meta"></dl>
-    <p class="hint-line">Scroll to illuminate sentence overlays on the original PDF; left margin shows rhetorical role, right margin shows objective discourse marks. Click any highlighted sentence or margin label to pin its calibrated probabilities.</p>
+  <section id="intro-card" aria-label="Paper attribution">
+    <h2 id="doc-title">{page_title}</h2>
+    <p class="attrib">
+      <a href="{source_url}" target="_blank" rel="noopener noreferrer">arXiv:{source_id}</a>
+      <span aria-hidden="true">·</span>
+      <a href="{license_url}" target="_blank" rel="noopener noreferrer">{license_label}</a>
+    </p>
+    <p class="hint-line" id="doc-sub">{subtitle_text}</p>
+    <details id="details-disclosure">
+      <summary>Details</summary>
+      <dl class="dmeta" id="doc-meta"></dl>
+    </details>
   </section>
   <div id="pages" class="page-stack"></div>
 </main>
@@ -1292,9 +1587,11 @@ body[data-mode="clean"] .margin-card{{
   "use strict";
   const THEME_KEY = "embed-write-showcase:theme";
   const DATA = JSON.parse(document.getElementById("showcase-data").textContent);
+  const CAL = DATA.calibration;
 
   const state = {{
     mode: "scroll",
+    cutoff: "demo",
     activeRoles: new Set(),
     activeMarks: new Set(),
     pinnedId: null,
@@ -1303,9 +1600,9 @@ body[data-mode="clean"] .margin-card{{
 
   const annById = new Map();
   const rectsById = new Map();
-  const leftCardById = new Map();
-  const rightCardById = new Map();
+  const cardById = new Map();
   const pageViews = [];
+  const markLabelByKey = new Map(DATA.marks.map((m) => [m.key, m.label]));
 
   function el(tag, cls, text) {{
     const node = document.createElement(tag);
@@ -1339,34 +1636,45 @@ body[data-mode="clean"] .margin-card{{
     updateThemeLabel();
   }}
 
-  function renderHeaderAndMeta() {{
-    document.getElementById("bar-title").textContent = "Embed-Write PDF Overlay Showcase";
-    document.getElementById("bar-sub").textContent = DATA.license + " · Original PDF · ModernBERT-large 9-head";
-    document.getElementById("doc-title").textContent = DATA.title;
-    document.getElementById("doc-sub").textContent = DATA.subtitle;
+  function getRoleThreshold() {{
+    return state.cutoff === "strict" ? CAL.role_tau : CAL.demo_role_cutoff;
+  }}
 
+  function getMarkThreshold() {{
+    return state.cutoff === "strict" ? CAL.mark_threshold : CAL.demo_mark_cutoff;
+  }}
+
+  function getActiveMarks(ann) {{
+    const thr = getMarkThreshold();
+    const out = [];
+    for (const [mk, prob] of Object.entries(ann.all_marks || {{}})) {{
+      if (prob >= thr) {{
+        out.push({{ key: mk, label: markLabelByKey.get(mk) || mk, prob }});
+      }}
+    }}
+    out.sort((a, b) => b.prob - a.prob || a.key.localeCompare(b.key));
+    return out;
+  }}
+
+  function isRoleShown(ann) {{
+    return ann.role_prob >= getRoleThreshold();
+  }}
+
+  function isSoftConfidence(ann) {{
+    return state.cutoff === "demo" && ann.role_prob >= CAL.demo_role_cutoff && ann.role_prob < CAL.role_tau;
+  }}
+
+  function isAnnotationEligible(ann) {{
+    return isRoleShown(ann) || getActiveMarks(ann).length > 0;
+  }}
+
+  function renderDetailsMeta() {{
     const dl = document.getElementById("doc-meta");
     dl.textContent = "";
-    for (const [k, v] of Object.entries(DATA.meta)) {{
+    for (const [k, v] of Object.entries(DATA.meta || {{}})) {{
       const item = el("div", "mi");
       item.appendChild(el("dt", "", k + ":"));
-      const dd = el("dd", "");
-      if (k === "URL" && typeof v === "string" && v.startsWith("https://")) {{
-        const a = el("a", "", v);
-        a.href = v;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        dd.appendChild(a);
-      }} else if (k === "License" && DATA.license_url) {{
-        const a = el("a", "", String(v));
-        a.href = DATA.license_url;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        dd.appendChild(a);
-      }} else {{
-        dd.textContent = String(v);
-      }}
-      item.appendChild(dd);
+      item.appendChild(el("dd", "", String(v)));
       dl.appendChild(item);
     }}
   }}
@@ -1374,20 +1682,22 @@ body[data-mode="clean"] .margin-card{{
   function renderFilterChips() {{
     const container = document.getElementById("chips");
     container.textContent = "";
+    const isStrict = state.cutoff === "strict";
 
     for (const role of DATA.roles) {{
-      if (role.count === 0) continue;
+      const cnt = isStrict ? role.strict_count : role.count;
+      if (cnt === 0) continue;
       const btn = el("button", "fchip");
       btn.type = "button";
       btn.dataset.filterType = "role";
       btn.dataset.filterKey = role.key;
-      btn.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-pressed", String(state.activeRoles.has(role.key)));
       btn.title = role.label + ": " + role.description;
       const sw = el("span", "sw");
       sw.style.setProperty("--c", role.color);
       btn.appendChild(sw);
       btn.appendChild(el("span", "", role.short));
-      btn.appendChild(el("span", "n", String(role.count)));
+      btn.appendChild(el("span", "n", String(cnt)));
       btn.addEventListener("click", () => toggleFilter("role", role.key, btn));
       container.appendChild(btn);
     }}
@@ -1395,18 +1705,53 @@ body[data-mode="clean"] .margin-card{{
     container.appendChild(el("span", "chip-sep"));
 
     for (const mark of DATA.marks) {{
-      if (mark.count === 0) continue;
+      const cnt = isStrict ? mark.strict_count : mark.count;
+      if (cnt === 0) continue;
       const btn = el("button", "fchip");
       btn.type = "button";
       btn.dataset.filterType = "mark";
       btn.dataset.filterKey = mark.key;
-      btn.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-pressed", String(state.activeMarks.has(mark.key)));
       btn.title = mark.label + ": " + mark.description;
       btn.appendChild(el("span", "", mark.label));
-      btn.appendChild(el("span", "n", String(mark.count)));
+      btn.appendChild(el("span", "n", String(cnt)));
       btn.addEventListener("click", () => toggleFilter("mark", mark.key, btn));
       container.appendChild(btn);
     }}
+  }}
+
+  function populateMarginCardContent(cardEl, ann) {{
+    cardEl.textContent = "";
+    const btn = el("button", "col-card");
+    btn.type = "button";
+    btn.addEventListener("click", () => togglePin(ann.id));
+
+    const shownRole = isRoleShown(ann);
+    const soft = isSoftConfidence(ann);
+    const activeMarks = getActiveMarks(ann);
+
+    if (shownRole) {{
+      const rpill = el("span", "role-pill" + (soft ? " soft" : ""));
+      rpill.style.setProperty("--rc", ann.role_color);
+      rpill.textContent = ann.role_short;
+      rpill.title = ann.role_label + " (p = " + ann.role_prob.toFixed(3) + ")";
+      btn.appendChild(rpill);
+    }} else if (activeMarks.length > 0) {{
+      const rpill = el("span", "role-pill muted");
+      rpill.textContent = "below cutoff";
+      rpill.title = "below cutoff (top: " + ann.role_label + ", p = " + ann.role_prob.toFixed(3) + ")";
+      btn.appendChild(rpill);
+    }}
+
+    if (activeMarks.length > 0) {{
+      const tags = el("span", "mark-tags");
+      for (const m of activeMarks) {{
+        tags.appendChild(el("span", "mark-tag", m.label));
+      }}
+      btn.appendChild(tags);
+    }}
+
+    cardEl.appendChild(btn);
   }}
 
   function resolveVerticalCollisions(entries, pageHeightPx, minGapPx) {{
@@ -1445,31 +1790,25 @@ body[data-mode="clean"] .margin-card{{
   }}
 
   function layoutAllPageMargins() {{
-    const isDesktop = window.innerWidth > 980;
-    if (!isDesktop) return;
+    if (window.innerWidth <= 1040) return;
     for (const pv of pageViews) {{
       const h = pv.canvas.clientHeight || pv.img.clientHeight;
       if (!h) continue;
       const leftEntries = [];
       const rightEntries = [];
       for (const ann of pv.anns) {{
-        const lc = leftCardById.get(ann.id);
-        if (lc && lc.classList.contains("active")) {{
-          leftEntries.push({{
-            id: ann.id,
-            el: lc,
-            targetY: ann.anchor_y * h,
-            height: lc.offsetHeight || 22,
-          }});
-        }}
-        const rc = rightCardById.get(ann.id);
-        if (rc && rc.classList.contains("active")) {{
-          rightEntries.push({{
-            id: ann.id,
-            el: rc,
-            targetY: ann.anchor_y * h,
-            height: rc.offsetHeight || 24,
-          }});
+        const card = cardById.get(ann.id);
+        if (!card || !card.classList.contains("active")) continue;
+        const entry = {{
+          id: ann.id,
+          el: card,
+          targetY: ann.anchor_y * h,
+          height: card.offsetHeight || 24,
+        }};
+        if (ann.column_side === "right") {{
+          rightEntries.push(entry);
+        }} else {{
+          leftEntries.push(entry);
         }}
       }}
       resolveVerticalCollisions(leftEntries, h, 5);
@@ -1497,7 +1836,7 @@ body[data-mode="clean"] .margin-card{{
       row.setAttribute("aria-label", "Page " + p.page);
 
       const leftCol = el("div", "margin-col margin-left");
-      leftCol.appendChild(el("div", "margin-head", "Rhetorical role"));
+      leftCol.appendChild(el("div", "margin-head", "Left column"));
 
       const canvas = el("div", "page-canvas");
       const img = el("img", "page-img");
@@ -1519,46 +1858,21 @@ body[data-mode="clean"] .margin-card{{
       canvas.appendChild(el("span", "page-badge", "p. " + p.page + " / " + DATA.pages.length));
 
       const rightCol = el("div", "margin-col margin-right");
-      rightCol.appendChild(el("div", "margin-head", "Discourse marks"));
+      rightCol.appendChild(el("div", "margin-head", "Right column"));
 
       const pageAnns = annsByPage.get(p.page) || [];
       for (const ann of pageAnns) {{
-        // Left margin role label
-        const lc = el("div", "margin-card");
-        lc.dataset.sid = ann.id;
-        lc.style.top = Math.round((ann.left_layout_y || ann.anchor_y) * 900) + "px";
-        const rbtn = el("button", "role-pill" + (ann.role_accepted ? "" : " muted"));
-        rbtn.type = "button";
-        if (ann.role_accepted) {{
-          rbtn.style.setProperty("--rc", ann.role_color);
-          rbtn.appendChild(el("span", "dot"));
-          rbtn.appendChild(el("span", "", ann.role_short));
+        const card = el("div", "margin-card");
+        card.dataset.sid = ann.id;
+        card.dataset.side = ann.column_side;
+        card.style.top = Math.round((ann.layout_y || ann.anchor_y) * 900) + "px";
+        populateMarginCardContent(card, ann);
+        if (ann.column_side === "right") {{
+          rightCol.appendChild(card);
         }} else {{
-          rbtn.textContent = "below cutoff";
+          leftCol.appendChild(card);
         }}
-        rbtn.title = ann.role_accepted
-          ? ann.role_label + " (p = " + ann.role_prob.toFixed(3) + ")"
-          : "below cutoff · slow-layer triage (top: " + ann.role_label + ", p = " + ann.role_prob.toFixed(3) + ")";
-        rbtn.addEventListener("click", () => togglePin(ann.id));
-        lc.appendChild(rbtn);
-        leftCol.appendChild(lc);
-        leftCardById.set(ann.id, lc);
-
-        // Right margin discourse mark cluster
-        if (ann.marks && ann.marks.length > 0) {{
-          const rc = el("div", "margin-card");
-          rc.dataset.sid = ann.id;
-          rc.style.top = Math.round((ann.right_layout_y || ann.anchor_y) * 900) + "px";
-          const mbtn = el("button", "mark-cluster");
-          mbtn.type = "button";
-          for (const m of ann.marks) {{
-            mbtn.appendChild(el("span", "mark-pill", m.label));
-          }}
-          mbtn.addEventListener("click", () => togglePin(ann.id));
-          rc.appendChild(mbtn);
-          rightCol.appendChild(rc);
-          rightCardById.set(ann.id, rc);
-        }}
+        cardById.set(ann.id, card);
       }}
 
       row.appendChild(leftCol);
@@ -1568,29 +1882,25 @@ body[data-mode="clean"] .margin-card{{
       pageViews.push({{ page: p.page, row, canvas, img, anns: pageAnns }});
     }}
 
-    // Populate highlight rects across all spans (including cross-page sentences)
     for (const ann of DATA.annotations) {{
       const list = rectsById.get(ann.id);
       for (const sp of ann.spans) {{
         const layer = hlLayerByPage.get(sp.page);
         if (!layer) continue;
         for (const r of sp.rects) {{
-          const box = el("div", "hl-rect" + (ann.role_accepted ? "" : " below-cutoff"));
+          const box = el("div", "hl-rect");
           box.dataset.sid = ann.id;
           box.dataset.page = String(sp.page);
           box.style.left = (r[0] * 100).toFixed(4) + "%";
           box.style.top = (r[1] * 100).toFixed(4) + "%";
           box.style.width = ((r[2] - r[0]) * 100).toFixed(4) + "%";
           box.style.height = ((r[3] - r[1]) * 100).toFixed(4) + "%";
-          if (ann.role_accepted) {{
-            box.style.setProperty("--rc", ann.role_color);
-          }}
+          box.style.setProperty("--rc", ann.role_color);
           box.setAttribute("role", "button");
           box.tabIndex = 0;
           box.setAttribute(
             "aria-label",
-            "Section " + ann.section_number + " sentence " + (ann.section_index + 1) +
-            ": " + (ann.role_accepted ? ann.role_label : "below cutoff")
+            "Page " + ann.page + " sentence " + (ann.global_index + 1) + ": " + ann.role_label
           );
           box.addEventListener("click", () => togglePin(ann.id));
           box.addEventListener("keydown", (ev) => {{
@@ -1612,21 +1922,40 @@ body[data-mode="clean"] .margin-card{{
 
   function matchesFilter(ann) {{
     if (!hasActiveFilters()) return true;
-    const roleMatch = state.activeRoles.size > 0 && ann.role_accepted && state.activeRoles.has(ann.role_key);
-    const markMatch = state.activeMarks.size > 0 && ann.marks.some((m) => state.activeMarks.has(m.key));
+    const roleMatch = state.activeRoles.size > 0 && isRoleShown(ann) && state.activeRoles.has(ann.role_key);
+    const activeMarks = getActiveMarks(ann);
+    const markMatch = state.activeMarks.size > 0 && activeMarks.some((m) => state.activeMarks.has(m.key));
     return roleMatch || markMatch;
+  }}
+
+  function refreshCutoffVisuals() {{
+    for (const ann of DATA.annotations) {{
+      const card = cardById.get(ann.id);
+      if (card) populateMarginCardContent(card, ann);
+      const shownRole = isRoleShown(ann);
+      const soft = isSoftConfidence(ann);
+      const eligible = isAnnotationEligible(ann);
+      const rects = rectsById.get(ann.id) || [];
+      for (const r of rects) {{
+        r.classList.toggle("soft-confidence", soft);
+        r.classList.toggle("below-cutoff", !shownRole && eligible);
+        r.classList.toggle("cutoff-hidden", !eligible);
+      }}
+    }}
+    renderFilterChips();
   }}
 
   function applyVisibilityState() {{
     const filtered = hasActiveFilters();
     for (const ann of DATA.annotations) {{
       const sid = ann.id;
+      const eligible = isAnnotationEligible(ann);
       const isPinned = state.pinnedId === sid;
       const isMatch = matchesFilter(ann);
       const inBand = state.inBandIds.has(sid);
 
       let active = false;
-      if (state.mode === "clean") {{
+      if (state.mode === "clean" || !eligible) {{
         active = false;
       }} else if (state.mode === "all") {{
         active = !filtered || isMatch || isPinned;
@@ -1636,24 +1965,18 @@ body[data-mode="clean"] .margin-card{{
 
       const rects = rectsById.get(sid) || [];
       for (const r of rects) {{
-        r.classList.toggle("in-band", inBand);
-        r.classList.toggle("visible-all", state.mode === "all" && active);
+        r.classList.toggle("in-band", eligible && inBand);
+        r.classList.toggle("visible-all", eligible && state.mode === "all" && active);
         r.classList.toggle("pinned", isPinned);
-        r.classList.toggle("filter-hit", filtered && isMatch);
+        r.classList.toggle("filter-hit", eligible && filtered && isMatch);
         r.classList.toggle("filter-dim", filtered && !isMatch && !isPinned);
       }}
 
-      const lc = leftCardById.get(sid);
-      if (lc) {{
-        lc.classList.toggle("active", active);
-        lc.classList.toggle("pinned", isPinned);
-        lc.classList.toggle("filter-dim", filtered && !isMatch && !isPinned);
-      }}
-      const rc = rightCardById.get(sid);
-      if (rc) {{
-        rc.classList.toggle("active", active);
-        rc.classList.toggle("pinned", isPinned);
-        rc.classList.toggle("filter-dim", filtered && !isMatch && !isPinned);
+      const card = cardById.get(sid);
+      if (card) {{
+        card.classList.toggle("active", active);
+        card.classList.toggle("pinned", isPinned);
+        card.classList.toggle("filter-dim", filtered && !isMatch && !isPinned);
       }}
     }}
     layoutAllPageMargins();
@@ -1664,13 +1987,13 @@ body[data-mode="clean"] .margin-card{{
     const scrollY = window.scrollY || window.pageYOffset || 0;
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
 
-    let bandTop = vh * 0.22;
-    let bandBottom = vh * 0.72;
+    let bandTop = vh * 0.16;
+    let bandBottom = vh * 0.80;
     if (scrollY <= 40) {{
       bandTop = 64;
-      bandBottom = vh * 0.88;
+      bandBottom = vh * 0.90;
     }} else if (maxScroll > 0 && scrollY >= maxScroll - 40) {{
-      bandTop = vh * 0.28;
+      bandTop = vh * 0.22;
       bandBottom = vh - 12;
     }}
 
@@ -1686,7 +2009,7 @@ body[data-mode="clean"] .margin-card{{
       }}
     }}
     if (scrollY <= 40 && state.inBandIds.size === 0) {{
-      for (const ann of DATA.annotations.slice(0, 4)) {{
+      for (const ann of DATA.annotations.slice(0, 6)) {{
         state.inBandIds.add(ann.id);
       }}
     }}
@@ -1710,6 +2033,17 @@ body[data-mode="clean"] .margin-card{{
       btn.setAttribute("aria-pressed", String(btn.dataset.modeBtn === nextMode));
     }}
     applyVisibilityState();
+  }}
+
+  function setCutoff(nextCutoff) {{
+    state.cutoff = nextCutoff;
+    document.body.dataset.cutoff = nextCutoff;
+    for (const btn of document.querySelectorAll("[data-cutoff-btn]")) {{
+      btn.setAttribute("aria-pressed", String(btn.dataset.cutoffBtn === nextCutoff));
+    }}
+    refreshCutoffVisuals();
+    applyVisibilityState();
+    if (state.pinnedId !== null) renderDetail(state.pinnedId);
   }}
 
   function toggleFilter(type, key, btn) {{
@@ -1765,7 +2099,7 @@ body[data-mode="clean"] .margin-card{{
     if (!ann) return;
     const panel = document.getElementById("detail");
     document.getElementById("detail-title").textContent =
-      "Section " + ann.section_number + " · sentence " + (ann.section_index + 1) + " · page " + ann.page;
+      "Page " + ann.page + " · sentence " + (ann.global_index + 1) + " · " + ann.column_side + " column";
 
     const body = document.getElementById("detail-body");
     body.textContent = "";
@@ -1776,12 +2110,16 @@ body[data-mode="clean"] .margin-card{{
     if (ann.role_accepted) {{
       statusLine.textContent =
         ann.role_label + " (p = " + ann.role_prob.toFixed(4) +
-        " >= tau " + DATA.calibration.role_tau.toFixed(4) + ")";
+        " >= tau " + CAL.role_tau.toFixed(4) + ")";
+    }} else if (ann.role_prob >= CAL.demo_role_cutoff) {{
+      statusLine.textContent =
+        ann.role_label + " (p = " + ann.role_prob.toFixed(4) +
+        "; demo overlay >= " + CAL.demo_role_cutoff.toFixed(2) +
+        ", below tau " + CAL.role_tau.toFixed(4) + ")";
     }} else {{
       statusLine.textContent =
-        "below cutoff · slow-layer triage (top candidate: " + ann.role_label +
-        ", p = " + ann.role_prob.toFixed(4) +
-        " < tau " + DATA.calibration.role_tau.toFixed(4) + ")";
+        "below cutoff (top candidate: " + ann.role_label +
+        ", p = " + ann.role_prob.toFixed(4) + ")";
     }}
     roleSec.appendChild(statusLine);
 
@@ -1805,16 +2143,16 @@ body[data-mode="clean"] .margin-card{{
 
     const markSec = el("div", "dsec");
     markSec.appendChild(el("div", "dlabel", "All discourse mark probabilities"));
-    const markLabelMap = new Map(DATA.marks.map((m) => [m.key, m.label]));
+    const curMarkThr = getMarkThreshold();
     const sortedMarks = Object.entries(ann.all_marks).sort((a, b) => b[1] - a[1]);
     for (const [mk, prob] of sortedMarks) {{
       const row = el("div", "prob-row");
-      const tag = (prob >= DATA.calibration.mark_threshold ? "● " : "○ ") + (markLabelMap.get(mk) || mk);
+      const tag = (prob >= curMarkThr ? "● " : "○ ") + (markLabelByKey.get(mk) || mk);
       row.appendChild(el("span", "", tag));
       const bar = el("div", "prob-bar");
       const fill = el("span");
       fill.style.width = Math.round(prob * 100) + "%";
-      if (prob < DATA.calibration.mark_threshold) fill.style.opacity = "0.35";
+      if (prob < curMarkThr) fill.style.opacity = "0.35";
       bar.appendChild(fill);
       row.appendChild(bar);
       row.appendChild(el("span", "prob-val", prob.toFixed(3)));
@@ -1826,9 +2164,9 @@ body[data-mode="clean"] .margin-card{{
   }}
 
   initTheme();
-  renderHeaderAndMeta();
-  renderFilterChips();
+  renderDetailsMeta();
   renderPages();
+  refreshCutoffVisuals();
 
   window.addEventListener("scroll", scheduleBandUpdate, {{ passive: true }});
   window.addEventListener("resize", () => {{
@@ -1839,6 +2177,9 @@ body[data-mode="clean"] .margin-card{{
 
   for (const btn of document.querySelectorAll("[data-mode-btn]")) {{
     btn.addEventListener("click", () => setMode(btn.dataset.modeBtn));
+  }}
+  for (const btn of document.querySelectorAll("[data-cutoff-btn]")) {{
+    btn.addEventListener("click", () => setCutoff(btn.dataset.cutoffBtn));
   }}
   document.getElementById("theme-toggle").addEventListener("click", toggleTheme);
   document.getElementById("clear-filters").addEventListener("click", clearFilters);
@@ -1864,36 +2205,36 @@ body[data-mode="clean"] .margin-card{{
 def build_showcase(
     *,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
-    sections_path: Path = DEFAULT_SECTIONS_PATH,
-    table_path: Path = DEFAULT_TABLE_PATH,
-    predictions_path: Path = DEFAULT_PREDICTIONS_PATH,
     pdf_path: Path = DEFAULT_PDF_PATH,
+    bundle_dir: Path | None = None,
+    predictions_json_path: Path | None = None,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
     doc_id: str = DEFAULT_DOC_ID,
-    section_ids: Sequence[str] | None = None,
     role_tau: float = DEFAULT_ROLE_TAU,
     role_temperature: float = DEFAULT_ROLE_TEMPERATURE,
     mark_temperatures: Mapping[str, float] = DEFAULT_MARK_TEMPERATURES,
     mark_threshold: float = DEFAULT_MARK_THRESHOLD,
+    demo_role_cutoff: float = DEFAULT_DEMO_ROLE_CUTOFF,
+    demo_mark_cutoff: float = DEFAULT_DEMO_MARK_CUTOFF,
     dpi: int = DEFAULT_RENDER_DPI,
     page_words_override: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build deterministic D-205 showcase-data.json, index.html, and rendered PDF pages."""
+    """Build deterministic D-207 showcase-data.json, index.html, and rendered PDF pages."""
     output_dir.mkdir(parents=True, exist_ok=True)
     pages_dir = output_dir / "pages"
     data = build_showcase_data(
         manifest_path=manifest_path,
-        sections_path=sections_path,
-        table_path=table_path,
-        predictions_path=predictions_path,
         pdf_path=pdf_path,
+        bundle_dir=bundle_dir,
+        predictions_json_path=predictions_json_path,
         pages_dir=pages_dir,
         doc_id=doc_id,
-        section_ids=section_ids,
         role_tau=role_tau,
         role_temperature=role_temperature,
         mark_temperatures=mark_temperatures,
         mark_threshold=mark_threshold,
+        demo_role_cutoff=demo_role_cutoff,
+        demo_mark_cutoff=demo_mark_cutoff,
         dpi=dpi,
         page_words_override=page_words_override,
     )
@@ -1910,38 +2251,39 @@ def build_showcase(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST_PATH)
-    parser.add_argument("--sections", type=Path, default=DEFAULT_SECTIONS_PATH)
-    parser.add_argument("--table", type=Path, default=DEFAULT_TABLE_PATH)
-    parser.add_argument("--predictions", type=Path, default=DEFAULT_PREDICTIONS_PATH)
     parser.add_argument("--pdf", type=Path, default=DEFAULT_PDF_PATH)
+    parser.add_argument(
+        "--bundle-dir",
+        type=Path,
+        default=None,
+        help="Path to ModernBERT-large 9-head serve bundle (default: d206 if present, else mv135p-r313).",
+    )
+    parser.add_argument(
+        "--predictions-json",
+        type=Path,
+        default=None,
+        help="Optional pre-computed calibrated sentence predictions JSON (skips ModernBERT inference).",
+    )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--doc-id", default=DEFAULT_DOC_ID)
     parser.add_argument("--dpi", type=int, default=DEFAULT_RENDER_DPI)
-    parser.add_argument(
-        "--sections-list",
-        nargs="+",
-        default=None,
-        help="Optional subset of section IDs (default: all sections in the paper).",
-    )
     args = parser.parse_args(argv)
 
     data = build_showcase(
         manifest_path=args.manifest,
-        sections_path=args.sections,
-        table_path=args.table,
-        predictions_path=args.predictions,
         pdf_path=args.pdf,
+        bundle_dir=args.bundle_dir,
+        predictions_json_path=args.predictions_json,
         output_dir=args.output_dir,
         doc_id=args.doc_id,
-        section_ids=tuple(args.sections_list) if args.sections_list else None,
         dpi=args.dpi,
     )
     s = data["summary"]
     print(
-        f"built D-205 PDF overlay showcase in {args.output_dir}: {data['doc_id']} "
-        f"({s['page_count']} pages, {s['section_count']} sections, "
-        f"{s['matched_scored_sentences']}/{s['scored_sentences']} evaluated sentences aligned, "
-        f"{s['accepted_role_sentences']} accepted roles, {s['below_cutoff_sentences']} below cutoff)"
+        f"built PDF overlay showcase in {args.output_dir}: {data['doc_id']} "
+        f"({s['page_count']} pages, {s['body_pages_covered']} body pages covered, "
+        f"{s['total_sentences']} body sentences, {s['demo_role_sentences']} demo roles, "
+        f"{s['accepted_role_sentences']} strict roles; per_page={s['per_page_annotations']})"
     )
     return 0
 

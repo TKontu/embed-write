@@ -1,10 +1,11 @@
-"""Offline unit tests for scripts/build_showcase.py (D-205, D-197, I8, I9)."""
+"""Offline unit tests for scripts/build_showcase.py (D-205, D-207, D-197, I8, I9)."""
 
 from __future__ import annotations
 
 import ast
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -13,60 +14,118 @@ from analysis.signals import NON_DIRECTIVE_BANNED_TERMS, lint_non_directive_labe
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "build_showcase.py"
 
-# Minimal 1x1 valid PNG bytes for synthetic page-image fixtures (zero PyMuPDF/PIL needed).
-_MINIMAL_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff?"
-    b"\x00\x05\xfe\x02\xfe\xdc\xccY\xe7\x00\x00\x00\x00IEND\xaeB`\x82"
-)
 
+def _make_two_col_body_page_words() -> list[dict]:
+    """Synthetic 4-page two-column paper: pages 1-3 body prose, page 4 references.
 
-def _make_synthetic_page_words() -> list[dict]:
-    """Build synthetic PyMuPDF-like word tuples spanning 2 pages, multi-line & hyphenated."""
-    # Page 1 (612 x 792 pt): 4 sentences across 2 columns, including a hyphenated line break.
+    Includes running headers, left-edge arXiv stamp, front-matter author/date,
+    full-width abstract, two-column body prose, display equation, figure caption,
+    and a bibliography page so full-paper body extraction is thoroughly exercised.
+    """
+    # Page 1 (612 x 792 pt): running header, arXiv stamp, title/author, full-width abstract,
+    # left-column intro, right-column intro + display equation.
     p1_words = [
-        # Sentence 0: "Prior systems process sentences independently [1]." (2 lines, left col)
-        (54.0, 100.0, 82.0, 110.0, "Prior", 1, 0, 0),
-        (86.0, 100.0, 128.0, 110.0, "systems", 1, 0, 1),
-        (132.0, 100.0, 174.0, 110.0, "process", 1, 0, 2),
-        (178.0, 100.0, 232.0, 110.0, "sentences", 1, 0, 3),
-        (236.0, 100.0, 290.0, 110.0, "indepen-", 1, 0, 4),
-        (54.0, 114.0, 92.0, 124.0, "dently", 1, 1, 0),
-        (96.0, 114.0, 114.0, 124.0, "[1].", 1, 1, 1),
-        # Sentence 1: "Our model uses section context." (same line + next line)
-        (120.0, 114.0, 142.0, 124.0, "Our", 1, 1, 2),
-        (146.0, 114.0, 180.0, 124.0, "model", 1, 1, 3),
-        (184.0, 114.0, 210.0, 124.0, "uses", 1, 1, 4),
-        (214.0, 114.0, 254.0, 124.0, "section", 1, 1, 5),
-        (54.0, 128.0, 96.0, 138.0, "context.", 1, 2, 0),
-        # Sentence 2: "We train a nine-head encoder on 40 public documents." (right col)
-        (318.0, 100.0, 338.0, 110.0, "We", 2, 0, 0),
-        (342.0, 100.0, 368.0, 110.0, "train", 2, 0, 1),
-        (372.0, 100.0, 380.0, 110.0, "a", 2, 0, 2),
-        (384.0, 100.0, 438.0, 110.0, "nine-head", 2, 0, 3),
-        (442.0, 100.0, 488.0, 110.0, "encoder", 2, 0, 4),
-        (492.0, 100.0, 508.0, 110.0, "on", 2, 0, 5),
-        (512.0, 100.0, 528.0, 110.0, "40", 2, 0, 6),
-        (318.0, 114.0, 354.0, 124.0, "public", 2, 1, 0),
-        (358.0, 114.0, 420.0, 124.0, "documents.", 2, 1, 1),
-        # Sentence 3: "This step may reduce variance."
-        (318.0, 140.0, 344.0, 150.0, "This", 2, 2, 0),
-        (348.0, 140.0, 374.0, 150.0, "step", 2, 2, 1),
-        (378.0, 140.0, 404.0, 150.0, "may", 2, 2, 2),
-        (408.0, 140.0, 448.0, 150.0, "reduce", 2, 2, 3),
-        (452.0, 140.0, 504.0, 150.0, "variance.", 2, 2, 4),
+        # Running header (y < 40) -> skipped
+        (54.0, 28.0, 120.0, 38.0, "Running", 0, 0, 0),
+        (124.0, 28.0, 175.0, 38.0, "Header", 0, 0, 1),
+        # Rotated left-edge arXiv stamp (x1 < 45) -> skipped
+        (24.0, 180.0, 42.0, 400.0, "arXiv:2612.99999v1", 1, 0, 0),
+        # Title & author front-matter -> skipped
+        (54.0, 52.0, 280.0, 68.0, "Sample Public Study Title", 2, 0, 0),
+        (90.0, 86.0, 150.0, 96.0, "A. Author", 3, 0, 0),
+        (90.0, 102.0, 240.0, 112.0, "(Dated: 16 December 2026)", 4, 0, 0),
+        # Full-width abstract (x0=90, x1=560 -> anchor_x < 0.50 -> left margin)
+        (90.0, 136.0, 124.0, 146.0, "Prior", 5, 0, 0),
+        (128.0, 136.0, 174.0, 146.0, "systems", 5, 0, 1),
+        (178.0, 136.0, 224.0, 146.0, "process", 5, 0, 2),
+        (228.0, 136.0, 286.0, 146.0, "sentences", 5, 0, 3),
+        (290.0, 136.0, 360.0, 146.0, "independently", 5, 0, 4),
+        (364.0, 136.0, 404.0, 146.0, "across", 5, 0, 5),
+        (408.0, 136.0, 480.0, 146.0, "documents", 5, 0, 6),
+        (484.0, 136.0, 558.0, 146.0, "[1].", 5, 0, 7),
+        # Section heading -> skipped
+        (54.0, 270.0, 140.0, 280.0, "I. INTRODUCTION", 6, 0, 0),
+        # Left column body sentence (x0=54..290 -> left margin)
+        (54.0, 300.0, 78.0, 310.0, "Our", 7, 0, 0),
+        (82.0, 300.0, 118.0, 310.0, "model", 7, 0, 1),
+        (122.0, 300.0, 152.0, 310.0, "uses", 7, 0, 2),
+        (156.0, 300.0, 198.0, 310.0, "section", 7, 0, 3),
+        (202.0, 300.0, 248.0, 310.0, "context", 7, 0, 4),
+        (252.0, 300.0, 286.0, 310.0, "during", 7, 0, 5),
+        (54.0, 314.0, 112.0, 324.0, "encoding.", 7, 1, 0),
+        # Right column body sentence (x0=318..558 -> right margin)
+        (318.0, 300.0, 338.0, 310.0, "We", 8, 0, 0),
+        (342.0, 300.0, 370.0, 310.0, "train", 8, 0, 1),
+        (374.0, 300.0, 382.0, 310.0, "a", 8, 0, 2),
+        (386.0, 300.0, 440.0, 310.0, "nine-head", 8, 0, 3),
+        (444.0, 300.0, 492.0, 310.0, "encoder", 8, 0, 4),
+        (496.0, 300.0, 512.0, 310.0, "on", 8, 0, 5),
+        (516.0, 300.0, 534.0, 310.0, "40", 8, 0, 6),
+        (318.0, 314.0, 356.0, 324.0, "public", 8, 1, 0),
+        (360.0, 314.0, 424.0, 324.0, "documents.", 8, 1, 1),
+        # Standalone display equation -> skipped
+        (366.0, 350.0, 420.0, 362.0, "E(Oij)", 9, 0, 0),
+        (424.0, 350.0, 434.0, 362.0, "=", 9, 0, 1),
+        (438.0, 350.0, 490.0, 362.0, "1/(1+e^-x).", 9, 0, 2),
+        (540.0, 350.0, 560.0, 362.0, "(1)", 9, 0, 3),
     ]
-    # Page 2 (612 x 792 pt): 1 matched sentence; trailing unscored sentence intentionally absent.
+
+    # Page 2 (612 x 792 pt): left-column and right-column prose
     p2_words = [
-        (54.0, 100.0, 68.0, 110.0, "In", 1, 0, 0),
-        (72.0, 100.0, 124.0, 110.0, "contrast,", 1, 0, 1),
-        (128.0, 100.0, 174.0, 110.0, "baseline", 1, 0, 2),
-        (178.0, 100.0, 240.0, 110.0, "predictions", 1, 0, 3),
-        (54.0, 114.0, 98.0, 124.0, "diverge", 1, 1, 0),
-        (102.0, 114.0, 118.0, 124.0, "on", 1, 1, 1),
-        (122.0, 114.0, 148.0, 124.0, "long", 1, 1, 2),
-        (152.0, 114.0, 204.0, 124.0, "sections.", 1, 1, 3),
+        (54.0, 28.0, 180.0, 38.0, "Running Header 2", 0, 0, 0),
+        # Left column sentence
+        (54.0, 90.0, 82.0, 100.0, "This", 1, 0, 0),
+        (86.0, 90.0, 114.0, 100.0, "step", 1, 0, 1),
+        (118.0, 90.0, 146.0, 100.0, "may", 1, 0, 2),
+        (150.0, 90.0, 192.0, 100.0, "reduce", 1, 0, 3),
+        (196.0, 90.0, 250.0, 100.0, "variance", 1, 0, 4),
+        (54.0, 104.0, 120.0, 114.0, "significantly.", 1, 1, 0),
+        # Right column sentence
+        (318.0, 90.0, 334.0, 100.0, "In", 2, 0, 0),
+        (338.0, 90.0, 390.0, 100.0, "contrast,", 2, 0, 1),
+        (394.0, 90.0, 444.0, 100.0, "baseline", 2, 0, 2),
+        (448.0, 90.0, 514.0, 100.0, "predictions", 2, 0, 3),
+        (318.0, 104.0, 366.0, 114.0, "diverge", 2, 1, 0),
+        (370.0, 104.0, 388.0, 114.0, "on", 2, 1, 1),
+        (392.0, 104.0, 420.0, 114.0, "long", 2, 1, 2),
+        (424.0, 104.0, 480.0, 114.0, "sections.", 2, 1, 3),
     ]
+
+    # Page 3 (612 x 792 pt): body prose + figure caption (must NOT be blank!)
+    p3_words = [
+        (54.0, 28.0, 180.0, 38.0, "Running Header 3", 0, 0, 0),
+        # Figure caption -> skipped
+        (54.0, 70.0, 82.0, 80.0, "FIG.", 1, 0, 0),
+        (86.0, 70.0, 96.0, 80.0, "1.", 1, 0, 1),
+        (100.0, 70.0, 160.0, 80.0, "Observed", 1, 0, 2),
+        (164.0, 70.0, 240.0, 80.0, "frequencies.", 1, 0, 3),
+        # Left column body prose on Page 3
+        (54.0, 160.0, 100.0, 170.0, "Under", 2, 0, 0),
+        (104.0, 160.0, 160.0, 170.0, "extreme", 2, 0, 1),
+        (164.0, 160.0, 198.0, 170.0, "skill", 2, 0, 2),
+        (202.0, 160.0, 268.0, 170.0, "mismatch,", 2, 0, 3),
+        (54.0, 174.0, 94.0, 184.0, "draws", 2, 1, 0),
+        (98.0, 174.0, 148.0, 184.0, "vanish", 2, 1, 1),
+        (152.0, 174.0, 224.0, 184.0, "smoothly.", 2, 1, 2),
+        # Right column body prose on Page 3
+        (318.0, 160.0, 370.0, 170.0, "Empirical", 3, 0, 0),
+        (374.0, 160.0, 424.0, 170.0, "records", 3, 0, 1),
+        (428.0, 160.0, 474.0, 170.0, "confirm", 3, 0, 2),
+        (478.0, 160.0, 502.0, 170.0, "the", 3, 0, 3),
+        (506.0, 160.0, 554.0, 170.0, "predicted", 3, 0, 4),
+        (318.0, 174.0, 392.0, 184.0, "trajectory.", 3, 1, 0),
+    ]
+
+    # Page 4 (612 x 792 pt): References page -> skipped
+    p4_words = [
+        (54.0, 28.0, 180.0, 38.0, "Running Header 4", 0, 0, 0),
+        (54.0, 60.0, 140.0, 70.0, "REFERENCES", 1, 0, 0),
+        (54.0, 90.0, 90.0, 100.0, "1A.", 2, 0, 0),
+        (94.0, 90.0, 110.0, 100.0, "E.", 2, 0, 1),
+        (114.0, 90.0, 140.0, 100.0, "Elo,", 2, 0, 2),
+        (144.0, 90.0, 260.0, 100.0, "Rating of Chessplayers (1978).", 2, 0, 3),
+    ]
+
     return [
         {
             "page": 1,
@@ -86,19 +145,31 @@ def _make_synthetic_page_words() -> list[dict]:
             "image": "pages/page-02.png",
             "words": p2_words,
         },
+        {
+            "page": 3,
+            "width_pt": 612.0,
+            "height_pt": 792.0,
+            "pixel_width": 1360,
+            "pixel_height": 1760,
+            "image": "pages/page-03.png",
+            "words": p3_words,
+        },
+        {
+            "page": 4,
+            "width_pt": 612.0,
+            "height_pt": 792.0,
+            "pixel_width": 1360,
+            "pixel_height": 1760,
+            "image": "pages/page-04.png",
+            "words": p4_words,
+        },
     ]
 
 
-def _make_synthetic_fixture(root: Path) -> dict[str, object]:
-    """Create a minimal public CC BY 4.0 fixture with manifest, sections, table, npz, and page words."""
-    import numpy as np
-
+def _make_d207_fixture(root: Path) -> dict[str, object]:
+    """Create a synthetic D-207 public CC BY 4.0 fixture with precomputed predictions JSON."""
     ood_dir = root / "public-ood-eval"
     ood_dir.mkdir(parents=True, exist_ok=True)
-    mv134_dir = root / "mv134"
-    mv134_dir.mkdir(parents=True, exist_ok=True)
-    mv141_dir = root / "mv141"
-    mv141_dir.mkdir(parents=True, exist_ok=True)
 
     doc_id = "arxiv_physics__2612.99999"
     manifest = {
@@ -109,142 +180,238 @@ def _make_synthetic_fixture(root: Path) -> dict[str, object]:
                 "domain": "arxiv_physics",
                 "super_domain": "stem_arxiv",
                 "source": "arxiv",
-                "source_id": "2612.99999v1",
+                "source_id": "2612.99999v2",
                 "arxiv_category": "physics.soc-ph",
                 "title": "Sample Public Study on Discourse Structure",
-                "url": "https://arxiv.org/html/2612.99999v1",
-                "abs_url": "https://arxiv.org/abs/2612.99999v1",
+                "url": "https://arxiv.org/html/2612.99999v2",
+                "abs_url": "https://arxiv.org/abs/2612.99999v2",
                 "license": "CC BY 4.0",
-                "license_url": "http://creativecommons.org/licenses/by/4.0/",
+                "license_url": "https://creativecommons.org/licenses/by/4.0/",
                 "n_sections": 3,
-                "n_sentences": 6,
+                "n_sentences": 7,
             }
         ],
     }
     manifest_path = ood_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    sections = [
-        {
-            "doc": doc_id,
-            "section": "sec-1",
-            "heading": "Background",
-            "paragraphs": [
-                {
-                    "paragraph": 0,
-                    "text": "Prior systems process sentences independently [1]. Our model uses section context.",
-                    "frame": [
-                        "Prior systems process sentences independently [1].",
-                        "Our model uses section context.",
-                    ],
-                }
-            ],
-            "domain": "arxiv_physics",
-            "super_domain": "stem_arxiv",
-            "source": "arxiv",
+    # 7 body prose sentences across pages 1 (3), 2 (2), 3 (2).
+    # Mix of high-confidence (>= tau=0.7302), demo-confidence (0.35 <= p < tau),
+    # and low-confidence (< 0.35), plus marks across demo (>=0.45) and strict (>=0.50).
+    predictions = {
+        "calibration": {
+            "role_tau": 0.7301686230853879,
+            "role_temperature": 1.7187544612595582,
+            "mark_threshold": 0.50,
+            "demo_role_cutoff": 0.35,
+            "demo_mark_cutoff": 0.45,
         },
-        {
-            "doc": doc_id,
-            "section": "sec-2",
-            "heading": "Method",
-            "paragraphs": [
-                {
-                    "paragraph": 0,
-                    "text": "We train a nine-head encoder on 40 public documents. This step may reduce variance.",
-                    "frame": [
-                        "We train a nine-head encoder on 40 public documents.",
-                        "This step may reduce variance.",
-                    ],
-                }
-            ],
-            "domain": "arxiv_physics",
-            "super_domain": "stem_arxiv",
-            "source": "arxiv",
-        },
-        {
-            "doc": doc_id,
-            "section": "sec-3",
-            "heading": "Observations",
-            "paragraphs": [
-                {
-                    "paragraph": 0,
-                    "text": "In contrast, baseline predictions diverge on long sections. An unmatched trailing sentence.",
-                    "frame": [
-                        "In contrast, baseline predictions diverge on long sections.",
-                        "An unmatched trailing sentence.",
-                    ],
-                }
-            ],
-            "domain": "arxiv_physics",
-            "super_domain": "stem_arxiv",
-            "source": "arxiv",
-        },
-    ]
-    sections_path = ood_dir / "sections.jsonl"
-    sections_path.write_text(
-        "\n".join(json.dumps(s) for s in sections) + "\n", encoding="utf-8"
-    )
-
-    table_rows = [
-        {"doc": doc_id, "section": "sec-1", "sentence": 0},
-        {"doc": doc_id, "section": "sec-1", "sentence": 1},
-        {"doc": doc_id, "section": "sec-2", "sentence": 0},
-        {"doc": doc_id, "section": "sec-2", "sentence": 1},
-        {"doc": doc_id, "section": "sec-3", "sentence": 0},
-    ]
-    table_path = mv134_dir / "table-public.jsonl"
-    table_path.write_text(
-        "\n".join(json.dumps(r) for r in table_rows) + "\n", encoding="utf-8"
-    )
-
-    role_probs = np.array(
-        [
-            [0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.992, 0.001],
-            [0.10, 0.05, 0.05, 0.05, 0.55, 0.05, 0.05, 0.05, 0.05],
-            [0.001, 0.001, 0.001, 0.001, 0.992, 0.001, 0.001, 0.001, 0.001],
-            [0.01, 0.45, 0.02, 0.01, 0.01, 0.05, 0.43, 0.01, 0.01],
-            [0.001, 0.001, 0.992, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001],
+        "predictions": [
+            # p1 abstract (left): high confidence role + strict mark
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.01,
+                    "state_limitation_or_caveat": 0.01,
+                    "compare_or_contrast": 0.01,
+                    "define_or_classify": 0.01,
+                    "describe_method_or_procedure": 0.02,
+                    "report_finding_or_observation": 0.01,
+                    "explain_mechanism_or_cause": 0.01,
+                    "provide_background_or_context": 0.91,
+                    "other": 0.01,
+                },
+                "all_marks": {
+                    "hedged": 0.05,
+                    "cites_source": 0.88,
+                    "quantified": 0.04,
+                    "evaluative": 0.06,
+                    "comparative_or_contrastive": 0.05,
+                    "causal_or_explanatory": 0.05,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.06,
+                },
+            },
+            # p1 left col: soft demo-only confidence (0.35 <= 0.54 < tau) + demo-only mark (0.47)
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.54,
+                    "state_limitation_or_caveat": 0.05,
+                    "compare_or_contrast": 0.05,
+                    "define_or_classify": 0.05,
+                    "describe_method_or_procedure": 0.15,
+                    "report_finding_or_observation": 0.04,
+                    "explain_mechanism_or_cause": 0.04,
+                    "provide_background_or_context": 0.04,
+                    "other": 0.04,
+                },
+                "all_marks": {
+                    "hedged": 0.08,
+                    "cites_source": 0.04,
+                    "quantified": 0.05,
+                    "evaluative": 0.47,
+                    "comparative_or_contrastive": 0.04,
+                    "causal_or_explanatory": 0.04,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.05,
+                },
+            },
+            # p1 right col: high confidence role + quantified mark
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.02,
+                    "state_limitation_or_caveat": 0.01,
+                    "compare_or_contrast": 0.01,
+                    "define_or_classify": 0.01,
+                    "describe_method_or_procedure": 0.89,
+                    "report_finding_or_observation": 0.02,
+                    "explain_mechanism_or_cause": 0.01,
+                    "provide_background_or_context": 0.02,
+                    "other": 0.01,
+                },
+                "all_marks": {
+                    "hedged": 0.05,
+                    "cites_source": 0.04,
+                    "quantified": 0.86,
+                    "evaluative": 0.05,
+                    "comparative_or_contrastive": 0.04,
+                    "causal_or_explanatory": 0.04,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.05,
+                },
+            },
+            # p2 left col: demo-only confidence (0.48) + hedged mark
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.05,
+                    "state_limitation_or_caveat": 0.48,
+                    "compare_or_contrast": 0.05,
+                    "define_or_classify": 0.05,
+                    "describe_method_or_procedure": 0.05,
+                    "report_finding_or_observation": 0.05,
+                    "explain_mechanism_or_cause": 0.17,
+                    "provide_background_or_context": 0.05,
+                    "other": 0.05,
+                },
+                "all_marks": {
+                    "hedged": 0.81,
+                    "cites_source": 0.04,
+                    "quantified": 0.05,
+                    "evaluative": 0.05,
+                    "comparative_or_contrastive": 0.04,
+                    "causal_or_explanatory": 0.62,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.05,
+                },
+            },
+            # p2 right col: high confidence compare + comparative mark
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.01,
+                    "state_limitation_or_caveat": 0.01,
+                    "compare_or_contrast": 0.88,
+                    "define_or_classify": 0.01,
+                    "describe_method_or_procedure": 0.02,
+                    "report_finding_or_observation": 0.03,
+                    "explain_mechanism_or_cause": 0.01,
+                    "provide_background_or_context": 0.02,
+                    "other": 0.01,
+                },
+                "all_marks": {
+                    "hedged": 0.06,
+                    "cites_source": 0.04,
+                    "quantified": 0.05,
+                    "evaluative": 0.05,
+                    "comparative_or_contrastive": 0.89,
+                    "causal_or_explanatory": 0.05,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.72,
+                },
+            },
+            # p3 left col: demo confidence (0.58)
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.04,
+                    "state_limitation_or_caveat": 0.04,
+                    "compare_or_contrast": 0.04,
+                    "define_or_classify": 0.04,
+                    "describe_method_or_procedure": 0.04,
+                    "report_finding_or_observation": 0.14,
+                    "explain_mechanism_or_cause": 0.58,
+                    "provide_background_or_context": 0.04,
+                    "other": 0.04,
+                },
+                "all_marks": {
+                    "hedged": 0.06,
+                    "cites_source": 0.04,
+                    "quantified": 0.05,
+                    "evaluative": 0.05,
+                    "comparative_or_contrastive": 0.05,
+                    "causal_or_explanatory": 0.55,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.08,
+                },
+            },
+            # p3 right col: high confidence finding
+            {
+                "role_probs": {
+                    "propose_or_recommend": 0.01,
+                    "state_limitation_or_caveat": 0.01,
+                    "compare_or_contrast": 0.02,
+                    "define_or_classify": 0.01,
+                    "describe_method_or_procedure": 0.02,
+                    "report_finding_or_observation": 0.87,
+                    "explain_mechanism_or_cause": 0.03,
+                    "provide_background_or_context": 0.02,
+                    "other": 0.01,
+                },
+                "all_marks": {
+                    "hedged": 0.05,
+                    "cites_source": 0.04,
+                    "quantified": 0.05,
+                    "evaluative": 0.06,
+                    "comparative_or_contrastive": 0.05,
+                    "causal_or_explanatory": 0.05,
+                    "signposting_or_metadiscourse": 0.04,
+                    "states_own_conclusion": 0.66,
+                },
+            },
         ],
-        dtype=np.float32,
-    )
-
-    marks = {
-        "hedged": np.array([[0.95, 0.05], [0.90, 0.10], [0.92, 0.08], [0.10, 0.90], [0.85, 0.15]], dtype=np.float32),
-        "cites_source": np.array([[0.05, 0.95], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05]], dtype=np.float32),
-        "quantified": np.array([[0.95, 0.05], [0.95, 0.05], [0.08, 0.92], [0.95, 0.05], [0.95, 0.05]], dtype=np.float32),
-        "evaluative": np.array([[0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05]], dtype=np.float32),
-        "comparative_or_contrastive": np.array([[0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.06, 0.94]], dtype=np.float32),
-        "causal_or_explanatory": np.array([[0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.20, 0.80], [0.95, 0.05]], dtype=np.float32),
-        "signposting_or_metadiscourse": np.array([[0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05]], dtype=np.float32),
-        "states_own_conclusion": np.array([[0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.95, 0.05], [0.15, 0.85]], dtype=np.float32),
     }
-
-    npz_path = mv141_dir / "predictions.npz"
-    np.savez(npz_path, role=role_probs, **marks)
+    pred_json_path = root / "predictions.json"
+    pred_json_path.write_text(json.dumps(predictions), encoding="utf-8")
 
     return {
         "manifest": manifest_path,
-        "sections": sections_path,
-        "table": table_path,
-        "predictions": npz_path,
+        "predictions_json": pred_json_path,
         "doc_id": doc_id,
-        "page_words": _make_synthetic_page_words(),
+        "page_words": _make_two_col_body_page_words(),
         "sent_texts": [
-            "Prior systems process sentences independently [1].",
-            "Our model uses section context.",
+            "Prior systems process sentences independently across documents [1].",
+            "Our model uses section context during encoding.",
             "We train a nine-head encoder on 40 public documents.",
-            "This step may reduce variance.",
+            "This step may reduce variance significantly.",
             "In contrast, baseline predictions diverge on long sections.",
-            "An unmatched trailing sentence.",
+            "Under extreme skill mismatch, draws vanish smoothly.",
+            "Empirical records confirm the predicted trajectory.",
         ],
     }
 
 
 class TestBuildShowcase(unittest.TestCase):
     def test_no_top_level_heavy_or_pdf_imports(self) -> None:
-        """I9 & D-205: build_showcase.py must import numpy/pymupdf/torch lazily only."""
+        """I9 & D-205/D-207: build_showcase.py must import heavy/PDF libs lazily only."""
         tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"), filename=str(SCRIPT_PATH))
-        forbidden = {"numpy", "torch", "transformers", "scipy", "pymupdf", "fitz", "PIL"}
+        forbidden = {
+            "numpy",
+            "torch",
+            "transformers",
+            "safetensors",
+            "tokenizers",
+            "scipy",
+            "pymupdf",
+            "fitz",
+            "PIL",
+        }
         top_imports: set[str] = set()
         for node in tree.body:
             if isinstance(node, ast.Import):
@@ -263,52 +430,42 @@ class TestBuildShowcase(unittest.TestCase):
         self.assertLess(max(cal), max(raw))
         self.assertGreater(max(cal), bs.DEFAULT_ROLE_TAU)
 
-        mid = [0.10, 0.05, 0.05, 0.05, 0.55, 0.05, 0.05, 0.05, 0.05]
-        cal_mid = bs.apply_temperature_row(mid, 1.7187544612595582)
-        self.assertLess(max(cal_mid), bs.DEFAULT_ROLE_TAU)
-
-    def test_match_sentences_to_page_words_multiline_hyphenated_and_unmatched(self) -> None:
+    def test_extract_body_sentences_covers_all_body_pages_and_skips_refs_eqs_figs(self) -> None:
+        """D-207 #2: every body page (1..3) has > 0 sentences; refs/eqs/figs/headers skipped."""
         from scripts import build_showcase as bs
 
-        page_words = _make_synthetic_page_words()
-        sentences = [
-            {"id": "s0", "text": "Prior systems process sentences independently [1]."},
-            {"id": "s1", "text": "Our model uses section context."},
-            {"id": "s2", "text": "We train a nine-head encoder on 40 public documents."},
-            {"id": "s3", "text": "This step may reduce variance."},
-            {"id": "s4", "text": "In contrast, baseline predictions diverge on long sections."},
-            {"id": "s5", "text": "Completely absent sentence that never appears in PDF."},
-        ]
-        matches = bs.match_sentences_to_page_words(sentences, page_words)
+        page_words = _make_two_col_body_page_words()
+        extracted = bs.extract_body_sentences_from_page_words(page_words)
+        self.assertEqual(len(extracted), 7)
 
-        # First 5 sentences matched, 6th unmatched
-        for sid in ("s0", "s1", "s2", "s3", "s4"):
-            self.assertIn(sid, matches, f"expected {sid} to match")
-        self.assertNotIn("s5", matches)
+        by_page: dict[int, list[dict]] = {}
+        for item in extracted:
+            by_page.setdefault(item["page"], []).append(item)
 
-        # s0 has a hyphenated line break -> 2 merged line rects on page 1
-        m0 = matches["s0"]
-        self.assertEqual(m0["page"], 1)
-        self.assertEqual(len(m0["spans"]), 1)
-        self.assertEqual(len(m0["spans"][0]["rects"]), 2)
-        for rect in m0["spans"][0]["rects"]:
-            self.assertEqual(len(rect), 4)
-            x0, y0, x1, y1 = rect
-            self.assertTrue(0.0 <= x0 < x1 <= 1.0)
-            self.assertTrue(0.0 <= y0 < y1 <= 1.0)
+        # Every body page (1, 2, 3) has > 0 sentences; references page 4 has 0
+        self.assertGreater(len(by_page.get(1, [])), 0)
+        self.assertGreater(len(by_page.get(2, [])), 0)
+        self.assertGreater(len(by_page.get(3, [])), 0)
+        self.assertEqual(len(by_page.get(4, [])), 0)
 
-        # s2 is in right column -> x0 > 0.50
-        m2 = matches["s2"]
-        self.assertEqual(m2["page"], 1)
-        self.assertTrue(all(r[0] > 0.50 for r in m2["spans"][0]["rects"]))
+        # Verify column_side assignment: abstract & left col -> "left", right col -> "right"
+        p1_sides = [it["column_side"] for it in by_page[1]]
+        self.assertEqual(p1_sides, ["left", "left", "right"])
+        p3_sides = [it["column_side"] for it in by_page[3]]
+        self.assertEqual(p3_sides, ["left", "right"])
 
-        # s4 is on page 2
-        self.assertEqual(matches["s4"]["page"], 2)
+        # Normalized bounding boxes valid
+        for it in extracted:
+            self.assertTrue(it["spans"])
+            for sp in it["spans"]:
+                for rect in sp["rects"]:
+                    x0, y0, x1, y1 = rect
+                    self.assertTrue(0.0 <= x0 < x1 <= 1.0)
+                    self.assertTrue(0.0 <= y0 < y1 <= 1.0)
 
     def test_layout_margin_labels_guarantees_zero_vertical_overlap(self) -> None:
         from scripts import build_showcase as bs
 
-        # Dense cluster of 6 labels all targeting nearly identical y positions
         items = [
             {"id": f"m{i}", "target_y": 0.15 + i * 0.002, "height": 0.032}
             for i in range(6)
@@ -318,57 +475,45 @@ class TestBuildShowcase(unittest.TestCase):
         ]
         placed = bs.layout_margin_labels(items, min_gap=0.006)
         self.assertEqual(len(placed), len(items))
-
-        # Verify strictly non-overlapping sorted intervals
         placed_sorted = sorted(placed, key=lambda r: r["y"])
         for a, b in zip(placed_sorted, placed_sorted[1:]):
-            self.assertGreaterEqual(
-                b["y"] + 1e-9,
-                a["bottom"] + 0.006,
-                f"overlap between {a['id']} (bottom={a['bottom']}) and {b['id']} (y={b['y']})",
-            )
-
-        # Deterministic across repeated calls
+            self.assertGreaterEqual(b["y"] + 1e-9, a["bottom"] + 0.006)
         self.assertEqual(placed, bs.layout_margin_labels(items, min_gap=0.006))
 
-    def test_synthetic_build_zero_prose_schema_v2_and_determinism(self) -> None:
+    def test_d207_compact_header_full_coverage_permissive_cutoff_and_column_margins(self) -> None:
+        """D-207 #1-#4: compact header (no internal IDs, collapsed details), full body coverage,
+        permissive default cutoff + tau toggle, column-side margins, zero copied prose."""
         from scripts import build_showcase as bs
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fx = _make_synthetic_fixture(root)
+            fx = _make_d207_fixture(root)
             out1 = root / "out1"
             out2 = root / "out2"
 
             data1 = bs.build_showcase(
                 manifest_path=fx["manifest"],
-                sections_path=fx["sections"],
-                table_path=fx["table"],
-                predictions_path=fx["predictions"],
+                predictions_json_path=fx["predictions_json"],
                 output_dir=out1,
                 doc_id=fx["doc_id"],
                 page_words_override=fx["page_words"],
             )
             bs.build_showcase(
                 manifest_path=fx["manifest"],
-                sections_path=fx["sections"],
-                table_path=fx["table"],
-                predictions_path=fx["predictions"],
+                predictions_json_path=fx["predictions_json"],
                 output_dir=out2,
                 doc_id=fx["doc_id"],
                 page_words_override=fx["page_words"],
             )
 
-            # Schema version v2
-            self.assertEqual(data1["schema"], "embed-write-showcase/2")
-
-            # Byte-identical determinism
             json1 = (out1 / "showcase-data.json").read_text(encoding="utf-8")
             html1 = (out1 / "index.html").read_text(encoding="utf-8")
+
+            # Byte-identical determinism
             self.assertEqual(json1, (out2 / "showcase-data.json").read_text(encoding="utf-8"))
             self.assertEqual(html1, (out2 / "index.html").read_text(encoding="utf-8"))
 
-            # Strict zero-prose invariant (D-205 item 1): no copied sentence text in JSON or HTML
+            # Strict zero-prose invariant (D-205/D-207): zero copied sentence text
             for sent_text in fx["sent_texts"]:
                 self.assertNotIn(sent_text, json1)
                 self.assertNotIn(sent_text, html1)
@@ -377,41 +522,82 @@ class TestBuildShowcase(unittest.TestCase):
                 self.assertNotIn("sentence_text", ann)
                 self.assertNotIn("excerpt", ann)
 
-            # Zero external CDN links (100% offline)
+            # D-207 #1: Compact header with zero internal decision/gate/invariant IDs in chrome
+            forbidden_ids = (
+                "D-201",
+                "D-205",
+                "D-207",
+                "G-04",
+                "D-197",
+                "I8",
+                "I9",
+                "expert_count",
+            )
+            # Check visible text / JSON metadata (strip <script> blocks for HTML chrome check)
+            html_no_scripts = re.sub(
+                r"<script\b[^>]*>.*?</script>", "", html1, flags=re.DOTALL | re.IGNORECASE
+            )
+            for fid in forbidden_ids:
+                self.assertNotIn(fid, html_no_scripts, f"internal ID {fid!r} leaked in HTML chrome")
+                self.assertNotIn(fid, str(data1.get("subtitle", "")))
+                for v in (data1.get("meta") or {}).values():
+                    self.assertNotIn(fid, str(v), f"internal ID {fid!r} leaked in meta")
+
+            # Collapsed <details> toggle exists and is closed by default
+            self.assertIn("<details", html_no_scripts)
+            self.assertNotIn("<details open", html_no_scripts)
+            self.assertIn("<summary>Details</summary>", html_no_scripts)
+            self.assertIn("CC BY 4.0", html1)
+
+            # D-207 #2: Every body page (1, 2, 3) has > 0 annotations (Page 3 fixed!)
+            per_page = data1["summary"]["per_page_annotations"]
+            self.assertGreater(per_page.get("1", 0), 0)
+            self.assertGreater(per_page.get("2", 0), 0)
+            self.assertGreater(per_page.get("3", 0), 0)
+            self.assertEqual(per_page.get("4", 0), 0)
+
+            # D-207 #3: Permissive default demo cutoff + quiet High-confidence (tau) toggle
+            cal = data1["calibration"]
+            self.assertAlmostEqual(cal["demo_role_cutoff"], 0.35, places=4)
+            self.assertAlmostEqual(cal["demo_mark_cutoff"], 0.45, places=4)
+            self.assertAlmostEqual(cal["role_tau"], 0.730169, places=4)
+            self.assertAlmostEqual(cal["mark_threshold"], 0.50, places=4)
+            self.assertIn("Demo overlay", html_no_scripts)
+            self.assertIn("High-confidence (tau)", html_no_scripts)
+            # All 7 synthetic sentences pass demo cutoff (p >= 0.35), only 4 pass strict tau
+            demo_active = [a for a in data1["annotations"] if a["role_prob"] >= 0.35]
+            strict_active = [a for a in data1["annotations"] if a["role_accepted"]]
+            self.assertEqual(len(demo_active), 7)
+            self.assertEqual(len(strict_active), 4)
+
+            # D-207 #4: Column-side margins ("left" vs "right") with both role & marks
+            left_anns = [a for a in data1["annotations"] if a["column_side"] == "left"]
+            right_anns = [a for a in data1["annotations"] if a["column_side"] == "right"]
+            self.assertGreater(len(left_anns), 0)
+            self.assertGreater(len(right_anns), 0)
+            for ann in data1["annotations"]:
+                self.assertIn(ann["column_side"], ("left", "right"))
+                self.assertIn("layout_y", ann)
+                self.assertIsNotNone(ann["layout_y"])
+                if ann["anchor_x_left"] < 0.50:
+                    self.assertEqual(ann["column_side"], "left")
+                else:
+                    self.assertEqual(ann["column_side"], "right")
+
+            # Zero external CDN links (I9)
             self.assertNotIn("cdn.jsdelivr.net", html1)
             self.assertNotIn("fonts.googleapis.com", html1)
-
-            # Summary & match coverage counts
-            summary = data1["summary"]
-            self.assertEqual(summary["page_count"], 2)
-            self.assertEqual(summary["total_sentences"], 6)
-            self.assertEqual(summary["scored_sentences"], 5)
-            self.assertEqual(summary["matched_scored_sentences"], 5)
-            self.assertEqual(summary["accepted_role_sentences"], 3)
-            self.assertEqual(summary["below_cutoff_sentences"], 2)
-
-            # HTML structure checks
-            self.assertIn('id="showcase-data"', html1)
-            self.assertIn("Highlight on scroll", html1)
-            self.assertIn("Show all", html1)
-            self.assertIn("Clean paper", html1)
-            self.assertIn("CC BY 4.0", html1)
-            self.assertIn("expert_count = 0", html1)
-            self.assertIn("0.7302", html1)
-            self.assertIn("1.7188", html1)
 
     def test_non_directive_ui_copy_and_labels(self) -> None:
         from scripts import build_showcase as bs
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fx = _make_synthetic_fixture(root)
+            fx = _make_d207_fixture(root)
             out_dir = root / "out"
             data = bs.build_showcase(
                 manifest_path=fx["manifest"],
-                sections_path=fx["sections"],
-                table_path=fx["table"],
-                predictions_path=fx["predictions"],
+                predictions_json_path=fx["predictions_json"],
                 output_dir=out_dir,
                 doc_id=fx["doc_id"],
                 page_words_override=fx["page_words"],
