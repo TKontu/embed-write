@@ -664,6 +664,61 @@ class DraftGeneratorValidationTest(unittest.TestCase):
                 [plan_a], headings="Results", items=items, client=client, sampling=_SAMPLING  # type: ignore[arg-type]
             )
 
+    def test_coverage_penalty_threaded_and_validated(self):
+        plan = _make_plan()
+        items = (
+            SourceItem(id="s1", type="observation", content="Item one.", units=(), provenance=_PROV),
+            SourceItem(id="s2", type="observation", content="Item two.", units=(), provenance=_PROV),
+            SourceItem(id="s3", type="observation", content="Item three.", units=(), provenance=_PROV),
+        )
+        # Constant score so without penalty both moves pick ("s1",); with penalty=0.5
+        # move 1 picks ("s1",) and move 2 picks ("s2",).
+        client_indep, _ = _make_client(lambda _p, _pl: "Grounded statement.")
+        draft_indep = generate_draft(
+            [plan],
+            headings=["Results"],
+            items=items,
+            client=client_indep,
+            sampling=_SAMPLING,
+            score=lambda _q, _it: 0.9,
+            k_sources=1,
+            coverage_penalty=0.0,
+        )
+        self.assertEqual(draft_indep.sections[0].moves[0].source_ids, ("s1",))
+        self.assertEqual(draft_indep.sections[0].moves[1].source_ids, ("s1",))
+        self.assertEqual(draft_indep.assembled.status, "draft")
+        self.assertTrue(all(b.provenance == "machine" for b in draft_indep.assembled.blocks))
+
+        client_cov, _ = _make_client(lambda _p, _pl: "Grounded statement.")
+        draft_cov = generate_draft(
+            [plan],
+            headings=["Results"],
+            items=items,
+            client=client_cov,
+            sampling=_SAMPLING,
+            score=lambda _q, _it: 0.9,
+            k_sources=1,
+            coverage_penalty=0.5,
+        )
+        self.assertEqual(draft_cov.sections[0].moves[0].source_ids, ("s1",))
+        self.assertEqual(draft_cov.sections[0].moves[1].source_ids, ("s2",))
+        self.assertEqual(draft_cov.sections[0].selection_report.unused_ids, ("s3",))
+        self.assertEqual(draft_cov.assembled.status, "draft")
+        self.assertTrue(all(b.provenance == "machine" for b in draft_cov.assembled.blocks))
+
+        # Reject bool, negative, NaN, Inf coverage_penalty
+        client_bad, _ = _make_client(lambda _p, _pl: "Grounded statement.")
+        for bad_pen in (True, False, -0.1, math.nan, math.inf, -math.inf):
+            with self.assertRaises((ValueError, TypeError)):
+                generate_section(
+                    plan,
+                    heading="Results",
+                    items=items,
+                    client=client_bad,
+                    sampling=_SAMPLING,
+                    coverage_penalty=bad_pen,  # type: ignore[arg-type]
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -129,3 +129,59 @@
 2. **Remaining unaddressed facts (`41/60`):** Even with dense retrieval, each move selects at most `k=5` items and emits `2–3` sentences across `6` moves per document; source items whose topic does not align with the planned `introduction` + `results` moves remain unused. Coverage-aware selection (tracking unused items across moves) is a natural follow-up once `G-03` selects the production embedding model.
 3. **Provisional OOD basis (`expert_count = 0`):** Still public OOD-01 with `llm_consensus` move labels; not a `G-02`/`G-05` gate verdict.
 4. **Lease ID env propagation:** `gq run` does not export `GQ_LEASE_ID` into subprocesses, so `draft_pilot_summary.json` records `null` in `gq_leases`; actual lease IDs (`61fbd11e53`, `899a8e4239`, `2eec00033d`) are documented above and in the round result JSON.
+
+---
+
+## Coverage-Aware Cross-Move Source Selection 3-Way Comparison (R313/A804, 2026-12-26)
+
+### Basis and Guardrails
+
+- **Basis:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a `G-02`/`G-05` verdict).**
+- **Data boundary:** Identical `40`-document public OOD-01 split (`seed=0`, `31` train / `9` held-out, same `5` target documents, `60` validated `SourceItem` inputs, `30` planned moves), reusing read-only pre-embedded `BAAI/bge-m3` vectors from `R313/A794` (`/work/embed-write/output/ad03-draft-pilot-r313-emb/source_vectors.json`, SHA-256 `c1e06a1be9f772ec6f40ae4d872793e971fd4c9fcdd8cb54c53a5ce5809dd046`). Zero private corpus text, zero `test_half`, zero writes into `distill-r313/` or earlier pilot output directories.
+- **Invariants:** `I2` (sentence-level exemplars), `I5` (`all_drafts_status_draft = true`, `all_blocks_machine_provenance = true`, `mark_reviewed` never called), `I6` (`stage2_wired_in_ui = false`, default-OFF; `--coverage-penalty` defaults to `0.0`), `I8`/`D-197` (counts-only, zero aggregate quality scores, zero raw text), `I9` (pure-stdlib bounded-memory `coverage_penalty` in `service/source_selection.py`, zero top-level ML imports, offline local models only).
+
+### Compute Leases and Artifacts (`output/ad03-draft-pilot-r313-cov/`)
+
+| Step | Resource / Claim | `gq` Lease ID | Model(s) | Outcome |
+|---|---|---|---|---|
+| Step A0 (reused from `A794`) | `gpu.3090:1` (`CUDA_VISIBLE_DEVICES=0`) | `61fbd11e53` (reused read-only) | `BAAI/bge-m3` (`bf16`, `local_files_only=True`) | Pre-embedded `6` move queries + `60` source items (`1024`-d); SHA-256 `c1e06a1be9f772ec6f40ae4d872793e971fd4c9fcdd8cb54c53a5ce5809dd046` |
+| Step A (`generate --source-scorer embedding --coverage-penalty 0.35`) | `llm=gemma-26b-gguf` | `c450df3555` | `gemma-26b-gguf` (`$GQ_MODEL`) | Exit `0`; `39.0862 s` total across `30` moves; unloaded cleanly (`unloaded: c0.gemma-26b-gguf`) |
+| Step B (`verify`) | `gpu.3090:1` (`CUDA_VISIBLE_DEVICES=0`) | `be055a820f` | `BAAI/bge-m3` (`bf16`) + `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`fp16`) | Exit `0`; embed `1.8431 s`, NLI `3.8771 s` (`180` pairs), verify total `5.8261 s`, peak VRAM `3554.34 MB` |
+
+- **Output directory (gitignored, all files `0o600`, counts-only / zero raw text in JSON summaries):** `/work/embed-write/output/ad03-draft-pilot-r313-cov/`
+  - `drafts.jsonl` SHA-256: `60dbdf7ddbeaa2040f741e239970070a3ce12def89093189418e22b230339a7d`
+  - `generate_manifest.json` SHA-256: `6c367abe045b058188db196e51a44c5ff92e708ebf9426a672a7e05a9094b32b`
+  - `draft_pilot_summary.json` SHA-256: `166e98245c67ec757ce22524c2e53b40856d748f3941dceb4c7dacd72da63872`
+
+### 3-Way Aggregate Comparison: Lexical (`A778`) vs. Embedding Independent (`A794`) vs. Embedding Coverage-Aware (`A804`, `coverage_penalty=0.35`)
+
+| Check / Module | Metric | `A778` Lexical (`pen=0.0`) | `A794` Emb Indep (`pen=0.0`) | `A804` Emb Cov (`pen=0.35`) | Delta (`A804 - A794` / `A804 - A778`) |
+|---|---|---:|---:|---:|---:|
+| `AD-01` / `AD-03` | Planned / generated moves (`5` drafts) | `30 / 30` (`63` sents) | `30 / 30` (`62` sents) | `30 / 30` (`61` sents) | `0 / 0` (`-1` / `-2` sents) |
+| `AD-02` (`select_sources`) | Unique selected / unused source items across draft (of `60`; per-section `unused_ids` sum) | `27 / 33` (`70`) | `41 / 19` (`53`) | **`60 / 0` (`0`)** | **`+19` / `+33` unique (`-19` / `-33` unused)** |
+| `EX-01` / `EX-02` | Self-document or held-out exemplar leaks | `0` | `0` | `0` | `0` / `0` |
+| `AD-06` / `AD-07` (`I5`) | `all_drafts_status_draft` / `all_blocks_machine_provenance` | `true / true` | `true / true` | `true / true` | unchanged |
+| `AD-04` (`check_grounding`) | Linked / unlinked / unknown-source sentences | `63 / 0 / 0` | `62 / 0 / 0` | `61 / 0 / 0` | `-1 / 0 / 0` vs `A794` |
+| `AD-05` (`check_quantities`) | Matched / unmatched quantities | `37 / 0` | `24 / 0` | `23 / 0` | `-1 / 0` vs `A794` |
+| `AD-08` (`open_draft_review`) | Open issues (`high` / `medium` / `low`) | `0` (`0 / 0 / 0`) | `0` (`0 / 0 / 0`) | `0` (`0 / 0 / 0`) | `0` / `0` |
+| `D-192` P3 (`check_source_coverage`) | Addressed / partial / unaddressed (of `60` facts, `top_k=3`, `entailment_threshold=0.60`, `layer="confirmed"`) | `10 / 1 / 49` | `18 / 1 / 41` | **`26 / 1 / 33`** | **`+8` vs `A794` (`+44.4%`), `+16` vs `A778` (`+160%`)** |
+| Latency | Generation total / verify total (s) | `41.012 / 9.362` | `37.2485 / 2.035` | `39.0862 / 5.8261` | `+1.8377 / +3.7911` vs `A794` |
+
+### 3-Way Per-Draft Comparison (Counts-Only, Zero Raw Text)
+
+| Target Document | `AD-02` Unique Selected (`A778` / `A794` / `A804`, of 12) | `AD-04` Linked / Flagged (`A804`) | `AD-05` Qty Matched / Unmatched (`A804`) | `AD-08` Open Issues (`A804`) | `D-192` P3 `A778` A / P / U | `D-192` P3 `A794` A / P / U | `D-192` P3 `A804` A / P / U | Addressed Delta (`A804 - A794` / `A804 - A778`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `gutenberg_essays_humanities__pg16643` | `5 / 8 / 12` | `12 / 0` | `0 / 0` | `0` | `0 / 0 / 12` | `2 / 0 / 10` | `2 / 0 / 10` | `0 / +2` |
+| `arxiv_physics__2612.24220` | `6 / 8 / 12` | `12 / 0` | `10 / 0` | `0` | `2 / 0 / 10` | `3 / 0 / 9` | `8 / 0 / 4` | `+5 / +6` |
+| `arxiv_stat__2612.22889` | `5 / 10 / 12` | `12 / 0` | `7 / 0` | `0` | `5 / 0 / 7` | `8 / 1 / 3` | `9 / 1 / 2` | `+1 / +4` |
+| `arxiv_stat__2612.23491` | `6 / 8 / 12` | `13 / 0` | `2 / 0` | `0` | `0 / 0 / 12` | `1 / 0 / 11` | `2 / 0 / 10` | `+1 / +2` |
+| `gutenberg_essays_humanities__pg4212` | `5 / 7 / 12` | `12 / 0` | `4 / 0` | `0` | `3 / 1 / 8` | `4 / 0 / 8` | `5 / 0 / 7` | `+1 / +2` |
+| **Total** | **`27 / 41 / 60`** | **`61 / 0`** | **`23 / 0`** | **`0`** | **`10 / 1 / 49`** | **`18 / 1 / 41`** | **`26 / 1 / 33`** | **`+8 / +16`** |
+
+### Observations and Remaining Residuals
+
+1. **Coverage-aware residual closed:** Adding `coverage_penalty=0.35` to `AD-02` `select_sources` eliminated all unused source items (`unused_ids` dropped from `33` in `A778` and `19` in `A794` to `0` across all `5` target drafts; `60/60` unique source items surfaced to the generator) and lifted `D-192` P3 confirmed addressed source facts from `18/60` (`A794`) to `26/60` (`+8` vs `A794`, `+16` vs `A778`), with non-negative or positive gains on every target document and zero regressions on `AD-04` (`61/61` linked, `0` flagged), `AD-05` (`23/23` matched, `0` unmatched), or `AD-08` (`0` open issues).
+2. **Remaining unaddressed facts (`33/60`):** Even with `60/60` source items presented across `30` moves (`k=5` items per move), each move generates only `2–3` concise prose sentences (`61` total sentences across `5` drafts), so the generator naturally synthesizes a subset of the `5` supplied items per move. Further gains would come from per-move budget tuning or multi-section plans rather than source selection alone.
+3. **Provisional OOD basis (`expert_count = 0`, `$0.00` USD):** Still public OOD-01 with `llm_consensus` move labels; not a `G-02`/`G-05` gate verdict.
+4. **Lease ID env propagation:** `gq run` does not export `GQ_LEASE_ID` into subprocesses, so `draft_pilot_summary.json` records `null` in `gq_leases`; actual lease IDs (`c450df3555`, `be055a820f`, reusing `61fbd11e53`) are documented above and in the round result JSON.
+5. **Scale bound:** Tested on `40` public OOD-01 documents (`31` train / `5` target drafts, `60` source facts); `select_sources(..., coverage_penalty>0)` bounds per-move candidate memory to `O(len(requests)^2 * k)`, while full-corpus `100k`-passage end-to-end throughput remains an untested residual.

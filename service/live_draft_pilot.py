@@ -978,6 +978,7 @@ def run_generate(
     max_moves: int = DEFAULT_MAX_MOVES,
     k_sources: int = DEFAULT_K_SOURCES,
     min_source_score: float = 0.0,
+    coverage_penalty: float = 0.0,
     exemplar_limit: int = DEFAULT_EXEMPLAR_LIMIT,
     pca_dims: int = DEFAULT_PCA_DIMS,
     seed: int = DEFAULT_SEED,
@@ -995,6 +996,13 @@ def run_generate(
         raise ValueError(
             f"source_scorer must be one of {VALID_SOURCE_SCORERS}, got {source_scorer!r}"
         )
+    if isinstance(coverage_penalty, bool) or not isinstance(coverage_penalty, (int, float)):
+        raise TypeError(
+            f"coverage_penalty must be a real number, got {type(coverage_penalty).__name__}"
+        )
+    coverage_penalty = float(coverage_penalty)
+    if not math.isfinite(coverage_penalty) or coverage_penalty < 0.0:
+        raise ValueError(f"coverage_penalty must be finite and >= 0.0, got {coverage_penalty!r}")
     # Lazy-import pysbd-backed drafting/review modules so Step B (`verify`) can run
     # in GPU Python environments (/opt/venv/bin/python3) where pysbd is not installed.
     from service.draft_generator import generate_draft  # noqa: PLC0415
@@ -1104,6 +1112,10 @@ def run_generate(
     agg_qty_matched = 0
     agg_qty_unmatched = 0
     agg_issues_sev = {SEVERITY_HIGH: 0, SEVERITY_MEDIUM: 0, SEVERITY_LOW: 0}
+    agg_total_source_items = 0
+    agg_unique_selected = 0
+    agg_unused_sources = 0
+    agg_per_section_unused = 0
 
     for doc_id in selected_targets:
         doc = corpus[doc_id]
@@ -1136,6 +1148,7 @@ def run_generate(
             score=doc_score_fn,
             k_sources=k_sources,
             min_source_score=min_source_score,
+            coverage_penalty=coverage_penalty,
             exemplar_index=exemplar_index,
             query_vector_for_move=_query_vec_for_move,
             query_level="sentence",
@@ -1217,6 +1230,13 @@ def run_generate(
             sev_counts[issue.severity] = sev_counts.get(issue.severity, 0) + 1
             kind_counts[issue.kind] = kind_counts.get(issue.kind, 0) + 1
 
+        unique_selected_ids = {
+            sid for sec in draft.sections for mv in sec.moves for sid in mv.source_ids
+        }
+        unique_selected_cnt = len(unique_selected_ids)
+        unused_source_cnt = len(source_items) - unique_selected_cnt
+        per_sec_unused_cnt = sum(len(sec.selection_report.unused_ids) for sec in draft.sections)
+
         agg_planned_moves += planned_moves
         agg_generated_moves += generated_moves
         agg_generated_sentences += len(gen_sents)
@@ -1225,6 +1245,10 @@ def run_generate(
         agg_unknown_source += unknown_src_cnt
         agg_qty_matched += qty_matched
         agg_qty_unmatched += qty_unmatched
+        agg_total_source_items += len(source_items)
+        agg_unique_selected += unique_selected_cnt
+        agg_unused_sources += unused_source_cnt
+        agg_per_section_unused += per_sec_unused_cnt
         for sev in SEVERITY_ORDER:
             agg_issues_sev[sev] += sev_counts[sev]
 
@@ -1242,6 +1266,12 @@ def run_generate(
                 "generated_moves": generated_moves,
                 "generated_sentence_count": len(gen_sents),
                 "source_item_count": len(source_items),
+                "ad02_source_selection": {
+                    "total_source_items": len(source_items),
+                    "unique_selected_count": unique_selected_cnt,
+                    "unused_source_count": unused_source_cnt,
+                    "per_section_unused_count": per_sec_unused_cnt,
+                },
                 "ad04_grounding": {
                     "linked_count": linked_cnt,
                     "unlinked_count": unlinked_cnt,
@@ -1281,6 +1311,7 @@ def run_generate(
         "basis": PILOT_BASIS,
         "model": model,
         "source_scorer": source_scorer,
+        "coverage_penalty": coverage_penalty,
         "source_vectors_sha256": source_vectors_sha256,
         "embed_sources_lease_id": embed_sources_lease_id,
         "genre": genre,
@@ -1305,6 +1336,12 @@ def run_generate(
             "planned_moves": agg_planned_moves,
             "generated_moves": agg_generated_moves,
             "generated_sentences": agg_generated_sentences,
+            "ad02_source_selection": {
+                "total_source_items": agg_total_source_items,
+                "unique_selected_count": agg_unique_selected,
+                "unused_source_count": agg_unused_sources,
+                "per_section_unused_count": agg_per_section_unused,
+            },
             "ad04_grounding": {
                 "linked_count": agg_linked,
                 "unlinked_count": agg_unlinked,
@@ -1669,6 +1706,7 @@ def run_verify(
                 "generated_moves": int(rec["generated_moves"]),
                 "generated_sentence_count": int(rec["generated_sentence_count"]),
                 "source_item_count": int(rec["source_item_count"]),
+                "ad02_source_selection": dict(rec.get("ad02_source_selection", {})),
                 "ad04_grounding": dict(rec["ad04_grounding"]),
                 "ad05_quantities": dict(rec["ad05_quantities"]),
                 "ad08_open_issues": dict(rec["ad08_open_issues"]),
@@ -1699,6 +1737,7 @@ def run_verify(
         "exemplar_self_doc_leaks": total_self_leaks,
         "model": manifest.get("model") or draft_records[0].get("model"),
         "source_scorer": manifest.get("source_scorer", SOURCE_SCORER_LEXICAL),
+        "coverage_penalty": float(manifest.get("coverage_penalty", 0.0)),
         "split": manifest.get("split", {}),
         "aggregate": manifest.get("aggregate", {}),
         "source_coverage_aggregate": {
@@ -1774,6 +1813,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="AD-02 source scorer: 'lexical' (default) or 'embedding'.",
     )
     p_gen.add_argument(
+        "--coverage-penalty",
+        type=float,
+        default=0.0,
+        help="AD-02 cross-move coverage penalty (>= 0.0; default 0.0).",
+    )
+    p_gen.add_argument(
         "--source-vectors",
         default=None,
         help="Optional path to pre-embedded source_vectors.json (auto-detected in --out if present).",
@@ -1828,6 +1873,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             out_dir=args.out,
             gateway_url=args.gateway_url,
             source_scorer=args.source_scorer,
+            coverage_penalty=args.coverage_penalty,
             source_vectors_path=args.source_vectors,
             bge_model_id=args.bge_model,
             train_count=args.train_count,
