@@ -2972,12 +2972,12 @@ Mark-Dropped: states_a_limitation
 
 ## D-205 — `embed-write-demo` showcase must use non-reflowing color overlays in text and labels in the side margin (2026-12-26, operator ruling via loop-manager; amends D-203)
 
-- **Operator's words:** "The demo renders O.K. But the lables should not be in text. The overlay should use color and labels on the side, so the text itself doesnt re-arrange."
+- **Operator's words:** "The demo renders O.K. But the lables should not be in text. The overlay should use color and labels on the side, so the text itself doesnt re-arrange." / "both sides can be used"
 - **Decided:**
   1. **Zero text reflow (no inline labels in prose):** Remove all inline role/mark chips, badges, or expandable strips from inside the running prose in `scripts/build_showcase.py` (`output/showcase/`). Toggling overlay modes or scrolling into/out of the active reading band must **never** change line wrapping, line height, or vertical positions of the prose text (`0 px` layout shift in sentence `offsetTop`/bounding boxes across *Clean text*, *Scroll overlay*, and *Show all* modes).
   2. **Color overlay in text + side-margin labels:**
      - **In the text:** Render only non-reflowing color overlays on sentences (e.g. subtle role-tinted highlight / background / underline that smoothly transitions in as sentences enter the active scroll band, or across the whole document in *Show all* mode).
-     - **In the side margin:** Display each active sentence's **rhetorical role** (above `tau`, or quiet below-cutoff indicator) and **objective discourse marks** in a dedicated side-margin rail aligned vertically beside the sentence (fading/sliding in smoothly on scroll, keeping non-overlapping placement in the margin without touching the prose flow).
+     - **In both side margins (left & right):** Both side margins beside the centered prose column may be used (e.g., **rhetorical role** on the left margin and **objective discourse marks** on the right margin, or balanced left/right rails) aligned vertically beside each active sentence, fading/sliding in smoothly on scroll with non-overlapping placement and zero impact on the prose flow.
   3. **Keep `D-203` & `D-197` invariants + add zero-reflow verification:** Strictly open-license public sample text (zero private data), objective non-directive labels (`D-197`, `I8`), role/mark filter chips, Chromium-verified at desktop & mobile (`1440x900`, `390x844`) with an automated **zero-reflow check** confirming prose layout does not move when overlays activate, then surface to loop-manager for browser check and republish to `embed-write-demo`.
   4. **Scheduling (`D-200`/`D-202`):** Pure CPU/static lane (`$0`, zero GPU); never delays the P0 `D-201`/`D-204` RTX 3090 public HF release pipeline.
 - **Overturn:** the operator only.
