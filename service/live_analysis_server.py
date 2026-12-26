@@ -77,7 +77,7 @@ from analysis.fluff_pacing import (
     pacing_hints_to_signals,
 )
 from analysis.live_context_ablation import normalize_section_type
-from analysis.onnx_export import OnnxClassifier
+from analysis.onnx_export import OnnxClassifier, validate_sentence_batch
 from analysis.redundancy import Unit, redundant_pairs
 from analysis.signal_gates import DEFAULT_RESULTS_DIR, SignalFlag
 from analysis.signals import BANNED_WORDS, Signal, lint_non_directive_label
@@ -1027,6 +1027,12 @@ def make_marks_onnx_detector(
             }
         )
 
+    all_onnx_same_dim = (
+        all(isinstance(h["classifier"], OnnxClassifier) for h in resolved_heads)
+        and len({h["classifier"].dim for h in resolved_heads}) == 1
+    )
+    shared_onnx_dim = resolved_heads[0]["classifier"].dim if all_onnx_same_dim else None
+
     def marks_fn(
         nodes: tuple[DirtyNode, ...],
         embeddings: Sequence[Sequence[float]],
@@ -1037,6 +1043,12 @@ def make_marks_onnx_detector(
             )
         if not nodes:
             return ()
+
+        batch_input: Any = (
+            validate_sentence_batch(embeddings, shared_onnx_dim, level="sentence")
+            if shared_onnx_dim is not None
+            else embeddings
+        )
 
         computed_at = _utc_now_iso()
         emitted: list[dict[str, Any]] = []
@@ -1050,7 +1062,7 @@ def make_marks_onnx_detector(
             active_source = head["active_source"]
             calibrator_baked = head["calibrator_baked"]
 
-            probs_batch = clf.predict_proba(embeddings, level="sentence")
+            probs_batch = clf.predict_proba(batch_input, level="sentence")
             for node, raw_probs in zip(nodes, probs_batch, strict=True):
                 probs = (
                     raw_probs

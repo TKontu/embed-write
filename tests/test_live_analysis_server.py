@@ -2711,6 +2711,73 @@ class LiveMarksOnnxWiringTest(unittest.TestCase):
             )
             self.assertEqual(by_node.get("sec1::s2", []), [])
 
+    def test_make_marks_onnx_detector_shared_batch_validation_and_fake_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dim = 16
+            summary_path = self._build_mixed_marks_summary(tmp_dir, dim=dim)
+            heads = load_mark_onnx_heads(summary_path)
+
+            seen_inputs: list[object] = []
+            for head in heads:
+                clf = head["classifier"]
+                orig_predict_proba = clf.predict_proba
+
+                def _spy(vectors, *, level="sentence", _orig=orig_predict_proba):
+                    seen_inputs.append(vectors)
+                    return _orig(vectors, level=level)
+
+                clf.predict_proba = _spy  # type: ignore[method-assign]
+
+            detector = make_marks_onnx_detector(heads)
+            nodes = (
+                DirtyNode(node_id="sec1::s0", text="Pos direction 0", section_id="sec1"),
+                DirtyNode(node_id="sec1::s1", text="Pos direction 1", section_id="sec1"),
+            )
+            vecs = [[1.0] + [0.0] * (dim - 1), [0.0, 1.0] + [0.0] * (dim - 2)]
+            sigs = detector(nodes, vecs)
+            self.assertGreater(len(sigs), 0)
+            self.assertEqual(len(seen_inputs), len(heads))
+            # Every OnnxClassifier head must receive the SAME pre-validated 2D float32 ndarray
+            first_batch = seen_inputs[0]
+            self.assertIsInstance(first_batch, np.ndarray)
+            self.assertEqual(first_batch.dtype, np.float32)
+            self.assertEqual(first_batch.shape, (2, dim))
+            for inp in seen_inputs[1:]:
+                self.assertIs(inp, first_batch)
+
+        # Fallback compatibility: fake/non-ONNX classifiers still receive the original embeddings
+        class _FakeMarkClf:
+            labels = ("absent", "present")
+            kind = "fake"
+
+            def __init__(self) -> None:
+                self.received: list[object] = []
+
+            def predict_proba(self, vectors, *, level="sentence"):
+                self.received.append(vectors)
+                return [[0.1, 0.9] for _ in vectors]
+
+        fake_clf = _FakeMarkClf()
+        fake_detector = make_marks_onnx_detector(
+            [
+                {
+                    "mark": "hedged",
+                    "classifier": fake_clf,
+                    "tau_present": 0.5,
+                    "temperature": 1.0,
+                    "model_kind": "fake",
+                    "active_source": "candidate",
+                }
+            ]
+        )
+        nodes = (DirtyNode(node_id="sec1::s0", text="Fake check", section_id="sec1"),)
+        raw_vecs = [[0.5, 0.5]]
+        fake_sigs = fake_detector(nodes, raw_vecs)
+        self.assertEqual(len(fake_sigs), 1)
+        self.assertEqual(len(fake_clf.received), 1)
+        self.assertIs(fake_clf.received[0], raw_vecs)
+
     def test_loopback_and_benchmark_single_embed_call_with_source_coverage_and_marks(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
