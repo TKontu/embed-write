@@ -7,8 +7,9 @@ Covers:
 - Pure-stdlib style feature extractor wrapping analysis.register_features.sentence_features
   plus deterministic style ratios, and train-split-only z-score standardization (verifying
   zero held-out leakage).
-- 3-arm feature builders (arm_a_bge_m3, arm_b_style_features, arm_c_combined) with I2
-  sentence-level enforcement (CrossLevelError on non-sentence level).
+- 4-arm feature builders (arm_a_bge_m3, arm_b_style_features, arm_c_combined,
+  arm_d_block_l2_combined) with I2 sentence-level enforcement (CrossLevelError on
+  non-sentence level) and equal-norm block L2 scaling.
 - Offline generate / embed / evaluate pipeline on synthetic fixtures with LogisticRegression
   and MLP (analysis.classifier_head), verifying exact Mann-Whitney ROC-AUC, macro-F1,
   RG-04 compare() Cohen's d, I6 (G-06 default-OFF, 0 default signals), I8/D-197
@@ -27,9 +28,11 @@ from pathlib import Path
 import stat
 import tempfile
 import unittest
+from unittest import mock
 import urllib.request
 
 from analysis import live_register_style_pilot as pilot
+from analysis.register_features import sentence_features
 from analysis.signals import BANNED_WORDS
 from analysis.training_set import _held_out
 from scripts import lint_levels, lint_no_aggregate
@@ -190,6 +193,19 @@ class TestGatewayAndPathGuards(unittest.TestCase):
         with self.assertRaises(ValueError):
             handler.redirect_request(req, None, 302, "Found", {}, "https://example.com")
 
+    def test_local_transport_wires_empty_proxy_handler_and_no_redirect(self) -> None:
+        with mock.patch("urllib.request.build_opener") as mock_build:
+            pilot._make_local_transport(timeout_s=30.0)
+            self.assertEqual(mock_build.call_count, 1)
+            handlers = mock_build.call_args.args
+            proxy_handlers = [
+                h for h in handlers if isinstance(h, urllib.request.ProxyHandler)
+            ]
+            redirect_handlers = [h for h in handlers if isinstance(h, pilot._NoRedirect)]
+            self.assertEqual(len(proxy_handlers), 1)
+            self.assertEqual(proxy_handlers[0].proxies, {})
+            self.assertEqual(len(redirect_handlers), 1)
+
     def test_bounded_response_size_enforced(self) -> None:
         oversized = b"x" * 2048
 
@@ -263,6 +279,27 @@ class TestStyleFeaturesAndScaler(unittest.TestCase):
         empty = pilot.extract_style_features("")
         self.assertTrue(all(v == 0.0 for v in empty.values()))
 
+    def test_curly_apostrophe_tokenization_matches_register_features(self) -> None:
+        text = "We can\u2019t assume it\u2019s settled, however."
+        reg = sentence_features(text)
+        feats = pilot.extract_style_features(text)
+        words = pilot._WORD_RE.findall(text)
+        self.assertEqual(len(words), reg["words"])
+        self.assertEqual(feats["word_count"], float(reg["words"]))
+        expected_mean_len = sum(len(w) for w in words) / len(words)
+        self.assertAlmostEqual(feats["mean_word_len"], expected_mean_len, places=9)
+        self.assertEqual(feats["contraction_count"], 2.0)
+
+    def test_unfitted_scaler_and_ragged_rows_rejected(self) -> None:
+        unfitted = pilot.StyleFeatureScaler()
+        with self.assertRaises(RuntimeError):
+            unfitted.transform((1.0, 2.0))
+
+        with self.assertRaises(ValueError):
+            pilot.StyleFeatureScaler().fit([(1.0, 2.0), (3.0,)])
+        with self.assertRaises(ValueError):
+            pilot.StyleFeatureScaler().fit([(1.0, 2.0), (3.0, 4.0, 5.0)])
+
     def test_train_only_zscore_standardization_zero_heldout_leakage(self) -> None:
         train_vecs = [
             (2.0, 10.0, 5.0),
@@ -292,12 +329,44 @@ class TestStyleFeaturesAndScaler(unittest.TestCase):
         scaler2 = pilot.StyleFeatureScaler().fit(train_vecs)
         self.assertEqual(scaler2.transform(held_out_vec), z_held)
 
-    def test_three_arm_builders_and_i2_level_enforcement(self) -> None:
+    def test_four_arm_builders_and_i2_level_enforcement(self) -> None:
         emb = (0.5, -0.5, 0.25)
         sty = (1.0, -1.0)
         self.assertEqual(pilot.arm_a_bge_m3(emb, sty), (0.5, -0.5, 0.25))
         self.assertEqual(pilot.arm_b_style_features(emb, sty), (1.0, -1.0))
         self.assertEqual(pilot.arm_c_combined(emb, sty), (0.5, -0.5, 0.25, 1.0, -1.0))
+
+        # Block-L2 combined arm: equal L2 norms per block at default alpha=0.5
+        # even when raw magnitudes differ dramatically (0.03 vs 10.0)
+        small_emb = tuple(0.03 for _ in range(16))
+        large_sty = (10.0, -10.0, 5.0, -5.0)
+        block_vec = pilot.arm_d_block_l2_combined(small_emb, large_sty)
+        self.assertEqual(len(block_vec), len(small_emb) + len(large_sty))
+        emb_part = block_vec[: len(small_emb)]
+        sty_part = block_vec[len(small_emb) :]
+        emb_norm = math.sqrt(sum(x * x for x in emb_part))
+        sty_norm = math.sqrt(sum(x * x for x in sty_part))
+        total_norm = math.sqrt(sum(x * x for x in block_vec))
+        self.assertAlmostEqual(emb_norm, math.sqrt(0.5), places=9)
+        self.assertAlmostEqual(sty_norm, math.sqrt(0.5), places=9)
+        self.assertAlmostEqual(emb_norm, sty_norm, places=9)
+        self.assertAlmostEqual(total_norm, 1.0, places=9)
+
+        # Custom alpha=0.25 gives 75% L2 energy to embedding, 25% to style
+        weighted_vec = pilot.arm_d_block_l2_combined(small_emb, large_sty, alpha=0.25)
+        w_emb_norm = math.sqrt(sum(x * x for x in weighted_vec[: len(small_emb)]))
+        w_sty_norm = math.sqrt(sum(x * x for x in weighted_vec[len(small_emb) :]))
+        self.assertAlmostEqual(w_emb_norm, math.sqrt(0.75), places=9)
+        self.assertAlmostEqual(w_sty_norm, math.sqrt(0.25), places=9)
+
+        # Zero style block must not divide by zero
+        zero_sty_vec = pilot.arm_d_block_l2_combined(small_emb, (0.0, 0.0, 0.0))
+        self.assertEqual(zero_sty_vec[len(small_emb) :], (0.0, 0.0, 0.0))
+
+        # Invalid alpha rejected
+        for bad_alpha in (-0.1, 1.1, float("nan"), True):
+            with self.assertRaises(ValueError):
+                pilot.arm_d_block_l2_combined(emb, sty, alpha=bad_alpha)  # type: ignore[arg-type]
 
         with self.assertRaises(CrossLevelError):
             pilot.arm_a_bge_m3(emb, sty, level="block")
@@ -305,6 +374,8 @@ class TestStyleFeaturesAndScaler(unittest.TestCase):
             pilot.arm_b_style_features(emb, sty, level="section")
         with self.assertRaises(CrossLevelError):
             pilot.arm_c_combined(emb, sty, level="block")
+        with self.assertRaises(CrossLevelError):
+            pilot.arm_d_block_l2_combined(emb, sty, level="block")
 
 
 class TestExactMetrics(unittest.TestCase):
@@ -438,10 +509,15 @@ class TestOfflineGenerateEmbedEvaluatePipeline(unittest.TestCase):
             self.assertFalse(inv["private_corpus_touched"])
             self.assertFalse(inv["test_half_touched"])
 
-            # Both tasks evaluated across all 3 arms and both models (logreg, mlp)
+            # Both tasks evaluated across all 4 arms and both models (logreg, mlp)
             for task_name in ("formal_vs_casual", "corpus_vs_neutral_llm"):
                 task_res = parsed["tasks"][task_name]
-                for arm_name in ("bge_m3_only", "style_features_only", "bge_m3_plus_style"):
+                for arm_name in (
+                    "bge_m3_only",
+                    "style_features_only",
+                    "bge_m3_plus_style",
+                    "bge_m3_plus_style_block_l2",
+                ):
                     for model_kind in ("logreg", "mlp"):
                         m = task_res["arms"][arm_name][model_kind]
                         self.assertIn("macro_f1", m)
@@ -450,11 +526,13 @@ class TestOfflineGenerateEmbedEvaluatePipeline(unittest.TestCase):
                         self.assertLessEqual(m["macro_f1"], 1.0)
 
             # On synthetic fixture where embeddings are identical across formal/casual
-            # but style features differ sharply, style_features_only must beat bge_m3_only!
+            # but style features differ sharply, style_features_only and both combined
+            # arms must beat bge_m3_only!
             fc_arms = parsed["tasks"]["formal_vs_casual"]["arms"]
             self.assertAlmostEqual(fc_arms["bge_m3_only"]["logreg"]["roc_auc"], 0.5, places=6)
             self.assertGreater(fc_arms["style_features_only"]["logreg"]["roc_auc"], 0.9)
             self.assertGreater(fc_arms["bge_m3_plus_style"]["logreg"]["roc_auc"], 0.9)
+            self.assertGreater(fc_arms["bge_m3_plus_style_block_l2"]["logreg"]["roc_auc"], 0.9)
 
             # RG-04 compare() Cohen's d report present for both tasks
             self.assertIn("formal_vs_casual", parsed["rg04_feature_reports"])

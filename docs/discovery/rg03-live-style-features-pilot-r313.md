@@ -100,3 +100,95 @@ Computed over all `60` paired sentences (`mean_diff = B - A`; display order by `
    - **Standalone offline CLI unwired by design:** No live editor/fast-path wiring until gate `G-06` passes on private corpus with expert judgment.
    - **Scale bound:** `LogisticRegression`/`MLP` retain training vectors in memory (`O(examples * dim)`, inherited from `PT-02`); 100k-sentence scale bound remains untested.
    - **Prompt base SHA typo noted:** Prompt header `Base-SHA` and checkout `HEAD` are `d37504c48f7d00b749b322517499bc6aadd98403` (body bullet listed `d37504c40147f5d0217b72d83a71a79847635985` with matching `d37504c4` prefix).
+
+---
+
+## Block-L2 Scaled `N=160` Comparison (`R313/A809`)
+
+- **Round / Assignment:** `R313` / `A809`
+- **Items:** `RG-03`, `RG-04`, `RG-02`, `G-06`, `I2`, `I4`, `I6`, `I8`, `I9`, `D-196`, `D-197`
+- **Basis & Provenance:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a `G-06` verdict)**. Zero private corpus documents, private annotations, `test_half`, or edit logs were touched.
+- **Output directory (gitignored, `0o600`):** `/work/embed-write/output/rg03-style-features-pilot-r313-n160/`
+- **Counts-only `summary.json` (`0o600`, `12,551` bytes, zero raw text):**
+  - **SHA-256:** `92060ad277a6718d29aacaf5f056285419d264f151eb7006c4e54919d63dbbb2`
+
+### 1. Execution Provenance, `gq` Leases & Unload (`D-069`, `D-089`, `D-196`)
+
+| Step | Claim / Caps | Lease ID | Model / Hardware | Elapsed | Peak VRAM | Unload / Outcome |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| Step A (`generate --sample-size 160`) | `llm=gemma-26b-gguf` (`20m`) | `5228304f5c` | `$GQ_MODEL=gemma-26b-gguf` via `http://192.168.0.94:9292/v1` | `178.2296 s` | N/A (llama-swap) | `unloaded: c0.gemma-26b-gguf` inside same lease (`160/160` ok triples = `480` rewrites, `0` errors) |
+| Step B (`embed`) | `gpu.3090:1` (`5m`) | `86711d762b` | `BAAI/bge-m3` (`bf16`, CLS+L2, `dim=1024`, `local_files_only=True`, RTX 3090) | `61.0779 s` (`load 21.8333 s`, `infer 3.8346 s`) | `2366.81 MB` | `640` sentences embedded (`160 x 4` variants); released on exit |
+| Step C (`evaluate`) | `cpu:4` (`5m`, `OPENBLAS/OMP/MKL_NUM_THREADS=4`) | `992abbd1ee` | Gate Python stdlib (`LogisticRegression`, `MLP`, `RG-04 compare()`, 4 arms, `block_l2_alpha = 0.5`) | `6.6191 s` | N/A (CPU) | Counts-only `summary.json` written atomically (`0o600`) |
+
+#### Artifact SHA-256 Digests (`N=160`, All `0o600`, Gitignored)
+
+- `rewrites.jsonl` (`155,127` bytes): `d0b55e248299ebd788affb41b4c7fd6955095a394f98369d9319ed12212aa3ed`
+- `vectors.jsonl` (`14,669,437` bytes): `fa5ad408d78e5b590b4b6a83e2dec4fc689101d4fe12d708eb4be6869712433a`
+- `summary.json` (`12,551` bytes, counts-only, zero raw text): `92060ad277a6718d29aacaf5f056285419d264f151eb7006c4e54919d63dbbb2`
+
+### 2. Population, Split & 4th Block-L2 Arm
+
+- **Sampling (`seed = 0`, `held_out_fraction = 0.2`, `count = 160`):** `4` sentences per document across all `40` public open-license OOD-01 documents (`31` train documents / `124` train sentences -> `248` train examples per task; `9` held-out documents / `36` held-out sentences -> `72` held-out examples per task, up from `28`; `zero_doc_leakage = true`).
+- **Controlled rewrites (`480` total, `0` errors):** `160` `formal_technical`, `160` `casual_colloquial`, and `160` neutral `RG-02` rewrites.
+- **4th Arm (`bge_m3_plus_style_block_l2`, `arm_d_block_l2_combined`, `dim = 1034`, `block_l2_alpha = 0.5`):** Independently L2-normalizes the `1024`-dim `BAAI/bge-m3` block and the `10`-dim train-z-standardized style block, then weights them by `sqrt(1 - alpha)` and `sqrt(alpha)` before concatenation. At `alpha = 0.5`, both modality blocks have equal L2 norm (`sqrt(0.5)`) and the combined vector has unit L2 norm (`1.0`), preventing the `10` style features from swamping L2 regularization (`l2 = 1e-4`).
+
+### 3. Held-Out Evaluation Results (`N=160`, LLM-Built / Public-OOD Provisional)
+
+Train split: `248` examples (`31` docs). Held-out split: `72` examples (`9` docs, `zero_doc_leakage = true`).
+
+#### Task A: `formal_vs_casual` (`formal_technical` vs `casual_colloquial`)
+
+| Arm | Model | Dim | Accuracy | Precision (pos) | Recall (pos) | F1 (pos) | Macro-F1 | ROC-AUC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bge_m3_only` | `logreg` | `1024` | `1.000000` | `1.000000` | `1.000000` | `1.000000` | `1.000000` | `1.000000` |
+| `bge_m3_only` | `mlp` | `1024` | `0.986111` | `1.000000` | `0.972222` | `0.985915` | `0.986108` | `1.000000` |
+| `style_features_only` | `logreg` | `10` | `0.916667` | `0.968750` | `0.861111` | `0.911765` | `0.916409` | `0.976852` |
+| `style_features_only` | `mlp` | `10` | `0.902778` | `0.891892` | `0.916667` | `0.904110` | `0.902759` | `0.972994` |
+| `bge_m3_plus_style` | `logreg` | `1034` | `0.958333` | `1.000000` | `0.916667` | `0.956522` | `0.958261` | `0.991512` |
+| `bge_m3_plus_style` | `mlp` | `1034` | `0.972222` | `1.000000` | `0.944444` | `0.971429` | `0.972201` | `0.993056` |
+| `bge_m3_plus_style_block_l2` | `logreg` | `1034` | `0.958333` | `1.000000` | `0.916667` | `0.956522` | `0.958261` | `0.996914` |
+| `bge_m3_plus_style_block_l2` | `mlp` | `1034` | `0.972222` | `1.000000` | `0.944444` | `0.971429` | `0.972201` | `0.997685` |
+
+#### Task B: `corpus_vs_neutral_llm` (`corpus` original vs neutral `RG-02` LLM rewrite)
+
+| Arm | Model | Dim | Accuracy | Precision (pos) | Recall (pos) | F1 (pos) | Macro-F1 | ROC-AUC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bge_m3_only` | `logreg` | `1024` | `0.583333` | `0.565217` | `0.722222` | `0.634146` | `0.575138` | `0.613812` |
+| `bge_m3_only` | `mlp` | `1024` | `0.555556` | `0.552632` | `0.583333` | `0.567568` | `0.555212` | `0.616127` |
+| `style_features_only` | `logreg` | `10` | `0.569444` | `0.560976` | `0.638889` | `0.597403` | `0.567358` | `0.589506` |
+| `style_features_only` | `mlp` | `10` | `0.569444` | `0.608696` | `0.388889` | `0.474576` | `0.554935` | `0.601852` |
+| `bge_m3_plus_style` | `logreg` | `1034` | `0.597222` | `0.585366` | `0.666667` | `0.623377` | `0.595270` | `0.613812` |
+| `bge_m3_plus_style` | `mlp` | `1034` | `0.597222` | `0.594595` | `0.611111` | `0.602740` | `0.597145` | `0.616898` |
+| `bge_m3_plus_style_block_l2` | `logreg` | `1034` | `0.625000` | `0.604651` | `0.722222` | `0.658228` | `0.621422` | `0.634645` |
+| `bge_m3_plus_style_block_l2` | `mlp` | `1034` | `0.583333` | `0.562500` | `0.750000` | `0.642857` | `0.571429` | `0.653935` |
+
+### 4. RG-04 Surface Feature Shifts (`N=160`, `analysis.register_features.compare()`, No Aggregate Score, `I8`)
+
+#### `formal_vs_casual` (`A = formal_technical`, `B = casual_colloquial`, `n = 160`)
+
+| Feature | Set A Mean (Median) | Set B Mean (Median) | Mean Diff (`B - A`) | Cohen's `d` |
+| --- | ---: | ---: | ---: | ---: |
+| `passive` | `0.431250` (`0.0`) | `0.043750` (`0.0`) | `-0.387500` | `-0.763386` |
+| `connectives` | `0.100000` (`0.0`) | `0.000000` (`0.0`) | `-0.100000` | `-0.469929` |
+| `numbers` | `0.525000` (`0.0`) | `0.193750` (`0.0`) | `-0.331250` | `-0.390438` |
+| `hedges` | `0.081250` (`0.0`) | `0.043750` (`0.0`) | `-0.037500` | `-0.147203` |
+| `words` | `25.656250` (`24.0`) | `25.112500` (`24.0`) | `-0.543750` | `-0.066108` |
+
+#### `corpus_vs_neutral_llm` (`A = corpus`, `B = neutral_llm`, `n = 160`)
+
+| Feature | Set A Mean (Median) | Set B Mean (Median) | Mean Diff (`B - A`) | Cohen's `d` |
+| --- | ---: | ---: | ---: | ---: |
+| `connectives` | `0.093750` (`0.0`) | `0.050000` (`0.0`) | `-0.043750` | `-0.161997` |
+| `words` | `24.850000` (`24.0`) | `23.512500` (`22.0`) | `-1.337500` | `-0.138795` |
+| `hedges` | `0.100000` (`0.0`) | `0.087500` (`0.0`) | `-0.012500` | `-0.038701` |
+| `passive` | `0.350000` (`0.0`) | `0.337500` (`0.0`) | `-0.012500` | `-0.019244` |
+| `numbers` | `0.500000` (`0.0`) | `0.506250` (`0.0`) | `+0.006250` | `+0.006044` |
+
+### 5. Invariant Checks & Key Takeaways (`R313/A809`)
+
+- **Invariants verified:** `i2_cross_level_error_verified = true`, `i4_signal_contracts_preserved = true`, `i6_g06_default_off_verified = true` (`i6_default_signals_emitted = 0`, `g06_gate_passed = false`), `i8_d197_no_aggregate_metric = true`, `i9_offline_local_only = true`, `private_corpus_touched = false`, `test_half_touched = false`, `cost_usd = 0.0`.
+- **Block-L2 scaling resolves the concatenation residual on both tasks:**
+  1. On **`corpus_vs_neutral_llm` (`RG-02`)**, `bge_m3_plus_style_block_l2` (`alpha = 0.5`) achieves the highest held-out ROC-AUC on both `logreg` (`0.634645` vs `0.613812` for both `bge_m3_only` and raw `bge_m3_plus_style`, `+0.0208`) and `mlp` (`0.653935` vs `0.616127` for `bge_m3_only` and `0.616898` for raw concat, `+0.0378`), and the highest `logreg` accuracy (`0.625000`) and macro-F1 (`0.621422`).
+  2. On **`formal_vs_casual`**, `bge_m3_plus_style_block_l2` recovers held-out ROC-AUC over raw concatenation on both `logreg` (`0.991512 -> 0.996914`, `+0.0054`) and `mlp` (`0.993056 -> 0.997685`, `+0.0046`), closely approaching `bge_m3_only`'s `1.000000`.
+- **Review nits from `PR #1885` closed:** `_WORD_RE` aligned with `analysis.register_features._WORD` on curly apostrophes so `word_count` and ratio denominators match; `StyleFeatureScaler.fit()` rejects ragged rows with `ValueError`; unit tests added for `ProxyHandler({})` wiring, unfitted `StyleFeatureScaler.transform()` (`RuntimeError`), ragged-row rejection, and `bge_m3_plus_style_block_l2` equal-norm block scaling.
+- **Residuals:** Provisional LLM-built / public-OOD basis only (`expert_count = 0`, `$0.00` USD, `N = 160` / `72` held-out examples per task, not a `G-06` gate verdict); standalone offline CLI unwired by design until `G-06` passes; `block_l2_alpha` sweep (`alpha != 0.5`) and `100k`-sentence training memory bound (`O(examples * dim)`) remain untested.
