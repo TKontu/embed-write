@@ -2980,3 +2980,19 @@ Mark-Dropped: states_a_limitation
   4. **Keep `D-197` invariants & browser verification:** Strictly objective, non-directive labels (`D-197`, `I8`), role/mark filter chips, honest attribution/CC-BY link to the original arXiv paper and provenance note (LLM-consensus distilled `ModernBERT-large` 9-head model, refreshable from the `D-201`/`D-204` public HF checkpoint), Chromium-verified at desktop & mobile (`1440x900`, `390x844`), then surfaced to loop-manager for browser check and republished to `embed-write-demo`.
   5. **Scheduling (`D-200`/`D-202`):** Pure CPU/static lane (`$0`, zero GPU); never delays the P0 `D-201`/`D-204` RTX 3090 public HF release pipeline.
 - **Overturn:** the operator only.
+
+## D-206 — Two bounded advisory `gemini-4-carbon-high` design runs: (1) pre-training HF recipe after `A818`, (2) post-release live fast-path & `D-192` contract (2026-12-26, operator ruling via loop-manager; under D-128, D-201, D-204)
+
+- **Operator's words:** "Would we benefit from carbon review-evaluate-plan runs related to any details? Are we ambitious enough with targets?" / "Yes, lets do the carbon advisory runs then"
+- **1-line keystone justification (operator model-selection rule):** Both calls sit at major architecture/training-recipe inflection points where a suboptimal choice would waste GPU training hours or cap the accuracy/value of the public HF release and live workbench.
+- **Decided:**
+  1. **Advisory Run #1 (immediately after `R313/A814` + `R313/A818` return, BEFORE launching `ModernBERT-large` training):** Run **one bounded, advisory-only** `gemini-4-carbon-high` review-evaluate-plan pass on the observed `A814` + `A818` (`gpt-oss-120b` vs `qwen3.8-27b-hq` vs `gemma-26b`) results to produce the optimal training, calibration, and HF packaging plan within the **`2026-12-28`** deadline:
+     - Teacher & distillation objective (pure `apache-2.0` `gpt-oss-120b` + `qwen3.8-27b-hq` vs `gemma_fallback`, soft/disagreement-weighted targets vs hard intersection, rare-role/mark calibration including `states_own_conclusion`).
+     - Input context architecture (evaluating full-paragraph/section context inside `ModernBERT-large`'s 8K window with sentence span pooling vs narrow window to push beyond `κ = 0.75` toward **`role κ >= 0.80`** and higher accepted coverage at **`<= 5%` error**).
+     - Public-only OOD evaluation protocol, 1-line Python/ONNX inference ergonomics, and unbiased HF `README.md` model card design.
+     - **Advisory only:** `carbon-high` outputs the design/plan artifact; default-model (`gemini-4-neon-medium`) lanes implement, train, verify, and package it.
+  2. **Advisory Run #2 (immediately after the `2026-12-28` public HF package is verified):** Run **one bounded, advisory-only** `gemini-4-carbon-high` architecture review on:
+     - Retiring or demoting the `DS-03` ONNX MLP (`F1 = 0.4369`) in favor of a quantized `ModernBERT-large` (`INT8`/ONNX, targeting `< 25–35 ms` p95 on 3090) as the primary live workbench fast-path.
+     - Locking the non-directive (`D-197`, `I8`) API/UX contract for the four `D-192` signals (conciseness/repetition, move-budget pacing, cross-section consistency, source coverage) serving both human and LLM writers.
+  3. **Guardrails:** Routine planning, PR reviews, UI wiring, bug fixes, and `D-205` PDF overlay stay on Neon (`gemini-4-neon-medium`). Neither advisory call may slip the **`2026-12-28`** HF release target.
+- **Overturn:** the operator only.
