@@ -396,3 +396,34 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 - **Super-linear `cross_section_consistency` pair growth under `--enable-nli`:** At `60` sentences on the synthetic template (which shares `"trial N"` / technical anchor nouns across sections), `cross_section_consistency_ms` reached `841.39 ms` median (`1014` symmetric signals); bounding or ranking cross-section NLI candidate pairs or routing NLI to an async slow path remains recommended for full-document interactive latency.
 - **Host CPU contention variance on `12s` `+NLI`:** Shared-host CPU load during the initial `12s` `+NLI` sub-run inflated its median (`695.36 ms`) slightly above the `30s` `+NLI` median (`612.99 ms`).
 - **Provisional LLM-built synthetic workload (`expert_count = 0`, `$0.00` USD):** All scaling benchmarks use newly invented synthetic sentences, `3` synthetic source facts, public-OOD length-only pacing envelopes (`40` open-license docs), and LLM-distilled ONNX heads; `G-01` `move` remains gated off under `I6`, and none of these numbers constitute a gate verdict.
+
+## Post-ONNX Shared Batch Validation Optimization Scaling Re-Benchmark (R313/A792, 2026-12-26)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional), `expert_count = 0`, `$0.00` USD, not a gate verdict** — identical deterministic multi-section synthetic scaling workload (`build_scaled_bench_items(n)` at `12`, `30`, and `60` sentences across `5` sections; `3` warmup + `10` timed loopback `POST /v1/batch` requests per point, `--enable-nli` OFF) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` synthetic source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, `40` open-license docs) + `8` distilled `G-04` binary mark CPU ONNX heads (`/work/embed-write/output/distill-marks-mlp-r313/distill_marks_summary.json`, `7` MLP + `1` logreg). Strictly local offline compute (`I9`), zero private corpus text, and zero expert judgments.
+- **Optimization:** Added vectorized `validate_sentence_batch(vectors, dim, *, level="sentence") -> np.ndarray` in `analysis/onnx_export.py` (fast-pathing 2D numeric `np.ndarray` inputs and plain `list[list[float|int]]` batches without per-element Python loops while preserving exact `I2` `CrossLevelError` and `ValueError` semantics) and updated `make_marks_onnx_detector` in `service/live_analysis_server.py` to pre-validate the batch **once** into a single contiguous `float32` `(n, dim)` array shared across all 8 `OnnxClassifier` heads.
+- **`gq` lease:** `745e5c1376` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 53s wall time of 12m estimated; executed via `/opt/venv/bin/python3`).
+- **GPU / VRAM:** `NVIDIA GeForce RTX 3090`, peak CUDA VRAM **`2203.12 MiB`** (`12s`), **`2217.26 MiB`** (`30s`), **`2222.82 MiB`** (`60s`) (`+0.00 MiB` vs `A782` at `30s`/`60s`).
+- **Benchmark artifacts (gitignored, counts-only JSON under `/work/embed-write/output/ly01-d192-live-bench/`):**
+  - `bench_summary_6layer_marks_fast_opt_12.json` — SHA-256: `10ea02d2dc39162ab349d47b997d988ad53a2e82cdd880945e61ab440098a8f5`
+  - `bench_summary_6layer_marks_fast_opt_30.json` — SHA-256: `9cf67712d2d9e0f16b03d41fa23b4c2157c007b9145351ee6da7add93644e32e`
+  - `bench_summary_6layer_marks_fast_opt_60.json` — SHA-256: `e6f1cb992db3928f8745208bedef6819e0d1ca0b4d92efd008d66b534c44f7dd`
+
+### Before (`A770`/`A782`) vs After (`A792`) 6-Layer + 8-Mark Fast-Path Scaling
+
+| Sentences | `marks_ms` Median Before -> After (ms) | `marks_ms` Speedup | `classify_ms` Median Before -> After (ms) | Warm e2e Median Before -> After (ms) | Warm e2e p95 After (ms) | `< 100 ms` Median / p95 | Peak VRAM (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| `12` (`A770` 3-sec -> `A792` 5-sec) | `26.6395` -> **`1.6058`** | **16.59×** | `3.5290` -> **`1.0411`** | `61.7344` -> **`53.1831`** | `82.8801` | **`true` / `true`** | `2203.12` |
+| `30` (`A782` -> `A792`, 5-sec) | `65.5010` -> **`3.0397`** | **21.55×** | `8.7824` -> **`2.3871`** | `130.2165` -> **`97.7375`** | `137.2981` | **`true` / `false`** | `2217.26` |
+| `60` (`A782` -> `A792`, 5-sec) | `138.7344` -> **`5.6251`** | **24.66×** | `18.6963` -> **`5.6782`** | `299.2628` -> **`192.5884`** | `322.6801` | `false` / `false` | `2222.82` |
+
+**Key findings:**
+1. **`marks_ms` bottleneck eliminated (16.6×–24.7× speedup):** Pre-validating the sentence batch once into a shared contiguous `float32` `np.ndarray` cut `marks_ms` median from `26.64 ms` -> **`1.61 ms`** (`12s`), `65.50 ms` -> **`3.04 ms`** (`30s`), and `138.73 ms` -> **`5.63 ms`** (`60s`), dropping `marks_ms` from ~`46–50%` of fast-path warm e2e latency down to `< 3.1%`.
+2. **`classify_ms` also improved 3.3×–3.7×:** Using `validate_sentence_batch` inside `OnnxClassifier.predict_proba` simultaneously cut move-head `classify_ms` median from `3.53 -> 1.04 ms` (`12s`), `8.78 -> 2.39 ms` (`30s`), and `18.70 -> 5.68 ms` (`60s`).
+3. **`30`-sentence fast-path warm e2e median now under `100 ms`:** Warm e2e median at `30` sentences dropped from `130.22 ms` (`false`) to **`97.74 ms`** (`under_100ms_median=true`), and at `60` sentences from `299.26 ms` to **`192.59 ms`** (**1.55×** faster), even under concurrent host CPU load during lease `745e5c1376` that inflated unchanged `embed_ms` (`30s`: `28.27 -> 54.65 ms`; `60s`: `60.92 -> 97.49 ms`).
+4. **Exact signal & invariant parity:** All 3 runs returned HTTP `200` with identical signal counts (`12s`: `29` signals / `6` marks; `30s`: `128` signals / `16` marks; `60s`: `675` signals / `33` marks), `marks_head_count=8`, `single_embed_call_per_request=true`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`, `i4_all_valid=true`, `i8_d197_all_clean=true`, `d198_all_symmetric=true`, `marks_d197_clean=true`, `marks_i4_valid=true`, and `section_pacing_zero_role_share_hints=true`.
+
+### Updated Residuals (Post-ONNX Shared Batch Validation)
+
+- **Fast-path `marks_ms` bottleneck resolved; `embed_ms` now dominates:** With `marks_ms` reduced to `1.61–5.63 ms` across `12`–`60` sentences, warm fast-path e2e latency is now dominated by `embed_ms` (`37.45 ms` at `12s`, `54.65 ms` at `30s`, `97.49 ms` at `60s` under concurrent host CPU load) and `cross_section_consistency_ms` (`21.95 ms` at `60s`).
+- **Concurrent host CPU load on `30s` p95 (`137.30 ms`):** Multiple `cpu:8` gate jobs ran concurrently during lease `745e5c1376`, inflating `embed_ms` and pushing `30s` p95 above `100 ms` despite median reaching `97.74 ms`.
+- **Provisional LLM-built synthetic workload (`expert_count = 0`, `$0.00` USD):** All scaling benchmarks use newly invented synthetic sentences, `3` synthetic source facts, public-OOD length-only pacing envelopes (`40` open-license docs), and LLM-distilled ONNX heads; `G-01` `move` remains gated off under `I6`, and none of these numbers constitute a gate verdict.

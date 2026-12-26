@@ -21,6 +21,7 @@ from analysis.onnx_export import (
     benchmark_inference,
     export_onnx,
     main,
+    validate_sentence_batch,
 )
 from service.vectors import CrossLevelError, Level, LevelVector
 
@@ -273,6 +274,91 @@ class TestInvariantI2AndValidation(unittest.TestCase):
             self.clf.predict_one(bool_vec)
         with self.assertRaises(ValueError):
             self.clf.predict_proba([np.array([True] * self.model.dim)])
+
+    def test_validate_sentence_batch_and_2d_ndarray_fast_path(self):
+        dim = self.model.dim
+        raw_vecs = [self.vectors[row[0]] for row in self.rows[:6]]
+        arr_f32 = np.asarray(raw_vecs, dtype=np.float32)
+        arr_f64 = np.asarray(raw_vecs, dtype=np.float64)
+        lvs = [LevelVector(Level.SENTENCE, tuple(v)) for v in raw_vecs]
+
+        # Valid 2D float32 / float64 / list-of-lists / LevelVector parity
+        b_f32 = validate_sentence_batch(arr_f32, dim, level="sentence")
+        b_f64 = validate_sentence_batch(arr_f64, dim, level=Level.SENTENCE)
+        b_list = validate_sentence_batch(raw_vecs, dim, level="sentence")
+        b_lv = validate_sentence_batch(lvs, dim, level="sentence")
+        for batch in (b_f32, b_f64, b_list, b_lv):
+            self.assertIsInstance(batch, np.ndarray)
+            self.assertEqual(batch.dtype, np.float32)
+            self.assertEqual(batch.shape, (len(raw_vecs), dim))
+            self.assertTrue(batch.flags["C_CONTIGUOUS"])
+            np.testing.assert_array_equal(batch, arr_f32)
+
+        # Empty (0, dim) ndarray and empty list
+        empty_arr = validate_sentence_batch(np.empty((0, dim), dtype=np.float32), dim)
+        self.assertEqual(empty_arr.shape, (0, dim))
+        self.assertEqual(empty_arr.dtype, np.float32)
+        empty_list = validate_sentence_batch([], dim)
+        self.assertEqual(empty_list.shape, (0, dim))
+        self.assertEqual(empty_list.dtype, np.float32)
+
+        # Bit-for-bit predict_proba parity across 2D float32, float64, list-of-lists, LevelVector
+        probs_list = self.clf.predict_proba(raw_vecs)
+        probs_f32 = self.clf.predict_proba(arr_f32)
+        probs_f64 = self.clf.predict_proba(arr_f64)
+        probs_lv = self.clf.predict_proba(lvs)
+        self.assertEqual(probs_f32, probs_list)
+        self.assertEqual(probs_f64, probs_list)
+        self.assertEqual(probs_lv, probs_list)
+        self.assertEqual(self.clf.predict_proba(np.empty((0, dim), dtype=np.float32)), [])
+
+        # I2 CrossLevelError on bad level or non-sentence LevelVector
+        for bad_level in ("block", "section", Level.BLOCK, Level.SECTION):
+            with self.assertRaises(CrossLevelError):
+                validate_sentence_batch(arr_f32, dim, level=bad_level)
+            with self.assertRaises(CrossLevelError):
+                self.clf.predict_proba(arr_f32, level=bad_level)
+        with self.assertRaises(CrossLevelError):
+            validate_sentence_batch([LevelVector(Level.BLOCK, tuple(raw_vecs[0]))], dim)
+        with self.assertRaises(CrossLevelError):
+            validate_sentence_batch([raw_vecs[0], LevelVector(Level.SECTION, tuple(raw_vecs[1]))], dim)
+
+        # Reject non-2D arrays, wrong dim, bool/object/complex dtypes, NaN/Inf, float64->float32 overflow
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(arr_f32[0], dim)  # 1D
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(arr_f32.reshape(2, 3, dim), dim)  # 3D
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(np.zeros((2, dim + 1), dtype=np.float32), dim)
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(np.ones((2, dim), dtype=np.bool_), dim)
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(np.array([["a"] * dim], dtype=object), dim)
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(np.zeros((2, dim), dtype=np.complex64), dim)
+
+        nan_arr = arr_f32.copy()
+        nan_arr[1, 0] = np.nan
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(nan_arr, dim)
+        inf_arr = arr_f64.copy()
+        inf_arr[0, 1] = np.inf
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(inf_arr, dim)
+        overflow_arr = arr_f64.copy()
+        overflow_arr[0, 0] = 1e300
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(overflow_arr, dim)
+
+        # Reject bool / NaN / wrong-dim inside list-of-lists
+        bad_bool_list = [list(raw_vecs[0]), [True] + list(raw_vecs[1][1:])]
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(bad_bool_list, dim)
+        bad_nan_list = [list(raw_vecs[0]), [math.nan] + list(raw_vecs[1][1:])]
+        with self.assertRaises(ValueError):
+            validate_sentence_batch(bad_nan_list, dim)
+        with self.assertRaises(ValueError):
+            validate_sentence_batch([raw_vecs[0], raw_vecs[1][:-1]], dim)
 
     def test_export_validation_errors(self):
         out = Path(self.tmpdir.name) / "bad.onnx"

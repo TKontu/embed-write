@@ -45,6 +45,7 @@ _ONNX_IR_VERSION = 8
 _ONNX_FLOAT = 1
 _ATTR_INT = 2
 _PRODUCER_NAME = "embed-write.analysis.onnx_export"
+_PLAIN_NUMERIC_TYPES = frozenset((float, int))
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +292,69 @@ def _validate_vector(vector: Any, dim: int) -> np.ndarray:
     if arr.shape != (dim,) or not np.isfinite(arr).all():
         raise ValueError("vector must contain only finite floats")
     return arr
+
+
+def validate_sentence_batch(
+    vectors: Iterable[Any],
+    dim: int,
+    *,
+    level: Any = "sentence",
+) -> np.ndarray:
+    """Validate and convert a sentence-level embedding batch to contiguous float32 (n, dim) (I2).
+
+    Fast-paths 2D numeric ``np.ndarray`` inputs and plain ``list[list[float|int]]`` batches
+    without Python per-element loops, while preserving exact ``CrossLevelError`` (I2) and
+    ``ValueError`` (bool, non-numeric, NaN/Inf, wrong dim/rank) semantics.
+    """
+    _check_sentence_level(level)
+    if _is_bool(dim) or not isinstance(dim, int) or dim <= 0:
+        raise ValueError(f"dim must be a positive int, got {dim!r}")
+
+    if isinstance(vectors, np.ndarray):
+        if vectors.ndim != 2:
+            raise ValueError(f"expected 2D vector batch, got shape {vectors.shape}")
+        if vectors.dtype == np.bool_:
+            raise ValueError("vector batch must not contain boolean values")
+        if not (
+            np.issubdtype(vectors.dtype, np.floating)
+            or np.issubdtype(vectors.dtype, np.integer)
+        ):
+            raise ValueError(f"vector batch must be numeric, got dtype {vectors.dtype}")
+        if vectors.shape[1] != dim:
+            raise ValueError(f"expected vectors of dimension {dim}, got {vectors.shape[1]}")
+        if vectors.shape[0] == 0:
+            return np.empty((0, dim), dtype=np.float32)
+        if np.issubdtype(vectors.dtype, np.floating) and not bool(np.all(np.isfinite(vectors))):
+            raise ValueError("vector batch must contain only finite floats")
+        with np.errstate(over="ignore"):
+            arr = np.ascontiguousarray(vectors, dtype=np.float32)
+        if vectors.dtype != np.float32 and not bool(np.all(np.isfinite(arr))):
+            raise ValueError("vector batch must contain only finite floats")
+        return arr
+
+    if isinstance(vectors, (str, bytes)):
+        raise ValueError(f"expected iterable of sentence vectors, got {type(vectors).__name__}")
+
+    items = vectors if isinstance(vectors, (list, tuple)) else list(vectors)
+    if not items:
+        return np.empty((0, dim), dtype=np.float32)
+
+    if all(
+        type(row) is list
+        and len(row) == dim
+        and set(map(type, row)) <= _PLAIN_NUMERIC_TYPES
+        for row in items
+    ):
+        try:
+            arr = np.asarray(items, dtype=np.float32)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("vector batch must contain finite numeric values") from exc
+        if arr.shape != (len(items), dim) or not bool(np.all(np.isfinite(arr))):
+            raise ValueError("vector batch must contain only finite floats")
+        return np.ascontiguousarray(arr, dtype=np.float32)
+
+    rows = [_validate_vector(vec, dim) for vec in items]
+    return np.ascontiguousarray(np.stack(rows, axis=0), dtype=np.float32)
 
 
 # ---------------------------------------------------------------------------
@@ -557,13 +621,11 @@ class OnnxClassifier:
         )
 
     def predict_proba(self, vectors: Iterable[Any], *, level: Any = "sentence") -> list[list[float]]:
-        _check_sentence_level(level)
-        rows = [_validate_vector(vec, self.dim) for vec in vectors]
-        if not rows:
+        batch = validate_sentence_batch(vectors, self.dim, level=level)
+        if batch.shape[0] == 0:
             return []
-        batch = np.stack(rows, axis=0)
         raw_out = self._session.run([self._output_name], {self._input_name: batch})[0]
-        probs = [[float(v) for v in row] for row in raw_out]
+        probs = raw_out.tolist()
         if self._isotonic is not None:
             probs = self._isotonic.apply(probs)
         return probs
