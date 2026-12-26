@@ -789,15 +789,15 @@ def _pair_allowed(
 
 
 def _iter_bucket_pairs(
-    items: Sequence[tuple[int, SectionSentence, QuantityMention | DateMention]],
+    items: Sequence[tuple[int, SectionSentence, tuple[QuantityMention | DateMention, ...]]],
     priority_set: frozenset[str],
 ) -> Iterable[
     tuple[
-        tuple[int, SectionSentence, QuantityMention | DateMention],
-        tuple[int, SectionSentence, QuantityMention | DateMention],
+        tuple[int, SectionSentence, tuple[QuantityMention | DateMention, ...]],
+        tuple[int, SectionSentence, tuple[QuantityMention | DateMention, ...]],
     ]
 ]:
-    """Yield cross-section pairs in priority order without materializing O(N^2) lists."""
+    """Yield cross-section sentence pairs in priority order without materializing O(N^2) lists."""
     priority_items = [
         item for item in items if item[1].section_type.strip().lower() in priority_set
     ]
@@ -837,6 +837,40 @@ def _iter_bucket_pairs(
             yield (item_a, item_b) if item_a[0] <= item_b[0] else (item_b, item_a)
 
 
+def _reconcile_mentions(
+    mentions_a: Sequence[QuantityMention | DateMention],
+    mentions_b: Sequence[QuantityMention | DateMention],
+    *,
+    rel_tol: float,
+    abs_tol: float,
+) -> tuple[list[QuantityMention | DateMention], list[QuantityMention | DateMention]]:
+    """Cancel compatible/identical mentions 1-to-1 across two sentences in one bucket."""
+    candidates: list[tuple[int, float, int, int]] = []
+    for i, m_a in enumerate(mentions_a):
+        for j, m_b in enumerate(mentions_b):
+            if isinstance(m_a, QuantityMention) and isinstance(m_b, QuantityMention):
+                if math.isclose(m_a.value, m_b.value, rel_tol=rel_tol, abs_tol=abs_tol):
+                    diff = abs(m_a.value - m_b.value)
+                    exact_rank = 0 if diff == 0.0 else 1
+                    candidates.append((exact_rank, diff, i, j))
+            elif isinstance(m_a, DateMention) and isinstance(m_b, DateMention):
+                if _dates_compatible(m_a, m_b):
+                    exact_rank = 0 if m_a.canonical == m_b.canonical else 1
+                    candidates.append((exact_rank, 0.0, i, j))
+
+    candidates.sort()
+    matched_a: set[int] = set()
+    matched_b: set[int] = set()
+    for _exact_rank, _diff, i, j in candidates:
+        if i not in matched_a and j not in matched_b:
+            matched_a.add(i)
+            matched_b.add(j)
+
+    rem_a = [m for i, m in enumerate(mentions_a) if i not in matched_a]
+    rem_b = [m for j, m in enumerate(mentions_b) if j not in matched_b]
+    return rem_a, rem_b
+
+
 def _scan_numerical_conflicts(
     sentences: Sequence[SectionSentence],
     *,
@@ -857,7 +891,10 @@ def _scan_numerical_conflicts(
     max_pairs_i = _require_int_at_least("max_pairs", max_pairs, 0)
     window_i = _require_int_at_least("anchor_window", anchor_window, 1)
 
-    buckets: dict[str, list[tuple[int, SectionSentence, QuantityMention | DateMention]]] = {}
+    buckets: dict[
+        str,
+        list[tuple[int, SectionSentence, tuple[QuantityMention | DateMention, ...]]],
+    ] = {}
     for idx, sent in enumerate(validated):
         cleaned = strip_non_prose_tokens(sent.text)
         tokens = _tokenize_content(cleaned)
@@ -865,9 +902,10 @@ def _scan_numerical_conflicts(
         dates = _extract_dates_internal(cleaned, enriched, tokens, window_i)
         date_spans = [d.span for d in dates]
 
-        for d in dates:
-            buckets.setdefault("date", []).append((idx, sent, d))
+        if dates:
+            buckets.setdefault("date", []).append((idx, sent, tuple(dates)))
 
+        sent_qty_buckets: dict[str, list[QuantityMention]] = {}
         for q in enriched:
             if q.dimension is None and any(_spans_overlap(q.span, ds) for ds in date_spans):
                 continue
@@ -881,7 +919,10 @@ def _scan_numerical_conflicts(
                 anchors=anchors,
             )
             key = f"dim:{qm.dimension}" if qm.dimension is not None else "unitless"
-            buckets.setdefault(key, []).append((idx, sent, qm))
+            sent_qty_buckets.setdefault(key, []).append(qm)
+
+        for key, qms in sent_qty_buckets.items():
+            buckets.setdefault(key, []).append((idx, sent, tuple(qms)))
 
     priority_set = frozenset(PRIORITY_SECTION_TYPES)
     conflicts: list[NumericalConflict] = []
@@ -896,52 +937,70 @@ def _scan_numerical_conflicts(
         required_anchors = max(2, min_anchors_i) if is_unitless else min_anchors_i
 
         for item_a, item_b in _iter_bucket_pairs(items, priority_set):
-            sent_a, mention_a = item_a[1], item_a[2]
-            sent_b, mention_b = item_b[1], item_b[2]
+            sent_a, mentions_a = item_a[1], item_a[2]
+            sent_b, mentions_b = item_b[1], item_b[2]
             if not _pair_allowed(sent_a.section_type, sent_b.section_type, allowed_pairs):
                 continue
             if pairs_checked >= max_pairs_i:
                 truncated = True
                 return conflicts, pairs_checked, truncated
-            pairs_checked += 1
 
-            shared, overlap = _anchor_overlap(mention_a.anchors, mention_b.anchors)
-            if len(shared) < required_anchors or overlap < min_overlap_f:
-                continue
-
-            if isinstance(mention_a, QuantityMention) and isinstance(mention_b, QuantityMention):
-                if math.isclose(
-                    mention_a.value,
-                    mention_b.value,
-                    rel_tol=rel_tol_f,
-                    abs_tol=abs_tol_f,
-                ):
-                    continue
-                kind = "quantity_conflict"
-            elif isinstance(mention_a, DateMention) and isinstance(mention_b, DateMention):
-                if _dates_compatible(mention_a, mention_b):
-                    continue
-                kind = "date_conflict"
-            else:
-                continue
-
-            conflicts.append(
-                NumericalConflict(
-                    node_id_a=sent_a.node_id,
-                    section_id_a=sent_a.section_id,
-                    section_type_a=sent_a.section_type,
-                    mention_a=mention_a,
-                    node_id_b=sent_b.node_id,
-                    section_id_b=sent_b.section_id,
-                    section_type_b=sent_b.section_type,
-                    mention_b=mention_b,
-                    shared_anchors=shared,
-                    context_overlap=overlap,
-                    kind=kind,
-                    method_ref=METHOD_REF_NUMERICAL,
-                    layer=LAYER_PROVISIONAL,
-                )
+            rem_a, rem_b = _reconcile_mentions(
+                mentions_a,
+                mentions_b,
+                rel_tol=rel_tol_f,
+                abs_tol=abs_tol_f,
             )
+            if not rem_a or not rem_b:
+                pairs_checked += 1
+                continue
+
+            for mention_a in rem_a:
+                for mention_b in rem_b:
+                    if pairs_checked >= max_pairs_i:
+                        truncated = True
+                        return conflicts, pairs_checked, truncated
+                    pairs_checked += 1
+
+                    shared, overlap = _anchor_overlap(mention_a.anchors, mention_b.anchors)
+                    if len(shared) < required_anchors or overlap < min_overlap_f:
+                        continue
+
+                    if isinstance(mention_a, QuantityMention) and isinstance(
+                        mention_b, QuantityMention
+                    ):
+                        if math.isclose(
+                            mention_a.value,
+                            mention_b.value,
+                            rel_tol=rel_tol_f,
+                            abs_tol=abs_tol_f,
+                        ):
+                            continue
+                        kind = "quantity_conflict"
+                    elif isinstance(mention_a, DateMention) and isinstance(mention_b, DateMention):
+                        if _dates_compatible(mention_a, mention_b):
+                            continue
+                        kind = "date_conflict"
+                    else:
+                        continue
+
+                    conflicts.append(
+                        NumericalConflict(
+                            node_id_a=sent_a.node_id,
+                            section_id_a=sent_a.section_id,
+                            section_type_a=sent_a.section_type,
+                            mention_a=mention_a,
+                            node_id_b=sent_b.node_id,
+                            section_id_b=sent_b.section_id,
+                            section_type_b=sent_b.section_type,
+                            mention_b=mention_b,
+                            shared_anchors=shared,
+                            context_overlap=overlap,
+                            kind=kind,
+                            method_ref=METHOD_REF_NUMERICAL,
+                            layer=LAYER_PROVISIONAL,
+                        )
+                    )
 
     return conflicts, pairs_checked, truncated
 

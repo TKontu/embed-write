@@ -81,3 +81,48 @@
 1. **Multi-mention cross-pairing in identical-sentence controls (`18/40` quantity, `20/40` date):** When a single public-OOD sentence contains two or more distinct quantities of the same dimension (e.g., an interval or comparison) or two distinct years (e.g., a date range), placing that sentence in two sections causes `find_numerical_conflicts` to cross-pair mention 1 of section A with mention 2 of section B because both share the sentence's local anchor window. Similarly, the `20.0%` baseline rule-only firing rate (`8/40` excerpts, `70` conflicts) reflects multi-value comparison/range sentences across sections. Future precision hardening of `analysis/cross_section_consistency.py` should match identical values across paired sentences (1-to-1 set reconciliation) before flagging residual mismatches.
 2. **Low lexical prefilter pass rate on unperturbed baseline (`12` pairs across `40` excerpts):** Without BGE-M3 sentence embeddings, `_scan_factual_contradictions` falls back to lexical Jaccard (`>= 0.25`), so only `12` cross-section pairs in the `40` unperturbed excerpts reached NLI. Wiring dense embeddings in a follow-up pilot will measure recall/precision on paraphrased cross-section claims.
 3. **Synthetic perturbations, not expert-judged contradictions:** Polarity flips (`21/40` `is -> is not`, plus other auxiliaries/antonyms) test NLI sensitivity on real OOD prose but are easier than subtle domain-specific contradictions. `expert_count = 0`; this note is provisional discovery evidence, not a gate verdict.
+
+---
+
+## R313/A793 Re-Validation — 1-to-1 Set Reconciliation Hardening (2026-12-26)
+
+> **Basis & Provenance:** **LLM-built / public-OOD synthetic-perturbation provisional (`expert_count = 0`, `$0.00` USD, not a gate verdict).** Re-run strictly offline (`local_files_only=True`, zero paid APIs, zero private data) on the exact same public OOD-01 dataset and seed (`192201`) after adding 1-to-1 set reconciliation per cross-section sentence pair in `analysis/cross_section_consistency.py`.
+
+### Run Identity & Artifact Provenance
+
+- **Round / Assignment:** `R313 / A793` (`D-192-consistency-set-reconcile`, `D-192` P2 / `LY-01`)
+- **Pinned Base SHA:** `26661a8d9ce33cb7790d6e1eee73922b1486dae3`
+- **GPU & Lease:** `NVIDIA GeForce RTX 3090` (`gq` lease `e6addb8297`, claim `gpu.3090:1`, estimate `12m`, wall `20s`, script `total_s = 17.0301 s`, model load `2.4092 s`)
+- **Peak CUDA VRAM (`max_memory_allocated`):** `1874.17 MB` (~`1.83 GB` / `24 GB`)
+- **Counts-Only Output Artifact (gitignored, `0o600`, zero raw prose):**
+  - Path: `/work/embed-write/output/d192-consistency-pilot-r313-v2/summary.json`
+  - SHA-256: `e6d3687aa35ab9a02a23d6e82037ac3a0a3cce571cfe1dac1c26fc3c523e84d9`
+
+### Before (`A784`) vs After (`A793`) Comparison
+
+| Metric | Before (`R313/A784`) | After (`R313/A793`) | Delta |
+| --- | --- | --- | --- |
+| Condition 2 (`quantity_perturbed`) Recall | `40 / 40` (`1.0000`) | `40 / 40` (`1.0000`) | Preserved (`0`) |
+| Condition 2 Identical-Sentence Control FP | `18 / 40` (`0.4500`) | `0 / 40` (`0.0000`) | **`-18` (eliminated)** |
+| Condition 3 (`date_perturbed`) Recall | `40 / 40` (`1.0000`) | `40 / 40` (`1.0000`) | Preserved (`0`) |
+| Condition 3 Identical-Sentence Control FP | `20 / 40` (`0.5000`) | `0 / 40` (`0.0000`) | **`-20` (eliminated)** |
+| Condition 1 Baseline Rule-Only Firing Rate | `8 / 40` (`0.2000`; `6` qty, `2` date) | `5 / 40` (`0.1250`; `4` qty, `1` date) | **`-3` excerpts (`-7.5 pp`)** |
+| Condition 1 Baseline Rule-Only Total Conflicts | `70` (`66` qty, `4` date) | `63` (`60` qty, `3` date) | `-7` conflicts |
+| Condition 1 Baseline Numerical Pairs Checked | `818` | `638` | `-180` pairs |
+| Condition 1 Baseline NLI Factual Conflicts | `0 / 40` (`0.0000`, `12` pairs) | `0 / 40` (`0.0000`, `12` pairs) | Unchanged |
+| Condition 4 DeBERTa-NLI Mann-Whitney AUROC | `0.975625` | `0.975625` | Unchanged |
+| Condition 4 DeBERTa-NLI F1 @ `0.70` | `0.938272` (`TP=38, FP=3, TN=37, FN=2`) | `0.938272` (`TP=38, FP=3, TN=37, FN=2`) | Unchanged |
+| Condition 4 E2E `check_cross_section_consistency` @ `0.70` | `38 / 40` (`0.9500`) | `38 / 40` (`0.9500`) | Unchanged |
+
+### Invariants Verified (`R313/A793`)
+
+- **I2 (same-level only):** Verified (`lint_levels.py` clean; sentence-level comparisons only).
+- **I6 (unwired & default-OFF):** Verified (`i6_default_off_verified = true`, `signal_gates` 0 violations; `analysis/signals.py` untouched).
+- **I8 (no aggregate score / counts-only):** Verified (`i8_clean = true`, `lint_no_aggregate.py` clean, zero raw prose in `summary.json`).
+- **I9 (offline & pure-stdlib detector):** Verified (`i9_offline_local_only = true`, zero network calls, `$0.00` USD).
+- **D-197 (non-directive labels):** Verified (`d197_violations = 0`).
+- **D-198 (symmetric pair structure):** Verified (`d198_violations = 0`, distinct `section_id_a != section_id_b` and non-empty `node_id_a`/`node_id_b`).
+
+### Residual #1 Closure
+
+Residual #1 (`18/40` quantity and `20/40` date false positives on identical multi-mention sentences) is **closed**: 1-to-1 multiset reconciliation cancels identical/compatible values per cross-section sentence pair before comparing residual unmatched mentions, reducing both identical-sentence control FP rates to `0 / 40` while preserving `40 / 40` (`1.0000`) recall on quantity and date perturbations and reducing the unperturbed baseline rule-only firing rate from `20.0%` (`8/40`) to `12.5%` (`5/40`). Residuals #2 (lexical prefilter without dense embeddings) and #3 (synthetic perturbations, `expert_count = 0`) remain open.
