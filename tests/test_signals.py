@@ -100,7 +100,7 @@ class RegistryTest(unittest.TestCase):
             "sequence_fit": ("Sequence fit", ("G-05",)),
             "register_fit": ("Register fit", ("G-06",)),
             "support": ("Support", ("G-07",)),
-            "redundancy": ("Redundancy", ("G-04",)),
+            "redundancy": ("Repetition", ("G-04",)),
             "topic": ("Topic", ("G-11",)),
         }
         kinds = {k.name: k for k in registered_kinds()}
@@ -111,6 +111,9 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual(k.gate, gate)
             self.assertTrue(k.definition.strip())
             self.assertTrue(k.known_limits.strip())
+
+        self.assertIn("D-194", get_kind("redundancy").known_limits)
+        self.assertIn("paired", get_kind("redundancy").known_limits.lower())
 
     def test_every_registered_kind_passes_lint(self):
         for k in registered_kinds():
@@ -187,6 +190,16 @@ class NamingLintTest(unittest.TestCase):
             "rewrite",
             "throat_clearing",
             "empty_metadiscourse",
+            "bloat",
+            "bloated",
+            "verbose",
+            "verbosity",
+            "wordy",
+            "shorten",
+            "condense",
+            "eliminate",
+            "must_fix",
+            "should_cut",
         ):
             self.assertIn(required, NON_DIRECTIVE_BANNED_TERMS)
 
@@ -206,6 +219,22 @@ class NamingLintTest(unittest.TestCase):
             "Rewrite section",
             "throat_clearing",
             "empty_metadiscourse",
+            "Bloated passage",
+            "Verbose phrasing",
+            "High verbosity",
+            "Wordy prose",
+            "Shorten this",
+            "Shortening suggestion",
+            "Condense section",
+            "Eliminate phrase",
+            "must_fix",
+            "must fix",
+            "should_cut",
+            "should trim",
+            "should-delete",
+            "should remove",
+            "should rewrite",
+            "should shorten",
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 lint_non_directive_label(bad)
@@ -215,12 +244,14 @@ class NamingLintTest(unittest.TestCase):
             "Sequence fit",
             "Register fit",
             "Support",
-            "Redundancy",
+            "Repetition",
             "Topic",
             "Contextual density",
             "Section pacing",
             "quantity_conflict",
             "date_conflict",
+            "bookkeeping",
+            "Bookkeeping note",
         ):
             with self.subTest(clean=clean):
                 self.assertEqual(lint_non_directive_label(clean), clean)

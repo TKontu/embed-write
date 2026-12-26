@@ -43,7 +43,10 @@ DEFAULT_TARGET_SECTION_TYPES: tuple[str, ...] = (
     "results",
     "conclusion",
 )
-DEFAULT_TARGET_ROLES: tuple[str, ...] = ("report_finding",)
+DEFAULT_TARGET_ROLES: tuple[str, ...] = (
+    "report_finding_or_observation",
+    "report_finding",
+)
 DEFAULT_TARGET_MARKS: tuple[str, ...] = ("states_own_conclusion",)
 
 _SPACE = r"[ \t\u00a0]"
@@ -297,6 +300,21 @@ def _validate_embedding(embedding: object) -> tuple[float, ...] | None:
     return tuple(out)
 
 
+def _validate_optional_span(name: str, span: object) -> tuple[int, int] | None:
+    if span is None:
+        return None
+    if not isinstance(span, (tuple, list)) or len(span) != 2:
+        raise ValueError(f"{name} must be a 2-tuple of non-negative ints or None")
+    start, end = span
+    if isinstance(start, bool) or not isinstance(start, int):
+        raise ValueError(f"{name}[0] must be an int")
+    if isinstance(end, bool) or not isinstance(end, int):
+        raise ValueError(f"{name}[1] must be an int")
+    if start < 0 or end < start:
+        raise ValueError(f"{name} must satisfy 0 <= start <= end")
+    return (start, end)
+
+
 @dataclass(frozen=True)
 class SectionSentence:
     node_id: str
@@ -306,6 +324,8 @@ class SectionSentence:
     role: str = ""
     marks: tuple[str, ...] = ()
     embedding: Sequence[float] | None = None
+    context_text: str | None = None
+    highlight_span: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         _require_nonempty_str("node_id", self.node_id)
@@ -320,6 +340,10 @@ class SectionSentence:
             _require_nonempty_str("marks item", mark)
         normalized_emb = _validate_embedding(self.embedding)
         object.__setattr__(self, "embedding", normalized_emb)
+        if self.context_text is not None and not isinstance(self.context_text, str):
+            raise ValueError("context_text must be a string or None")
+        norm_span = _validate_optional_span("highlight_span", self.highlight_span)
+        object.__setattr__(self, "highlight_span", norm_span)
 
 
 @dataclass(frozen=True)
@@ -407,14 +431,28 @@ class NumericalConflict:
     kind: str
     method_ref: str = METHOD_REF_NUMERICAL
     layer: str = LAYER_PROVISIONAL
+    context_text_a: str | None = None
+    highlight_span_a: tuple[int, int] | None = None
+    context_text_b: str | None = None
+    highlight_span_b: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         lint_non_directive_label(self.kind)
         lint_non_directive_label(self.method_ref)
         lint_non_directive_label(self.layer)
+        if self.context_text_a is not None and not isinstance(self.context_text_a, str):
+            raise ValueError("context_text_a must be a string or None")
+        if self.context_text_b is not None and not isinstance(self.context_text_b, str):
+            raise ValueError("context_text_b must be a string or None")
+        object.__setattr__(
+            self, "highlight_span_a", _validate_optional_span("highlight_span_a", self.highlight_span_a)
+        )
+        object.__setattr__(
+            self, "highlight_span_b", _validate_optional_span("highlight_span_b", self.highlight_span_b)
+        )
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "node_id_a": self.node_id_a,
             "section_id_a": self.section_id_a,
             "section_type_a": self.section_type_a,
@@ -429,6 +467,15 @@ class NumericalConflict:
             "method_ref": self.method_ref,
             "layer": self.layer,
         }
+        if self.context_text_a is not None:
+            payload["context_text_a"] = self.context_text_a
+        if self.highlight_span_a is not None:
+            payload["highlight_span_a"] = [self.highlight_span_a[0], self.highlight_span_a[1]]
+        if self.context_text_b is not None:
+            payload["context_text_b"] = self.context_text_b
+        if self.highlight_span_b is not None:
+            payload["highlight_span_b"] = [self.highlight_span_b[0], self.highlight_span_b[1]]
+        return payload
 
 
 @dataclass(frozen=True)
@@ -448,6 +495,10 @@ class FactualContradiction:
     rationale: str = ""
     method_ref: str = METHOD_REF_FACTUAL
     layer: str = LAYER_CONFIRMED
+    context_text_a: str | None = None
+    highlight_span_a: tuple[int, int] | None = None
+    context_text_b: str | None = None
+    highlight_span_b: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.rationale, str):
@@ -456,9 +507,19 @@ class FactualContradiction:
             lint_non_directive_label(self.rationale)
         lint_non_directive_label(self.method_ref)
         lint_non_directive_label(self.layer)
+        if self.context_text_a is not None and not isinstance(self.context_text_a, str):
+            raise ValueError("context_text_a must be a string or None")
+        if self.context_text_b is not None and not isinstance(self.context_text_b, str):
+            raise ValueError("context_text_b must be a string or None")
+        object.__setattr__(
+            self, "highlight_span_a", _validate_optional_span("highlight_span_a", self.highlight_span_a)
+        )
+        object.__setattr__(
+            self, "highlight_span_b", _validate_optional_span("highlight_span_b", self.highlight_span_b)
+        )
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "node_id_a": self.node_id_a,
             "section_id_a": self.section_id_a,
             "section_type_a": self.section_type_a,
@@ -475,6 +536,15 @@ class FactualContradiction:
             "method_ref": self.method_ref,
             "layer": self.layer,
         }
+        if self.context_text_a is not None:
+            payload["context_text_a"] = self.context_text_a
+        if self.highlight_span_a is not None:
+            payload["highlight_span_a"] = [self.highlight_span_a[0], self.highlight_span_a[1]]
+        if self.context_text_b is not None:
+            payload["context_text_b"] = self.context_text_b
+        if self.highlight_span_b is not None:
+            payload["highlight_span_b"] = [self.highlight_span_b[0], self.highlight_span_b[1]]
+        return payload
 
 
 @dataclass(frozen=True)
@@ -999,6 +1069,10 @@ def _scan_numerical_conflicts(
                             kind=kind,
                             method_ref=METHOD_REF_NUMERICAL,
                             layer=LAYER_PROVISIONAL,
+                            context_text_a=sent_a.context_text,
+                            highlight_span_a=sent_a.highlight_span,
+                            context_text_b=sent_b.context_text,
+                            highlight_span_b=sent_b.highlight_span,
                         )
                     )
 
@@ -1165,6 +1239,10 @@ def _scan_factual_contradictions(
                         rationale=best.rationale,
                         method_ref=METHOD_REF_FACTUAL,
                         layer=LAYER_CONFIRMED,
+                        context_text_a=sent_a.context_text,
+                        highlight_span_a=sent_a.highlight_span,
+                        context_text_b=sent_b.context_text,
+                        highlight_span_b=sent_b.highlight_span,
                     )
                 )
     else:
@@ -1194,6 +1272,10 @@ def _scan_factual_contradictions(
                         rationale=best.rationale,
                         method_ref=METHOD_REF_FACTUAL,
                         layer=LAYER_CONFIRMED,
+                        context_text_a=sent_a.context_text,
+                        highlight_span_a=sent_a.highlight_span,
+                        context_text_b=sent_b.context_text,
+                        highlight_span_b=sent_b.highlight_span,
                     )
                 )
 

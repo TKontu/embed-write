@@ -10,14 +10,18 @@ import unittest
 
 from analysis import fluff_pacing, signals
 from analysis.fluff_pacing import (
+    CONTEXTUAL_DENSITY_DISPLAY_NAME,
+    CONTEXTUAL_DENSITY_ROLES,
     DEFAULT_FLUFF_FLAG,
     DEFAULT_PACING_FLAG,
+    FILLER_ROLES,
     FLUFF_DISPLAY_NAME,
     FLUFF_METHOD_REF,
     METADISCOURSE_ROLES,
     NON_DIRECTIVE_BANNED_TERMS,
     PACING_DISPLAY_NAME,
     PACING_METHOD_REF,
+    ContextualDensityObservation,
     DiagnosticSignal,
     FluffCandidate,
     PacingEnvelope,
@@ -25,6 +29,8 @@ from analysis.fluff_pacing import (
     SectionProfile,
     SentenceInfo,
     assess_section_pacing,
+    contextual_density_to_signals,
+    detect_contextual_density,
     detect_fluff,
     fit_pacing_envelope,
     fluff_candidates_to_signals,
@@ -83,6 +89,11 @@ class ModuleInvariantsTest(unittest.TestCase):
         self.assertEqual(lint_non_directive_label(FLUFF_METHOD_REF), FLUFF_METHOD_REF)
         self.assertEqual(lint_non_directive_label(PACING_METHOD_REF), PACING_METHOD_REF)
         self.assertIn("signposting_or_metadiscourse", METADISCOURSE_ROLES)
+        self.assertIs(FluffCandidate, ContextualDensityObservation)
+        self.assertIs(detect_fluff, detect_contextual_density)
+        self.assertIs(fluff_candidates_to_signals, contextual_density_to_signals)
+        self.assertEqual(FLUFF_DISPLAY_NAME, CONTEXTUAL_DENSITY_DISPLAY_NAME)
+        self.assertIs(FILLER_ROLES, CONTEXTUAL_DENSITY_ROLES)
 
     def test_lint_non_directive_label_rejects_i8_and_d197_banned_terms(self) -> None:
         for required in (
@@ -149,7 +160,11 @@ class FluffDetectionTest(unittest.TestCase):
         self.assertIsNone(c.entailment_prob)
         self.assertTrue(c.matched_patterns)
         _assert_no_banned_i8_words(self, c)
-        _assert_no_banned_i8_words(self, c.to_payload())
+        payload = c.to_payload()
+        _assert_no_banned_i8_words(self, payload)
+        self.assertIn("observation", payload)
+        self.assertIn("concrete_density", payload)
+        self.assertIsInstance(payload["concrete_density"], float)
 
     def test_other_role_throat_clearing_zero_marks_flagged(self) -> None:
         s = SentenceInfo(

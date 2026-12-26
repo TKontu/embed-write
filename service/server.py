@@ -33,6 +33,9 @@ class _BadRequest(Exception):
     pass
 
 
+_OPTIONAL_STR_FIELDS: tuple[str, ...] = ("hash", "level", "section_id", "section_heading")
+
+
 def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) -> list:
     """Parse a batch; when ``max_node_chars`` is set, enforce the SV-03 dirty-node contract."""
     try:
@@ -51,12 +54,22 @@ def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) 
             and isinstance(item.get("text"), str)
         ):
             raise _BadRequest(f"items[{i}] must have string 'id' and 'text'")
+        for field in _OPTIONAL_STR_FIELDS:
+            if field in item and not isinstance(item[field], str):
+                raise _BadRequest(f"items[{i}].{field} must be a string")
     if max_node_chars is not None:
         try:
             validate_items(items, max_node_chars)
         except ContractError as exc:
             raise _BadRequest(f"contract: {exc}") from exc
-    return [{"id": item["id"], "text": item["text"]} for item in items]
+    out = []
+    for item in items:
+        parsed = {"id": item["id"], "text": item["text"]}
+        for field in _OPTIONAL_STR_FIELDS:
+            if field in item:
+                parsed[field] = item[field]
+        out.append(parsed)
+    return out
 
 
 class AnalysisService:

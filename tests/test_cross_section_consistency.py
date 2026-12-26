@@ -7,6 +7,7 @@ import unittest
 
 from analysis.cross_section_consistency import (
     CrossSectionReport,
+    DEFAULT_TARGET_ROLES,
     DateMention,
     FactualContradiction,
     METHOD_REF_FACTUAL,
@@ -425,6 +426,64 @@ class TestFactualContradictions(unittest.TestCase):
         report = check_cross_section_consistency(sents, nli_fn=always_entails)
         self.assertEqual(report.pairs_checked_factual, 1)
         self.assertEqual(report.factual_contradictions, ())
+
+    def test_d161_default_target_roles_and_d199_paired_context_fields(self) -> None:
+        self.assertEqual(
+            DEFAULT_TARGET_ROLES,
+            ("report_finding_or_observation", "report_finding"),
+        )
+
+        def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(
+                label=LABEL_CONTRADICTS,
+                entailment_prob=0.05,
+                neutral_prob=0.10,
+                contradiction_prob=0.85,
+                rationale="conflicting finding",
+            )
+
+        ctx_a = "Overview paragraph. Error rate was 12.4% in pilot runs. End."
+        ctx_b = "Results paragraph. Error rate was 18.2% in pilot runs. End."
+        sents = [
+            SectionSentence(
+                "n1",
+                "sec-sum",
+                "summary",
+                "Error rate was 12.4% in pilot runs.",
+                role="report_finding_or_observation",
+                context_text=ctx_a,
+                highlight_span=(20, 55),
+            ),
+            SectionSentence(
+                "n2",
+                "sec-res",
+                "results",
+                "Error rate was 18.2% in pilot runs.",
+                role="report_finding_or_observation",
+                context_text=ctx_b,
+                highlight_span=(19, 54),
+            ),
+        ]
+        report = check_cross_section_consistency(sents, nli_fn=fake_nli)
+        self.assertEqual(len(report.numerical_conflicts), 1)
+        nc = report.numerical_conflicts[0]
+        self.assertEqual(nc.context_text_a, ctx_a)
+        self.assertEqual(nc.highlight_span_a, (20, 55))
+        self.assertEqual(nc.context_text_b, ctx_b)
+        self.assertEqual(nc.highlight_span_b, (19, 54))
+        nc_payload = nc.to_payload()
+        self.assertEqual(nc_payload["context_text_a"], ctx_a)
+        self.assertEqual(nc_payload["highlight_span_a"], [20, 55])
+
+        self.assertEqual(len(report.factual_contradictions), 1)
+        fc = report.factual_contradictions[0]
+        self.assertEqual(fc.context_text_a, ctx_a)
+        self.assertEqual(fc.highlight_span_a, (20, 55))
+        self.assertEqual(fc.context_text_b, ctx_b)
+        self.assertEqual(fc.highlight_span_b, (19, 54))
+        fc_payload = fc.to_payload()
+        self.assertEqual(fc_payload["context_text_b"], ctx_b)
+        self.assertEqual(fc_payload["highlight_span_b"], [19, 54])
 
 
 class TestScaleBoundsAndInvariantI8(unittest.TestCase):

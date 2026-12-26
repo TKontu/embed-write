@@ -33,6 +33,23 @@ NON_DIRECTIVE_BANNED_TERMS: tuple[str, ...] = (
     "empty_metadiscourse",
     "empty-metadiscourse",
     "empty metadiscourse",
+    "bloat",
+    "bloated",
+    "verbose",
+    "verbosity",
+    "wordy",
+    "shorten",
+    "condense",
+    "eliminate",
+    "must_fix",
+    "must-fix",
+    "must fix",
+    "should_cut",
+    "should_trim",
+    "should_delete",
+    "should_remove",
+    "should_rewrite",
+    "should_shorten",
 )
 
 _NON_DIRECTIVE_WORD_RE = re.compile(
@@ -46,7 +63,14 @@ _NON_DIRECTIVE_WORD_RE = re.compile(
     r"removes?|removed|removing|"
     r"rewrites?|rewritten|rewriting|"
     r"throat[_ -]clearing|"
-    r"empty[_ -]metadiscourse"
+    r"empty[_ -]metadiscourse|"
+    r"bloat(?:ed)?|"
+    r"verbose|verbosity|wordy|"
+    r"shorten[A-Za-z]*|"
+    r"condens(?:e[A-Za-z]*|ing)|"
+    r"eliminat(?:e[A-Za-z]*|ing)|"
+    r"must[_ -]fix|"
+    r"should[_ -](?:cut|trim|delete|remove|rewrite|shorten)"
     r")(?![A-Za-z])",
     re.IGNORECASE,
 )
@@ -161,9 +185,9 @@ for _kind in (
     SignalKind("support", ("G-07",), "Support",
                "Whether candidate evidence in the text entails a conclusion.",
                "Only finds evidence inside the document; retrieval misses lower recall."),
-    SignalKind("redundancy", ("G-04",), "Redundancy",
+    SignalKind("redundancy", ("G-04",), "Repetition",
                "Within-level similarity between units across sections.",
-               "Fast layer cannot tell repetition from intentional recap."),
+               "Surfaces objective paired similarity only (D-194); makes no judgment between intentional recap and unintended repetition."),
     SignalKind("topic", ("G-11",), "Topic",
                "Optional overlay of within-level clusters.",
                "Clusters are unlabelled and unstable across runs; no slow layer."),

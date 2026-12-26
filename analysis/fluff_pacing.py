@@ -83,10 +83,12 @@ METADISCOURSE_ROLES = frozenset({
     "other",
     "signposting_or_metadiscourse",
 })
+CONTEXTUAL_DENSITY_ROLES = METADISCOURSE_ROLES
 # Backward-compatible alias for callers importing the previous constant name.
-FILLER_ROLES = METADISCOURSE_ROLES
+FILLER_ROLES = CONTEXTUAL_DENSITY_ROLES
 
-FLUFF_DISPLAY_NAME = lint_non_directive_label("Contextual density")
+CONTEXTUAL_DENSITY_DISPLAY_NAME = lint_non_directive_label("Contextual density")
+FLUFF_DISPLAY_NAME = CONTEXTUAL_DENSITY_DISPLAY_NAME
 PACING_DISPLAY_NAME = lint_non_directive_label("Section pacing")
 FLUFF_METHOD_REF = "d192-contextual-density-v1"
 PACING_METHOD_REF = "d192-move-budget-pacing-v1"
@@ -232,13 +234,14 @@ class SentenceInfo:
 
 
 @dataclass(frozen=True)
-class FluffCandidate:
+class ContextualDensityObservation:
     node_id: str
     section_id: str
     reasons: tuple[str, ...]
     confidence: float
     entailment_prob: float | None = None
     matched_patterns: tuple[str, ...] = ()
+    concrete_density: float | None = None
 
     def __post_init__(self) -> None:
         _require_nonempty_str("node_id", self.node_id)
@@ -252,6 +255,11 @@ class FluffCandidate:
             object.__setattr__(self, "entailment_prob", prob)
         patterns = _normalize_str_tuple("matched_patterns", self.matched_patterns, allow_empty=True)
         object.__setattr__(self, "matched_patterns", patterns)
+        if self.concrete_density is not None:
+            density = _require_finite_float("concrete_density", self.concrete_density)
+            if density < 0.0:
+                raise ValueError("concrete_density must be non-negative")
+            object.__setattr__(self, "concrete_density", density)
 
     def to_payload(self) -> dict[str, Any]:
         parts = [f"reasons: {', '.join(self.reasons)}"]
@@ -259,16 +267,23 @@ class FluffCandidate:
             parts.append(f"patterns: {', '.join(self.matched_patterns)}")
         if self.entailment_prob is not None:
             parts.append(f"entailment_prob={self.entailment_prob:.3f}")
+        observation = f"Contextual density observation ({'; '.join(parts)})."
         return {
             "node_id": self.node_id,
             "section_id": self.section_id,
-            "display_name": FLUFF_DISPLAY_NAME,
+            "display_name": CONTEXTUAL_DENSITY_DISPLAY_NAME,
             "reasons": list(self.reasons),
             "confidence": self.confidence,
             "entailment_prob": self.entailment_prob,
             "matched_patterns": list(self.matched_patterns),
-            "summary": f"Contextual density observation ({'; '.join(parts)}).",
+            "concrete_density": self.concrete_density,
+            "observation": observation,
+            "summary": observation,
         }
+
+
+# Backward-compatible alias for callers importing the previous class name.
+FluffCandidate = ContextualDensityObservation
 
 
 @dataclass(frozen=True)
@@ -358,14 +373,14 @@ def count_concrete_entities(text: str) -> tuple[int, int]:
     return n_quantities, n_terms
 
 
-def detect_fluff(
+def detect_contextual_density(
     sentences: Iterable[SentenceInfo],
     *,
     entailment_fn: Callable[[str, str], float] | None = None,
     entailment_threshold: float = DEFAULT_ENTAILMENT_THRESHOLD,
     max_concrete_density: float = DEFAULT_MAX_CONCRETE_DENSITY,
     context_window: int = DEFAULT_CONTEXT_WINDOW,
-) -> tuple[FluffCandidate, ...]:
+) -> tuple[ContextualDensityObservation, ...]:
     """Detect metadiscourse/low-contextual-density and contextual-restatement sentences in one pass."""
     if entailment_fn is not None and not callable(entailment_fn):
         raise TypeError("entailment_fn must be callable or None")
@@ -373,13 +388,13 @@ def detect_fluff(
     density_cap = _require_unit_float("max_concrete_density", max_concrete_density, allow_zero=True)
     window = _require_pos_int("context_window", context_window)
 
-    candidates: list[FluffCandidate] = []
+    candidates: list[ContextualDensityObservation] = []
     active_section: str | None = None
     preceding: deque[str] = deque(maxlen=window)
     score_batch = getattr(entailment_fn, "score_batch", None) if entailment_fn is not None else None
 
     if entailment_fn is not None and callable(score_batch):
-        staged: list[tuple[SentenceInfo, list[str], float, tuple[str, ...], int | None]] = []
+        staged: list[tuple[SentenceInfo, list[str], float, tuple[str, ...], float, int | None]] = []
         nli_pairs: list[tuple[str, str]] = []
         for sentence in sentences:
             if not isinstance(sentence, SentenceInfo):
@@ -419,7 +434,7 @@ def detect_fluff(
                 pair_idx = len(nli_pairs)
                 nli_pairs.append((" ".join(preceding), sentence.text))
 
-            staged.append((sentence, reasons, structural_conf, matched_patterns, pair_idx))
+            staged.append((sentence, reasons, structural_conf, matched_patterns, concrete_density, pair_idx))
 
             if sentence.text.strip():
                 preceding.append(sentence.text.strip())
@@ -430,7 +445,7 @@ def detect_fluff(
                 f"entailment_fn.score_batch returned {len(batch_probs)} results for {len(nli_pairs)} pairs"
             )
 
-        for sentence, reasons, structural_conf, matched_patterns, pair_idx in staged:
+        for sentence, reasons, structural_conf, matched_patterns, concrete_density, pair_idx in staged:
             entailment_prob: float | None = None
             if pair_idx is not None:
                 entailment_prob = _require_unit_float("entailment_fn result", batch_probs[pair_idx])
@@ -440,13 +455,14 @@ def detect_fluff(
             if reasons:
                 conf = max(structural_conf, entailment_prob or 0.0)
                 candidates.append(
-                    FluffCandidate(
+                    ContextualDensityObservation(
                         node_id=sentence.node_id,
                         section_id=sentence.section_id,
                         reasons=tuple(reasons),
                         confidence=conf,
                         entailment_prob=entailment_prob,
                         matched_patterns=matched_patterns,
+                        concrete_density=round(concrete_density, 6),
                     )
                 )
 
@@ -496,13 +512,14 @@ def detect_fluff(
         if reasons:
             conf = max(structural_conf, entailment_prob or 0.0)
             candidates.append(
-                FluffCandidate(
+                ContextualDensityObservation(
                     node_id=sentence.node_id,
                     section_id=sentence.section_id,
                     reasons=tuple(reasons),
                     confidence=conf,
                     entailment_prob=entailment_prob,
                     matched_patterns=matched_patterns,
+                    concrete_density=round(concrete_density, 6),
                 )
             )
 
@@ -512,29 +529,33 @@ def detect_fluff(
     return tuple(candidates)
 
 
-def fluff_candidates_to_signals(
-    candidates: Iterable[FluffCandidate],
+# Backward-compatible alias for callers importing the previous function name.
+detect_fluff = detect_contextual_density
+
+
+def contextual_density_to_signals(
+    candidates: Iterable[ContextualDensityObservation],
     *,
     flag: SignalFlag = DEFAULT_FLUFF_FLAG,
     computed_at: str = "",
     layer: str = "provisional",
     method_ref: str = FLUFF_METHOD_REF,
 ) -> tuple[DiagnosticSignal, ...]:
-    """Convert ``FluffCandidate`` objects to ``DiagnosticSignal`` when enabled."""
+    """Convert ``ContextualDensityObservation`` objects to ``DiagnosticSignal`` when enabled."""
     if not isinstance(flag, SignalFlag):
         raise TypeError("flag must be a SignalFlag")
     if not flag.enabled:
         return ()
     out: list[DiagnosticSignal] = []
     for cand in candidates:
-        if not isinstance(cand, FluffCandidate):
-            raise TypeError(f"expected FluffCandidate, got {type(cand).__name__}")
+        if not isinstance(cand, ContextualDensityObservation):
+            raise TypeError(f"expected ContextualDensityObservation, got {type(cand).__name__}")
         out.append(
             DiagnosticSignal(
                 node_id=cand.node_id,
                 level="sentence",
                 kind=flag.kind,
-                display_name=FLUFF_DISPLAY_NAME,
+                display_name=CONTEXTUAL_DENSITY_DISPLAY_NAME,
                 value=cand.to_payload(),
                 confidence=cand.confidence,
                 method_ref=method_ref,
@@ -543,6 +564,10 @@ def fluff_candidates_to_signals(
             )
         )
     return tuple(out)
+
+
+# Backward-compatible alias for callers importing the previous function name.
+fluff_candidates_to_signals = contextual_density_to_signals
 
 
 # ---------------------------------------------------------------------------
