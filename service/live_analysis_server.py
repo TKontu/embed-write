@@ -105,6 +105,7 @@ from analysis.source_coverage import (
 from analysis.visibility import VisibilityPolicy
 from service.analysis_handler import TwoLayerAnalysisHandler, create_analysis_service
 from service.contract import node_hash
+from service.debug_panel import LatencyTracker, build_debug_panel, panel_to_dict
 from service.network_guard import NetworkGuardError
 from service.server import AnalysisService
 from service.vectors import Level, LevelVector
@@ -2871,6 +2872,8 @@ def build_live_analysis_service(
         else getattr(resolved_classify, "role_accept_tau", None)
     )
 
+    latency_tracker = LatencyTracker()
+
     handler = TwoLayerAnalysisHandler(
         embed_fn=handler_embed,
         classify_fn=resolved_classify,
@@ -2881,9 +2884,11 @@ def build_live_analysis_service(
         results_dir=results_dir,
         show_cautious=show_cautious,
         role_accept_tau=role_accept_tau,
+        latency_tracker=latency_tracker,
     )
 
     def wrapped_handler(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        t_batch_start = time.perf_counter()
         if needs_embed_capture:
             embed_capture.last_nodes = None
             embed_capture.last_vectors = None
@@ -2992,11 +2997,35 @@ def build_live_analysis_service(
                     merged.append(entry)
             return merged
         finally:
+            latency_tracker.record("batch_total", (time.perf_counter() - t_batch_start) * 1000.0)
             if needs_embed_capture:
                 embed_capture.last_nodes = None
                 embed_capture.last_vectors = None
             request_state.predictions = {}
             request_state.section_headings = {}
+
+    resolved_results_dir = Path(results_dir)
+
+    def debug_handler() -> dict[str, Any]:
+        caches: dict[str, Any] = {}
+        embed_cache_obj = getattr(resolved_embed, "cache", None)
+        if isinstance(embed_cache_obj, CachedEmbedder):
+            caches["embed_cache"] = embed_cache_obj
+        if active_scorer is not None:
+            caches["section_cache"] = active_scorer.cache_stats()
+        slow_path = handler.slow_path
+        if slow_path is not None:
+            slow_cache_obj = getattr(slow_path, "cache", None) or getattr(slow_path, "_cache", None)
+            if slow_cache_obj is not None:
+                caches["slow_cache"] = slow_cache_obj
+        panel = build_debug_panel(
+            caches=caches,
+            latency=latency_tracker,
+            disagreement=handler.monitor,
+            results_dir=resolved_results_dir,
+            flags=handler.flags,
+        )
+        return panel_to_dict(panel)
 
     try:
         service = AnalysisService(
@@ -3004,6 +3033,7 @@ def build_live_analysis_service(
             host=host,
             port=port,
             max_batch=max_batch,
+            debug_handler=debug_handler,
         )
     except BaseException:
         handler.shutdown()

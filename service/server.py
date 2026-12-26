@@ -1,6 +1,7 @@
 """Local analysis service (SV-01): loopback HTTP, batched requests, stdlib only.
 
-Endpoints: ``GET /v1/health`` and ``POST /v1/batch`` with ``{"items": [{"id", "text"}, ...]}``.
+Endpoints: ``GET /v1/health``, ``GET /v1/debug`` (optional read-only AP-05 snapshot), and
+``POST /v1/batch`` with ``{"items": [{"id", "text"}, ...]}``.
 The handler is called once per request with the whole item list and returns one result per item.
 
 Wires SV-05: the bind host is checked with ``check_host`` (fail closed) and the service runs inside
@@ -85,9 +86,13 @@ class AnalysisService:
         max_body_bytes: int = 1 << 20,
         contract: bool = True,
         max_node_chars: int = DEFAULT_MAX_NODE_CHARS,
+        debug_handler: Callable[[], dict[str, Any]] | None = None,
     ):
+        if debug_handler is not None and not callable(debug_handler):
+            raise TypeError("debug_handler must be callable or None")
         check_host(host, port, policy)  # fail closed before binding
         self._handler = handler
+        self._debug_handler = debug_handler
         self._policy = policy
         self._max_batch = max_batch
         self._max_body = max_body_bytes
@@ -134,8 +139,8 @@ class AnalysisService:
             def log_message(self, *args):  # keep test output quiet
                 pass
 
-            def _send(self, status: int, body: dict) -> None:
-                data = json.dumps(body).encode()
+            def _send(self, status: int, body: dict, *, allow_nan: bool = True) -> None:
+                data = json.dumps(body, allow_nan=allow_nan).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -145,10 +150,43 @@ class AnalysisService:
             def do_GET(self):
                 if self.path == "/v1/health":
                     self._send(200, {"status": "ok"})
+                elif self.path == "/v1/debug":
+                    if service._debug_handler is None:
+                        self._send(404, {"error": "debug endpoint not configured"})
+                        return
+                    try:
+                        payload = service._debug_handler()
+                        data = json.dumps(payload, allow_nan=False).encode()
+                    except Exception:
+                        self._send(500, {"error": "debug handler failed"})
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:
+                    self._send(404, {"error": f"unknown path {self.path}"})
+
+            def do_PUT(self):
+                self.close_connection = True
+                if self.path == "/v1/debug":
+                    self._send(405, {"error": "method not allowed"})
+                else:
+                    self._send(404, {"error": f"unknown path {self.path}"})
+
+            def do_DELETE(self):
+                self.close_connection = True
+                if self.path == "/v1/debug":
+                    self._send(405, {"error": "method not allowed"})
                 else:
                     self._send(404, {"error": f"unknown path {self.path}"})
 
             def do_POST(self):
+                if self.path == "/v1/debug":
+                    self.close_connection = True
+                    self._send(405, {"error": "method not allowed"})
+                    return
                 if self.path != "/v1/batch":
                     self.close_connection = True
                     self._send(404, {"error": f"unknown path {self.path}"})

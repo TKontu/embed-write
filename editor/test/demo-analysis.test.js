@@ -18,6 +18,8 @@ import {
   extractBatchItems,
   normalizeAnalysisSignals,
 } from '../demo/live-analysis.js';
+import { mountCollapsibleDebugPanel, validateDebugPanel } from '../src/debug-panel.js';
+import { JSDOM } from 'jsdom';
 
 const REPO_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const DEMO_DIR = resolve(REPO_DIR, 'examples', 'demo');
@@ -3757,6 +3759,278 @@ facts_path.write_text(json.dumps({"facts": list(SYNTHETIC_D192_SOURCE_FACTS)}), 
       pyProc.kill('SIGTERM');
       setTimeout(() => { if (pyProc.exitCode === null) pyProc.kill('SIGKILL'); }, 2000);
     });
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test('AP-05 /api/analysis/debug proxy: 503 unconfigured, 405 non-GET, 200 loopback, 502 upstream failure', async () => {
+  // 1. Unconfigured demo server -> 503
+  const demoOff = await startServer({ dir: DEMO_DIR, port: 0 });
+  try {
+    const res503 = await fetch(new URL('api/analysis/debug', demoOff.url));
+    assert.equal(res503.status, 503);
+    const body503 = await res503.json();
+    assert.match(body503.error, /not configured/i);
+
+    const res405 = await fetch(new URL('api/analysis/debug', demoOff.url), { method: 'POST', body: '{}' });
+    assert.equal(res405.status, 405);
+  } finally {
+    await demoOff.close();
+  }
+
+  // 2. Configured demo server -> 200 on healthy upstream /v1/debug, 502 on upstream 500
+  let failUpstream = false;
+  const stub = await startStubServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/v1/debug') {
+      if (failUpstream) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'debug handler failed' }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        caches: [],
+        latency: [],
+        disagreement: [],
+        gates: {
+          passed_count: 1,
+          total_gates: 1,
+          results_dir_present: true,
+          note: 'stub snapshot',
+          violations: [],
+          gates: [{ gate: 'G-04', result_exists: true, passed: true, verdict: 'passed', bound_signals: ['redundancy'], bound_flags: ['redundancy'] }],
+          flags: [{ name: 'redundancy', gates: ['G-04'], enabled: true, source: 'signal_flags', reason: '', compliant: true }],
+        },
+      }));
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not found' }));
+  });
+
+  const demoOn = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: stub.url });
+  try {
+    const res200 = await fetch(new URL('api/analysis/debug', demoOn.url));
+    assert.equal(res200.status, 200);
+    const payload = await res200.json();
+    validateDebugPanel(payload);
+    assert.equal(payload.gates.passed_count, 1);
+
+    failUpstream = true;
+    const res502 = await fetch(new URL('api/analysis/debug', demoOn.url));
+    assert.equal(res502.status, 502);
+  } finally {
+    await demoOn.close();
+    await stub.close();
+  }
+
+  // 3. Unreachable upstream (closed port) -> 502
+  const demoDead = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: stub.url });
+  try {
+    const resDead = await fetch(new URL('api/analysis/debug', demoDead.url));
+    assert.equal(resDead.status, 502);
+  } finally {
+    await demoDead.close();
+  }
+});
+
+test('AP-05 / CE-03 loopback E2E: Python live_analysis_server <-> Node /api/analysis/debug <-> collapsible panel', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'stw-ap05-debug-e2e-'));
+  /** @type {import('node:child_process').ChildProcess | null} */
+  let pyProc = null;
+  /** @type {Awaited<ReturnType<typeof startServer>> | null} */
+  let demo = null;
+
+  try {
+    const onnxPath = join(workDir, 'tiny.onnx');
+    const prepScript = `
+import sys
+from pathlib import Path
+import numpy as np
+from analysis.classifier_head import LogisticRegression
+from analysis.onnx_export import export_onnx
+
+onnx_path = Path(sys.argv[1])
+rng = np.random.default_rng(7)
+dim = 16
+labels = ["provide_background_or_context", "report_finding_or_observation", "state_limitation_or_caveat"]
+rows, vectors = [], {}
+idx_counter = 0
+for idx, label in enumerate(labels):
+    center = np.zeros(dim, dtype=np.float64)
+    center[idx] = 1.0
+    for _ in range(6):
+        nid = f"n{idx_counter}"
+        idx_counter += 1
+        vec = center + rng.normal(0.0, 0.05, size=dim)
+        vec = vec / np.linalg.norm(vec)
+        rows.append((nid, "doc0", label, "llm_consensus"))
+        vectors[nid] = vec.tolist()
+model = LogisticRegression(epochs=40, learning_rate=0.5, l2=1e-3, seed=0)
+model.fit(rows, vectors)
+export_onnx(model, onnx_path)
+`;
+    const prepRes = await new Promise((done) => {
+      const p = spawn(PYTHON_BIN, ['-c', prepScript, onnxPath], {
+        cwd: REPO_DIR,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      p.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      p.on('exit', (code) => done({ code, stderr }));
+    });
+    assert.equal(prepRes.code, 0, `prep tiny onnx failed:\n${prepRes.stderr}`);
+
+    pyProc = spawn(
+      PYTHON_BIN,
+      [
+        '-u',
+        '-m',
+        'service.live_analysis_server',
+        'serve',
+        '--onnx-model',
+        onnxPath,
+        '--fast-classifier',
+        'onnx-mlp',
+        '--embedder',
+        'hash-stub',
+        '--device',
+        'cpu',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        '0',
+      ],
+      { cwd: REPO_DIR, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+
+    let pyStderr = '';
+    pyProc.stderr?.on('data', (c) => { pyStderr += c.toString('utf8'); });
+    const ready = await new Promise((resolveReady, rejectReady) => {
+      let buf = '';
+      const timer = setTimeout(() => {
+        pyProc?.kill('SIGTERM');
+        rejectReady(new Error(`timed out waiting for live_analysis_server serve: ${pyStderr}`));
+      }, 15000);
+      pyProc?.stdout?.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        const nl = buf.indexOf('\n');
+        if (nl >= 0) {
+          clearTimeout(timer);
+          try {
+            resolveReady(JSON.parse(buf.slice(0, nl)));
+          } catch (err) {
+            rejectReady(err);
+          }
+        }
+      });
+      pyProc?.once('exit', (code) => {
+        clearTimeout(timer);
+        rejectReady(new Error(`live_analysis_server exited early (${code}): ${pyStderr}`));
+      });
+    });
+
+    demo = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: ready.url });
+
+    // Before batch: debug snapshot is valid with 0 lookups and 0 latency samples
+    const dbg0Res = await fetch(new URL('api/analysis/debug', demo.url));
+    assert.equal(dbg0Res.status, 200);
+    const dbg0 = await dbg0Res.json();
+    validateDebugPanel(dbg0);
+    const embed0 = dbg0.caches.find((c) => c.name === 'embed_cache');
+    assert.ok(embed0, 'expected embed_cache in live /api/analysis/debug');
+    assert.equal(embed0.lookups, 0);
+    assert.equal(dbg0.latency.length, 0);
+
+    // Run two identical batches to exercise cache misses -> hits and latency tracking
+    const rep = 'Steady-state calibration drift remained below two millivolts across all four thermal cycles.';
+    const doc = fakeDoc([
+      { type: 'heading', id: 'h-1', text: 'Introduction' },
+      { type: 'paragraph', id: 'p-1', text: rep },
+      { type: 'heading', id: 'h-2', text: 'Discussion' },
+      { type: 'paragraph', id: 'p-2', text: rep },
+    ]);
+    const items = await extractBatchItems(doc);
+
+    for (let i = 0; i < 2; i += 1) {
+      const batchRes = await fetch(new URL('api/analysis/batch', demo.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+    }
+
+    const dbg1Res = await fetch(new URL('api/analysis/debug', demo.url));
+    assert.equal(dbg1Res.status, 200);
+    const dbg1 = await dbg1Res.json();
+    validateDebugPanel(dbg1);
+
+    const embed1 = dbg1.caches.find((c) => c.name === 'embed_cache');
+    assert.ok(embed1 && embed1.misses > 0 && embed1.hits > 0, 'expected embed_cache misses and hits after 2 batches');
+
+    const batchLat = dbg1.latency.find((s) => s.operation === 'batch_total');
+    assert.ok(batchLat && batchLat.count === 2, 'expected batch_total latency with count=2');
+
+    const g03 = dbg1.gates.gates.find((g) => g.gate === 'G-03');
+    const g04 = dbg1.gates.gates.find((g) => g.gate === 'G-04');
+    assert.equal(g03?.passed, true, 'G-03 must be passed');
+    assert.equal(g04?.passed, true, 'G-04 must be passed');
+    const moveFlag = dbg1.gates.flags.find((f) => f.name === 'move');
+    assert.equal(moveFlag?.enabled, false, 'I6: move must be gated OFF');
+    assert.equal(moveFlag?.compliant, true, 'I6: move flag must be compliant');
+    assert.equal(dbg1.gates.violations.length, 0);
+
+    // Mount into JSDOM via mountCollapsibleDebugPanel and verify I5/I6/I8/D-197 + XSS safety
+    const dom = new JSDOM('<!doctype html><html><body><div id="debug-panel-host"></div></body></html>');
+    const host = dom.window.document.getElementById('debug-panel-host');
+    assert.ok(host);
+    const panel = mountCollapsibleDebugPanel(host, dbg1, {
+      document: dom.window.document,
+      initialOpen: false,
+    });
+    const toggle = host.querySelector('button.debug-panel-toggle');
+    const body = host.querySelector('.debug-panel-body');
+    assert.ok(toggle && body);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(body.hidden, true);
+
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(body.hidden, false);
+
+    // I5/I6: zero mutation controls (only the read-only toggle button)
+    assert.equal(host.querySelectorAll('input, select, textarea, form').length, 0);
+    assert.equal(host.querySelectorAll('button').length, 1);
+
+    // I8/D-197: zero forbidden aggregate/directive terms in rendered text
+    const renderedText = (host.textContent ?? '').toLowerCase();
+    for (const term of ['quality_score', 'overall_score', 'aggregate_score', 'coherence', 'must_fix', 'should_cut', 'rewrite']) {
+      assert.ok(!renderedText.includes(term), `I8/D-197 violation in debug panel: ${term}`);
+    }
+
+    // XSS safety: injecting HTML into a string field renders as inert textContent (0 <img> elements)
+    const xssPayload = structuredClone(dbg1);
+    xssPayload.gates.note = '<img src=x onerror=alert(1)> safe note';
+    panel.update(xssPayload);
+    assert.equal(host.querySelectorAll('img, script').length, 0);
+    assert.ok((host.textContent ?? '').includes('<img src=x onerror=alert(1)>'));
+    panel.destroy();
+  } finally {
+    if (demo) await demo.close();
+    if (pyProc) {
+      await new Promise((done) => {
+        if (pyProc?.exitCode !== null) return done(undefined);
+        const killTimer = setTimeout(() => {
+          if (pyProc && pyProc.exitCode === null) pyProc.kill('SIGKILL');
+        }, 2000);
+        pyProc.once('exit', () => {
+          clearTimeout(killTimer);
+          done(undefined);
+        });
+        pyProc.kill('SIGTERM');
+      });
+    }
     await rm(workDir, { recursive: true, force: true });
   }
 });

@@ -152,13 +152,18 @@ body {
 }
 
 @media (max-width: 52rem) {
+  .bar {
+    flex-wrap: wrap;
+  }
+
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .legend {
     position: static;
     order: -1;
+    min-width: 0;
   }
 }
 
@@ -572,6 +577,93 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 }
 
 .descriptive-signal-reasons li {
+  display: list-item;
+  margin-bottom: 0.1rem;
+  overflow-wrap: anywhere;
+}
+
+/* AP-05 / CE-03 / LY-08: opt-in read-only collapsible local debug panel (light + dark safe, 0px overflow). */
+.debug-panel-host[hidden] {
+  display: none;
+}
+
+.debug-panel-host {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.76rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.debug-panel-toggle {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.debug-panel-body[hidden] {
+  display: none;
+}
+
+.debug-panel {
+  margin-top: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.debug-panel-section {
+  margin-bottom: 0.6rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.debug-panel-section h3 {
+  font-size: 0.8rem;
+  margin: 0 0 0.25rem;
+}
+
+.debug-panel-summary,
+.debug-panel-note,
+.debug-panel-empty {
+  margin: 0 0 0.25rem;
+  font-size: 0.74rem;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+
+.debug-panel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+  margin-bottom: 0.35rem;
+}
+
+.debug-panel-table th,
+.debug-panel-table td {
+  border: 1px solid var(--line, currentColor);
+  padding: 0.18rem 0.3rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.debug-panel-table th {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-weight: 600;
+}
+
+.debug-panel-violations {
+  margin: 0.25rem 0;
+  padding-left: 1rem;
+  font-size: 0.72rem;
+  list-style: disc;
+  display: block;
+}
+
+.debug-panel-violations li {
   display: list-item;
   margin-bottom: 0.1rem;
   overflow-wrap: anywhere;
