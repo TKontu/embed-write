@@ -433,6 +433,11 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   background: var(--panel-bg, transparent);
 }
 
+.paired-signal-card:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .paired-signal-meta {
   font-size: 0.74rem;
   font-weight: 600;
@@ -442,13 +447,34 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 
 .paired-signal-segments {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.4rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+@media (max-width: 52rem) {
+  .paired-signal-segments {
+    grid-template-columns: 1fr;
+  }
 }
 
 .paired-signal-segment {
+  min-width: 0;
   border-left: 2px solid var(--line, currentColor);
   padding-left: 0.45rem;
+}
+
+.paired-signal-mark {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 2px;
+  padding: 0 0.1em;
+}
+
+/* D-199: transient, zero-reflow dual highlight on both paired blocks inside ProseMirror (I3: currentColor). */
+.paired-highlight-active {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 .paired-signal-jump {

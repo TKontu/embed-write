@@ -340,3 +340,86 @@ test('IN-10 (6) guard: other levels keep their own line, selected or not, and wi
     assert.deepEqual(offered(mount), none, `${level}, selected`);
   }
 });
+
+// R313/A832 (IN-01, RE-10, D-197, I8): Non-move signal inspection (redundancy, support, register).
+test('inspectSignal inspects non-move marks (redundancy -> Repetition, support -> Support, register -> Register fit)', () => {
+  const red = inspectSignal({
+    'data-signal-kind': 'redundancy',
+    'data-signal-overlay': 'redundancy',
+    'data-signal-confidence': '0.92',
+    'data-signal-layer': 'provisional',
+    'data-signal-level': 'paragraph',
+  }, genre);
+  assert.ok(red, 'redundancy mark must not return null');
+  assert.equal(red.signal, 'Repetition');
+  assert.equal(red.value, 'Repeated passage');
+  assert.equal(red.confidence, '0.92');
+  assert.equal(red.layer, 'provisional');
+  assert.equal(red.methodId, 'redundancy');
+  assert.ok(red.methodText.length > 0);
+
+  const sup = inspectSignal({
+    'data-signal-kind': 'support',
+    'data-signal-overlay': 'support',
+    'data-signal-confidence': '0.74',
+    'data-signal-layer': 'provisional',
+    'data-signal-fit': 'unsupported',
+  }, genre);
+  assert.ok(sup, 'support mark must not return null');
+  assert.equal(sup.signal, 'Support');
+  assert.equal(sup.value, 'Unsupported');
+  assert.equal(sup.confidence, '0.74');
+  assert.equal(sup.layer, 'provisional');
+  assert.equal(sup.methodId, 'support');
+
+  const reg = inspectSignal({
+    'data-signal-kind': 'lexical_shift',
+    'data-signal-overlay': 'register',
+    'data-signal-confidence': '0.81',
+    'data-signal-layer': 'confirmed',
+  }, genre);
+  assert.ok(reg, 'register mark must not return null');
+  assert.equal(reg.signal, 'Register fit');
+  assert.equal(reg.value, 'Lexical shift');
+  assert.equal(reg.confidence, '0.81');
+  assert.equal(reg.layer, 'confirmed');
+  assert.equal(reg.methodId, 'register');
+
+  // Unknown non-move overlay still returns null
+  assert.equal(inspectSignal({
+    'data-signal-kind': 'custom_unknown',
+    'data-signal-overlay': 'unknown_overlay',
+    'data-signal-confidence': '0.5',
+    'data-signal-layer': 'provisional',
+  }, genre), null);
+
+  // Strictly non-directive (I8 + D-197): no banned vocabulary in rendered output
+  for (const info of [red, sup, reg]) {
+    const el = renderInspector(document, info);
+    const text = el.textContent ?? '';
+    assert.match(text, /Pattern fit, not a verdict/);
+    assert.doesNotMatch(text, /\b(quality|score|coherence|correct|filler|fluff|cuttable|trim|keep|cut|delete|remove|rewrite|bloat|verbose|wordy)\b/i);
+  }
+});
+
+test('mountInspector on non-move marks shows structured non-move signal without move-correction control', () => {
+  const dom = document.createElement('div');
+  const mount = document.createElement('div');
+  const mark = dom.appendChild(document.createElement('p'));
+  mark.setAttribute('data-signal-kind', 'redundancy');
+  mark.setAttribute('data-signal-overlay', 'redundancy');
+  mark.setAttribute('data-signal-confidence', '0.89');
+  mark.setAttribute('data-signal-layer', 'provisional');
+  mark.setAttribute('data-signal-level', 'paragraph');
+
+  const inspector = mountInspector(dom, mount, () => genre, undefined, undefined, undefined, () => {});
+  inspector.update(viewAt(() => mark));
+  mark.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+
+  assert.equal(mount.querySelector('dd[data-field="signal"]')?.textContent, 'Repetition');
+  assert.equal(mount.querySelector('dd[data-field="value"]')?.textContent, 'Repeated passage');
+  assert.equal(mount.querySelector('dd[data-field="confidence"]')?.textContent, '0.89');
+  assert.equal(mount.querySelector('.inspector-correct'), null, 'non-move signal must not offer move correction dropdown');
+  assert.equal(mount.querySelector('.inspector-correct-hint'), null, 'non-move signal must not show move correction hint');
+  inspector.destroy();
+});

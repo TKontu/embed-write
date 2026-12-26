@@ -6,6 +6,47 @@
 const NO_METHOD = 'No method text for this signal';
 const NO_SIGNAL = 'No signal here';
 
+// I8 + D-197: strictly non-directive vocabulary guard for non-move signal inspection.
+const FORBIDDEN_NON_DIRECTIVE_RE = /quality|score|coherence|correct|(?<![A-Za-z])(?:qualities|coherent|fillers?|fluffy?|cuttable|trims?|trimmed|trimming|keeps?|keeping|cuts?|cutting|deletes?|deleted|deleting|removes?|removed|removing|rewrites?|rewritten|rewriting|throat[_ -]clearing|empty[_ -]metadiscourse|bloat(?:ed)?|verbose|verbosity|wordy|shortens?|shortened|shortening|condenses?|condensed|condensing|eliminates?|eliminated|eliminating|must[_ -]fix|should[_ -](?:cut|trim|delete|remove|rewrite|shorten))(?![A-Za-z])/i;
+
+/** @type {Record<string, { signal: string, defaultValue: string, methodText: string }>} */
+const NON_MOVE_SIGNALS = {
+  redundancy: {
+    signal: 'Repetition',
+    defaultValue: 'Repeated passage',
+    methodText: 'Objective semantic repetition across passages in the draft.',
+  },
+  support: {
+    signal: 'Support',
+    defaultValue: 'Candidate evidence check',
+    methodText: 'Candidate supporting passages located elsewhere in the draft.',
+  },
+  register: {
+    signal: 'Register fit',
+    defaultValue: 'Register pattern',
+    methodText: 'Stylistic register pattern relative to the genre profile.',
+  },
+};
+
+/** @type {Record<string, string>} */
+const FIT_LABELS = {
+  unsupported: 'Unsupported',
+  'off-register': 'Off-register',
+  'out-of-place': 'Out-of-place',
+};
+
+/**
+ * Format a raw non-move signal kind as a clean, non-directive label, or fallback if forbidden/empty.
+ * @param {string} raw
+ * @param {string} fallback
+ * @returns {string}
+ */
+function formatNonMoveValue(raw, fallback) {
+  const words = raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words || FORBIDDEN_NON_DIRECTIVE_RE.test(words)) return fallback;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** @param {any} genre @param {string} id */
 function findMove(genre, id) {
   const list = genre && Array.isArray(genre.moves) ? genre.moves : [];
@@ -14,7 +55,9 @@ function findMove(genre, id) {
 
 /**
  * Pure: the inspector fields for one decorated element's data-signal-* attributes (I4).
- * Returns null when the attributes do not describe a move mark.
+ * Supports move marks and non-move overlays (`redundancy` -> "Repetition", `support` -> "Support",
+ * `register` -> "Register fit") with strictly non-directive (D-197, I8) labels.
+ * Returns null for absent or unrecognized overlays.
  * @param {Record<string, string | null | undefined> | null | undefined} attrs
  * @param {any} genre
  * @returns {{ signal: string, value: string, confidence: string, layer: string, methodId: string, methodText: string, previous?: string } | null}
@@ -24,6 +67,26 @@ export function inspectSignal(attrs, genre) {
   const kind = attrs['data-signal-kind'];
   if (typeof kind !== 'string' || !kind) return null;
   const overlay = attrs['data-signal-overlay'];
+  const nonMoveKey = typeof overlay === 'string' && overlay in NON_MOVE_SIGNALS
+    ? overlay
+    : (overlay == null && typeof attrs['data-move'] !== 'string' && kind in NON_MOVE_SIGNALS ? kind : null);
+
+  if (nonMoveKey) {
+    const spec = NON_MOVE_SIGNALS[nonMoveKey];
+    const fit = typeof attrs['data-signal-fit'] === 'string' ? attrs['data-signal-fit'].trim() : '';
+    const value = fit && fit in FIT_LABELS
+      ? FIT_LABELS[fit]
+      : (kind !== nonMoveKey ? formatNonMoveValue(kind, spec.defaultValue) : spec.defaultValue);
+    return {
+      signal: spec.signal,
+      value,
+      confidence: String(attrs['data-signal-confidence'] ?? 'unknown'),
+      layer: String(attrs['data-signal-layer'] ?? 'unknown'),
+      methodId: nonMoveKey,
+      methodText: spec.methodText,
+    };
+  }
+
   const isMove = typeof attrs['data-move'] === 'string' || overlay === 'moves' || overlay == null;
   if (!isMove) return null;
   const move = findMove(genre, kind);
@@ -393,20 +456,21 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
     const selected = selectedMark();
     const el = pointed ?? selected;
     const info = el ? inspectSignal(signalAttrs(el), getGenre()) : null;
-    const ev = el && info && getEvidence ? getEvidence(el) : null;
+    const isMove = info?.signal === 'Move';
+    const ev = el && isMove && getEvidence ? getEvidence(el) : null;
     const sup = el && info && getSupport ? getSupport(el) : null;
     const reg = el && info && getRegister ? getRegister(el) : null;
     const panel = renderInspector(doc, info, ev, sup, reg);
-    // IN-08: a correction is a paragraph's label, so a section or sentence mark has no control.
+    // IN-08: a correction is a paragraph's move label, so non-move, section or sentence marks have no control.
     const level = el?.getAttribute('data-signal-level') ?? 'paragraph';
-    if (el && info && onCorrect && level === 'paragraph' && el === selected) {
+    if (el && isMove && onCorrect && level === 'paragraph' && el === selected) {
       const genre = getGenre();
       const moves = genre && Array.isArray(genre.moves) ? genre.moves : [];
       const target = el;
       // IN-06: right after the "Method" link, before any evidence section, so that Save stays in view.
       panel.querySelector(':scope > a')?.after(renderCorrectionControl(doc, { moves, current: info.methodId,
         onSave: (id) => onCorrect(target, id) }));
-    } else if (el && info && onCorrect) {
+    } else if (el && isMove && onCorrect) {
       // IN-09, IN-10: say where or how a label is corrected, in the place of the control.
       const hint = doc.createElement('p');
       hint.className = 'inspector-correct-hint';

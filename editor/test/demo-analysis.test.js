@@ -3129,3 +3129,383 @@ for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'flu
     await fixture.cleanup();
   }
 });
+
+// R313/A832 (D-197, D-199, DE-06): word-boundary D-197 guard, section_heading, document granularity,
+// source_coverage fact_text/best_entailment/top_matches, stw.signal/v2 pair anchors, side-by-side DOM & dual highlight.
+test('D-197 word-boundary guard preserves bookkeeping/timekeeping while blocking expanded prescriptive terms', () => {
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p1', text: 'Routine bookkeeping and timekeeping records were logged daily.' },
+  ]);
+
+  // Must NOT be falsely stripped
+  const allowedSignals = normalizeAnalysisSignals({
+    node_id: 'p1',
+    signals: [
+      {
+        node_id: 'p1',
+        level: 'paragraph',
+        kind: 'contextual_density',
+        value: {
+          observation: 'bookkeeping_note',
+          reasons: ['Routine bookkeeping and timekeeping entries appear here'],
+        },
+        confidence: 0.72,
+        method_ref: 'cd/v2',
+        layer: 'provisional',
+      },
+    ],
+  });
+  const allowedObs = buildDescriptiveObservations(allowedSignals, doc);
+  assert.equal(allowedObs.length, 1);
+  assert.equal(allowedObs[0].observation, 'bookkeeping_note');
+  assert.deepEqual(allowedObs[0].reasons, ['Routine bookkeeping and timekeeping entries appear here']);
+
+  // Expanded D-197 prescriptive terms MUST be blocked
+  const blockedTerms = [
+    'bloat', 'bloated', 'verbose', 'verbosity', 'wordy',
+    'shorten', 'shortened', 'condense', 'condensed', 'eliminate', 'eliminated',
+    'must_fix', 'must-fix', 'must fix',
+    'should_cut', 'should-trim', 'should delete', 'should remove', 'should rewrite', 'should shorten',
+    'throat_clearing', 'empty_metadiscourse',
+  ];
+  const blockedSignals = blockedTerms.map((term, idx) => ({
+    node_id: 'p1',
+    level: 'paragraph',
+    kind: 'contextual_density',
+    value: {
+      observation: 'low_concrete_density',
+      reasons: [`Notice ${term} in passage ${idx}`],
+    },
+    confidence: 0.7,
+    method_ref: 'cd/v2',
+    layer: /** @type {const} */ ('provisional'),
+  }));
+  const blockedObs = buildDescriptiveObservations(blockedSignals, doc);
+  assert.equal(blockedObs.length, 1);
+  assert.deepEqual(blockedObs[0].reasons, [], 'all expanded D-197 prescriptive terms must be stripped from reasons');
+});
+
+test('extractBatchItems includes section_heading (empty before any heading, heading text inside sections)', async () => {
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p0', text: 'Lead paragraph before headings.' },
+    { type: 'heading', id: 'h1', text: '  Methods  ' },
+    { type: 'paragraph', id: 'p1', text: 'Apparatus setup details.' },
+    { type: 'heading', id: 'h2', text: 'Results' },
+    { type: 'paragraph', id: 'p2', text: 'Observed drift.' },
+  ]);
+  const items = await extractBatchItems(doc);
+  assert.deepEqual(
+    items.map(({ node_id, section_id, section_heading }) => ({ node_id, section_id, section_heading })),
+    [
+      { node_id: 'p0', section_id: 'doc', section_heading: '' },
+      { node_id: 'h1', section_id: 'h1', section_heading: 'Methods' },
+      { node_id: 'p1', section_id: 'h1', section_heading: 'Methods' },
+      { node_id: 'h2', section_id: 'h2', section_heading: 'Results' },
+      { node_id: 'p2', section_id: 'h2', section_heading: 'Results' },
+    ],
+  );
+});
+
+test('source_coverage accepts document granularity and preserves fact_text / best_entailment / top_matches over nodes[0].text', async () => {
+  const { filterLiveNonMoveSignals } = await import('../demo/live-analysis.js');
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p0', text: 'First document paragraph that must NOT replace source_coverage fact_text.' },
+  ]);
+  const raw = {
+    results: [
+      {
+        id: 'p0',
+        result: {
+          node_id: 'p0',
+          signals: [
+            {
+              node_id: 'p0',
+              level: 'document',
+              kind: 'source_coverage',
+              subkind: 'unaddressed_source_item',
+              value: {
+                observation: 'unaddressed_source_item',
+                fact_id: 'src-fact-1',
+                source_id: 'field-notes',
+                evidence: {
+                  fact_text: 'Source note: baseline pressure was 101.3 kPa before calibration.',
+                  best_entailment: 0.24,
+                  top_matches: [{ node_id: 'p0', similarity: 0.41 }],
+                },
+              },
+              confidence: 0.82,
+              method_ref: 'sc/v2',
+              layer: 'provisional',
+            },
+            {
+              node_id: 'p0',
+              level: 'document',
+              kind: 'source_coverage',
+              value: {
+                observation: 'partial_source_coverage',
+                fact_id: 'src-fact-2',
+                fact_text: 'Direct value.fact_text: secondary gauge read 98.7 kPa.',
+                best_entailment: 0.52,
+                top_matches: [{ node_id: 'p0', similarity: 0.68 }],
+              },
+              confidence: 0.77,
+              method_ref: 'sc/v2',
+              layer: 'confirmed',
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const normalized = normalizeAnalysisSignals(raw);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].level, 'document');
+
+  // VALID_GRANULARITIES accepts 'document'
+  const filteredDocLevel = filterLiveNonMoveSignals(
+    [{
+      node_id: 'p0',
+      level: 'document',
+      kind: 'support',
+      overlay: 'support',
+      value: { candidates: [] },
+      confidence: 0.8,
+      method_ref: 'sup/v2',
+      layer: 'provisional',
+    }],
+    { on: true, overlay: 'support', granularity: 'document' },
+  );
+  assert.equal(filteredDocLevel.length, 1);
+  assert.equal(filteredDocLevel[0].level, 'document');
+
+  const desc = buildDescriptiveObservations(normalized, doc);
+  assert.equal(desc.length, 2);
+  const byFact = new Map(desc.map((d) => [d.id, d]));
+  const f1 = byFact.get('p0:source_coverage:unaddressed_source_item:src-fact-1');
+  const f2 = byFact.get('p0:source_coverage:partial_source_coverage:src-fact-2');
+  assert.ok(f1);
+  assert.ok(f2);
+  assert.equal(f1.text, 'Source note: baseline pressure was 101.3 kPa before calibration.');
+  assert.equal(f1.factText, 'Source note: baseline pressure was 101.3 kPa before calibration.');
+  assert.equal(f1.bestEntailment, 0.24);
+  assert.deepEqual(f1.topMatches, [{ node_id: 'p0', similarity: 0.41 }]);
+
+  assert.equal(f2.text, 'Direct value.fact_text: secondary gauge read 98.7 kPa.');
+  assert.equal(f2.factText, 'Direct value.fact_text: secondary gauge read 98.7 kPa.');
+  assert.equal(f2.bestEntailment, 0.52);
+  assert.deepEqual(f2.topMatches, [{ node_id: 'p0', similarity: 0.68 }]);
+});
+
+test('buildPairedObservations parses stw.signal/v2 value.pair.{anchor_a, anchor_b} with context_text and highlight_span', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'h-intro', text: 'Introduction' },
+    { type: 'paragraph', id: 'p-a', text: 'First sentence. Drift stayed below 2 mV across trials. Closing sentence.' },
+    { type: 'heading', id: 'h-disc', text: 'Discussion' },
+    { type: 'paragraph', id: 'p-b', text: 'Opening context. Across trials drift stayed below 2 mV. Final remark.' },
+  ]);
+
+  const v2SigA = {
+    schema: 'stw.signal/v2',
+    node_id: 'p-a',
+    level: 'sentence',
+    kind: 'redundancy',
+    subkind: 'repeated_passage',
+    value: {
+      observation: 'repeated_passage',
+      evidence: { similarity: 0.94 },
+      pair: {
+        anchor_a: {
+          node_id: 'p-a',
+          section_id: 'h-intro',
+          section_heading: 'Introduction',
+          context_text: 'First sentence. Drift stayed below 2 mV across trials. Closing sentence.',
+          sentence_text: 'Drift stayed below 2 mV across trials.',
+          highlight_span: [16, 54],
+          mention_span: [35, 39],
+        },
+        anchor_b: {
+          node_id: 'p-b',
+          section_id: 'h-disc',
+          section_heading: 'Discussion',
+          context_text: 'Opening context. Across trials drift stayed below 2 mV. Final remark.',
+          sentence_text: 'Across trials drift stayed below 2 mV.',
+          highlight_span: [17, 55],
+          mention_span: [50, 54],
+        },
+      },
+    },
+    confidence: 0.94,
+    method_ref: 'rd01/v2',
+    layer: /** @type {const} */ ('provisional'),
+  };
+
+  const pairs = buildPairedObservations([v2SigA], doc);
+  assert.equal(pairs.length, 1);
+  const p = pairs[0];
+  assert.equal(p.kind, 'redundancy');
+  assert.equal(p.observation, 'repeated_passage');
+  assert.equal(p.similarity, 0.94);
+  assert.equal(p.segmentA.nodeId, 'p-a');
+  assert.equal(p.segmentA.sectionLabel, 'Introduction');
+  assert.equal(p.segmentA.contextText, 'First sentence. Drift stayed below 2 mV across trials. Closing sentence.');
+  assert.equal(p.segmentA.sentenceText, 'Drift stayed below 2 mV across trials.');
+  assert.deepEqual(p.segmentA.highlightSpan, [16, 54]);
+  assert.deepEqual(p.segmentA.mentionSpan, [35, 39]);
+
+  assert.equal(p.segmentB.nodeId, 'p-b');
+  assert.equal(p.segmentB.sectionLabel, 'Discussion');
+  assert.equal(p.segmentB.contextText, 'Opening context. Across trials drift stayed below 2 mV. Final remark.');
+  assert.deepEqual(p.segmentB.highlightSpan, [17, 55]);
+  assert.deepEqual(p.segmentB.mentionSpan, [50, 54]);
+});
+
+test('demo DOM: D-199 side-by-side <mark> XSS-safe rendering, dual ProseMirror highlight (0 steps) & source_coverage fact_text', async () => {
+  const script = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+
+let batchCall = 0;
+globalThis.fetch = async (url, init) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') {
+    batchCall += 1;
+    const reqItems = JSON.parse(String(init?.body ?? '[]'));
+    const a = reqItems[0]?.node_id ?? 'n0';
+    const b = reqItems[1]?.node_id ?? 'n1';
+    const ctxA = 'Prefix text. <img src=x onerror=1> Target sentence A. Suffix text.';
+    const ctxB = 'Lead context. <script>alert(1)</script> Target sentence B. Tail.';
+    return json({
+      results: [
+        {
+          id: a,
+          result: {
+            node_id: a,
+            signals: [
+              {
+                schema: 'stw.signal/v2',
+                node_id: a,
+                level: 'sentence',
+                kind: 'redundancy',
+                subkind: 'repeated_passage',
+                value: {
+                  observation: 'repeated_passage',
+                  evidence: { similarity: 0.93 },
+                  pair: {
+                    anchor_a: {
+                      node_id: a,
+                      section_heading: 'Section One',
+                      context_text: ctxA,
+                      sentence_text: '<img src=x onerror=1> Target sentence A.',
+                      highlight_span: [13, 53],
+                    },
+                    anchor_b: {
+                      node_id: b,
+                      section_heading: 'Section Two',
+                      context_text: ctxB,
+                      sentence_text: '<script>alert(1)</script> Target sentence B.',
+                      highlight_span: [14, 58],
+                    },
+                  },
+                },
+                confidence: 0.93,
+                method_ref: 'rd01/v2',
+                layer: 'provisional',
+              },
+              {
+                schema: 'stw.signal/v2',
+                node_id: a,
+                level: 'document',
+                kind: 'source_coverage',
+                subkind: 'unaddressed_source_item',
+                value: {
+                  observation: 'unaddressed_source_item',
+                  fact_id: 'f-01',
+                  evidence: {
+                    fact_text: 'Source fact: thermal soak lasted 45 minutes.',
+                    best_entailment: 0.19,
+                  },
+                },
+                confidence: 0.85,
+                method_ref: 'sc/v2',
+                layer: 'provisional',
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md', 'synthetic-sample-2.md'] });
+  if (u.startsWith('/api/sample/')) {
+    const name = decodeURIComponent(u.slice('/api/sample/'.length));
+    return new Response(readFileSync(join(dataDir, name), 'utf8'));
+  }
+  if (u.startsWith('/api/corrections/')) return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=d199-paired-highlight');
+for (let i = 0; i < 300 && (!demoState.editor || batchCall < 1); i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const panel = document.getElementById('paired-signals-panel');
+assert.ok(panel && !panel.hidden, '#paired-signals-panel must be visible');
+assert.equal(panel.querySelectorAll('img, script').length, 0, 'ZERO raw HTML injection');
+const marks = [...panel.querySelectorAll('mark.paired-signal-mark')];
+assert.equal(marks.length, 2, 'both paired columns must render <mark> highlights');
+assert.equal(marks[0].textContent, '<img src=x onerror=1> Target sentence A.');
+assert.equal(marks[1].textContent, '<script>alert(1)</script> Target sentence B.');
+
+// Dual ProseMirror highlight with 0 doc steps
+const view = demoState.editor.view;
+const beforeMd = demoState.editor.getMarkdown();
+const steps = [];
+const origDispatch = view.dispatch.bind(view);
+view.dispatch = (tr) => {
+  steps.push(tr.steps.length);
+  return origDispatch(tr);
+};
+
+const card = panel.querySelector('.paired-signal-card');
+assert.ok(card);
+card.dispatchEvent(new window.MouseEvent('mouseenter', { bubbles: false }));
+assert.equal(view.dom.querySelectorAll('.paired-highlight-active').length, 2, 'hover must highlight BOTH paired blocks in ProseMirror');
+assert.equal(steps.reduce((x, y) => x + y, 0), 0, 'highlighting must dispatch 0 doc steps');
+
+card.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: false }));
+assert.equal(view.dom.querySelectorAll('.paired-highlight-active').length, 0, 'mouseleave must clear dual highlight');
+assert.equal(demoState.editor.getMarkdown(), beforeMd);
+
+// source_coverage card displays value.evidence.fact_text instead of nodes[0].text
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc && !desc.hidden);
+const descText = desc.querySelector('.descriptive-signal-text')?.textContent ?? '';
+assert.equal(descText, 'Source fact: thermal soak lasted 45 minutes.');
+`;
+  const result = await new Promise((done) => {
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: resolve(REPO_DIR, 'editor'),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(result.code, 0, `jsdom D-199 paired context & dual highlight test failed:\n${result.stderr}`);
+});
