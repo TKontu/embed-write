@@ -1159,9 +1159,15 @@ class WholeTests(World):
 
     def test_the_run_record_is_the_freeze_of_this_code(self):
         frozen = json.loads(mod.PRODUCTION.record.read_text())
-        # OOD-08 is finished; OOD-09 then changed the defaults of this one file. The record keeps the hash it was frozen with.
-        self.assertEqual(frozen['code_sha256'], {**mod.code_hashes(), 'analysis/redundancy_recap.py':
-                         '940ade0136feebfb3aca2d7aefc23cb8a7eddbe5627fae7fec1281c907a95d08'})
+        # OOD-08 is finished; OOD-09 changed redundancy_recap defaults and GE-05 (R313/A791)
+        # accepted delta.content=None in LLMClient.stream. The record keeps the hashes it was frozen with.
+        self.assertEqual(frozen['code_sha256'], {
+            **mod.code_hashes(),
+            'analysis/redundancy_recap.py':
+                '940ade0136feebfb3aca2d7aefc23cb8a7eddbe5627fae7fec1281c907a95d08',
+            'generation/llm_client.py':
+                'f02f181c9e0a5fb347470abcb2a44c69c0137df6121a0552f28cdfb6ba19a145',
+        })
         self.assertEqual(frozen['rule'], json.loads(json.dumps(mod.rule_spec())))
         self.assertEqual(frozen['upstream_sha256'], REAL_PINS)
         self.assertEqual(mod.PRODUCTION.out, Path('/work/embed-write/output/public-ood/ood08-r313'))

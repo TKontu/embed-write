@@ -99,11 +99,27 @@ class StreamingTests(unittest.TestCase):
         stream.close()
         self.assertTrue(response.closed)
 
+    def test_null_delta_content_is_treated_as_empty(self):
+        raw_with_text = (
+            event({'role': 'assistant', 'content': None})
+            + event({'content': 'hi'})
+            + DONE
+        )
+        response = io.BytesIO(raw_with_text)
+        self.assertEqual(list(self.client(response).stream('p', self.params)), ['hi'])
+        self.assertTrue(response.closed)
+
+        raw_only_null = event({'content': None}) + DONE
+        response_null = io.BytesIO(raw_only_null)
+        self.assertEqual(list(self.client(response_null).stream('p', self.params)), [])
+        self.assertTrue(response_null.closed)
+
     def test_malformed_events_are_sanitized_and_closed(self):
         for raw in (b'data: private-invalid\n\n', b'data: \xff\n\n',
                     b'data: {}\n\n', b'data: null\n\n',
-                    event({'content': 3}), event({'content': None}),
-                    event({'content': ['private']}), event({'content': 'ok'})):
+                    event({'content': 3}), event({'content': True}),
+                    event({'content': ['private']}), event({'content': {}}),
+                    event({'content': 'ok'})):
             with self.subTest(raw=raw):
                 response = io.BytesIO(raw)
                 with self.assertRaises(ValueError) as caught:

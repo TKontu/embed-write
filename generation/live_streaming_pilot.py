@@ -339,62 +339,47 @@ def check_g02_gate(
 class _CloseTrackingResponse:
     """Thin response wrapper verifying that close()/__exit__() is always called.
 
-    When ``normalize_sse_null_content=True``, normalizes standard OpenAI/llama.cpp
-    SSE lines where ``choices[0].delta.content`` is JSON ``null`` (e.g. chunk 0
-    ``{"role":"assistant","content":null}``) into ``""`` one line at a time so
-    ``GE-05`` ``LLMClient.stream`` can be benchmarked end-to-end without read-ahead
-    or modifying ``generation/llm_client.py``.
+    Passes every wire byte straight through to ``LLMClient.stream`` / ``complete``
+    without mutation or read-ahead. When ``observe_sse_null_content=True``, counts
+    raw SSE lines whose ``choices[0].delta.content`` is JSON ``null`` strictly by
+    inspecting already-read bytes.
     """
 
-    def __init__(self, inner: Any, *, normalize_sse_null_content: bool = False) -> None:
+    def __init__(self, inner: Any, *, observe_sse_null_content: bool = False) -> None:
         self._inner = inner
-        self._normalize = normalize_sse_null_content
-        self._buf = bytearray()
+        self._observe = observe_sse_null_content
+        self._obs_line = bytearray()
         self.closed_called = False
-        self.null_content_events_normalized = 0
+        self.null_content_events_observed = 0
 
-    def _normalize_line(self, line: bytes) -> bytes:
+    def _inspect_line(self, line: bytes) -> None:
         if not line.startswith(b"data:"):
-            return line
+            return
         payload = line[5:].strip()
         if not payload or payload == b"[DONE]":
-            return line
+            return
         try:
             obj = json.loads(payload)
         except (ValueError, UnicodeError):
-            return line
+            return
         if not isinstance(obj, dict):
-            return line
+            return
         choices = obj.get("choices")
-        if isinstance(choices, list) and not choices:
-            # Skip usage-only trailing SSE frames with empty choices[]
-            return b"\n"
         if isinstance(choices, list) and choices and isinstance(choices[0], dict):
             delta = choices[0].get("delta")
             if isinstance(delta, dict) and "content" in delta and delta["content"] is None:
-                delta["content"] = ""
-                self.null_content_events_normalized += 1
-                ending = b"\r\n" if line.endswith(b"\r\n") else b"\n"
-                return b"data: " + json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + ending
-        return line
+                self.null_content_events_observed += 1
 
     def read(self, size: int = -1) -> bytes:
-        if not self._normalize:
-            return self._inner.read(size)
-        if size == 0:
-            return b""
-        if size < 0:
-            rest = bytes(self._buf) + self._inner.read(-1)
-            self._buf.clear()
-            return rest
-        while len(self._buf) < size:
-            line = self._inner.readline()
-            if not line:
-                break
-            self._buf.extend(self._normalize_line(line))
-        out = bytes(self._buf[:size])
-        del self._buf[:size]
-        return out
+        data = self._inner.read(size)
+        if self._observe and data:
+            for byte in data:
+                if byte == 10:  # b"\n"
+                    self._inspect_line(bytes(self._obs_line))
+                    self._obs_line.clear()
+                elif len(self._obs_line) <= 1024 * 1024:
+                    self._obs_line.append(byte)
+        return data
 
     def close(self) -> None:
         self.closed_called = True
@@ -576,7 +561,6 @@ def run_streaming_pilot(
     results_dir: Path | str = DEFAULT_RESULTS_DIR,
     offline_pilot: bool = False,
     cancel_after_k: int = DEFAULT_CANCEL_AFTER_K,
-    normalize_sse_null_content: bool = True,
 ) -> dict[str, Any]:
     """Execute the live GE-05 streaming and cancellation pilot and write summary.json."""
     gate_status = check_g02_gate(results_dir=results_dir, offline_pilot=offline_pilot)
@@ -619,7 +603,7 @@ def run_streaming_pilot(
             is_stream = False
         resp = _CloseTrackingResponse(
             base_transport(req),
-            normalize_sse_null_content=normalize_sse_null_content and is_stream,
+            observe_sse_null_content=is_stream,
         )
         tracked_responses.append(resp)
         return resp
@@ -920,15 +904,14 @@ def run_streaming_pilot(
             "cancel_to_stop_ms": summarize_distribution(cancel_to_stop_values),
             "items": mid_records,
         },
-        "sse_null_content_normalization": {
-            "enabled": normalize_sse_null_content,
-            "events_normalized_total": sum(
-                r.null_content_events_normalized for r in tracked_responses
+        "sse_null_content_observation": {
+            "transport_rewriting_enabled": False,
+            "raw_null_content_events_observed": sum(
+                r.null_content_events_observed for r in tracked_responses
             ),
         },
         "residuals": [
             "LLM-built / public-OOD provisional only (expert_count = 0, $0.00 USD, not a G-02 gate verdict).",
-            "Live GE-05 wire-format finding: llama.cpp/llama-swap emits delta.content=null on SSE chunk 0, which GE-05 LLMClient.stream rejects as malformed; pilot transport normalizes null delta.content to empty string while keeping generation/llm_client.py untouched (follow-up GE-05 fix required).",
             "GE-05 LLMClient.stream reads one byte at a time (response.read(1)) to prevent read-ahead past a data line.",
             "Cancellation is checked before each byte read and yield; it cannot interrupt an in-flight blocking socket read.",
             "Unwired in the live editor shell by design until gate G-02 passes (invariant I6).",

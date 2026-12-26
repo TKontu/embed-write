@@ -155,6 +155,8 @@ class LLMClient:
                     if not isinstance(delta, dict):
                         raise ValueError('invalid delta')
                     text = delta.get('content', '')
+                    if text is None:
+                        text = ''
                     if not isinstance(text, str):
                         raise ValueError('non-text content')
                 except (ValueError, UnicodeError, KeyError, IndexError, TypeError, RecursionError):

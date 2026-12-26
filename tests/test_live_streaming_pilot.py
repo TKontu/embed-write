@@ -248,8 +248,14 @@ class StreamingPilotExecutionTests(unittest.TestCase):
             # Total transport calls: 15 full stream + 5 complete + 0 pre-set + 5 mid-stream = 25
             self.assertEqual(len(seen_requests), 25)
             self.assertTrue(all(r.was_closed for r in responses))
-            self.assertTrue(summary["sse_null_content_normalization"]["enabled"])
-            self.assertEqual(summary["sse_null_content_normalization"]["events_normalized_total"], 20)
+            # Direct unadapted streaming: zero transport rewriting, 20 raw null-content chunk-0 events observed
+            self.assertFalse(
+                summary["sse_null_content_observation"]["transport_rewriting_enabled"]
+            )
+            self.assertEqual(
+                summary["sse_null_content_observation"]["raw_null_content_events_observed"],
+                20,
+            )
 
             # Verify summary.json written atomically with 0o600 and ZERO raw text
             summary_path = out_dir / "summary.json"
