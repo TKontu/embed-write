@@ -3008,3 +3008,14 @@ Mark-Dropped: states_a_limitation
   4. **Column-side margins with clear visual differentiation (two-column paper):** Assign each sentence to the **left margin** if it sits in the left column (`anchor_x` in left half of page, plus full-width abstract/opening if preferred) and to the **right margin** if it sits in the right column. Render **both** its **Rhetorical Role** and **Discourse Marks** together on its own column's side, clearly differentiated stylistically (e.g., solid role-colored pill/bar with bold label for **Rhetorical Role**, paired with lighter outlined/muted mono/caps micro-tags for **Discourse Marks**), with collision-free vertical spacing and zero text reflow.
   5. **Browser verification & scheduling (`D-200`/`D-202`):** Chromium-verify across desktop (`1440×900`, including scrolled views of Page 1 and Page 3 to confirm no blank body pages and clean two-column margins) and mobile (`390×844`), then surface to loop-manager to inspect and confirm live at `https://embed-write-demo.review.lan.tuomovendelin.fi/`. Never delays P0 `D-201`/`D-206` RTX 3090 HF training/packaging (`A824`/`A825`).
 - **Overturn:** the operator only.
+
+## D-208 — Add a collapsible `Legend` toggle to `embed-write-demo` describing each rhetorical role and discourse mark (2026-12-26, operator ruling via loop-manager; refines D-207)
+
+- **Operator's words:** "I think the marks and roles need to be described / there needs to be a legend toggle which describes what each means"
+- **Decided:**
+  1. **`Legend` toggle in the top bar:** Add a compact **`Legend`** toggle button in the `embed-write-demo` top bar (beside `Filters` and `Dark`, collapsed by default so the hero stays clean per `D-207`).
+  2. **Clear, concise, non-directive descriptions (`D-197`, `I8`):** Opening `Legend` displays a clean, scannable panel (popover/drawer or collapsible tray that does not reflow the PDF pages) with two sections:
+     - **Rhetorical Roles** (matching each role's color pill): 1-line plain-English description of what each role means (`Background`, `Gap`, `Method`, `Mechanism`, `Finding`, `Implication`, `Limitation`, etc.), plus a 1-line visual key explaining solid pill (`>= tau` high confidence) vs outlined/tinted pill (moderate confidence in `Demo overlay` mode).
+     - **Discourse Marks** (matching each mark's dashed micro-tag): 1-line plain-English description of what each objective mark means (`hedged`, `cites source`, `quantified`, `evaluative`, `comparative`, `causal`, `signposting`, `own conclusion`).
+  3. **Zero jargon, zero reflow, Chromium-verified:** Keep all descriptions plain-English and strictly descriptive (no internal gate/decision IDs, no edit instructions), verify `Legend` open/close in Chromium (desktop `1440×900` and mobile `390×844`, light & dark mode), and bundle cleanly with the `D-201`/`D-206` public HF checkpoint re-score of `embed-write-demo` (pure CPU, never delaying `A824`/`A825`).
+- **Overturn:** the operator only.
