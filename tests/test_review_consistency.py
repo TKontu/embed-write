@@ -22,7 +22,9 @@ from service.review_calibration import Refusal
 CLEAN = {'commit': 'c' * 40, 'dirty': False}
 OUTSIDE = (b'<!doctype html><script type="application/json" id="review-data">', b'</script><p>end')
 PINNED_TEMPLATE_SHA = 'dae68dc7dc986552f6c8f5cdad56a16198ca6e09e1a2a2549241a475fce1544a'
+PINNED_DIFF_TEMPLATE_SHA = '0ea821cb0a0bd7060090f0d6db094acf1483c5497b0291ddadb5080fdd4e49c7'
 TEMPLATE_SHA = rc.TEMPLATE_SHA  # captured before any test patches rc.TEMPLATE_SHA
+DIFF_TEMPLATE_SHA = getattr(rc, 'DIFF_TEMPLATE_SHA', None)
 
 
 def _make_fixture(
@@ -429,6 +431,228 @@ class ReviewConsistencyTests(unittest.TestCase):
             rc.main(['verify-freeze', '--out', str(out_cli)])
             rc.main(['build', '--out', str(out_cli), '--root', str(root_cli)])
             rc.main(['read-answers', '--out', str(out_cli), '--answers', str(root_cli / 'answers.json')])
+        text = printed.getvalue()
+        self.assertNotIn('synth_doc_', text)
+        self.assertNotIn('reactor yield', text)
+
+
+class ReviewConsistencyDiffV3Tests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.output = self.base / 'output'
+        self.out = self.base / 'out'
+        self.key_out = self.base / 'v3_out'
+        self.root = self.base / 'v3_page'
+        self.template = self.base / 'doc-index.html'
+        self.template.write_bytes(OUTSIDE[0] + b'\n{}\n' + OUTSIDE[1])
+        self.diff_template = self.base / 'diff-index.html'
+        self.diff_template.write_bytes(OUTSIDE[0] + b'\n{"schema":"diff-review/1"}\n' + OUTSIDE[1])
+        self.pins = _make_fixture(self.output)
+        tpl_sha = hashlib.sha256(self.template.read_bytes()).hexdigest()
+        diff_sha = hashlib.sha256(self.diff_template.read_bytes()).hexdigest()
+        for target, name, value in (
+            (rc, 'OUTPUT', self.output),
+            (rc, 'INPUTS', self.pins),
+            (rc, 'TEMPLATE', self.template),
+            (rc, 'TEMPLATE_SHA', tpl_sha),
+            (rc, 'DIFF_TEMPLATE', self.diff_template),
+            (rc, 'DIFF_TEMPLATE_SHA', diff_sha),
+            (rp, 'code_commit', lambda: CLEAN),
+        ):
+            patch = mock.patch.object(target, name, value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        rc.score_nli(self.out, nli_fn=_fake_nli)
+        rc.freeze(self.out)
+
+    def _extract_json(self, html: str) -> dict:
+        self.assertTrue(html.startswith(OUTSIDE[0].decode('utf-8')))
+        self.assertTrue(html.endswith(OUTSIDE[1].decode('utf-8')))
+        return json.loads(html[len(OUTSIDE[0]):-len(OUTSIDE[1])])
+
+    def test_diff_review_template_sha_pin_and_refusal(self):
+        self.assertEqual(DIFF_TEMPLATE_SHA, PINNED_DIFF_TEMPLATE_SHA)
+        self.assertEqual(rc.DIFF_PAGE, 'd192-consistency-r313-v3')
+        bad_tpl = self.base / 'bad-diff-index.html'
+        bad_tpl.write_bytes(OUTSIDE[0] + b'\n{"modified":true}\n' + OUTSIDE[1])
+        with self.assertRaisesRegex(Refusal, 'template'):
+            rc.build_diff_review_page(
+                self.out,
+                self.root,
+                key_out=self.key_out,
+                template_path=bad_tpl,
+            )
+
+    def test_build_diff_review_page_schema_context_highlights_and_determinism(self):
+        got = rc.build_diff_review_page(self.out, self.root, key_out=self.key_out)
+        index_path = self.root / 'index.html'
+        self.assertTrue(index_path.is_file())
+        html = index_path.read_text(encoding='utf-8')
+        doc = self._extract_json(html)
+
+        self.assertEqual(doc['schema'], 'diff-review/1')
+        self.assertEqual(doc['id'], rc.DIFF_PAGE)
+        self.assertEqual(doc['labels'], {'old': 'Earlier section', 'new': 'Later section'})
+        self.assertEqual(set(doc['option_hints']), {'Accept', 'Reject', 'Revise'})
+        meta_blob = f"{doc['subtitle']} " + ' '.join(f'{k}: {v}' for k, v in doc['meta'].items())
+        self.assertIn('OOD-01', meta_blob)
+        self.assertIn('no test_half', meta_blob.lower())
+        self.assertIn('LLM-built', meta_blob)
+        self.assertIn('expert_count = 0', meta_blob)
+        self.assertIn('$0.00', meta_blob)
+
+        freeze_rec = json.loads((self.out / 'freeze.json').read_text(encoding='utf-8'))
+        chosen = freeze_rec['chosen']
+        sections = freeze_rec['sections']
+        self.assertEqual(got['flags'], len(chosen))
+        self.assertEqual(len(doc['changes']), len(chosen))
+
+        h2_blocks = [b for b in doc['blocks'] if b['type'] == 'h2']
+        p_blocks = [b for b in doc['blocks'] if b['type'] == 'p']
+        self.assertEqual(len(h2_blocks), len(chosen))
+        self.assertEqual(len(p_blocks), len(chosen))
+
+        for idx, (item, hb, pb, ch) in enumerate(zip(chosen, h2_blocks, p_blocks, doc['changes'], strict=True), 1):
+            cid = f'pair_{idx:02d}'
+            self.assertEqual(hb['id'], f'h{idx:02d}')
+            self.assertEqual(pb['id'], f'p{idx:02d}')
+            self.assertEqual(ch['id'], cid)
+            self.assertIn(f'#{idx:02d}', hb['text'])
+            self.assertIn(f'#{idx:02d}', ch['title'])
+            self.assertEqual(set(ch['hints']), {'accept', 'reject', 'revise'})
+
+            sec_a = sections[f'{item["doc"]}::{item["section_a"]}']
+            sec_b = sections[f'{item["doc"]}::{item["section_b"]}']
+            para_a = sec_a['paragraphs'][int(item['para_idx_a'])]
+            para_b = sec_b['paragraphs'][int(item['para_idx_b'])]
+
+            ops = pb['ops']
+            old_text = ''.join(op[1] for op in ops if op[0] != '+')
+            new_text = ''.join(op[1] for op in ops if op[0] != '-')
+            self.assertIn(para_a, old_text)
+            self.assertIn(para_b, new_text)
+            self.assertIn(item['text_a'], old_text)
+            self.assertIn(item['text_b'], new_text)
+            # Every non-equal op belongs to this pair's change id
+            cids = {op[2] for op in ops if op[0] != '='}
+            self.assertEqual(cids, {cid})
+
+            # Objective metadata and exact paired sentences in why
+            self.assertIn(item['heading_a'], ch['why'])
+            self.assertIn(item['heading_b'], ch['why'])
+            self.assertIn(item['text_a'], ch['why'])
+            self.assertIn(item['text_b'], ch['why'])
+
+        # Determinism across runs
+        root2, key_out2 = self.base / 'v3_page2', self.base / 'v3_out2'
+        rc.build_diff_review_page(self.out, root2, key_out=key_out2)
+        self.assertEqual((root2 / 'index.html').read_text(encoding='utf-8'), html)
+
+        # Zero give-aways and zero leaked doc IDs
+        forbidden_docs = {f'synth_doc_{i:02d}' for i in range(6)}
+        self.assertEqual(rc.diff_give_aways(html, forbidden_docs=forbidden_docs), [])
+        self.assertNotIn('synth_doc_', html)
+
+    def test_diff_give_aways_catches_directive_words_and_private_leaks(self):
+        rc.build_diff_review_page(self.out, self.root, key_out=self.key_out)
+        html = (self.root / 'index.html').read_text(encoding='utf-8')
+        self.assertEqual(rc.diff_give_aways(html, forbidden_docs={'synth_doc_00'}), [])
+
+        def mutate(mutator):
+            doc = self._extract_json(html)
+            mutator(doc)
+            return OUTSIDE[0].decode('utf-8') + json.dumps(doc) + OUTSIDE[1].decode('utf-8')
+
+        for banned in ('error', 'fix', 'wrong', 'quality', 'score', 'trim', 'keep', 'delete', 'remove', 'rewrite'):
+            bad = mutate(lambda d, w=banned: d.__setitem__('subtitle', f'Check {w} here.'))
+            hits = rc.diff_give_aways(bad)
+            self.assertTrue(hits, msg=f'missed banned word {banned!r}')
+
+        bad_doc = mutate(lambda d: d['blocks'][0].__setitem__('text', 'synth_doc_00 Pair #01'))
+        self.assertTrue(rc.diff_give_aways(bad_doc, forbidden_docs={'synth_doc_00'}))
+
+        bad_path = mutate(lambda d: d['meta'].__setitem__('Source', '/work/embed-write/output/foo'))
+        self.assertTrue(rc.diff_give_aways(bad_path))
+
+        bad_sec = mutate(lambda d: d['blocks'][0].__setitem__('text', 'paper.md#abcdef12'))
+        self.assertTrue(rc.diff_give_aways(bad_sec))
+
+    def test_read_diff_answers_counts_only_and_fail_closed(self):
+        got = rc.build_diff_review_page(self.out, self.root, key_out=self.key_out)
+        n_flags = got['flags']
+        self.assertGreaterEqual(n_flags, 4)
+
+        # Direct export shape (diff-review-answers/1)
+        direct_path = self.base / 'exported-decisions.json'
+        direct_path.write_text(
+            json.dumps({
+                'schema': 'diff-review-answers/1',
+                'page_id': rc.DIFF_PAGE,
+                'doc_id': rc.DIFF_PAGE,
+                'answers': {
+                    'pair_01': {'decision': 'accept', 'note': 'clear mismatch'},
+                    'pair_02': {'decision': 'revise', 'note': 'depends on subset'},
+                    'pair_03': {'decision': 'reject', 'note': ''},
+                    'pair_04': {'decision': None, 'note': 'defer'},
+                },
+            }),
+            encoding='utf-8',
+        )
+        res = rc.read_diff_answers(self.key_out, direct_path)
+        self.assertEqual(res['flags'], n_flags)
+        self.assertEqual(res['answered'], 3)
+        self.assertEqual(res['counts']['real_conflict'], 1)
+        self.assertEqual(res['counts']['ambiguous_or_context'], 1)
+        self.assertEqual(res['counts']['false_alarm'], 1)
+        self.assertEqual(res['counts']['unanswered'], n_flags - 3)
+        self.assertEqual(res['decision_counts'], {'accept': 1, 'reject': 1, 'revise': 1, 'open': n_flags - 3})
+        self.assertEqual(res['notes'], 3)
+        self.assertAlmostEqual(res['strict_precision'], 1 / 3)
+        self.assertAlmostEqual(res['broad_precision'], 2 / 3)
+
+        # Wrapped server answers.json shape
+        wrapped_path = self.base / 'wrapped-answers.json'
+        wrapped_path.write_text(
+            json.dumps({rc.DIFF_PAGE: json.loads(direct_path.read_text(encoding='utf-8'))}),
+            encoding='utf-8',
+        )
+        res_wrapped = rc.read_diff_answers(self.key_out, wrapped_path)
+        self.assertEqual(res_wrapped, res)
+
+        # Fail-closed on unknown item or unknown decision
+        bad_item = self.base / 'bad-item.json'
+        bad_item.write_text(
+            json.dumps({
+                'schema': 'diff-review-answers/1',
+                'doc_id': rc.DIFF_PAGE,
+                'answers': {'pair_99': {'decision': 'accept', 'note': ''}},
+            }),
+            encoding='utf-8',
+        )
+        with self.assertRaisesRegex(Refusal, 'unknown item'):
+            rc.read_diff_answers(self.key_out, bad_item)
+
+        bad_dec = self.base / 'bad-dec.json'
+        bad_dec.write_text(
+            json.dumps({
+                'schema': 'diff-review-answers/1',
+                'doc_id': rc.DIFF_PAGE,
+                'answers': {'pair_01': {'decision': 'bogus', 'note': ''}},
+            }),
+            encoding='utf-8',
+        )
+        with self.assertRaisesRegex(Refusal, 'unknown decision'):
+            rc.read_diff_answers(self.key_out, bad_dec)
+
+        # CLI build-diff and read-diff-answers print counts only
+        printed = io.StringIO()
+        cli_root = self.base / 'cli_v3_page'
+        cli_key = self.base / 'cli_v3_out'
+        with contextlib.redirect_stdout(printed):
+            rc.main(['build-diff', '--out', str(self.out), '--root', str(cli_root), '--key-out', str(cli_key)])
+            rc.main(['read-diff-answers', '--out', str(cli_key), '--answers', str(direct_path)])
         text = printed.getvalue()
         self.assertNotIn('synth_doc_', text)
         self.assertNotIn('reactor yield', text)
