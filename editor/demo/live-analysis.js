@@ -149,13 +149,24 @@ export function normalizeAnalysisSignals(batchResponse) {
       if (typeof s.method_ref !== 'string' || !s.method_ref.trim()) continue;
       if (typeof s.layer !== 'string' || !VALID_LAYERS.has(s.layer)) continue;
 
+      const kind = s.kind.trim();
+      const cleanValue = stripForbiddenKeys(s.value);
+      if (kind === 'mark') {
+        if (!cleanValue || typeof cleanValue !== 'object' || Array.isArray(cleanValue)) continue;
+        const markVal = /** @type {Record<string, unknown>} */ (cleanValue);
+        if (markVal.present === false) continue;
+        const cleanMark = sanitizeObjectiveText(markVal.mark);
+        if (!cleanMark) continue;
+        markVal.mark = cleanMark;
+      }
+
       const level = typeof s.level === 'string' && s.level.trim() ? s.level.trim() : 'paragraph';
       /** @type {{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', computed_at?: string }} */
       const clean = {
         node_id: nodeId,
         level,
-        kind: s.kind.trim(),
-        value: stripForbiddenKeys(s.value),
+        kind,
+        value: cleanValue,
         confidence: s.confidence,
         method_ref: s.method_ref.trim(),
         layer: /** @type {'provisional' | 'confirmed'} */ (s.layer),
@@ -310,6 +321,7 @@ function defaultObservationForKind(kind, fallback = 'paired_passage') {
   if (kind === 'contextual_restatement') return 'contextual_restatement';
   if (kind === 'section_pacing') return 'section_pacing_envelope';
   if (kind === 'source_coverage') return 'unaddressed_source_item';
+  if (kind === 'mark') return 'mark_observation';
   return fallback;
 }
 
@@ -341,6 +353,7 @@ function formatObservationLabel(observation, fallbackLabel = 'Paired passage') {
   if (observation === 'unaddressed_source_item') return 'Unaddressed source item';
   if (observation === 'partial_source_coverage') return 'Partial source coverage';
   if (observation === 'addressed_source_item') return 'Addressed source item';
+  if (observation === 'mark_observation') return 'Mark observation';
   if (observation === 'descriptive_observation') return 'Descriptive observation';
   const words = observation
     .replace(/[_-]+/g, ' ')
@@ -667,10 +680,47 @@ function formatSourceCoverageMeta(label, val) {
 }
 
 /**
- * D-192 P1/P3 / D-197 / I8: Extract unpaired, strictly objective descriptive observations
- * (e.g., `contextual_density`, `contextual_restatement`, `section_pacing`, `source_coverage`,
- * or any non-paired signal with an objective `value.observation`), deterministically ordered
- * by document block order.
+ * Build a concise, strictly objective, non-directive `meta` string for `mark` observations
+ * (G-04 / DS-03 / D-194 / D-197 / I8).
+ * @param {string} label
+ * @param {Record<string, unknown>} val
+ * @param {number} confidence
+ * @returns {string}
+ */
+function formatMarkMeta(label, val, confidence) {
+  const parts = [`Mark: ${label}`];
+  const prob = typeof val.prob === 'number' && Number.isFinite(val.prob) && val.prob >= 0 && val.prob <= 1
+    ? val.prob
+    : (typeof confidence === 'number' && Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
+      ? confidence
+      : null);
+  const threshold = typeof val.threshold === 'number' && Number.isFinite(val.threshold) && val.threshold > 0 && val.threshold < 1
+    ? val.threshold
+    : null;
+  if (prob !== null && threshold !== null) {
+    parts.push(`p=${prob.toFixed(2)} (threshold ${threshold.toFixed(2)})`);
+  } else if (prob !== null) {
+    parts.push(`p=${prob.toFixed(2)}`);
+  } else if (threshold !== null) {
+    parts.push(`threshold ${threshold.toFixed(2)}`);
+  }
+  const modelKind = sanitizeObjectiveText(val.model_kind);
+  const activeSource = sanitizeObjectiveText(val.active_source);
+  if (modelKind && activeSource) {
+    parts.push(`${modelKind}/${activeSource}`);
+  } else if (modelKind) {
+    parts.push(modelKind);
+  } else if (activeSource) {
+    parts.push(activeSource);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * D-192 P1/P3 / G-04 DS-03 marks / D-197 / I8: Extract unpaired, strictly objective descriptive
+ * observations (e.g., `contextual_density`, `contextual_restatement`, `section_pacing`,
+ * `source_coverage`, `mark`, or any non-paired signal with an objective `value.observation`),
+ * deterministically ordered by document block order.
  * @param {Array<{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
  * @param {import('prosemirror-model').Node | null} [doc]
  */
@@ -693,7 +743,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
    *   sectionId: string,
    *   sectionLabel: string,
    *   text: string,
-   *   sortOrder: [number, string, string, string, string, string, string],
+   *   sortOrder: [number, string, string, string, string, string, string, string],
    * }>}
    */
   const byKey = new Map();
@@ -720,27 +770,44 @@ export function buildDescriptiveObservations(signals, doc = null) {
       kind === 'contextual_density'
       || kind === 'contextual_restatement'
       || kind === 'section_pacing'
-      || kind === 'source_coverage';
+      || kind === 'source_coverage'
+      || kind === 'mark';
     const hasRawObservation = typeof val.observation === 'string' && val.observation.trim().length > 0;
     if (!isKnownDescriptiveKind && !hasRawObservation) continue;
 
-    const observation = sanitizeObservation(val.observation, kind, 'descriptive_observation');
+    let markName = '';
+    if (kind === 'mark') {
+      if (val.present === false) continue;
+      markName = sanitizeObjectiveText(val.mark);
+      if (!markName) continue;
+    }
+
+    const observation = kind === 'mark'
+      ? (sanitizeObjectiveText(val.observation) || markName)
+      : sanitizeObservation(val.observation, kind, 'descriptive_observation');
     const metric = sanitizeObjectiveText(val.metric);
     const direction = sanitizeObjectiveText(val.direction);
     const sectionType = sanitizeObjectiveText(val.section_type);
     const factId = kind === 'source_coverage' ? sanitizeObjectiveText(val.fact_id) : '';
     const hasMetricAxis = kind === 'section_pacing' || (typeof val.metric === 'string' && val.metric.trim().length > 0);
     const hasFactAxis = kind === 'source_coverage' && factId.length > 0;
-    const key = hasMetricAxis
-      ? `${nodeId}\0${kind}\0${observation}\0${metric}\0${direction}`
-      : (hasFactAxis
-        ? `${nodeId}\0${kind}\0${observation}\0${factId}`
-        : `${nodeId}\0${kind}\0${observation}`);
+    const hasMarkAxis = kind === 'mark';
+    const key = hasMarkAxis
+      ? `${nodeId}\0${kind}\0${markName}`
+      : (hasMetricAxis
+        ? `${nodeId}\0${kind}\0${observation}\0${metric}\0${direction}`
+        : (hasFactAxis
+          ? `${nodeId}\0${kind}\0${observation}\0${factId}`
+          : `${nodeId}\0${kind}\0${observation}`));
     if (byKey.has(key)) continue;
 
-    const label = formatObservationLabel(observation, 'Descriptive observation');
+    const label = hasMarkAxis
+      ? formatObservationLabel(markName, 'Mark observation')
+      : formatObservationLabel(observation, 'Descriptive observation');
     let meta;
-    if (kind === 'section_pacing') {
+    if (kind === 'mark') {
+      meta = formatMarkMeta(label, val, sig.confidence);
+    } else if (kind === 'section_pacing') {
       meta = formatSectionPacingMeta(label, val, metric, direction);
     } else if (kind === 'source_coverage') {
       meta = formatSourceCoverageMeta(label, val);
@@ -801,11 +868,13 @@ export function buildDescriptiveObservations(signals, doc = null) {
       headings,
     );
     const order = blocks.get(nodeId)?.order ?? Number.POSITIVE_INFINITY;
-    const id = hasMetricAxis
-      ? [nodeId, kind, observation, metric, direction].filter(Boolean).join(':')
-      : (hasFactAxis
-        ? `${nodeId}:${kind}:${observation}:${factId}`
-        : `${nodeId}:${kind}:${observation}`);
+    const id = hasMarkAxis
+      ? `${nodeId}:${kind}:${markName}`
+      : (hasMetricAxis
+        ? [nodeId, kind, observation, metric, direction].filter(Boolean).join(':')
+        : (hasFactAxis
+          ? `${nodeId}:${kind}:${observation}:${factId}`
+          : `${nodeId}:${kind}:${observation}`));
 
     byKey.set(key, {
       id,
@@ -821,7 +890,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       sectionId: seg.sectionId,
       sectionLabel: seg.sectionLabel,
       text: seg.text,
-      sortOrder: [order, nodeId, kind, observation, metric, direction, factId],
+      sortOrder: [order, nodeId, kind, observation, metric, direction, factId, markName],
     });
   }
 
@@ -834,6 +903,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       || x.sortOrder[4].localeCompare(y.sortOrder[4])
       || x.sortOrder[5].localeCompare(y.sortOrder[5])
       || x.sortOrder[6].localeCompare(y.sortOrder[6])
+      || x.sortOrder[7].localeCompare(y.sortOrder[7])
     ))
     .map(({ sortOrder: _sortOrder, ...entry }) => entry);
 }
