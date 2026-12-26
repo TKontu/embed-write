@@ -698,11 +698,17 @@ def run_live_two_layer_ood_pilot(
         fast_signals_by_section[selection.sections[0].full_section_id],
     )
 
-    # 3. LY-03 TriageSession cutoff sweep.
+    # 3. LY-03 TriageSession cutoff sweep (always include custom triage_cutoff).
+    custom_cutoff = float(triage_cutoff)
+    if not math.isfinite(custom_cutoff) or not (0.0 <= custom_cutoff <= 1.0):
+        raise ValueError("triage_cutoff must be a finite float in [0.0, 1.0]")
+    effective_cutoffs = [float(c) for c in triage_cutoffs]
+    if not any(math.isclose(c, custom_cutoff, rel_tol=0.0, abs_tol=1e-9) for c in effective_cutoffs):
+        effective_cutoffs = sorted((*effective_cutoffs, custom_cutoff))
     triage_sweep = _run_triage_cutoff_sweep(
         selection.sections,
         fast_signals_by_section,
-        triage_cutoffs,
+        effective_cutoffs,
     )
 
     # 4. Live SlowPath (LY-02) + LayerReconciler (LY-04/LY-11) + LY-06 + LY-05 + LY-08 + DS-01.

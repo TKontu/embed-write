@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 import unittest
 
 from analysis import live_two_layer_ood_pilot as mod
@@ -251,9 +252,17 @@ class TestEndToEndTwoLayerOodPilot(unittest.TestCase):
             self.assertGreater(fast_lat["median_ms"], 0.0)
             self.assertGreaterEqual(fast_lat["p95_ms"], fast_lat["median_ms"])
 
-            # Non-blocking submit latency (< 5 ms).
+            # Submit latency stats are finite and non-negative (non-blocking behavior
+            # is verified deterministically in test_slow_submit_is_non_blocking_under_slow_complete_fn).
             submit_lat = summary["slow_submit_latency_ms"]
-            self.assertLess(submit_lat["max_ms"], 5.0)
+            self.assertEqual(submit_lat["count"], 12)
+            for key in ("min_ms", "median_ms", "mean_ms", "p95_ms", "max_ms"):
+                val = submit_lat[key]
+                self.assertIsNotNone(val)
+                self.assertTrue(math.isfinite(val))
+                self.assertGreaterEqual(val, 0.0)
+            self.assertLessEqual(submit_lat["min_ms"], submit_lat["median_ms"])
+            self.assertLessEqual(submit_lat["median_ms"], submit_lat["max_ms"])
 
             # LY-03 triage cutoff sweep across {0.50, 0.7302, 0.85, 1.00}.
             sweep = summary["triage_cutoff_sweep"]
@@ -347,6 +356,65 @@ class TestEndToEndTwoLayerOodPilot(unittest.TestCase):
             self.assertEqual(summary["slow_llm"]["accepted_sections"], 11)
             raw_json = (out_dir / "summary.json").read_text(encoding="utf-8")
             self.assertNotIn("SECRET_RAW_MARKER", raw_json)
+
+    def test_slow_submit_is_non_blocking_under_slow_complete_fn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl, _, _ = _build_fixture_dataset(tmp_path)
+            out_dir = tmp_path / "output" / "ly02-ood-pilot-nonblocking"
+
+            def _delayed_complete(prompt: str) -> str:
+                time.sleep(0.06)
+                return _fake_complete_fn(prompt)
+
+            summary = mod.run_live_two_layer_ood_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                complete_fn=_delayed_complete,
+                model_version="fake-gemma-26b-gguf",
+                out_dir=out_dir,
+                classifier=_FakeOnnxClassifier(dim=8),
+                n_sections=4,
+                min_sentences=4,
+                max_sentences=10,
+            )
+
+            submit_lat = summary["slow_submit_latency_ms"]
+            slow_lat = summary["slow_llm"]["latency_ms"]
+            self.assertEqual(submit_lat["count"], 4)
+            for key in ("min_ms", "median_ms", "mean_ms", "p95_ms", "max_ms"):
+                val = submit_lat[key]
+                self.assertIsNotNone(val)
+                self.assertTrue(math.isfinite(val))
+                self.assertGreaterEqual(val, 0.0)
+            # Slow calls each sleep 60 ms; non-blocking submit returns well before completion.
+            self.assertGreaterEqual(slow_lat["overall_median_ms"], 50.0)
+            self.assertLess(submit_lat["median_ms"], 50.0)
+            self.assertLess(submit_lat["median_ms"], slow_lat["overall_median_ms"])
+
+    def test_custom_triage_cutoff_is_included_in_sweep(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl, _, _ = _build_fixture_dataset(tmp_path)
+            out_dir = tmp_path / "output" / "ly02-ood-pilot-custom-tau"
+
+            summary = mod.run_live_two_layer_ood_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                complete_fn=_fake_complete_fn,
+                model_version="fake-gemma-26b-gguf",
+                out_dir=out_dir,
+                classifier=_FakeOnnxClassifier(dim=8),
+                n_sections=4,
+                min_sentences=4,
+                max_sentences=10,
+                triage_cutoff=0.65,
+            )
+            self.assertEqual(summary["triage_default_cutoff"], 0.65)
+            self.assertEqual(
+                [row["tau"] for row in summary["triage_cutoff_sweep"]],
+                [0.5, 0.65, 0.7302, 0.85, 1.0],
+            )
 
 
 if __name__ == "__main__":
