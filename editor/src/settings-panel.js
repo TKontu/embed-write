@@ -12,8 +12,8 @@
 //       (no `innerHTML`/`outerHTML`/`insertAdjacentHTML`).
 // - D-197: plain, descriptive, non-directive labels.
 //
-// Connections: unwired in the live app shell / editor/demo/ by design until AP-01 / demo wiring
-// mounts it (matching `editor/src/debug-panel.js`).
+// Connections: wired into `editor/demo/app.js` (`#settings-panel-host`) behind opt-in
+// `/api/settings` (`--settings-file <path>`), and ready for AP-01 app shell mounting.
 // Memory: O(signals + remote_allowed_hosts) per render; no retained corpus state.
 
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -375,16 +375,19 @@ export function validateSettings(payload, options = {}) {
         'remote_allowed_hosts must be non-empty when remote_model_opt_in is true (invariant I9)',
       );
     }
-    if (rawRemoteEndpoint !== null) {
-      const remoteParsed = parseHttpEndpoint(rawRemoteEndpoint, 'models.remote_endpoint');
-      const allowedSet = new Set(remoteAllowedHosts);
-      if (!isLoopbackHost(remoteParsed.hostname) && !allowedSet.has(remoteParsed.hostname)) {
-        throw new RangeError(
-          `models.remote_endpoint: host "${remoteParsed.hostname}" is not loopback or in remote_allowed_hosts (invariant I9)`,
-        );
-      }
-      remoteEndpoint = remoteParsed.url;
+    if (rawRemoteEndpoint === null) {
+      throw new RangeError(
+        'models.remote_endpoint must be set when remote_model_opt_in is true (invariant I9)',
+      );
     }
+    const remoteParsed = parseHttpEndpoint(rawRemoteEndpoint, 'models.remote_endpoint');
+    const allowedSet = new Set(remoteAllowedHosts);
+    if (!isLoopbackHost(remoteParsed.hostname) && !allowedSet.has(remoteParsed.hostname)) {
+      throw new RangeError(
+        `models.remote_endpoint: host "${remoteParsed.hostname}" is not loopback or in remote_allowed_hosts (invariant I9)`,
+      );
+    }
+    remoteEndpoint = remoteParsed.url;
   }
 
   if (!isPlainObject(payload.overlay_defaults)) {

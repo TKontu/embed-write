@@ -14,13 +14,14 @@
 // No new dependency is used: the import map is generated from the installed module graph.
 import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
-import { mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openMarkdown, parseSidecar, serializeSidecar, sidecarPath } from 'docmodel';
 import { atomicWrite } from '../src/autosave.js';
 import { checkCorrections } from '../src/corrections.js';
+import { SETTINGS_SCHEMA_VERSION, validateSettings } from '../src/settings-panel.js';
 import { checkSectionCorrection, splitLines } from './sections.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -33,6 +34,141 @@ const MAX_BODY = 5 * 1024 * 1024;
 export const DEFAULT_CORRECTIONS_DIR = join(REPO_DIR, 'edit-log', 'demo-corrections');
 /** CO-14 (c): expert section corrections (private, gitignored), read by experiments/intake.py. */
 export const DEFAULT_SECTION_CORRECTIONS_DIR = join(REPO_DIR, 'edit-log', 'section-corrections');
+/** AP-04 / I6: default directory for gate verdict files (`experiments/results/G-*.md`). */
+export const DEFAULT_RESULTS_DIR = join(REPO_DIR, 'experiments', 'results');
+/** AP-04 / I6: registered signal kinds and their required gates (matches `analysis/signals.py`). */
+export const REGISTERED_SIGNAL_GATES = Object.freeze({
+  move: Object.freeze(['G-01', 'G-04']),
+  sequence_fit: Object.freeze(['G-05']),
+  register_fit: Object.freeze(['G-06']),
+  support: Object.freeze(['G-07']),
+  redundancy: Object.freeze(['G-04']),
+  topic: Object.freeze(['G-11']),
+});
+
+/**
+ * AP-04: Default Stage-1 local settings (I6 all signals off, I9 loopback-only and remote opt-in off).
+ * Production caller: `GET /api/settings` when `settingsFile` does not exist yet.
+ */
+export function defaultStage1Settings() {
+  /** @type {Record<string, boolean>} */
+  const signals = {};
+  for (const kind of Object.keys(REGISTERED_SIGNAL_GATES)) {
+    signals[kind] = false;
+  }
+  return {
+    schema_version: SETTINGS_SCHEMA_VERSION,
+    models: {
+      embedding_model: 'BAAI/bge-m3',
+      fast_classifier: null,
+      slow_llm_model: 'local-default',
+      local_endpoint: 'http://127.0.0.1:8123',
+      remote_endpoint: null,
+    },
+    overlay_defaults: {
+      enabled: true,
+      granularity: 'paragraph',
+      signals,
+    },
+    theme: 'system',
+    performance_tier: 'balanced',
+    remote_model_opt_in: false,
+    remote_allowed_hosts: [],
+  };
+}
+
+/**
+ * AP-04 / I6: true iff `filePath` is a regular file whose `## Verdict` section's first non-blank
+ * line starts with `passed` (case-insensitive), matching `analysis/signal_gates.py:gate_passed`.
+ * @param {string} filePath
+ * @returns {Promise<boolean>}
+ */
+async function gatePassed(filePath) {
+  let text;
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) return false;
+    text = await readFile(filePath, 'utf8');
+  } catch {
+    return false;
+  }
+  let inVerdict = false;
+  for (const line of text.split(/\r?\n/)) {
+    const stripped = line.trim();
+    if (stripped.startsWith('## ')) {
+      if (inVerdict) return false;
+      inVerdict = stripped.slice(3).trim().toLowerCase() === 'verdict';
+      continue;
+    }
+    if (inVerdict && stripped) {
+      return /^passed\b/i.test(stripped);
+    }
+  }
+  return false;
+}
+
+/**
+ * AP-04 / I6: scan `resultsDir` for `G-XX.md` files whose Verdict starts with `passed`.
+ * Production caller: `GET`/`PUT /api/settings`.
+ * @param {string} resultsDir
+ * @returns {Promise<string[]>}
+ */
+export async function readPassedGates(resultsDir = DEFAULT_RESULTS_DIR) {
+  let entries;
+  try {
+    entries = await readdir(resultsDir);
+  } catch {
+    return [];
+  }
+  /** @type {string[]} */
+  const passed = [];
+  for (const name of entries) {
+    if (!/^G-\d{2,}\.md$/.test(name)) continue;
+    if (await gatePassed(join(resultsDir, name))) {
+      passed.push(name.slice(0, -3));
+    }
+  }
+  return passed.sort();
+}
+
+/**
+ * Validate a settings payload against `validateSettings`, enforcing registered signal kinds
+ * (matching `service/settings.py`) and filling omitted registered signals as `false`.
+ * @param {unknown} raw
+ * @param {Record<string, readonly string[]>} signalGates
+ * @param {readonly string[]} passedGates
+ */
+function validateServerSettings(raw, signalGates, passedGates) {
+  const validated = validateSettings(raw, { signalGates, passedGates });
+  const unknownSignals = Object.keys(validated.overlay_defaults.signals)
+    .filter((k) => !Object.prototype.hasOwnProperty.call(signalGates, k))
+    .sort();
+  if (unknownSignals.length > 0) {
+    throw new RangeError(`overlay_defaults.signals: unknown signal kind(s): ${unknownSignals.join(', ')}`);
+  }
+  /** @type {Record<string, boolean>} */
+  const mergedSignals = {};
+  for (const kind of Object.keys(signalGates)) {
+    mergedSignals[kind] = Object.prototype.hasOwnProperty.call(validated.overlay_defaults.signals, kind)
+      ? validated.overlay_defaults.signals[kind]
+      : false;
+  }
+  validated.overlay_defaults.signals = mergedSignals;
+  return validated;
+}
+
+/**
+ * Clone `REGISTERED_SIGNAL_GATES` into a plain JSON-serializable object.
+ * @returns {Record<string, string[]>}
+ */
+function plainSignalGates() {
+  /** @type {Record<string, string[]>} */
+  const out = {};
+  for (const [kind, gates] of Object.entries(REGISTERED_SIGNAL_GATES)) {
+    out[kind] = [...gates];
+  }
+  return out;
+}
 
 /**
  * The correction file of a sections.json document key (relative POSIX path under CONVERTED):
@@ -829,6 +965,84 @@ async function handle(req, res, ctx) {
   if (pathname === '/favicon.ico') return send(res, 204, MIME['.ico'], '');
   if (pathname === EMPTY_URL) return send(res, 200, MIME['.js'], 'export {};\n');
 
+  if (pathname === '/api/settings') {
+    if (req.method !== 'GET' && req.method !== 'PUT') return sendError(res, 405, 'method not allowed');
+    if (!ctx.settingsFile) {
+      return send(res, 503, MIME['.json'], JSON.stringify({ enabled: false, error: 'settings endpoint not configured' }));
+    }
+    const signalGates = plainSignalGates();
+    const passedGates = await readPassedGates(ctx.resultsDir);
+    if (req.method === 'GET') {
+      let fileInfo = null;
+      try {
+        fileInfo = await lstat(ctx.settingsFile);
+      } catch (err) {
+        if (/** @type {any} */ (err).code !== 'ENOENT') {
+          return sendError(res, 500, 'failed to inspect settings file');
+        }
+      }
+      if (fileInfo === null) {
+        return send(res, 200, MIME['.json'], JSON.stringify({
+          enabled: true,
+          settings: defaultStage1Settings(),
+          signal_gates: signalGates,
+          passed_gates: passedGates,
+        }));
+      }
+      if (fileInfo.isSymbolicLink() || !fileInfo.isFile()) {
+        return sendError(res, 500, 'refusing to read settings from symbolic link or non-regular file');
+      }
+      try {
+        const rawText = await readFile(ctx.settingsFile, 'utf8');
+        const parsed = JSON.parse(rawText);
+        const validated = validateServerSettings(parsed, signalGates, passedGates);
+        return send(res, 200, MIME['.json'], JSON.stringify({
+          enabled: true,
+          settings: validated,
+          signal_gates: signalGates,
+          passed_gates: passedGates,
+        }));
+      } catch {
+        return sendError(res, 500, 'stored settings file is invalid or unreadable');
+      }
+    }
+    // PUT /api/settings
+    const rawBody = await readBody(req);
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    let validated;
+    try {
+      validated = validateServerSettings(parsed, signalGates, passedGates);
+    } catch (err) {
+      return sendError(res, 400, err instanceof Error ? err.message : String(err));
+    }
+    try {
+      const existing = await lstat(ctx.settingsFile);
+      if (existing.isSymbolicLink() || !existing.isFile()) {
+        return sendError(res, 400, 'refusing to write settings through a symbolic link or non-regular file');
+      }
+    } catch (err) {
+      if (/** @type {any} */ (err).code !== 'ENOENT') {
+        return sendError(res, 500, 'failed to inspect settings target');
+      }
+    }
+    await ctx.serializeSettingsWrite(async () => {
+      await mkdir(dirname(ctx.settingsFile), { recursive: true });
+      await atomicWrite(ctx.settingsFile, JSON.stringify(validated, null, 2) + '\n');
+      await chmod(ctx.settingsFile, 0o600).catch(() => {});
+    });
+    return send(res, 200, MIME['.json'], JSON.stringify({
+      enabled: true,
+      settings: validated,
+      signal_gates: signalGates,
+      passed_gates: passedGates,
+    }));
+  }
+
   if (pathname === '/api/analysis/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl }));
@@ -1099,8 +1313,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -1114,6 +1328,9 @@ export async function startServer(opts = {}) {
   const rawAnalysisUrl = opts.analysisUrl !== undefined ? opts.analysisUrl : process.env.DEMO_ANALYSIS_URL;
   const analysisUrl = rawAnalysisUrl === undefined || rawAnalysisUrl === null ? null : validateAnalysisUrl(rawAnalysisUrl);
   const analysisTimeoutMs = opts.analysisTimeoutMs ?? DEFAULT_ANALYSIS_TIMEOUT_MS;
+  const rawSettingsFile = opts.settingsFile !== undefined ? opts.settingsFile : null;
+  const settingsFile = typeof rawSettingsFile === 'string' && rawSettingsFile.trim() ? resolve(rawSettingsFile.trim()) : null;
+  const resultsDir = resolve(opts.resultsDir ?? DEFAULT_RESULTS_DIR);
   const sections = report && opts.sections !== undefined ? await resolveSections(opts.sections, report.file) : null;
   // In single-report mode the legend/genre lookup uses the report's folder (legend.json/genre.json there, else the demo's).
   const dir = report ? dirname(report.file) : resolve(opts.dir ?? DEFAULT_DIR);
@@ -1126,6 +1343,13 @@ export async function startServer(opts = {}) {
   const host = opts.host ?? '127.0.0.1';
   const importMap = await buildImportMap();
   let listenPort = 0;
+  let settingsWriteChain = Promise.resolve();
+  /** @param {() => Promise<void>} fn */
+  const serializeSettingsWrite = (fn) => {
+    const next = settingsWriteChain.then(fn, fn);
+    settingsWriteChain = next.catch(() => {});
+    return next;
+  };
   const server = createServer((req, res) => {
     const refused = refusalReason(req, listenPort);
     if (refused) {
@@ -1134,7 +1358,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, serializeSettingsWrite, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -1157,10 +1381,14 @@ export async function startServer(opts = {}) {
     report,
     sections,
     analysisUrl,
+    settingsFile,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
 }
+
+/** Alias for `startServer` used by demo tests and AP-04 callers. */
+export { startServer as createDemoServer };
 
 /** @param {string} flag @returns {string | undefined} */
 function argValue(flag) {
@@ -1186,16 +1414,21 @@ if (isMain) {
     console.error('usage error: --analysis-url requires a loopback http:// URL (e.g. --analysis-url http://127.0.0.1:8765)');
     process.exit(2);
   }
+  if (process.argv.includes('--settings-file') && argValue('--settings-file') === undefined) {
+    console.error('usage error: --settings-file requires a path (e.g. --settings-file /tmp/settings.json)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
   const placementArg = argValue('--placement');
   const analysisUrl = argValue('--analysis-url') ?? process.env.DEMO_ANALYSIS_URL;
+  const settingsFile = argValue('--settings-file');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, port }
-    : { dir, labels, analysisUrl, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, port }
+    : { dir, labels, analysisUrl, settingsFile, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -1212,6 +1445,7 @@ if (isMain) {
     if (run.sections) console.log(`Demo inferred sections: ${run.sections.sections.length} (${run.sections.document ?? 'document not in sections file'})`);
   } else console.log(`Demo samples: ${run.dir}`);
   if (run.analysisUrl) console.log(`Demo analysis URL: ${run.analysisUrl}`);
+  if (run.settingsFile) console.log(`Demo settings file: ${run.settingsFile}`);
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);

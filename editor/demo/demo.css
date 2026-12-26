@@ -668,3 +668,153 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   margin-bottom: 0.1rem;
   overflow-wrap: anywhere;
 }
+
+/* AP-04: opt-in collapsible local settings panel (light + dark safe, 0px horizontal overflow). */
+.settings-panel-host[hidden] {
+  display: none;
+}
+
+.settings-panel-host {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.76rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-panel-mount,
+.settings-panel-collapsible,
+.settings-panel-body,
+.settings-panel {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-panel-toggle {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.settings-panel-body[hidden] {
+  display: none;
+}
+
+.settings-panel {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.settings-group {
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  padding: 0.45rem 0.5rem;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}
+
+.settings-group legend {
+  font-weight: 600;
+  font-size: 0.76rem;
+  padding: 0 0.25rem;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-bottom: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-field:last-child {
+  margin-bottom: 0;
+}
+
+.settings-field.settings-checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.settings-field-label {
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-field input[type="text"],
+.settings-field select {
+  font: inherit;
+  font-size: 0.74rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 3px;
+  background: var(--panel-bg, transparent);
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-signals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.3rem;
+  min-width: 0;
+}
+
+.settings-signal-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-signal-lock-note,
+.settings-network-note {
+  font-size: 0.7rem;
+  opacity: 0.8;
+  margin: 0.15rem 0 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-panel-error[hidden],
+.settings-panel-status[hidden] {
+  display: none;
+}
+
+.settings-panel-error {
+  border: 1px solid var(--line, currentColor);
+  border-left: 3px solid currentColor;
+  border-radius: 3px;
+  padding: 0.3rem 0.45rem;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-panel-status {
+  margin-top: 0.35rem;
+  font-size: 0.74rem;
+  opacity: 0.9;
+  overflow-wrap: anywhere;
+}
+
+.settings-panel-status[data-error="1"] {
+  font-weight: 600;
+}
