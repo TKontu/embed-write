@@ -5,7 +5,7 @@ Directly addresses the empirical finding of R313/A773 (ROC-AUC = 0.6134 on
 ``BAAI/bge-m3`` alone): semantic embeddings preserve meaning across register
 rewrites, so raw semantic vectors weakly separate register.
 
-This offline, local-only CLI compares three feature arms on public open-license
+This offline, local-only CLI compares four feature arms on public open-license
 OOD-01 sentences with zero private corpus or ``test_half`` access:
 
 - ``bge_m3_only`` (``arm_a_bge_m3``): 1024-dim offline ``BAAI/bge-m3`` embeddings.
@@ -15,17 +15,21 @@ OOD-01 sentences with zero private corpus or ``test_half`` access:
   training split (zero held-out leakage).
 - ``bge_m3_plus_style`` (``arm_c_combined``): concatenation of ``BAAI/bge-m3``
   and train-standardized style features.
+- ``bge_m3_plus_style_block_l2`` (``arm_d_block_l2_combined``): independently
+  L2-normalized ``BAAI/bge-m3`` and train-standardized style blocks weighted by
+  ``sqrt(1 - alpha)`` and ``sqrt(alpha)`` (default ``alpha = 0.5``, equal block
+  L2 norm and unit combined L2 norm) before concatenation.
 
 Subcommands (``python3 -m analysis.live_register_style_pilot {generate,embed,evaluate}``):
-1. ``generate``: deterministically sample ``60`` public open-license OOD-01
-   sentences balanced across all ``40`` docs (``31`` train / ``9`` held-out, zero
-   doc leakage) and generate ``formal_technical``, ``casual_colloquial``, and
+1. ``generate``: deterministically sample public open-license OOD-01 sentences
+   balanced across all ``40`` docs (``31`` train / ``9`` held-out, zero doc
+   leakage) and generate ``formal_technical``, ``casual_colloquial``, and
    neutral ``RG-02`` rewrites via local/RFC1918 ``llama-swap`` (``$GQ_MODEL``).
 2. ``embed``: embed original, formal, casual, and neutral sentences with offline
    ``BAAI/bge-m3`` (``bf16``, CLS pooling + L2 normalization,
    ``local_files_only=True``, lazy-imported only inside ``_embed_bge_m3_cuda``).
 3. ``evaluate``: fit ``LogisticRegression`` and ``MLP`` (``analysis.classifier_head``)
-   on the train docs and evaluate on held-out docs for all 3 arms across BOTH
+   on the train docs and evaluate on held-out docs for all 4 arms across BOTH
    tasks (``formal_vs_casual`` and ``corpus_vs_neutral_llm``), plus ``RG-04``
    ``analysis.register_features.compare`` Cohen's ``d`` reports. Writes counts-only
    atomic ``0o600`` ``summary.json`` (zero raw text).
@@ -103,6 +107,7 @@ __all__ = [
     "arm_a_bge_m3",
     "arm_b_style_features",
     "arm_c_combined",
+    "arm_d_block_l2_combined",
     "call_local_chat_completion",
     "evaluate_binary_arm",
     "exact_roc_auc",
@@ -173,7 +178,7 @@ _RFC1918_NETWORKS = (
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-_WORD_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)?|\d+(?:[.,]\d+)*%?")
+_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?|\d+(?:[.,]\d+)*%?")
 _CONTRACTION_RE = re.compile(
     r"\b[A-Za-z]+['’](?:t|s|re|ve|ll|d|m)\b", re.IGNORECASE
 )
@@ -592,6 +597,11 @@ class StyleFeatureScaler:
         dim = len(train_vectors[0])
         if dim == 0:
             raise ValueError("train_vectors must have non-zero dimension")
+        for idx, vec in enumerate(train_vectors):
+            if len(vec) != dim:
+                raise ValueError(
+                    f"ragged train_vectors: row {idx} has length {len(vec)}, expected {dim}"
+                )
         n = len(train_vectors)
         means: list[float] = []
         stds: list[float] = []
@@ -668,6 +678,48 @@ def arm_c_combined(
     if not style_vec:
         raise ValueError("style_vec must be non-empty")
     return tuple(float(x) for x in embedding) + tuple(float(x) for x in style_vec)
+
+
+def _l2_normalize_block(values: Sequence[float]) -> tuple[float, ...]:
+    floats = tuple(float(x) for x in values)
+    norm = math.sqrt(sum(x * x for x in floats))
+    if norm <= 1e-12:
+        return tuple(0.0 for _ in floats)
+    return tuple(x / norm for x in floats)
+
+
+def arm_d_block_l2_combined(
+    embedding: Sequence[float],
+    style_vec: Sequence[float],
+    *,
+    alpha: float = 0.5,
+    level: str = SENTENCE_LEVEL,
+) -> tuple[float, ...]:
+    """Arm D feature vector: block-L2 scaled BAAI/bge-m3 + style features (I2 enforced).
+
+    Each modality block is independently L2-normalized before concatenation and weighted
+    by ``sqrt(1 - alpha)`` (embedding) and ``sqrt(alpha)`` (style). At default
+    ``alpha = 0.5`` both blocks contribute equal L2 norm (``sqrt(0.5)``) and the
+    concatenated vector has unit L2 norm when both blocks are non-zero.
+    """
+    _require_sentence_level(level)
+    if not embedding:
+        raise ValueError("embedding must be non-empty")
+    if not style_vec:
+        raise ValueError("style_vec must be non-empty")
+    if (
+        isinstance(alpha, bool)
+        or not isinstance(alpha, (int, float))
+        or not math.isfinite(alpha)
+        or not (0.0 <= float(alpha) <= 1.0)
+    ):
+        raise ValueError(f"alpha must be a finite float in [0.0, 1.0], got {alpha!r}")
+    alpha_f = float(alpha)
+    w_emb = math.sqrt(1.0 - alpha_f)
+    w_sty = math.sqrt(alpha_f)
+    emb_unit = _l2_normalize_block(embedding)
+    sty_unit = _l2_normalize_block(style_vec)
+    return tuple(w_emb * x for x in emb_unit) + tuple(w_sty * x for x in sty_unit)
 
 
 def exact_roc_auc(
@@ -1374,8 +1426,9 @@ def _evaluate_task(
     l2: float,
     batch_size: int,
     hidden: int,
+    block_l2_alpha: float = 0.5,
 ) -> dict[str, Any]:
-    """Evaluate all 3 feature arms (bge_m3_only, style_features_only, bge_m3_plus_style)."""
+    """Evaluate all 4 feature arms (bge_m3_only, style_features_only, bge_m3_plus_style, bge_m3_plus_style_block_l2)."""
     train_items: list[tuple[str, str, str, tuple[float, ...], tuple[float, ...]]] = []
     held_items: list[tuple[str, str, str, tuple[float, ...], tuple[float, ...]]] = []
     train_docs: set[str] = set()
@@ -1419,6 +1472,12 @@ def _evaluate_task(
         ("bge_m3_only", lambda e, s: arm_a_bge_m3(e, s, level=SENTENCE_LEVEL)),
         ("style_features_only", lambda e, s: arm_b_style_features(e, s, level=SENTENCE_LEVEL)),
         ("bge_m3_plus_style", lambda e, s: arm_c_combined(e, s, level=SENTENCE_LEVEL)),
+        (
+            "bge_m3_plus_style_block_l2",
+            lambda e, s: arm_d_block_l2_combined(
+                e, s, alpha=block_l2_alpha, level=SENTENCE_LEVEL
+            ),
+        ),
     )
 
     arms_out: dict[str, dict[str, Any]] = {}
@@ -1471,8 +1530,9 @@ def run_evaluate(
     l2: float = 1e-4,
     batch_size: int = 32,
     hidden: int = 16,
+    block_l2_alpha: float = 0.5,
 ) -> dict[str, Any]:
-    """Step C: evaluate 3 feature arms across both tasks + RG-04 report + invariants."""
+    """Step C: evaluate 4 feature arms across both tasks + RG-04 report + invariants."""
     safe_out = validate_safe_out_dir(out_dir)
     t_start = time.perf_counter()
 
@@ -1497,6 +1557,7 @@ def run_evaluate(
         l2=l2,
         batch_size=batch_size,
         hidden=hidden,
+        block_l2_alpha=block_l2_alpha,
     )
     # Task 2: corpus (original) vs neutral_llm (RG-02)
     task_cn = _evaluate_task(
@@ -1512,6 +1573,7 @@ def run_evaluate(
         l2=l2,
         batch_size=batch_size,
         hidden=hidden,
+        block_l2_alpha=block_l2_alpha,
     )
 
     # RG-04 compare() Cohen's d feature reports (no aggregate score, I8)
@@ -1604,6 +1666,7 @@ def run_evaluate(
             "l2": l2,
             "batch_size": batch_size,
             "hidden": hidden,
+            "block_l2_alpha": block_l2_alpha,
         },
         "provenance": {
             "generate": gen_provenance,
@@ -1647,13 +1710,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_gen = sub.add_parser("generate", help="Sample 60 public OOD sentences and generate rewrites.")
+    p_gen = sub.add_parser("generate", help="Sample public OOD sentences and generate rewrites.")
     p_gen.add_argument("--public-jsonl", default=str(DEFAULT_PUBLIC_JSONL))
     p_gen.add_argument("--distill-dir", default=str(DEFAULT_DISTILL_DIR))
     p_gen.add_argument("--out", default=str(DEFAULT_OUT_DIR))
     p_gen.add_argument("--base-url", default=None)
     p_gen.add_argument("--model", required=True)
-    p_gen.add_argument("--count", type=int, default=60)
+    p_gen.add_argument("--count", "--sample-size", dest="count", type=int, default=60)
     p_gen.add_argument("--seed", type=int, default=0)
     p_gen.add_argument("--held-out-fraction", type=float, default=0.2)
     p_gen.add_argument("--max-tokens", type=int, default=256)
@@ -1666,7 +1729,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_emb.add_argument("--batch-size", type=int, default=64)
     p_emb.add_argument("--max-length", type=int, default=512)
 
-    p_eval = sub.add_parser("evaluate", help="Evaluate 3 feature arms on train/held-out split.")
+    p_eval = sub.add_parser("evaluate", help="Evaluate 4 feature arms on train/held-out split.")
     p_eval.add_argument("--out", default=str(DEFAULT_OUT_DIR))
     p_eval.add_argument("--seed", type=int, default=0)
     p_eval.add_argument("--epochs", type=int, default=200)
@@ -1674,6 +1737,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--l2", type=float, default=1e-4)
     p_eval.add_argument("--batch-size", type=int, default=32)
     p_eval.add_argument("--hidden", type=int, default=16)
+    p_eval.add_argument("--block-l2-alpha", type=float, default=0.5)
 
     return parser
 
@@ -1715,6 +1779,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             l2=args.l2,
             batch_size=args.batch_size,
             hidden=args.hidden,
+            block_l2_alpha=args.block_l2_alpha,
         )
         print(json.dumps(summary, sort_keys=True, indent=2))
         return 0
