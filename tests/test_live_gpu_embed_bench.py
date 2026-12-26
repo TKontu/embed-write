@@ -254,6 +254,87 @@ class LiveGpuEmbedBenchTests(unittest.TestCase):
             loaded = json.loads(summary_path.read_text(encoding="utf-8"))
             self.assertEqual(loaded, payload)
 
+    def test_lmdb_scale_benchmark_batch_mode_and_duplicate_drift_handling(self):
+        records = [
+            SentenceRecord(
+                node_id=f"d0__s{i}",
+                document_id="doc_0",
+                text=f"Alpha sentence {i}.",
+                word_count=3,
+            )
+            for i in range(6)
+        ] + [
+            # Duplicate of "Alpha sentence 0." in a later batch
+            SentenceRecord(
+                node_id="d1__s0",
+                document_id="doc_1",
+                text="Alpha sentence 0.",
+                word_count=3,
+            ),
+            # Intra-batch duplicate of "Beta unique sentence."
+            SentenceRecord(
+                node_id="d1__s1",
+                document_id="doc_1",
+                text="Beta unique sentence.",
+                word_count=3,
+            ),
+            SentenceRecord(
+                node_id="d1__s2",
+                document_id="doc_1",
+                text="Beta unique sentence.",
+                word_count=3,
+            ),
+        ]
+
+        # Single mode with drifting embedder hits AppendOnlyError on cross-batch duplicate
+        single_embedder = _DriftingStubEmbedder(dims=16, call_drift=1e-3, batch1_drift=0.0)
+        with tempfile.TemporaryDirectory() as td:
+            res_single = run_lmdb_scale_benchmark(
+                single_embedder,
+                records,
+                batch_size=4,
+                put_mode="single",
+                temp_parent=Path(td) / "single_work",
+            )
+            self.assertEqual(res_single["put_mode"], "single")
+            self.assertEqual(res_single["unique_lmdb_keys"], 7)
+            self.assertEqual(res_single["duplicate_content_hashes"], 2)
+            self.assertEqual(res_single["duplicate_append_only_drifts"], 1)
+            self.assertEqual(res_single["warm_hits"], 9)
+            self.assertEqual(res_single["warm_misses"], 0)
+            self.assertEqual(res_single["corrupt_errors"], 0)
+            self.assertTrue(res_single["temp_lmdb_deleted"])
+
+        # Batch mode deduplicates in-batch and checks get_many before embedding -> 0 drifts
+        batch_embedder = _DriftingStubEmbedder(dims=16, call_drift=1e-3, batch1_drift=0.0)
+        with tempfile.TemporaryDirectory() as td:
+            res_batch = run_lmdb_scale_benchmark(
+                batch_embedder,
+                records,
+                batch_size=4,
+                put_mode="batch",
+                temp_parent=Path(td) / "batch_work",
+            )
+            self.assertEqual(res_batch["put_mode"], "batch")
+            self.assertEqual(res_batch["unique_lmdb_keys"], 7)
+            self.assertEqual(res_batch["duplicate_content_hashes"], 2)
+            self.assertEqual(res_batch["duplicate_append_only_drifts"], 0)
+            self.assertEqual(res_batch["cold_embed_sentences"], 7)
+            self.assertEqual(res_batch["cold_cache_hits_skipped"], 2)
+            self.assertEqual(res_batch["warm_hits"], 9)
+            self.assertEqual(res_batch["warm_misses"], 0)
+            self.assertEqual(res_batch["warm_hit_rate"], 1.0)
+            self.assertEqual(res_batch["corrupt_errors"], 0)
+            self.assertTrue(res_batch["temp_lmdb_deleted"])
+
+        with self.assertRaises(ValueError):
+            run_lmdb_scale_benchmark(
+                HashEmbedder(model_id="hash-stub", dims=16, model_version="1"),
+                records,
+                batch_size=4,
+                put_mode="invalid",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

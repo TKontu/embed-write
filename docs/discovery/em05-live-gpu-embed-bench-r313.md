@@ -72,3 +72,38 @@ Streamed all `7,581` public OOD-01 sentences (`40` documents, `184,013` words) i
 3. **Provisional OOD basis:** All figures are public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a gate verdict).
 4. **Lease ID env propagation:** `gq run` did not export `GQ_LEASE_ID` into the subprocess environment, so `summary.json` recorded `gq_lease_id: null`; the actual lease ID (`c56b9f05cc`) is recorded above and in the round result JSON.
 5. **Scale bound:** Tested at `7,581` sentences (`40` docs, `91.61 MiB` LMDB on disk); `100k`-sentence corpus indexing (~`1.2 GiB` projected LMDB on disk, exceeding the default `1 GiB` `map_size`) remains an untested residual.
+
+---
+
+## R313/A797 — `CA-01` / `SV-02` Batched LMDB `put_many` & `get_many` Re-Benchmark
+
+- **Basis:** public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a gate verdict; `offline = true`, zero private corpus text, zero `test_half`, zero raw text in `summary.json`).
+- **Compute lease:** `gq` lease `96d35e7cfd` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, NVIDIA GeForce RTX 3090, `BAAI/bge-m3` rev `5617a9f61b028005a4858fdac845db406aefb181`, `3.1 / 24 GB` GPU memory reported by `gq`, `111.8261 s` wall).
+- **Unload:** `n/a (direct PyTorch gpu.3090:1, no llama-swap model loaded)`.
+- **Command:** `python3 -m service.live_gpu_embed_bench run --put-mode batch --out /work/embed-write/output/em05-gpu-embed-bench-r313-batch`
+- **Summary artifact (gitignored, `0o600`):** `/work/embed-write/output/em05-gpu-embed-bench-r313-batch/summary.json`
+  - SHA-256: `e4566a1f3a46340184363e90cea16e229807770669f56c23998455ea5cc82da0`
+  - Input verification: `public.jsonl` (`81f2d74e...`) and `documents.jsonl` (`49b79c9e...`), `documents_jsonl_matched = true`.
+
+### `single` (`A790`) vs `batch` (`A797`, `get_many` + `put_many`) Comparison
+
+| Metric | `R313/A790` (`--put-mode single`) | `R313/A797` (`--put-mode batch`) | Delta / Ratio |
+|---|---:|---:|---|
+| LMDB write time (`lmdb_write_s`) | `57.2257 s` (`7.5486 s / 1k`) | **`4.5850 s`** (`0.6048 s / 1k`) | **`12.48x` faster** (`-91.99%`) |
+| LMDB pre-embed cache lookup (`get_many`) | `n/a` | `0.1134 s` (119 batches) | Total cold LMDB (`4.6984 s`) is **`12.18x` faster** |
+| Sentences embedded on GPU (`cold_embed_sentences`) | `7,581` | `7,573` (`8` cache hits skipped) | `8` duplicate embeds eliminated |
+| `AppendOnlyError` drifts (`duplicate_append_only_drifts`) | `1` | **`0`** | **Residual closed (`0` drifts)** |
+| Unique LMDB keys (`CA-01`) | `7,573` | `7,573` | Exact parity |
+| Logical encoded bytes (`size_bytes()`) | `63,105,809 bytes` (`60.18 MiB`) | `63,105,809 bytes` (`60.18 MiB`) | Bit-exact parity |
+| On-disk LMDB size (`st_size` / allocated) | `96,055,296 bytes` (`91.61 MiB`) | `96,645,120 bytes` (`92.17 MiB`) | `+0.61%` B-tree page layout variance |
+| Peak GPU VRAM (scale pass) | `2673.30 MiB` | `2673.30 MiB` | Exact parity |
+| Warm cache hits / misses | `7,581 / 7,581` (`100.0%`, `0` misses) | `7,581 / 7,581` (`100.0%`, `0` misses) | Exact parity |
+| Corruption errors (`CA-04`) | `0` | `0` | Exact parity |
+| Warm LMDB read time (`warm_read_s`) | `1.7853 s` (`0.2355 s / 1k`, `get`) | `4.1894 s` (`0.5526 s / 1k`, `get_many` under concurrent host CPU load) | Note: host had active `cpu:8` gates during `A797` (CPU-bound decode & cold embed `26.44 s` vs `17.49 s`) |
+| Temp LMDB directory cleaned up | `true` | `true` | Exact parity |
+
+### Closure Summary (`R313/A797`)
+
+1. **Per-sentence LMDB write bottleneck closed:** Replacing `7,573` per-sentence `VectorStore.put` write transactions with `VectorStore.put_many(..., skip_existing=True)` (one write transaction per `batch_size=64` batch, bounded by `chunk_size=512`) cut LMDB write time from `57.2257 s` to `4.5850 s` (**`12.48x` speedup**), dropping LMDB persistence well below GPU embedding time.
+2. **`bf16` duplicate `AppendOnlyError` drift closed:** Pre-checking each deduplicated batch with `VectorStore.get_many` skipped all `8` duplicate sentences before GPU embedding (`7,573` embedded, `8` skipped) and persisted misses with `put_many(..., skip_existing=True)`, yielding **`0` `AppendOnlyError` drifts** while preserving `7,573` unique keys, `63,105,809` logical bytes, `7,581/7,581` warm hits, and `0` corrupt entries.
+3. **Remaining residuals:** Public-OOD provisional basis (`expert_count = 0`, `$0.00` USD, not a gate verdict); `100k`-sentence corpus scale (~`1.2 GiB` projected LMDB on disk, exceeding default `1 GiB` `map_size`) remains untested.

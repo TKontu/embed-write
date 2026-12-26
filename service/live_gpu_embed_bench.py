@@ -44,7 +44,6 @@ from datetime import datetime, timezone
 import gc
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -506,6 +505,7 @@ def run_lmdb_scale_benchmark(
     records: Sequence[SentenceRecord],
     *,
     batch_size: int = 64,
+    put_mode: str = "single",
     temp_parent: Path | str | None = None,
     map_size: int = 1024 * 1024 * 1024,
 ) -> dict[str, Any]:
@@ -514,6 +514,8 @@ def run_lmdb_scale_benchmark(
         raise ValueError("records must be non-empty")
     if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
         raise ValueError(f"batch_size must be a positive int, got {batch_size!r}")
+    if put_mode not in ("single", "batch"):
+        raise ValueError(f"put_mode must be 'single' or 'batch', got {put_mode!r}")
 
     VectorStore, VectorKey, AppendOnlyError, CorruptEntryError = _import_vector_store_symbols()
 
@@ -534,8 +536,11 @@ def run_lmdb_scale_benchmark(
     seen_hashes: set[str] = set()
     duplicate_content_hashes = 0
     duplicate_append_only_drifts = 0
+    cold_embed_sentences = 0
+    cold_cache_hits_skipped = 0
 
     cold_embed_s = 0.0
+    lmdb_precheck_s = 0.0
     lmdb_write_s = 0.0
     warm_read_s = 0.0
     warm_hits = 0
@@ -552,40 +557,97 @@ def run_lmdb_scale_benchmark(
             # Cold pass: stream bounded batches through GPU embedder and write to LMDB.
             for start in range(0, total_sentences, batch_size):
                 batch_records = records[start : start + batch_size]
-                batch_texts = [r.text for r in batch_records]
 
-                if callable(sync_fn):
-                    sync_fn()
-                t_emb0 = time.perf_counter()
-                vectors = embed(embedder, batch_texts, Level.SENTENCE, batch_size=batch_size)
-                if callable(sync_fn):
-                    sync_fn()
-                cold_embed_s += time.perf_counter() - t_emb0
+                if put_mode == "single":
+                    batch_texts = [r.text for r in batch_records]
 
-                t_wr0 = time.perf_counter()
-                for rec, vec in zip(batch_records, vectors, strict=True):
-                    chash = _content_hash(rec.text)
-                    key = VectorKey(
-                        model_id=embedder.model_id,
-                        model_version=embedder.model_version,
-                        level=Level.SENTENCE,
-                        content_hash=chash,
-                        dims=embedder.dims,
-                    )
-                    keys_in_order.append(key)
-                    if chash in seen_hashes:
-                        duplicate_content_hashes += 1
-                        try:
+                    if callable(sync_fn):
+                        sync_fn()
+                    t_emb0 = time.perf_counter()
+                    vectors = embed(embedder, batch_texts, Level.SENTENCE, batch_size=batch_size)
+                    if callable(sync_fn):
+                        sync_fn()
+                    cold_embed_s += time.perf_counter() - t_emb0
+                    cold_embed_sentences += len(batch_records)
+
+                    t_wr0 = time.perf_counter()
+                    for rec, vec in zip(batch_records, vectors, strict=True):
+                        chash = _content_hash(rec.text)
+                        key = VectorKey(
+                            model_id=embedder.model_id,
+                            model_version=embedder.model_version,
+                            level=Level.SENTENCE,
+                            content_hash=chash,
+                            dims=embedder.dims,
+                        )
+                        keys_in_order.append(key)
+                        if chash in seen_hashes:
+                            duplicate_content_hashes += 1
+                            try:
+                                store.put(key, vec)
+                            except AppendOnlyError:
+                                # Tiny GPU bf16 batch-context drift on an identical sentence text;
+                                # keep the first stored vector (append-only invariant CA-01).
+                                duplicate_append_only_drifts += 1
+                        else:
                             store.put(key, vec)
-                        except AppendOnlyError:
-                            # Tiny GPU bf16 batch-context drift on an identical sentence text;
-                            # keep the first stored vector (append-only invariant CA-01).
-                            duplicate_append_only_drifts += 1
-                    else:
-                        store.put(key, vec)
-                        seen_hashes.add(chash)
-                lmdb_write_s += time.perf_counter() - t_wr0
-                del vectors
+                            seen_hashes.add(chash)
+                    lmdb_write_s += time.perf_counter() - t_wr0
+                    del vectors
+                else:
+                    # Batch mode: deduplicate in-batch keys, pre-check store with get_many,
+                    # embed only cache misses on GPU, and persist via put_many(skip_existing=True).
+                    batch_unique: list[tuple[Any, str]] = []
+                    batch_seen_keys: set[Any] = set()
+                    for rec in batch_records:
+                        chash = _content_hash(rec.text)
+                        key = VectorKey(
+                            model_id=embedder.model_id,
+                            model_version=embedder.model_version,
+                            level=Level.SENTENCE,
+                            content_hash=chash,
+                            dims=embedder.dims,
+                        )
+                        keys_in_order.append(key)
+                        if chash in seen_hashes:
+                            duplicate_content_hashes += 1
+                        else:
+                            seen_hashes.add(chash)
+                        if key not in batch_seen_keys:
+                            batch_seen_keys.add(key)
+                            batch_unique.append((key, rec.text))
+
+                    t_pre0 = time.perf_counter()
+                    existing = store.get_many([k for k, _ in batch_unique])
+                    lmdb_precheck_s += time.perf_counter() - t_pre0
+
+                    misses = [(k, txt) for k, txt in batch_unique if k not in existing]
+                    cold_cache_hits_skipped += len(batch_records) - len(misses)
+                    if misses:
+                        if callable(sync_fn):
+                            sync_fn()
+                        t_emb0 = time.perf_counter()
+                        miss_vectors = embed(
+                            embedder,
+                            [txt for _, txt in misses],
+                            Level.SENTENCE,
+                            batch_size=batch_size,
+                        )
+                        if callable(sync_fn):
+                            sync_fn()
+                        cold_embed_s += time.perf_counter() - t_emb0
+                        cold_embed_sentences += len(misses)
+
+                        t_wr0 = time.perf_counter()
+                        store.put_many(
+                            [
+                                (k, vec)
+                                for (k, _), vec in zip(misses, miss_vectors, strict=True)
+                            ],
+                            skip_existing=True,
+                        )
+                        lmdb_write_s += time.perf_counter() - t_wr0
+                        del miss_vectors
 
             if callable(peak_vram_fn):
                 peak_vram_mib = peak_vram_fn()
@@ -596,19 +658,39 @@ def run_lmdb_scale_benchmark(
 
             # Warm read pass across all sentences.
             t_rd0 = time.perf_counter()
-            for key in keys_in_order:
-                try:
-                    loaded = store.get(key)
-                except CorruptEntryError:
-                    corrupt_errors += 1
-                    continue
-                if loaded is None:
-                    warm_misses += 1
-                else:
-                    if loaded.level is not Level.SENTENCE or len(loaded.values) != embedder.dims:
+            if put_mode == "single":
+                for key in keys_in_order:
+                    try:
+                        loaded = store.get(key)
+                    except CorruptEntryError:
                         corrupt_errors += 1
+                        continue
+                    if loaded is None:
+                        warm_misses += 1
                     else:
-                        warm_hits += 1
+                        if loaded.level is not Level.SENTENCE or len(loaded.values) != embedder.dims:
+                            corrupt_errors += 1
+                        else:
+                            warm_hits += 1
+            else:
+                for start in range(0, total_sentences, batch_size):
+                    chunk_keys = keys_in_order[start : start + batch_size]
+                    try:
+                        loaded_map = store.get_many(chunk_keys)
+                    except CorruptEntryError:
+                        corrupt_errors += len(chunk_keys)
+                        continue
+                    for key in chunk_keys:
+                        loaded = loaded_map.get(key)
+                        if loaded is None:
+                            warm_misses += 1
+                        elif (
+                            loaded.level is not Level.SENTENCE
+                            or len(loaded.values) != embedder.dims
+                        ):
+                            corrupt_errors += 1
+                        else:
+                            warm_hits += 1
             warm_read_s = time.perf_counter() - t_rd0
     finally:
         shutil.rmtree(lmdb_dir, ignore_errors=True)
@@ -627,15 +709,19 @@ def run_lmdb_scale_benchmark(
         "dims": embedder.dims,
         "level": Level.SENTENCE.value,
         "batch_size": batch_size,
+        "put_mode": put_mode,
         "total_sentences": total_sentences,
         "total_documents": total_documents,
         "total_words": total_words,
         "unique_lmdb_keys": unique_lmdb_keys,
         "duplicate_content_hashes": duplicate_content_hashes,
         "duplicate_append_only_drifts": duplicate_append_only_drifts,
+        "cold_embed_sentences": cold_embed_sentences,
+        "cold_cache_hits_skipped": cold_cache_hits_skipped,
         "model_load_s": getattr(embedder, "load_s", None),
         "cold_embed_s": round(cold_embed_s, 4),
         "cold_embed_s_per_1k_sents": round(cold_embed_s_per_1k, 4),
+        "lmdb_precheck_s": round(lmdb_precheck_s, 4),
         "lmdb_write_s": round(lmdb_write_s, 4),
         "lmdb_write_s_per_1k_sents": round(lmdb_write_s_per_1k, 4),
         "peak_vram_mib": peak_vram_mib,
@@ -782,8 +868,11 @@ def run_live_gpu_benchmark(
     determinism_sample_size: int = 64,
     determinism_batch_size: int = 32,
     scale_batch_size: int = 64,
+    put_mode: str = "single",
 ) -> tuple[Path, str, dict[str, Any]]:
     """Run live RTX 3090 EM-05 (fp32 + bf16) and CA-05/SV-02 (bf16 LMDB) benchmarks."""
+    if put_mode not in ("single", "batch"):
+        raise ValueError(f"put_mode must be 'single' or 'batch', got {put_mode!r}")
     safe_out = validate_safe_out_dir(out_dir)
     records, corpus_stats = load_public_ood_sentences(
         public_jsonl, documents_jsonl=documents_jsonl
@@ -836,6 +925,7 @@ def run_live_gpu_benchmark(
             bf16_embedder,
             records,
             batch_size=scale_batch_size,
+            put_mode=put_mode,
         )
         lmdb_bench["precision"] = "bf16"
         lmdb_bench["device_name"] = bf16_embedder.device_name
@@ -905,6 +995,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--sample-size", type=int, default=64)
     run_p.add_argument("--det-batch-size", type=int, default=32)
     run_p.add_argument("--scale-batch-size", type=int, default=64)
+    run_p.add_argument(
+        "--put-mode",
+        choices=("single", "batch"),
+        default="single",
+        help="LMDB persistence mode: 'single' (per-sentence put) or 'batch' (get_many + put_many)",
+    )
     return parser
 
 
@@ -921,13 +1017,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             determinism_sample_size=args.sample_size,
             determinism_batch_size=args.det_batch_size,
             scale_batch_size=args.scale_batch_size,
+            put_mode=args.put_mode,
         )
         print(
             json.dumps(
                 {
                     "summary_path": str(summary_path),
                     "sha256": sha256,
+                    "put_mode": payload["ca05_lmdb_scale"]["put_mode"],
                     "total_sentences": payload["ca05_lmdb_scale"]["total_sentences"],
+                    "lmdb_write_s": payload["ca05_lmdb_scale"]["lmdb_write_s"],
+                    "duplicate_append_only_drifts": payload["ca05_lmdb_scale"][
+                        "duplicate_append_only_drifts"
+                    ],
                     "fp32_exact": payload["em05_determinism"]["fp32"]["exact_bit_identity_passed"],
                     "bf16_exact": payload["em05_determinism"]["bf16"]["exact_bit_identity_passed"],
                     "warm_hits": payload["ca05_lmdb_scale"]["warm_hits"],
