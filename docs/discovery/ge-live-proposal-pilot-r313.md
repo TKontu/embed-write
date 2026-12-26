@@ -1,0 +1,93 @@
+# GE-03 / VF-01..VF-10 Live Local-LLM Proposal & Verification Pilot (R313 / A776)
+
+- **Round / Assignment:** R313 / A776 (`GE-03-live-proposal-pilot`)
+- **Basis:** **LLM-built / synthetic provisional** — `8` public open-license OOD passages (`arxiv_cs`, `arxiv_econ_soc`) from read-only `/work/embed-write/output/moves/mv136-r313/public.jsonl` paired with LLM-built provisional move labels from `/work/embed-write/output/distill-r313/{labels.jsonl,documents.jsonl}`; `expert_count = 0`, zero private corpus text, zero private annotations, zero `test_half`, zero edit logs, zero repo `.env` reads, not a `G-02`/`G-08` gate verdict.
+- **Cost:** `$0.00` USD (strictly local offline compute via `llama-swap`, invariant `I9`).
+- **Untracked artifacts (gitignored, `0o600` atomic writes):**
+  - `/work/embed-write/output/ge03-live-proposal-r313/summary.json` (`sha256`: `b55d7ab3ff2227c3b8c0b1d375fc36bdf893b8ccce660887bc6ac47d624a5adb`)
+  - `/work/embed-write/output/ge03-live-proposal-r313/run_records.jsonl` (`sha256`: `e3d90e04c4179ccc0aa9a101f8708aeddff30b985e9813b37623d9cfb3e76aff`, `8` canonical `GenerationRunRecord` entries)
+
+## 1. Scope and Adapter Design
+
+`generation/live_proposal_pilot.py` adds a stdlib-only, offline/local-only live proposal pilot (zero top-level `numpy`, `torch`, `transformers`, `onnxruntime`, `scipy`, or `sklearn` imports per `I9`) connecting:
+
+- `generation/context.py` (`build_context`, `Section`, `Passage`, `GE-01`)
+- `generation/exemplars.py` (`Exemplar`, `select_exemplars`, `render_prompt`, `GE-02`)
+- `generation/candidates.py` (`vary_sampling`, `remove_near_duplicates`, `GE-03`)
+- `generation/propose.py` (`propose`, `Proposal`, `GE-03`)
+- `generation/run_record.py` (`GenerationRunRecord`, `SamplingParams`, `compute_run_id`, `to_json`, `from_json`, `replay`, `GE-06`)
+- `service/verify_panel.py` (`build_panel`, `VerificationPanel`, `AXIS_ORDER`, `VF-01..VF-10`)
+- `service/vectors.py` (`Level.BLOCK`, `LevelVector`, `cosine`, `I2`)
+
+Key guardrails implemented:
+
+- **Local-only URL guard (`LlamaSwapProposalClient`):** Strict loopback-only by default (`allow_lan=False`; accepts `localhost`, `127.0.0.1`, `::1`; rejects IPv4-mapped IPv6 `::ffff:127.0.0.1`, embedded credentials, query/fragment, and all non-loopback hosts). Explicit `allow_lan=True` opt-in allows RFC1918 local LAN addresses (e.g. `192.168.0.94:9292`) while continuing to refuse all public/remote internet hosts. Disables proxies (`ProxyHandler({})`), refuses HTTP redirects, caps responses at `4 MiB`, and executes deterministic retry-free completions.
+- **Offline embedder (`HashedVectorEmbedder`):** Pure-stdlib SHA-256 feature-hashed unit vector adapter (`dim=128`, `Level.BLOCK`) supplying `propose(..., embed=...)` for `remove_near_duplicates` without external dependencies.
+- **Unwired by design (`I5` / `I6`):** Not wired into `service/live_analysis_server.py` or the editor UI; nothing is applied to any document or logged as an edit; `G-02`/`G-08` remain default-OFF and gated verification axes (`Move preserved`, `Meaning preserved`, `Register fit`, `Grammar`) remain `status="not_available"`.
+- **Zero aggregate score (`I8` / `VF-10`):** Enforced both at runtime (`_assert_no_i8_keys`) and statically via `scripts/lint_no_aggregate.py`.
+
+## 2. Live Local-LLM Pilot Execution (`gq` D-069 / D-196 / D-089)
+
+- **Exact command:**
+
+```sh
+/work/gpuqueue/bin/gq run -c llm=gemma-26b-gguf -e 15m -n "embed-write R313/A776 GE-03 live proposal pilot" -- bash -c '
+  set -o pipefail
+  echo "GQ_MODEL=$GQ_MODEL"
+  /work/embed-write/.venv/bin/python -m generation.live_proposal_pilot --model "$GQ_MODEL" --out /work/embed-write/output/ge03-live-proposal-r313
+  rc=$?
+  /work/embed-write/.venv/bin/python scripts/llm_unload.py "$GQ_MODEL" --own-leases 1
+  exit $rc'
+```
+
+- **`gq` lease ID:** `75b78ce9b2` (`llm=gemma-26b-gguf`, `43 s` wall duration, `1 m` of `15 m` estimated)
+- **`$GQ_MODEL`:** `gemma-26b-gguf`
+- **Model unload (`D-089` / `D-196`):** `unloaded: c0.gemma-26b-gguf` (executed inside lease `75b78ce9b2` via `scripts/llm_unload.py "$GQ_MODEL" --own-leases 1`)
+- **`summary.json` SHA-256:** `b55d7ab3ff2227c3b8c0b1d375fc36bdf893b8ccce660887bc6ac47d624a5adb`
+- **`run_records.jsonl` SHA-256:** `e3d90e04c4179ccc0aa9a101f8708aeddff30b985e9813b37623d9cfb3e76aff`
+
+### Aggregate Pilot Metrics (LLM-built / provisional, `expert_count = 0`, `$0.00` USD)
+
+| Metric | Observed Value | Requirement / Invariant |
+| --- | --- | --- |
+| Requests attempted / succeeded / failed | `8` / `8` / `0` | Bounded public OOD pilot (`6`–`12` passages) |
+| Distinct documents / section types / moves | `8` / `3` (`background`, `introduction`, `methods`) / `6` | Cross-document public OOD diversity |
+| `same_document_exemplar_leaks` | `0` | `GE-02` (`0` same-document exemplars across all live prompts) |
+| `reproducibility_verified` | `true` | `GE-06` (`run_id` SHA-256, JSON round-trip, `replay()` verified) |
+| Raw candidates (`n = 3` per request) | `24` | `GE-03` (`vary_sampling` seeds `42, 43, 44`) |
+| Near-duplicates dropped (`cutoff = 0.95`) | `5` | `GE-03` (`remove_near_duplicates`, `HashedVectorEmbedder` `dim=128`) |
+| Kept candidates paneled | `19` | `VF-01..VF-10` (`VerificationPanel` attached to every kept candidate) |
+| `Support preserved` (`VF-03`, literal) | `16 / 19` preserved (`84.2%`) | `deterministic-literal` token multiset diff |
+| Gated axes (`VF-01/02/04/05`) | All `status="not_available"` | `I6` (`G-02`/`G-08` remain default-OFF) |
+| `i8_zero_aggregate_verified` | `true` | `I8` / `VF-10` (zero aggregate quality/coherence/ranking score) |
+| Request latency (`min` / `median` / `mean` / `max`) | `2283.21` / `3853.52` / `4886.01` / `13012.27 ms` | Max includes cold `c0.gemma-26b-gguf` load; `39.1056 s` total wall time |
+
+### Per-Request Breakdown (counts-only, zero corpus quotes)
+
+| Case ID | Section Type | Move (LLM-built) | Exemplars (Leaks) | Raw / Drop / Kept | Support Literal OK | Word Deltas (`VF-06`) | Latency (ms) | `run_id` (prefix) |
+| --- | --- | --- | --- | --- | --- | --- | ---: | --- |
+| `arxiv_cs__2612.24974__sec-1__p0000` | `introduction` | `explain_mechanism_or_cause` | `2` (`0`) | `3 / 0 / 3` | `0 / 3` | `[-20, -18, -19]` | `13012.27` | `ac644708777c` |
+| `arxiv_cs__2612.25039__sec-1__p0001` | `introduction` | `provide_background_or_context` | `2` (`0`) | `3 / 0 / 3` | `3 / 3` | `[25, 20, 14]` | `6577.74` | `65e333476f95` |
+| `arxiv_cs__2612.25083__sec-1__p0000` | `introduction` | `describe_method_or_procedure` | `2` (`0`) | `3 / 0 / 3` | `3 / 3` | `[-31, -28, -18]` | `4494.21` | `96feeb0087d2` |
+| `arxiv_cs__2612.25133__sec-1__p0005` | `introduction` | `report_finding_or_observation` | `2` (`0`) | `3 / 0 / 3` | `3 / 3` | `[4, 0, -1]` | `2424.49` | `df675ac1c87b` |
+| `arxiv_cs__2612.25141__sec-1__p0006` | `introduction` | `propose_or_recommend` | `1` (`0`) | `3 / 2 / 1` | `1 / 1` | `[5]` | `2283.21` | `81833e8d0a9f` |
+| `arxiv_econ_soc__2612.19432__sec-2__p0000` | `background` | `provide_background_or_context` | `2` (`0`) | `3 / 1 / 2` | `2 / 2` | `[4, 6]` | `4269.27` | `1403380cd940` |
+| `arxiv_econ_soc__2612.22043__sec-2__p0001` | `methods` | `define_or_classify` | `2` (`0`) | `3 / 1 / 2` | `2 / 2` | `[18, 16]` | `3437.76` | `e6dbd93e7bfd` |
+| `arxiv_econ_soc__2612.22292__sec-2__p0000` | `methods` | `provide_background_or_context` | `2` (`0`) | `3 / 1 / 2` | `2 / 2` | `[-2, -1]` | `2589.15` | `e48815f1ed14` |
+
+*(Observation: On `arxiv_cs__2612.24974__sec-1__p0000`, `VF-03` literal support check flagged `0/3` preserved because the rewrite compressed citation-heavy prose; all other `7` cases achieved `16/16` literal support preservation. This illustrates the complementary role of deterministic `VF-03` checks alongside future `VF-02`/`G-08` entailment checks.)*
+
+## 3. Verification
+
+- Offline TDD unit tests (`tests/test_live_proposal_pilot.py`): `9/9` passed (`0` skips; TDD red `ModuleNotFoundError` observed prior to implementation).
+- Signal gates (`python -m analysis.signal_gates`): `6 kinds, 6 gates, 1 passed, 0 violation(s)` (exit 0).
+- Level lint (`python scripts/lint_levels.py generation/live_proposal_pilot.py tests/test_live_proposal_pilot.py`): `0` violations (exit 0).
+- No-aggregate lint (`python scripts/lint_no_aggregate.py generation/live_proposal_pilot.py`): `0` violations (exit 0).
+- Full Python gate (`gq` lease `1199b49bf1`, `cpu:8`, `OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`, `--jobs 8`): `Ran 9039 tests in 961.4 s, skipped=64: OK` (`479` files, child math threads `1`, peak child RSS `2108 MiB`).
+
+## 4. Residuals
+
+- **Public OOD / provisional only (`expert_count = 0`):** This pilot used `8` public open-license OOD passages with LLM-built provisional move labels (`$0.00` USD). No private corpus documents, private annotations, `test_half`, edit logs, or repo `.env` were read, and this is not a `G-02`/`G-08` gate verdict.
+- **Unwired by design (`I5` / `I6`):** `generation/live_proposal_pilot.py` is not wired into `service/live_analysis_server.py` or the editor UI; `G-02`/`G-08` remain default-OFF and gated verification axes (`VF-01`, `VF-02`, `VF-04`, `VF-05`) remain `status="not_available"`.
+- **Hashed-vector deduplication vs. dense BGE-M3:** Live candidate near-duplicate removal used the stdlib-only `HashedVectorEmbedder` (`dim=128`, `Level.BLOCK`, `cutoff=0.95`) to stay strictly stdlib-only at module top level without an extra GPU embedding lease; wiring dense BGE-M3 candidate deduplication remains a follow-up.
+- **Large-scale latency untested:** The pilot bounded execution to `8` requests (`24` raw candidates) with a `4 MiB` response cap; multi-session concurrent proposal throughput remains untested.
