@@ -224,3 +224,13 @@ export { editLogHookKey, EDIT_LOG_ACTIONS, editLogHookPlugin, assertProvenanceCh
 export { selectionHookKey, selectionSnapshot, selectionHookPlugin } from './selection.js';
 // AP-05 / CE-03 / LY-08: unwired by design until AP-01 / demo wiring mounts the read-only debug panel.
 export { validateDebugPanel, renderDebugPanel, mountCollapsibleDebugPanel } from './debug-panel.js';
+// AP-04: unwired by design until AP-01 / demo wiring mounts the Stage-1 settings panel.
+export {
+  SETTINGS_SCHEMA_VERSION,
+  VALID_THEMES,
+  VALID_PERFORMANCE_TIERS,
+  VALID_GRANULARITIES,
+  validateSettings,
+  renderSettingsPanel,
+  mountCollapsibleSettingsPanel,
+} from './settings-panel.js';
