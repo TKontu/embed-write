@@ -248,6 +248,16 @@ test('validateSettings enforces Invariant I9 offline-first loopback and remote o
   optInNoHosts.remote_model_opt_in = true;
   assert.throws(() => validateSettings(optInNoHosts), /I9|remote_allowed_hosts/i);
 
+  // remote_model_opt_in = true with non-empty remote_allowed_hosts but remote_endpoint = null -> rejected (PR #1929 parity with service/settings.py:318-322)
+  const optInNullEndpoint = makeValidSettings();
+  optInNullEndpoint.remote_model_opt_in = true;
+  optInNullEndpoint.remote_allowed_hosts = ['api.example.com'];
+  optInNullEndpoint.models.remote_endpoint = null;
+  assert.throws(
+    () => validateSettings(optInNullEndpoint),
+    (err) => err instanceof RangeError && /remote_endpoint/i.test(err.message) && /I9/i.test(err.message),
+  );
+
   // Valid remote_model_opt_in = true with normalized/deduplicated hosts and matching endpoint
   const optInValid = makeValidSettings();
   optInValid.remote_model_opt_in = true;
@@ -378,7 +388,7 @@ test('renderSettingsPanel handles interactive onChange, [role="alert"] validatio
   assert.equal(emitted[1].models.local_endpoint, 'http://localhost:9292');
   assert.equal(alertEl.hidden, true);
 
-  // Toggling remote_model_opt_in on enables remote controls and alerts until hosts are provided
+  // Toggling remote_model_opt_in on enables remote controls and alerts until BOTH hosts and remote_endpoint are provided
   const optInCb = el.querySelector('input[data-setting-field="remote_model_opt_in"]');
   optInCb.checked = true;
   optInCb.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -387,11 +397,22 @@ test('renderSettingsPanel handles interactive onChange, [role="alert"] validatio
   assert.equal(emitted.length, 2);
   assert.equal(alertEl.hidden, false);
 
+  // Providing only remote_allowed_hosts while remote_endpoint is empty keeps alert visible and form usable without firing onChange
   remoteHosts.value = 'api.example.com';
   remoteHosts.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(emitted.length, 2);
+  assert.equal(alertEl.hidden, false);
+  assert.match(alertEl.textContent, /remote_endpoint/i);
+  assert.equal(remoteEp.disabled, false);
+  assert.equal(remoteHosts.disabled, false);
+
+  // Providing matching remote_endpoint clears alert and emits valid settings
+  remoteEp.value = 'https://api.example.com/v1';
+  remoteEp.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.equal(emitted.length, 3);
   assert.equal(emitted[2].remote_model_opt_in, true);
   assert.deepEqual(emitted[2].remote_allowed_hosts, ['api.example.com']);
+  assert.equal(emitted[2].models.remote_endpoint, 'https://api.example.com/v1');
   assert.equal(alertEl.hidden, true);
 
   // Toggling remote_model_opt_in off disables and clears remote fields cleanly
@@ -534,4 +555,38 @@ test('real Python<->JS contract: service.settings default_settings() and round-t
   assert.equal(verifyRes.status, 0, `Python validate_settings failed (${PYTHON_BIN}): ${verifyRes.stderr}`);
   const roundTripped = JSON.parse(verifyRes.stdout);
   assert.deepEqual(roundTripped, modified);
+
+  // 4. Python<->JS parity: remote_model_opt_in === true + remote_endpoint === null rejected by BOTH
+  const optInNullEp = {
+    ...validatedDefaults,
+    remote_model_opt_in: true,
+    remote_allowed_hosts: ['api.example.com'],
+    models: {
+      ...validatedDefaults.models,
+      remote_endpoint: null,
+    },
+  };
+  assert.throws(() => validateSettings(optInNullEp), RangeError);
+
+  const rejectPy = [
+    'import json, sys',
+    'from pathlib import Path',
+    'from service.settings import SettingsError, validate_settings',
+    'raw = json.loads(sys.stdin.read())',
+    'try:',
+    '    validate_settings(raw, results_dir=Path("experiments/results"))',
+    'except SettingsError as exc:',
+    '    print(str(exc), end="")',
+    '    sys.exit(0)',
+    'sys.exit(1)',
+  ].join('\n');
+
+  const rejectRes = spawnSync(PYTHON_BIN, ['-c', rejectPy], {
+    cwd: REPO_DIR,
+    input: JSON.stringify(optInNullEp),
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+  assert.equal(rejectRes.status, 0, `Python validate_settings should reject remote_endpoint=null: ${rejectRes.stderr}`);
+  assert.match(rejectRes.stdout, /remote_endpoint/i);
 });

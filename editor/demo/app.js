@@ -7,6 +7,7 @@ import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEA
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
   buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
+import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
@@ -84,6 +85,7 @@ const ui = {
   pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
   descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
   debugPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('debug-panel-host')),
+  settingsPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('settings-panel-host')),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
   bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
@@ -846,6 +848,129 @@ function applyLiveSignals(signals) {
   }
   if (liveAnalysisEnabled && liveDebugPanel) {
     void refreshLiveDebugPanel();
+  }
+}
+
+/** AP-04: opt-in local settings panel state; stays hidden unless GET /api/settings returns enabled: true (I6). */
+/** @type {ReturnType<typeof mountCollapsibleSettingsPanel> | null} */
+let localSettingsPanel = null;
+/** @type {HTMLElement | null} */
+let settingsStatusEl = null;
+let settingsSaveToken = 0;
+/** Serializes PUT /api/settings so rapid changes never race on disk. */
+let settingsWriteChain = Promise.resolve();
+
+/**
+ * Apply theme setting to `document.documentElement.dataset.theme` without mutating the editor document (IA-02).
+ * On initial load, `system` preserves an explicit `?theme=` URL override if present.
+ * @param {string} theme
+ * @param {{ fromInit?: boolean }} [opts]
+ */
+function applySettingsTheme(theme, opts = {}) {
+  if (theme === 'light' || theme === 'dark') {
+    document.documentElement.dataset.theme = theme;
+  } else if (theme === 'system') {
+    if (!opts.fromInit || !themeFromSearch(globalThis.location?.search ?? '')) {
+      delete document.documentElement.dataset.theme;
+    }
+  }
+}
+
+/**
+ * Apply granularity default without mutating the ProseMirror document (IA-02: plugin meta only).
+ * @param {string} nextGranularity
+ */
+function applySettingsGranularity(nextGranularity) {
+  if (!GRANULARITIES.includes(nextGranularity)) return;
+  granularity = nextGranularity;
+  ui.granularity.value = nextGranularity;
+  if (state.editor && state.editor.view) {
+    setMoveGranularity(nextGranularity)(state.editor.view.state, state.editor.view.dispatch);
+  }
+}
+
+/** @param {string} message @param {boolean} [isError] */
+function setSettingsStatus(message, isError = false) {
+  if (!settingsStatusEl) return;
+  settingsStatusEl.textContent = message;
+  settingsStatusEl.dataset.error = isError ? '1' : '0';
+  settingsStatusEl.hidden = message.length === 0;
+}
+
+/**
+ * Persist updated settings via PUT /api/settings with serialized writes and monotonic token stale-response protection.
+ * @param {any} nextSettings
+ */
+function saveLocalSettings(nextSettings) {
+  const reqToken = ++settingsSaveToken;
+  setSettingsStatus('Saving settings…', false);
+  settingsWriteChain = settingsWriteChain.then(async () => {
+    if (reqToken !== settingsSaveToken) return;
+    try {
+      const res = await pageRequest('/api/settings', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(nextSettings),
+      });
+      if (reqToken !== settingsSaveToken) return;
+      if (!res.ok) {
+        let reason = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body && typeof body.error === 'string' && body.error) reason = body.error;
+        } catch { /* fallback to status */ }
+        setSettingsStatus(`Settings not saved: ${reason}`, true);
+        return;
+      }
+      const data = await res.json();
+      if (reqToken !== settingsSaveToken) return;
+      const saved = data?.settings ?? nextSettings;
+      applySettingsTheme(saved.theme);
+      applySettingsGranularity(saved.overlay_defaults?.granularity);
+      setSettingsStatus('Settings saved', false);
+    } catch (err) {
+      if (reqToken !== settingsSaveToken) return;
+      setSettingsStatus(`Settings not saved: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
+  });
+  return settingsWriteChain;
+}
+
+/**
+ * AP-04: probe GET /api/settings non-blocking on startup.
+ * Stays hidden on 503/disabled/error (I6); mounts collapsed by default when enabled.
+ */
+async function probeSettingsPanel() {
+  if (STATIC) return;
+  const host = ui.settingsPanelHost;
+  if (!host || localSettingsPanel) return;
+  try {
+    const res = await pageRequest('/api/settings');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || data.enabled !== true || !data.settings) return;
+    applySettingsTheme(data.settings.theme, { fromInit: true });
+    applySettingsGranularity(data.settings.overlay_defaults?.granularity);
+
+    const mountTarget = document.createElement('div');
+    mountTarget.className = 'settings-panel-mount';
+    settingsStatusEl = document.createElement('div');
+    settingsStatusEl.className = 'settings-panel-status';
+    settingsStatusEl.setAttribute('role', 'status');
+    settingsStatusEl.setAttribute('aria-live', 'polite');
+    settingsStatusEl.hidden = true;
+
+    localSettingsPanel = mountCollapsibleSettingsPanel(mountTarget, data.settings, {
+      document,
+      initialOpen: false,
+      signalGates: data.signal_gates,
+      passedGates: data.passed_gates,
+      onChange: (next) => { void saveLocalSettings(next); },
+    });
+    host.replaceChildren(mountTarget, settingsStatusEl);
+    host.hidden = false;
+  } catch {
+    // Absent endpoint or mock fetch without /api/settings: stay hidden silently.
   }
 }
 
@@ -1907,6 +2032,7 @@ async function init() {
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await probeLiveAnalysis();
+    void probeSettingsPanel();
     await load(ordered[0]);
     startWatch();
   } catch (err) {
