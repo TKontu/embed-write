@@ -46,7 +46,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+import contextlib
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import ipaddress
@@ -71,8 +72,14 @@ from analysis.exemplar_index import (
     fit_pca_projection,
 )
 from analysis.label_store import CandidateLabelStore
+from analysis.register_profile import (
+    GenreRegisterProfile,
+    StyleSample,
+    build_genre_profile,
+)
 from analysis.signal_gates import DEFAULT_RESULTS_DIR, default_flags
 from analysis.training_set import build_training_set, load_document_map
+from generation.candidates import remove_near_duplicates
 from generation.context import Passage, Section, build_context
 from generation.exemplars import Exemplar
 from generation.llm_client import LLMClient
@@ -85,19 +92,26 @@ from generation.run_record import (
     replay,
     to_json,
 )
+from service.move_check import LAYER_PROVISIONAL, MovePrediction, move_axis_entry
 from service.proposal_rerank import rerank_proposal
-from service.vectors import Level, LevelVector
-from service.verify_panel import AXIS_ORDER, VerificationPanel
+from service.register_fit_check import register_fit_axis_entry
+from service.vectors import Level, LevelVector, cosine
+from service.verify_panel import AXIS_ORDER, VerificationPanel, build_panel
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/g02-3arm-pilot-r313")
+DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
+DEFAULT_ONNX_NAME = "r313-mlp-candidate.onnx"
+DEDUP_EMBEDDER_CHOICES: tuple[str, ...] = ("hashed", "bge_m3")
 DEFAULT_LOOPBACK_URL = "http://127.0.0.1:9292/v1"
 DEFAULT_LAN_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 MAIN_ENV_FILE = Path("/work/embed-write/.env")
 GPUQUEUE_ENV_FILE = Path("/work/gpuqueue/.env")
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\[\"'`])")
 
 DEFAULT_TIMEOUT_S = 120.0
 GATED_AXES: tuple[str, ...] = (
@@ -202,6 +216,7 @@ class ThreeArmDataset:
     all_held_out_cases: tuple[PilotPassageCase, ...]
     cases: tuple[PilotPassageCase, ...]
     input_digests: Mapping[str, str]
+    train_register_profiles: Mapping[str, GenreRegisterProfile] = field(default_factory=dict)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -455,6 +470,594 @@ class HashedVectorEmbedder:
 
     def __call__(self, texts: list[str]) -> list[LevelVector]:
         return [self._embed_one(text) for text in texts]
+
+
+class BgeM3DenseEmbedder:
+    """Lazy-loading offline local BGE-M3 GPU embedder emitting ``LevelVector`` (I2/I9).
+
+    Defers all ``torch`` and ``transformers`` imports until first ``__call__``
+    so module import remains stdlib-only (invariant I9). Enforces
+    ``local_files_only=True`` and ``HF_HUB_OFFLINE=1`` for strict offline use.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+        level: Level = Level.BLOCK,
+        precision: str = "bf16",
+        batch_size: int = 32,
+        max_length: int = 512,
+    ) -> None:
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise ValueError("model_id must be a non-empty string")
+        if not isinstance(level, Level):
+            raise TypeError("level must be a Level")
+        if precision not in ("bf16", "fp32"):
+            raise ValueError(f"unsupported precision {precision!r}")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError("batch_size must be a positive integer")
+        if isinstance(max_length, bool) or not isinstance(max_length, int) or max_length < 16:
+            raise ValueError("max_length must be an integer >= 16")
+        self._model_id = model_id.strip()
+        self._level = level
+        self._precision = precision
+        self._batch_size = batch_size
+        self._max_length = max_length
+        self._tokenizer: Any = None
+        self._model: Any = None
+        self._device: Any = None
+        self._card_name: str = ""
+        self._load_s: float = 0.0
+        self._infer_s: float = 0.0
+        self._peak_vram_mb: float = 0.0
+        self._dim: int = 0
+        self._calls: int = 0
+        self._texts_embedded: int = 0
+
+    def _ensure_loaded(self) -> None:
+        if self._model is not None:
+            return
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        os.environ["USE_HUB_KERNELS"] = "NO"
+
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA GPU is required for BgeM3DenseEmbedder")
+        device = torch.device("cuda")
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
+        t0 = time.perf_counter()
+        tokenizer = AutoTokenizer.from_pretrained(self._model_id, local_files_only=True)
+        model = AutoModel.from_pretrained(self._model_id, local_files_only=True)
+        model = model.to(device)
+        model.eval()
+        self._load_s = round(time.perf_counter() - t0, 4)
+        self._tokenizer = tokenizer
+        self._model = model
+        self._device = device
+        self._card_name = torch.cuda.get_device_name(device)
+
+    def embed_with_level(
+        self, texts: Sequence[str], *, level: Level
+    ) -> list[LevelVector]:
+        if not isinstance(level, Level):
+            raise TypeError("level must be a Level")
+        if not texts:
+            return []
+        self._ensure_loaded()
+        import torch
+        import torch.nn.functional as F
+
+        use_bf16 = self._precision == "bf16"
+        vectors: list[LevelVector] = []
+        t0 = time.perf_counter()
+        with torch.inference_mode():
+            for start in range(0, len(texts), self._batch_size):
+                batch_texts = [str(t) for t in texts[start : start + self._batch_size]]
+                encoded = self._tokenizer(
+                    batch_texts,
+                    padding=True,
+                    truncation=True,
+                    max_length=self._max_length,
+                    return_tensors="pt",
+                )
+                encoded = {
+                    k: v.to(self._device, non_blocking=True) for k, v in encoded.items()
+                }
+                cast_ctx = (
+                    torch.autocast("cuda", dtype=torch.bfloat16)
+                    if use_bf16
+                    else contextlib.nullcontext()
+                )
+                with cast_ctx:
+                    outputs = self._model(**encoded)
+                cls_emb = outputs.last_hidden_state[:, 0].float()
+                norm_emb = F.normalize(cls_emb, p=2, dim=-1)
+                for row in norm_emb.cpu().tolist():
+                    vectors.append(LevelVector(level, tuple(float(x) for x in row)))
+        torch.cuda.synchronize(self._device)
+        self._infer_s = round(self._infer_s + (time.perf_counter() - t0), 4)
+        self._peak_vram_mb = round(
+            max(
+                self._peak_vram_mb,
+                float(torch.cuda.max_memory_allocated(self._device)) / (1024.0**2),
+            ),
+            2,
+        )
+        self._calls += 1
+        self._texts_embedded += len(texts)
+        if vectors and self._dim == 0:
+            self._dim = len(vectors[0].values)
+        return vectors
+
+    def __call__(self, texts: list[str]) -> list[LevelVector]:
+        return self.embed_with_level(texts, level=self._level)
+
+    def close(self) -> None:
+        if self._model is not None:
+            import torch
+
+            del self._model, self._tokenizer
+            self._model = None
+            self._tokenizer = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    def telemetry(self) -> dict[str, Any]:
+        return {
+            "model_id": self._model_id,
+            "dim": self._dim,
+            "precision": self._precision,
+            "device": str(self._device) if self._device is not None else "unloaded",
+            "card": self._card_name,
+            "load_s": self._load_s,
+            "infer_s": self._infer_s,
+            "peak_vram_mb": self._peak_vram_mb,
+            "batch_size": self._batch_size,
+            "calls": self._calls,
+            "texts_embedded": self._texts_embedded,
+        }
+
+
+def build_dedup_embedder(
+    kind: str = "hashed",
+    *,
+    level: Level = Level.BLOCK,
+    bge_model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    bge_precision: str = "bf16",
+    bge_batch_size: int = 32,
+) -> HashedVectorEmbedder | BgeM3DenseEmbedder:
+    """Dispatch deduplication embedder ('hashed' default or opt-in 'bge_m3')."""
+    if kind == "hashed":
+        return HashedVectorEmbedder(dim=128, level=level)
+    if kind == "bge_m3":
+        return BgeM3DenseEmbedder(
+            model_id=bge_model_id,
+            level=level,
+            precision=bge_precision,
+            batch_size=bge_batch_size,
+        )
+    raise ValueError(
+        f"Unsupported dedup_embedder {kind!r}; expected one of {DEDUP_EMBEDDER_CHOICES!r}"
+    )
+
+
+def _validate_level_vectors(
+    vectors: Sequence[LevelVector],
+    *,
+    expected_level: Level,
+    expected_count: int,
+    label: str,
+) -> None:
+    if len(vectors) != expected_count:
+        raise ValueError(
+            f"{label}: expected {expected_count} vectors, got {len(vectors)}"
+        )
+    for idx, vec in enumerate(vectors):
+        if not isinstance(vec, LevelVector):
+            raise TypeError(
+                f"{label}[{idx}]: expected LevelVector, got {type(vec).__name__}"
+            )
+        if vec.level is not expected_level:
+            raise ValueError(
+                f"I2 violation in {label}[{idx}]: expected level {expected_level.value!r}, "
+                f"got {vec.level.value!r}"
+            )
+
+
+def compare_dedup_embedders(
+    candidate_batches: Sequence[Sequence[str]],
+    *,
+    cutoff: float = 0.95,
+    hashed_embed: Callable[[list[str]], list[LevelVector]] | None = None,
+    dense_embed: Callable[[list[str]], list[LevelVector]],
+) -> dict[str, Any]:
+    """Compare hashed vs dense Level.BLOCK candidate deduplication and pairwise cosines."""
+    h_embed = (
+        hashed_embed
+        if hashed_embed is not None
+        else HashedVectorEmbedder(dim=128, level=Level.BLOCK)
+    )
+
+    def _eval_one(
+        name: str, embed_fn: Callable[[list[str]], list[LevelVector]]
+    ) -> dict[str, Any]:
+        raw_total = 0
+        dropped_total = 0
+        kept_total = 0
+        cosines: list[float] = []
+        for batch in candidate_batches:
+            items = list(batch)
+            if not items:
+                continue
+            vecs = embed_fn(items)
+            _validate_level_vectors(
+                vecs,
+                expected_level=Level.BLOCK,
+                expected_count=len(items),
+                label=f"{name}_dedup",
+            )
+            for i in range(len(vecs)):
+                for j in range(i + 1, len(vecs)):
+                    cosines.append(round(float(cosine(vecs[i], vecs[j])), 6))
+            kept = remove_near_duplicates(items, vecs, cutoff)
+            raw_total += len(items)
+            kept_total += len(kept)
+            dropped_total += len(items) - len(kept)
+        dedup_rate = round(dropped_total / raw_total, 4) if raw_total > 0 else 0.0
+        return {
+            "embedder": name,
+            "level": Level.BLOCK.value,
+            "raw_candidates_total": raw_total,
+            "dropped_near_duplicates_total": dropped_total,
+            "kept_candidates_total": kept_total,
+            "deduplication_rate": dedup_rate,
+            "pairwise_cosine_pairs": len(cosines),
+            "pairwise_cosine": _summarize_numbers(cosines),
+        }
+
+    return {
+        "cutoff": cutoff,
+        "batches_evaluated": len(candidate_batches),
+        "hashed": _eval_one("hashed", h_embed),
+        "dense": _eval_one("bge_m3", dense_embed),
+    }
+
+
+def _segment_sentences_deterministic(text: str) -> list[str]:
+    stripped = text.strip()
+    if not stripped:
+        return []
+    parts = [p.strip() for p in _SENTENCE_SPLIT_RE.split(stripped) if p.strip()]
+    return parts if parts else [stripped]
+
+
+def _build_train_block_register_profiles(
+    train_passages: Sequence[IndexedPassage],
+    *,
+    min_support: int = 3,
+) -> dict[str, GenreRegisterProfile]:
+    """Build train-only RG-01 GenreRegisterProfile per genre at level='block' (I2)."""
+    by_genre: dict[str, list[StyleSample]] = {}
+    for p in train_passages:
+        by_genre.setdefault(p.genre, []).append(
+            StyleSample(
+                document_id=p.document_id,
+                genre=p.genre,
+                move=p.move,
+                level="block",
+                vector=p.vector,
+            )
+        )
+    profiles: dict[str, GenreRegisterProfile] = {}
+    for genre, samples in sorted(by_genre.items()):
+        profiles[genre] = build_genre_profile(
+            samples, genre=genre, level="block", min_support=min_support
+        )
+    return profiles
+
+
+def _build_onnx_sentence_move_predictor(
+    onnx_path: Path,
+    *,
+    sentence_embed: Callable[[Sequence[str]], list[LevelVector]],
+) -> Callable[[str, str], MovePrediction]:
+    """Lazily load CPU ONNX move classifier (r313-mlp-candidate.onnx) at Level.SENTENCE."""
+    resolved = validate_public_input_path(onnx_path)
+    from analysis.onnx_export import OnnxClassifier
+
+    clf = OnnxClassifier.load(resolved, intra_op_num_threads=1)
+    source_tag = f"onnx:{resolved.stem}"
+
+    def _predict(candidate_text: str, _intended_move: str) -> MovePrediction:
+        sentences = _segment_sentences_deterministic(candidate_text)
+        if not sentences:
+            sentences = [candidate_text]
+        sent_vecs = sentence_embed(sentences)
+        _validate_level_vectors(
+            sent_vecs,
+            expected_level=Level.SENTENCE,
+            expected_count=len(sentences),
+            label="onnx_sentence_embed",
+        )
+        votes: Counter[str] = Counter()
+        confs_by_move: dict[str, list[float]] = {}
+        for vec in sent_vecs:
+            label, conf, _probs = clf.predict_one(vec, level="sentence")
+            votes[label] += 1
+            confs_by_move.setdefault(label, []).append(float(conf))
+        winning_move = sorted(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        mean_conf = statistics.fmean(confs_by_move[winning_move])
+        return MovePrediction(
+            move=winning_move,
+            confidence=min(1.0, max(0.0, float(mean_conf))),
+            layer=LAYER_PROVISIONAL,
+            source=source_tag,
+        )
+
+    return _predict
+
+
+def run_provisional_critic_ablation(
+    *,
+    case_items: Sequence[Mapping[str, Any]],
+    block_embed: Callable[[list[str]], list[LevelVector]],
+    move_predictor: Callable[[str, str], MovePrediction],
+    register_profiles: Mapping[str, GenreRegisterProfile],
+    meaning_threshold: float = 0.5,
+    results_dir: Path = DEFAULT_RESULTS_DIR,
+) -> dict[str, Any]:
+    """Run opt-in offline VF-01/VF-04/VF-09 provisional critic-rerank ablation (I6/I8).
+
+    Strictly offline ablation ONLY: asserts default-OFF I6 gating remains intact
+    (``i6_default_enabled_signals == 0`` and ``require_gate=True`` returns
+    ``status="not_available"``) and zero aggregate score keys exist (I8/VF-10).
+    """
+    flags = default_flags()
+    default_enabled_signals = sum(1 for f in flags.values() if f.enabled)
+    if default_enabled_signals != 0:
+        raise ValueError(
+            f"I6 violation: expected 0 default-enabled signals, got {default_enabled_signals}"
+        )
+
+    # Verify default-OFF I6 gate enforcement before running offline ablation.
+    i6_default_gate_off_verified = False
+    if case_items:
+        probe = case_items[0]
+        probe_move = str(probe["move"])
+        probe_genre = str(probe["genre"])
+        probe_cands = list(probe["candidates"])
+        probe_orig = str(probe["original_text"])
+        if probe_cands:
+            gated_move = move_axis_entry(
+                probe_cands[0],
+                intended_move=probe_move,
+                classifier_fn=lambda _t: move_predictor(probe_cands[0], probe_move),
+                results_dir=results_dir,
+                require_gate=True,
+            )
+            probe_profile = register_profiles.get(probe_genre)
+            probe_vecs = block_embed([probe_orig, probe_cands[0]])
+            _validate_level_vectors(
+                probe_vecs,
+                expected_level=Level.BLOCK,
+                expected_count=2,
+                label="ablation_i6_probe",
+            )
+            gated_reg = register_fit_axis_entry(
+                probe_profile,
+                level="block",
+                move=probe_move,
+                original_vector=probe_vecs[0].values,
+                candidate_vector=probe_vecs[1].values,
+                node_id=f"{probe['case_id']}:i6_probe",
+                results_dir=results_dir,
+                require_gate=True,
+            )
+            if gated_move.status != "not_available" or gated_reg.status != "not_available":
+                raise ValueError(
+                    "I6 violation: require_gate=True did not return status='not_available'"
+                )
+            i6_default_gate_off_verified = True
+
+    evaluated_requests = 0
+    top_1_shifts = 0
+    gate_active_requests = 0
+    hidden_candidates_total = 0
+    rerank_overhead_ms: list[float] = []
+
+    vf01_evaluated = 0
+    vf01_preserved = 0
+    vf01_confidences: list[float] = []
+    vf01_predicted_moves: Counter[str] = Counter()
+
+    vf04_evaluated = 0
+    vf04_improved = 0
+    vf04_dist_before: list[float] = []
+    vf04_dist_after: list[float] = []
+    vf04_improvements: list[float] = []
+
+    ablation_cases: list[dict[str, Any]] = []
+
+    for item in case_items:
+        case_id = str(item["case_id"])
+        genre = str(item["genre"])
+        move = str(item["move"])
+        original_text = str(item["original_text"])
+        candidates = tuple(str(c) for c in item["candidates"])
+        record = item["record"]
+        dropped_count = int(item.get("dropped_count", 0))
+        if not candidates:
+            continue
+
+        all_vecs = block_embed([original_text, *candidates])
+        _validate_level_vectors(
+            all_vecs,
+            expected_level=Level.BLOCK,
+            expected_count=1 + len(candidates),
+            label=f"ablation_block_embed:{case_id}",
+        )
+        orig_vec = all_vecs[0]
+        cand_vecs = all_vecs[1:]
+        reg_profile = register_profiles.get(genre)
+
+        panels: list[VerificationPanel] = []
+        cand_move_flags: list[bool | None] = []
+        cand_reg_dists: list[float | None] = []
+        for idx, (cand, c_vec) in enumerate(zip(candidates, cand_vecs, strict=True)):
+            move_entry = move_axis_entry(
+                cand,
+                intended_move=move,
+                classifier_fn=lambda text, m=move: move_predictor(text, m),
+                results_dir=results_dir,
+                require_gate=False,
+            )
+            reg_entry = register_fit_axis_entry(
+                reg_profile,
+                level="block",
+                move=move,
+                original_vector=orig_vec.values,
+                candidate_vector=c_vec.values,
+                node_id=f"{case_id}:cand{idx}",
+                results_dir=results_dir,
+                require_gate=False,
+            )
+            axis_entries: dict[str, Any] = {
+                "Move preserved": move_entry,
+                "Register fit": reg_entry,
+            }
+            panels.append(build_panel(original_text, cand, axis_entries=axis_entries))
+
+            if move_entry.status == "ok" and isinstance(move_entry.value, dict):
+                vf01_evaluated += 1
+                pres = bool(move_entry.value.get("preserved"))
+                if pres:
+                    vf01_preserved += 1
+                cand_move_flags.append(pres)
+                conf = move_entry.value.get("confidence")
+                if isinstance(conf, (int, float)) and not isinstance(conf, bool):
+                    vf01_confidences.append(float(conf))
+                pred_m = move_entry.value.get("predicted_move")
+                if isinstance(pred_m, str):
+                    vf01_predicted_moves[pred_m] += 1
+            else:
+                cand_move_flags.append(None)
+
+            if reg_entry.status == "ok" and isinstance(reg_entry.value, dict):
+                vf04_evaluated += 1
+                db = reg_entry.value.get("distance_before")
+                da = reg_entry.value.get("distance_after")
+                imp = reg_entry.value.get("improvement")
+                if isinstance(db, (int, float)) and not isinstance(db, bool):
+                    vf04_dist_before.append(float(db))
+                if isinstance(da, (int, float)) and not isinstance(da, bool):
+                    vf04_dist_after.append(float(da))
+                    cand_reg_dists.append(round(float(da), 6))
+                else:
+                    cand_reg_dists.append(None)
+                if isinstance(imp, (int, float)) and not isinstance(imp, bool):
+                    vf04_improvements.append(float(imp))
+                    if float(imp) > 0.0:
+                        vf04_improved += 1
+            else:
+                cand_reg_dists.append(None)
+
+        prop = Proposal(
+            record=record,
+            candidates=candidates,
+            panels=tuple(panels),
+            dropped_count=dropped_count,
+        )
+        t0 = time.perf_counter()
+        reranked = rerank_proposal(
+            prop,
+            threshold=meaning_threshold,
+            results_dir=results_dir,
+        )
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        _assert_no_i8_keys(reranked.to_dict(include_hidden=True))
+
+        shifted = bool(reranked.visible and reranked.visible[0].candidate.index != 0)
+        evaluated_requests += 1
+        if shifted:
+            top_1_shifts += 1
+        if reranked.gate_active:
+            gate_active_requests += 1
+        hidden_candidates_total += reranked.hidden_count
+        rerank_overhead_ms.append(elapsed_ms)
+
+        ablation_cases.append(
+            {
+                "case_id": case_id,
+                "genre": genre,
+                "move": move,
+                "kept_candidates": len(candidates),
+                "ordered_indices": [rc.candidate.index for rc in reranked.visible],
+                "top_1_shifted": shifted,
+                "candidate_move_preserved": cand_move_flags,
+                "candidate_register_distance_after": cand_reg_dists,
+                "rerank_overhead_ms": elapsed_ms,
+            }
+        )
+
+    payload: dict[str, Any] = {
+        "not_a_gate_verdict": True,
+        "basis": (
+            "LLM-built / public-OOD provisional offline critic-rerank ablation "
+            "(expert_count=0; $0.00 USD; G-02/G-06 remain default-OFF)"
+        ),
+        "reference_provenance": "llm_built",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "i6_default_enabled_signals": default_enabled_signals,
+        "i6_default_gate_off_verified": i6_default_gate_off_verified,
+        "i8_zero_aggregate_verified": True,
+        "vf09_rerank": {
+            "evaluated_requests": evaluated_requests,
+            "top_1_shifts": top_1_shifts,
+            "top_1_shift_rate": (
+                round(top_1_shifts / evaluated_requests, 4)
+                if evaluated_requests > 0
+                else 0.0
+            ),
+            "gate_active_requests": gate_active_requests,
+            "hidden_candidates_total": hidden_candidates_total,
+            "rerank_overhead_ms": _summarize_latency(rerank_overhead_ms),
+            "ordering_kind": "default",
+            "criteria": ["move_preserved", "register_fit"],
+        },
+        "vf01_move_preserved": {
+            "evaluated_candidates": vf01_evaluated,
+            "preserved_candidates": vf01_preserved,
+            "preservation_rate": (
+                round(vf01_preserved / vf01_evaluated, 4)
+                if vf01_evaluated > 0
+                else None
+            ),
+            "confidence": _summarize_numbers(vf01_confidences),
+            "predicted_move_counts": dict(sorted(vf01_predicted_moves.items())),
+        },
+        "vf04_register_fit": {
+            "level": "block",
+            "evaluated_candidates": vf04_evaluated,
+            "improved_candidates": vf04_improved,
+            "improvement_rate": (
+                round(vf04_improved / vf04_evaluated, 4)
+                if vf04_evaluated > 0
+                else None
+            ),
+            "distance_before": _summarize_numbers(vf04_dist_before),
+            "distance_after": _summarize_numbers(vf04_dist_after),
+            "improvement": _summarize_numbers(vf04_improvements),
+        },
+        "cases": ablation_cases,
+    }
+    _assert_no_i8_keys(payload)
+    return payload
 
 
 def normalize_section_type(heading: str | None) -> str:
@@ -868,6 +1471,9 @@ def load_distill_3arm_dataset(
         train_passages, n_components=pca_dims, center_by_document=True
     )
     pca_index = ExemplarIndex.from_passages(train_passages, projection=projection)
+    train_register_profiles = _build_train_block_register_profiles(
+        train_passages, min_support=min_train_docs_per_bucket
+    )
 
     # Build held-out cases and per-document mean vectors.
     held_vectors_by_doc: dict[str, list[tuple[float, ...]]] = {}
@@ -927,6 +1533,7 @@ def load_distill_3arm_dataset(
         all_held_out_cases=tuple(eligible),
         cases=sampled,
         input_digests=digests,
+        train_register_profiles=train_register_profiles,
     )
 
 
@@ -978,6 +1585,9 @@ def build_synthetic_3arm_dataset(
         train_passages, n_components=pca_dims, center_by_document=True
     )
     pca_index = ExemplarIndex.from_passages(train_passages, projection=projection)
+    train_register_profiles = _build_train_block_register_profiles(
+        train_passages, min_support=3
+    )
 
     held_vectors_by_doc: dict[str, list[tuple[float, ...]]] = {}
     all_held: list[PilotPassageCase] = []
@@ -1032,6 +1642,7 @@ def build_synthetic_3arm_dataset(
         all_held_out_cases=tuple(all_held),
         cases=sampled,
         input_digests={},
+        train_register_profiles=train_register_profiles,
     )
 
 
@@ -1186,18 +1797,30 @@ def run_g02_3arm_pilot(
     max_per_document: int = 1,
     cutoff: float = 0.95,
     meaning_threshold: float = 0.5,
+    dedup_embedder: str = "hashed",
     embed: Callable[[list[str]], list[LevelVector]] | None = None,
     results_dir: Path = DEFAULT_RESULTS_DIR,
     continue_on_error: bool = False,
     dry_run: bool = False,
     critic_panel_hook: Callable[[str, tuple[str, ...]], tuple[VerificationPanel, ...]]
     | None = None,
+    provisional_critic_ablation: bool = False,
+    ablation_block_embed: Callable[[list[str]], list[LevelVector]] | None = None,
+    ablation_move_predictor: Callable[[str, str], MovePrediction] | None = None,
+    ablation_register_profiles: Mapping[str, GenreRegisterProfile] | None = None,
+    onnx_path: Path | None = None,
+    capture_candidates: bool = False,
 ) -> dict[str, Any]:
     """Execute Arm A (plain), Arm B (exemplars), and Arm C (exemplars_critic)."""
     if not dataset.cases:
         raise ValueError("dataset.cases must be non-empty")
     if dataset.train_docs & dataset.held_out_docs:
         raise ValueError("train_docs and held_out_docs must be disjoint")
+    if dedup_embedder not in DEDUP_EMBEDDER_CHOICES:
+        raise ValueError(
+            f"Unsupported dedup_embedder {dedup_embedder!r}; "
+            f"expected one of {DEDUP_EMBEDDER_CHOICES!r}"
+        )
 
     # Verify I6 default-OFF signal gating (0 default signals enabled).
     flags = default_flags()
@@ -1207,279 +1830,400 @@ def run_g02_3arm_pilot(
             f"I6 violation: expected 0 default-enabled signals, got {default_enabled_signals}"
         )
 
-    embed_fn = (
-        embed if embed is not None else HashedVectorEmbedder(dim=128, level=Level.BLOCK)
-    )
+    owned_embedders: list[BgeM3DenseEmbedder] = []
+    if embed is not None:
+        embed_fn = embed
+    else:
+        built = build_dedup_embedder(dedup_embedder, level=Level.BLOCK)
+        if isinstance(built, BgeM3DenseEmbedder):
+            owned_embedders.append(built)
+        embed_fn = built
+
     arm_a = _ArmAccumulator("plain")
     arm_b = _ArmAccumulator("exemplars")
     arm_c = _ArmAccumulator("exemplars_critic")
 
     case_reports: list[dict[str, Any]] = []
     run_records_json: list[str] = []
+    ablation_items: list[dict[str, Any]] = []
+    captured_cases: list[dict[str, Any]] = []
     t_wall_start = time.perf_counter()
 
-    for case in dataset.cases:
-        if case.document_id in dataset.train_docs:
-            raise ValueError(
-                f"Split leak: held-out case {case.case_id} belongs to train_docs"
-            )
-        context = build_context(case.section, case.passage_id, k=2, max_chars=16000)
-        case_entry: dict[str, Any] = {
-            "case_id": case.case_id,
-            "document_id": case.document_id,
-            "genre": case.genre,
-            "section_type": case.section_type,
-            "move": case.move,
-            "area": case.area,
-            "arms": {},
-        }
-
-        # --- Arm A: plain (0 exemplars) ---
-        arm_a.attempted += 1
-        t0 = time.perf_counter()
-        try:
-            prop_a = propose(
-                context,
-                (),
-                client=client,
-                base_sampling=base_sampling,
-                n=n_candidates,
-                embed=embed_fn,
-                cutoff=cutoff,
-                current_document_id=case.document_id,
-                section_type=case.section_type,
-                exemplar_limit=0,
-            )
-            lat_a = round((time.perf_counter() - t0) * 1000.0, 4)
-            if len(prop_a.record.exemplar_ids) != 0:
-                raise ValueError("Arm A (plain) must include 0 exemplars")
-            repro_a = _verify_ge06_reproducible(prop_a.record)
-            if not repro_a:
-                arm_a.all_reproducible = False
-            run_records_json.append(to_json(prop_a.record))
-
-            sup_chk, sup_ok, w_d, c_d, w_r, gated_na = _inspect_panels(prop_a.panels)
-            arm_a.succeeded += 1
-            arm_a.latencies_ms.append(lat_a)
-            arm_a.raw_total += len(prop_a.record.candidates)
-            arm_a.dropped_total += prop_a.dropped_count
-            arm_a.kept_total += len(prop_a.candidates)
-            arm_a.support_checked += sup_chk
-            arm_a.support_preserved += sup_ok
-            arm_a.word_deltas.extend(w_d)
-            arm_a.char_deltas.extend(c_d)
-            arm_a.word_ratios.extend(w_r)
-            if not gated_na:
-                arm_a.all_gated_not_available = False
-
-            case_entry["arms"]["plain"] = {
-                "status": "ok",
-                "run_id": prop_a.record.run_id,
-                "reproducible": repro_a,
-                "exemplar_count": 0,
-                "same_document_leaks": 0,
-                "raw_candidates": len(prop_a.record.candidates),
-                "dropped_near_duplicates": prop_a.dropped_count,
-                "kept_candidates": len(prop_a.candidates),
-                "vf03_support_preserved": sup_ok,
-                "vf03_support_checked": sup_chk,
-                "vf06_word_deltas": w_d,
-                "latency_ms": lat_a,
-            }
-        except Exception as exc:
-            lat_a = round((time.perf_counter() - t0) * 1000.0, 4)
-            arm_a.failed += 1
-            case_entry["arms"]["plain"] = {
-                "status": "error",
-                "error_type": type(exc).__name__,
-                "latency_ms": lat_a,
-            }
-            if not continue_on_error:
-                raise
-
-        # --- Arm B: exemplars (128-dim PCA EX-02/EX-03 retrieval, limit=3, max_per_doc=1) ---
-        arm_b.attempted += 1
-        arm_c.attempted += 1
-        t0 = time.perf_counter()
-        try:
-            retrieved = dataset.pca_index.retrieve(
-                genre=case.genre,
-                section_type=case.section_type,
-                move=case.move,
-                query_vector=case.vector,
-                query_level=case.level,
-                current_document_id=case.document_id,
-                limit=exemplar_limit,
-                max_per_document=max_per_document,
-                query_document_mean=dataset.held_out_doc_means.get(case.document_id),
-            )
-            leaks_b = sum(
-                1 for r in retrieved if r.passage.document_id == case.document_id
-            )
-            doc_counts = Counter(r.passage.document_id for r in retrieved)
-            mpd_viol = sum(1 for c in doc_counts.values() if c > max_per_document)
-            if leaks_b != 0:
+    try:
+        for case in dataset.cases:
+            if case.document_id in dataset.train_docs:
                 raise ValueError(
-                    f"EX-02 same-document exemplar leak detected for {case.case_id}"
+                    f"Split leak: held-out case {case.case_id} belongs to train_docs"
                 )
-            if mpd_viol != 0:
-                raise ValueError(
-                    f"EX-03 max_per_document={max_per_document} violation for {case.case_id}"
-                )
-
-            retrieved_exemplars = tuple(r.to_exemplar() for r in retrieved)
-            ex_doc_map = {ex.id: ex.document_id for ex in retrieved_exemplars}
-
-            prop_b = propose(
-                context,
-                retrieved_exemplars,
-                client=client,
-                base_sampling=base_sampling,
-                n=n_candidates,
-                embed=embed_fn,
-                cutoff=cutoff,
-                current_document_id=case.document_id,
-                section_type=case.section_type,
-                exemplar_limit=exemplar_limit,
-            )
-            lat_b = round((time.perf_counter() - t0) * 1000.0, 4)
-
-            prompt_leaks = sum(
-                1
-                for ex_id in prop_b.record.exemplar_ids
-                if ex_doc_map.get(ex_id) == case.document_id
-            )
-            if prompt_leaks != 0:
-                raise ValueError(f"GE-02 prompt leak detected for {case.case_id}")
-
-            repro_b = _verify_ge06_reproducible(prop_b.record)
-            if not repro_b:
-                arm_b.all_reproducible = False
-            run_records_json.append(to_json(prop_b.record))
-
-            sup_chk_b, sup_ok_b, w_d_b, c_d_b, w_r_b, gated_na_b = _inspect_panels(
-                prop_b.panels
-            )
-            arm_b.succeeded += 1
-            arm_b.latencies_ms.append(lat_b)
-            arm_b.same_doc_leaks += leaks_b + prompt_leaks
-            arm_b.max_per_doc_violations += mpd_viol
-            arm_b.exemplars_retrieved += len(prop_b.record.exemplar_ids)
-            arm_b.raw_total += len(prop_b.record.candidates)
-            arm_b.dropped_total += prop_b.dropped_count
-            arm_b.kept_total += len(prop_b.candidates)
-            arm_b.support_checked += sup_chk_b
-            arm_b.support_preserved += sup_ok_b
-            arm_b.word_deltas.extend(w_d_b)
-            arm_b.char_deltas.extend(c_d_b)
-            arm_b.word_ratios.extend(w_r_b)
-            if not gated_na_b:
-                arm_b.all_gated_not_available = False
-
-            case_entry["arms"]["exemplars"] = {
-                "status": "ok",
-                "run_id": prop_b.record.run_id,
-                "reproducible": repro_b,
-                "exemplar_ids": list(prop_b.record.exemplar_ids),
-                "exemplar_count": len(prop_b.record.exemplar_ids),
-                "same_document_leaks": leaks_b + prompt_leaks,
-                "raw_candidates": len(prop_b.record.candidates),
-                "dropped_near_duplicates": prop_b.dropped_count,
-                "kept_candidates": len(prop_b.candidates),
-                "vf03_support_preserved": sup_ok_b,
-                "vf03_support_checked": sup_chk_b,
-                "vf06_word_deltas": w_d_b,
-                "latency_ms": lat_b,
+            context = build_context(case.section, case.passage_id, k=2, max_chars=16000)
+            case_entry: dict[str, Any] = {
+                "case_id": case.case_id,
+                "document_id": case.document_id,
+                "genre": case.genre,
+                "section_type": case.section_type,
+                "move": case.move,
+                "area": case.area,
+                "arms": {},
+            }
+            captured_entry: dict[str, Any] = {
+                "case_id": case.case_id,
+                "document_id": case.document_id,
+                "genre": case.genre,
+                "section_type": case.section_type,
+                "move": case.move,
+                "area": case.area,
+                "original_text": context.passage.text,
             }
 
-            # --- Arm C: exemplars_critic (VF-01..VF-10 panel + VF-09 rerank) ---
-            t_c0 = time.perf_counter()
-            if critic_panel_hook is not None:
-                c_panels = critic_panel_hook(context.passage.text, prop_b.candidates)
-                prop_c = Proposal(
-                    record=prop_b.record,
-                    candidates=prop_b.candidates,
-                    panels=c_panels,
-                    dropped_count=prop_b.dropped_count,
+            # --- Arm A: plain (0 exemplars) ---
+            arm_a.attempted += 1
+            t0 = time.perf_counter()
+            try:
+                prop_a = propose(
+                    context,
+                    (),
+                    client=client,
+                    base_sampling=base_sampling,
+                    n=n_candidates,
+                    embed=embed_fn,
+                    cutoff=cutoff,
+                    current_document_id=case.document_id,
+                    section_type=case.section_type,
+                    exemplar_limit=0,
+                )
+                lat_a = round((time.perf_counter() - t0) * 1000.0, 4)
+                if len(prop_a.record.exemplar_ids) != 0:
+                    raise ValueError("Arm A (plain) must include 0 exemplars")
+                repro_a = _verify_ge06_reproducible(prop_a.record)
+                if not repro_a:
+                    arm_a.all_reproducible = False
+                run_records_json.append(to_json(prop_a.record))
+
+                sup_chk, sup_ok, w_d, c_d, w_r, gated_na = _inspect_panels(prop_a.panels)
+                arm_a.succeeded += 1
+                arm_a.latencies_ms.append(lat_a)
+                arm_a.raw_total += len(prop_a.record.candidates)
+                arm_a.dropped_total += prop_a.dropped_count
+                arm_a.kept_total += len(prop_a.candidates)
+                arm_a.support_checked += sup_chk
+                arm_a.support_preserved += sup_ok
+                arm_a.word_deltas.extend(w_d)
+                arm_a.char_deltas.extend(c_d)
+                arm_a.word_ratios.extend(w_r)
+                if not gated_na:
+                    arm_a.all_gated_not_available = False
+
+                case_entry["arms"]["plain"] = {
+                    "status": "ok",
+                    "run_id": prop_a.record.run_id,
+                    "reproducible": repro_a,
+                    "exemplar_count": 0,
+                    "same_document_leaks": 0,
+                    "raw_candidates": len(prop_a.record.candidates),
+                    "dropped_near_duplicates": prop_a.dropped_count,
+                    "kept_candidates": len(prop_a.candidates),
+                    "vf03_support_preserved": sup_ok,
+                    "vf03_support_checked": sup_chk,
+                    "vf06_word_deltas": w_d,
+                    "latency_ms": lat_a,
+                }
+                if capture_candidates:
+                    captured_entry["plain_raw_candidates"] = list(prop_a.record.candidates)
+                    captured_entry["plain_record_json"] = to_json(prop_a.record)
+            except Exception as exc:
+                lat_a = round((time.perf_counter() - t0) * 1000.0, 4)
+                arm_a.failed += 1
+                case_entry["arms"]["plain"] = {
+                    "status": "error",
+                    "error_type": type(exc).__name__,
+                    "latency_ms": lat_a,
+                }
+                if not continue_on_error:
+                    raise
+
+            # --- Arm B: exemplars (128-dim PCA EX-02/EX-03 retrieval, limit=3, max_per_doc=1) ---
+            arm_b.attempted += 1
+            arm_c.attempted += 1
+            prop_b: Proposal | None = None
+            lat_b = 0.0
+            leaks_b = 0
+            prompt_leaks = 0
+            mpd_viol = 0
+            t0 = time.perf_counter()
+            try:
+                retrieved = dataset.pca_index.retrieve(
+                    genre=case.genre,
+                    section_type=case.section_type,
+                    move=case.move,
+                    query_vector=case.vector,
+                    query_level=case.level,
+                    current_document_id=case.document_id,
+                    limit=exemplar_limit,
+                    max_per_document=max_per_document,
+                    query_document_mean=dataset.held_out_doc_means.get(case.document_id),
+                )
+                leaks_b = sum(
+                    1 for r in retrieved if r.passage.document_id == case.document_id
+                )
+                doc_counts = Counter(r.passage.document_id for r in retrieved)
+                mpd_viol = sum(1 for c in doc_counts.values() if c > max_per_document)
+                if leaks_b != 0:
+                    raise ValueError(
+                        f"EX-02 same-document exemplar leak detected for {case.case_id}"
+                    )
+                if mpd_viol != 0:
+                    raise ValueError(
+                        f"EX-03 max_per_document={max_per_document} violation for {case.case_id}"
+                    )
+
+                retrieved_exemplars = tuple(r.to_exemplar() for r in retrieved)
+                ex_doc_map = {ex.id: ex.document_id for ex in retrieved_exemplars}
+
+                prop_b = propose(
+                    context,
+                    retrieved_exemplars,
+                    client=client,
+                    base_sampling=base_sampling,
+                    n=n_candidates,
+                    embed=embed_fn,
+                    cutoff=cutoff,
+                    current_document_id=case.document_id,
+                    section_type=case.section_type,
+                    exemplar_limit=exemplar_limit,
+                )
+                lat_b = round((time.perf_counter() - t0) * 1000.0, 4)
+
+                prompt_leaks = sum(
+                    1
+                    for ex_id in prop_b.record.exemplar_ids
+                    if ex_doc_map.get(ex_id) == case.document_id
+                )
+                if prompt_leaks != 0:
+                    raise ValueError(f"GE-02 prompt leak detected for {case.case_id}")
+
+                repro_b = _verify_ge06_reproducible(prop_b.record)
+                if not repro_b:
+                    arm_b.all_reproducible = False
+                run_records_json.append(to_json(prop_b.record))
+
+                sup_chk_b, sup_ok_b, w_d_b, c_d_b, w_r_b, gated_na_b = _inspect_panels(
+                    prop_b.panels
+                )
+                arm_b.succeeded += 1
+                arm_b.latencies_ms.append(lat_b)
+                arm_b.same_doc_leaks += leaks_b + prompt_leaks
+                arm_b.max_per_doc_violations += mpd_viol
+                arm_b.exemplars_retrieved += len(prop_b.record.exemplar_ids)
+                arm_b.raw_total += len(prop_b.record.candidates)
+                arm_b.dropped_total += prop_b.dropped_count
+                arm_b.kept_total += len(prop_b.candidates)
+                arm_b.support_checked += sup_chk_b
+                arm_b.support_preserved += sup_ok_b
+                arm_b.word_deltas.extend(w_d_b)
+                arm_b.char_deltas.extend(c_d_b)
+                arm_b.word_ratios.extend(w_r_b)
+                if not gated_na_b:
+                    arm_b.all_gated_not_available = False
+
+                case_entry["arms"]["exemplars"] = {
+                    "status": "ok",
+                    "run_id": prop_b.record.run_id,
+                    "reproducible": repro_b,
+                    "exemplar_ids": list(prop_b.record.exemplar_ids),
+                    "exemplar_count": len(prop_b.record.exemplar_ids),
+                    "same_document_leaks": leaks_b + prompt_leaks,
+                    "raw_candidates": len(prop_b.record.candidates),
+                    "dropped_near_duplicates": prop_b.dropped_count,
+                    "kept_candidates": len(prop_b.candidates),
+                    "vf03_support_preserved": sup_ok_b,
+                    "vf03_support_checked": sup_chk_b,
+                    "vf06_word_deltas": w_d_b,
+                    "latency_ms": lat_b,
+                }
+                if capture_candidates:
+                    captured_entry["exemplars_raw_candidates"] = list(
+                        prop_b.record.candidates
+                    )
+                    captured_entry["exemplars_record_json"] = to_json(prop_b.record)
+                if provisional_critic_ablation:
+                    ablation_items.append(
+                        {
+                            "case_id": case.case_id,
+                            "genre": case.genre,
+                            "move": case.move,
+                            "original_text": context.passage.text,
+                            "candidates": prop_b.candidates,
+                            "record": prop_b.record,
+                            "dropped_count": prop_b.dropped_count,
+                        }
+                    )
+            except Exception as exc:
+                lat_b = round((time.perf_counter() - t0) * 1000.0, 4)
+                arm_b.failed += 1
+                arm_c.failed += 1
+                err_entry = {
+                    "status": "error",
+                    "error_type": type(exc).__name__,
+                    "latency_ms": lat_b,
+                }
+                case_entry["arms"]["exemplars"] = dict(err_entry)
+                case_entry["arms"]["exemplars_critic"] = dict(err_entry)
+                if not continue_on_error:
+                    raise
+
+            # --- Arm C: exemplars_critic (isolated try/except so Arm B stays untouched) ---
+            if prop_b is not None:
+                t_c0 = time.perf_counter()
+                try:
+                    if critic_panel_hook is not None:
+                        c_panels = critic_panel_hook(
+                            context.passage.text, prop_b.candidates
+                        )
+                        prop_c = Proposal(
+                            record=prop_b.record,
+                            candidates=prop_b.candidates,
+                            panels=c_panels,
+                            dropped_count=prop_b.dropped_count,
+                        )
+                    else:
+                        prop_c = prop_b
+
+                    reranked = rerank_proposal(
+                        prop_c,
+                        threshold=meaning_threshold,
+                        results_dir=results_dir,
+                    )
+                    rerank_ms = round((time.perf_counter() - t_c0) * 1000.0, 4)
+                    lat_c_total = round(lat_b + rerank_ms, 4)
+                    _assert_no_i8_keys(reranked.to_dict(include_hidden=True))
+
+                    ordered_panels = tuple(rc.candidate.panel for rc in reranked.visible)
+                    sup_chk_c, sup_ok_c, w_d_c, c_d_c, w_r_c, gated_na_c = (
+                        _inspect_panels(ordered_panels)
+                    )
+                    repro_c = _verify_ge06_reproducible(prop_c.record)
+                    if not repro_c:
+                        arm_c.all_reproducible = False
+
+                    top1_shifted = bool(
+                        reranked.visible and reranked.visible[0].candidate.index != 0
+                    )
+                    arm_c.succeeded += 1
+                    arm_c.latencies_ms.append(lat_c_total)
+                    arm_c.rerank_overhead_ms.append(rerank_ms)
+                    arm_c.same_doc_leaks += leaks_b + prompt_leaks
+                    arm_c.max_per_doc_violations += mpd_viol
+                    arm_c.exemplars_retrieved += len(prop_c.record.exemplar_ids)
+                    arm_c.raw_total += len(prop_c.record.candidates)
+                    arm_c.dropped_total += prop_c.dropped_count
+                    arm_c.kept_total += len(reranked.visible)
+                    arm_c.support_checked += sup_chk_c
+                    arm_c.support_preserved += sup_ok_c
+                    arm_c.word_deltas.extend(w_d_c)
+                    arm_c.char_deltas.extend(c_d_c)
+                    arm_c.word_ratios.extend(w_r_c)
+                    if not gated_na_c:
+                        arm_c.all_gated_not_available = False
+                    arm_c.rerank_evaluated += 1
+                    if top1_shifted:
+                        arm_c.rerank_top1_shifts += 1
+                    if reranked.gate_active:
+                        arm_c.rerank_gate_active += 1
+                    arm_c.rerank_hidden_total += reranked.hidden_count
+
+                    case_entry["arms"]["exemplars_critic"] = {
+                        "status": "ok",
+                        "run_id": prop_c.record.run_id,
+                        "reproducible": repro_c,
+                        "exemplar_count": len(prop_c.record.exemplar_ids),
+                        "same_document_leaks": leaks_b + prompt_leaks,
+                        "kept_candidates": len(reranked.visible),
+                        "hidden_candidates": reranked.hidden_count,
+                        "gate_active": reranked.gate_active,
+                        "top_1_shifted": top1_shifted,
+                        "ordered_indices": [rc.candidate.index for rc in reranked.visible],
+                        "vf03_support_preserved": sup_ok_c,
+                        "vf03_support_checked": sup_chk_c,
+                        "vf06_word_deltas": w_d_c,
+                        "rerank_overhead_ms": rerank_ms,
+                        "latency_ms": lat_c_total,
+                    }
+                except Exception as exc:
+                    rerank_ms = round((time.perf_counter() - t_c0) * 1000.0, 4)
+                    arm_c.failed += 1
+                    case_entry["arms"]["exemplars_critic"] = {
+                        "status": "error",
+                        "error_type": type(exc).__name__,
+                        "latency_ms": round(lat_b + rerank_ms, 4),
+                    }
+                    if not continue_on_error:
+                        raise
+
+            case_reports.append(case_entry)
+            if capture_candidates:
+                captured_cases.append(captured_entry)
+
+        ablation_result: dict[str, Any] | None = None
+        if provisional_critic_ablation and ablation_items:
+            reg_profiles = (
+                ablation_register_profiles
+                if ablation_register_profiles is not None
+                else dataset.train_register_profiles
+            )
+            owned_ablation_bge: BgeM3DenseEmbedder | None = None
+
+            def _get_ablation_bge() -> BgeM3DenseEmbedder:
+                nonlocal owned_ablation_bge
+                if owned_ablation_bge is None:
+                    owned_ablation_bge = BgeM3DenseEmbedder(level=Level.BLOCK)
+                    owned_embedders.append(owned_ablation_bge)
+                return owned_ablation_bge
+
+            if ablation_block_embed is not None:
+                block_emb: Callable[[list[str]], list[LevelVector]] = ablation_block_embed
+            elif isinstance(embed_fn, BgeM3DenseEmbedder):
+                block_emb = embed_fn
+            elif ablation_register_profiles is None:
+                ablation_bge = _get_ablation_bge()
+                block_emb = lambda texts, _b=ablation_bge: _b.embed_with_level(
+                    texts, level=Level.BLOCK
                 )
             else:
-                prop_c = prop_b
+                block_emb = embed_fn
 
-            reranked = rerank_proposal(
-                prop_c,
-                threshold=meaning_threshold,
+            if ablation_move_predictor is not None:
+                move_pred = ablation_move_predictor
+            else:
+                resolved_onnx = (
+                    onnx_path
+                    if onnx_path is not None
+                    else DEFAULT_DISTILL_DIR / DEFAULT_ONNX_NAME
+                )
+                if isinstance(block_emb, BgeM3DenseEmbedder):
+                    bge_for_sent = block_emb
+                elif isinstance(embed_fn, BgeM3DenseEmbedder):
+                    bge_for_sent = embed_fn
+                else:
+                    bge_for_sent = _get_ablation_bge()
+                sent_emb: Callable[[Sequence[str]], list[LevelVector]] = (
+                    lambda texts, _b=bge_for_sent: _b.embed_with_level(
+                        texts, level=Level.SENTENCE
+                    )
+                )
+                move_pred = _build_onnx_sentence_move_predictor(
+                    resolved_onnx, sentence_embed=sent_emb
+                )
+            ablation_result = run_provisional_critic_ablation(
+                case_items=ablation_items,
+                block_embed=block_emb,
+                move_predictor=move_pred,
+                register_profiles=reg_profiles,
+                meaning_threshold=meaning_threshold,
                 results_dir=results_dir,
             )
-            rerank_ms = round((time.perf_counter() - t_c0) * 1000.0, 4)
-            lat_c_total = round(lat_b + rerank_ms, 4)
-            _assert_no_i8_keys(reranked.to_dict(include_hidden=True))
-
-            ordered_panels = tuple(rc.candidate.panel for rc in reranked.visible)
-            sup_chk_c, sup_ok_c, w_d_c, c_d_c, w_r_c, gated_na_c = _inspect_panels(
-                ordered_panels
-            )
-            repro_c = _verify_ge06_reproducible(prop_c.record)
-            if not repro_c:
-                arm_c.all_reproducible = False
-
-            top1_shifted = bool(
-                reranked.visible and reranked.visible[0].candidate.index != 0
-            )
-            arm_c.succeeded += 1
-            arm_c.latencies_ms.append(lat_c_total)
-            arm_c.rerank_overhead_ms.append(rerank_ms)
-            arm_c.same_doc_leaks += leaks_b + prompt_leaks
-            arm_c.max_per_doc_violations += mpd_viol
-            arm_c.exemplars_retrieved += len(prop_c.record.exemplar_ids)
-            arm_c.raw_total += len(prop_c.record.candidates)
-            arm_c.dropped_total += prop_c.dropped_count
-            arm_c.kept_total += len(reranked.visible)
-            arm_c.support_checked += sup_chk_c
-            arm_c.support_preserved += sup_ok_c
-            arm_c.word_deltas.extend(w_d_c)
-            arm_c.char_deltas.extend(c_d_c)
-            arm_c.word_ratios.extend(w_r_c)
-            if not gated_na_c:
-                arm_c.all_gated_not_available = False
-            arm_c.rerank_evaluated += 1
-            if top1_shifted:
-                arm_c.rerank_top1_shifts += 1
-            if reranked.gate_active:
-                arm_c.rerank_gate_active += 1
-            arm_c.rerank_hidden_total += reranked.hidden_count
-
-            case_entry["arms"]["exemplars_critic"] = {
-                "status": "ok",
-                "run_id": prop_c.record.run_id,
-                "reproducible": repro_c,
-                "exemplar_count": len(prop_c.record.exemplar_ids),
-                "same_document_leaks": leaks_b + prompt_leaks,
-                "kept_candidates": len(reranked.visible),
-                "hidden_candidates": reranked.hidden_count,
-                "gate_active": reranked.gate_active,
-                "top_1_shifted": top1_shifted,
-                "ordered_indices": [rc.candidate.index for rc in reranked.visible],
-                "vf03_support_preserved": sup_ok_c,
-                "vf03_support_checked": sup_chk_c,
-                "vf06_word_deltas": w_d_c,
-                "rerank_overhead_ms": rerank_ms,
-                "latency_ms": lat_c_total,
-            }
-        except Exception as exc:
-            lat_b = round((time.perf_counter() - t0) * 1000.0, 4)
-            arm_b.failed += 1
-            arm_c.failed += 1
-            err_entry = {
-                "status": "error",
-                "error_type": type(exc).__name__,
-                "latency_ms": lat_b,
-            }
-            case_entry["arms"]["exemplars"] = err_entry
-            case_entry["arms"]["exemplars_critic"] = err_entry
-            if not continue_on_error:
-                raise
-
-        case_reports.append(case_entry)
+    finally:
+        for emb in owned_embedders:
+            emb.close()
 
     total_wall_s = round(time.perf_counter() - t_wall_start, 4)
     arm_a_dict = arm_a.to_summary_dict(include_rerank=False)
@@ -1508,6 +2252,8 @@ def run_g02_3arm_pilot(
             "exemplar_limit": exemplar_limit,
             "max_per_document": max_per_document,
             "cutoff": cutoff,
+            "dedup_embedder": dedup_embedder,
+            "provisional_critic_ablation": provisional_critic_ablation,
             "meaning_threshold": meaning_threshold,
             "base_sampling": base_sampling.to_dict(),
         },
@@ -1535,8 +2281,21 @@ def run_g02_3arm_pilot(
         "total_wall_s": total_wall_s,
         "cases": case_reports,
     }
+    if ablation_result is not None:
+        summary["provisional_critic_ablation"] = ablation_result
     _assert_no_i8_keys(summary)
-    return {"summary": summary, "run_records": run_records_json}
+    out: dict[str, Any] = {"summary": summary, "run_records": run_records_json}
+    if capture_candidates:
+        out["captured_candidates"] = {
+            "schema": "g02-3arm-step-a-candidates/1",
+            "computed_at": _utc_now_iso(),
+            "model": client.model,
+            "config": summary["config"],
+            "split": summary["split"],
+            "input_digests": summary["input_digests"],
+            "cases": captured_cases,
+        }
+    return out
 
 
 class _DryRunStubClient:
@@ -1593,17 +2352,230 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--top-p", type=float, default=0.9, help="Base LLM sampling top_p")
     run_p.add_argument("--max-tokens", type=int, default=256, help="Base LLM sampling max_tokens")
     run_p.add_argument("--cutoff", type=float, default=0.95, help="Near-duplicate cosine cutoff")
+    run_p.add_argument(
+        "--dedup-embedder",
+        choices=DEDUP_EMBEDDER_CHOICES,
+        default="hashed",
+        help="Candidate deduplication embedder ('hashed' default or opt-in GPU 'bge_m3')",
+    )
+    run_p.add_argument(
+        "--provisional-critic-ablation",
+        action="store_true",
+        help="Opt-in offline VF-01/VF-04/VF-09 critic-rerank ablation (not a gate verdict; I6 default-OFF preserved)",
+    )
+    run_p.add_argument(
+        "--onnx-path",
+        type=Path,
+        default=None,
+        help="Path to CPU ONNX move classifier (default: <distill-dir>/r313-mlp-candidate.onnx)",
+    )
+    run_p.add_argument(
+        "--save-candidates",
+        type=Path,
+        default=None,
+        help="Optional gitignored output/ path to write 0o600 intermediate Step A candidates JSON",
+    )
     run_p.add_argument("--timeout-s", type=float, default=DEFAULT_TIMEOUT_S, help="HTTP socket timeout (s)")
     run_p.add_argument("--synthetic", action="store_true", help="Use offline synthetic dataset")
     run_p.add_argument("--dry-run", action="store_true", help="Run with offline deterministic stub client")
+
+    ablate_p = sub.add_parser(
+        "ablate",
+        help="Step B: offline GPU BGE-M3 dense dedup comparison + opt-in provisional critic ablation.",
+    )
+    ablate_p.add_argument(
+        "--candidates",
+        type=Path,
+        required=True,
+        help="Step A 0o600 candidates JSON path under output/",
+    )
+    ablate_p.add_argument("--distill-dir", type=Path, default=DEFAULT_DISTILL_DIR)
+    ablate_p.add_argument("--public-jsonl", type=Path, default=DEFAULT_PUBLIC_JSONL)
+    ablate_p.add_argument("--onnx-path", type=Path, default=None)
+    ablate_p.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
+    ablate_p.add_argument("--cutoff", type=float, default=0.95)
+    ablate_p.add_argument("--count", type=int, default=12)
+    ablate_p.add_argument("--pca-dims", type=int, default=DEFAULT_PCA_DIMS)
+    ablate_p.add_argument("--split-seed", type=int, default=0)
+    ablate_p.add_argument("--sample-seed", type=int, default=42)
+    ablate_p.add_argument(
+        "--bge-precision",
+        choices=("bf16", "fp32"),
+        default="bf16",
+        help="GPU precision for offline BAAI/bge-m3",
+    )
+    ablate_p.add_argument(
+        "--provisional-critic-ablation",
+        action="store_true",
+        help="Opt-in offline VF-01/VF-04/VF-09 critic-rerank ablation (not a gate verdict)",
+    )
     return parser
+
+
+def _run_ablate_command(args: argparse.Namespace) -> int:
+    t_wall_start = time.perf_counter()
+    cand_path = validate_public_input_path(args.candidates)
+    out_dir = validate_safe_out_dir(args.out)
+    payload = json.loads(cand_path.read_text(encoding="utf-8"))
+    cases = payload.get("cases") or []
+    if not cases:
+        raise ValueError(f"{cand_path}: no cases found")
+
+    dataset = load_distill_3arm_dataset(
+        distill_dir=args.distill_dir,
+        public_jsonl=args.public_jsonl,
+        count=args.count,
+        pca_dims=args.pca_dims,
+        split_seed=args.split_seed,
+        sample_seed=args.sample_seed,
+    )
+
+    bge_embed = BgeM3DenseEmbedder(
+        level=Level.BLOCK,
+        precision=args.bge_precision,
+    )
+    try:
+        plain_batches = [
+            c["plain_raw_candidates"]
+            for c in cases
+            if c.get("plain_raw_candidates")
+        ]
+        ex_batches = [
+            c["exemplars_raw_candidates"]
+            for c in cases
+            if c.get("exemplars_raw_candidates")
+        ]
+        dedup_plain = compare_dedup_embedders(
+            plain_batches, cutoff=args.cutoff, dense_embed=bge_embed
+        )
+        dedup_exemplars = compare_dedup_embedders(
+            ex_batches, cutoff=args.cutoff, dense_embed=bge_embed
+        )
+
+        ablation_result: dict[str, Any] | None = None
+        onnx_sha: str | None = None
+        if args.provisional_critic_ablation:
+            onnx_file = (
+                args.onnx_path
+                if args.onnx_path is not None
+                else args.distill_dir / DEFAULT_ONNX_NAME
+            )
+            resolved_onnx = validate_public_input_path(onnx_file)
+            onnx_sha = _sha256_file(resolved_onnx)
+            move_pred = _build_onnx_sentence_move_predictor(
+                resolved_onnx,
+                sentence_embed=lambda texts: bge_embed.embed_with_level(
+                    texts, level=Level.SENTENCE
+                ),
+            )
+            ablation_items: list[dict[str, Any]] = []
+            for c in cases:
+                raw_cands = c.get("exemplars_raw_candidates")
+                rec_json = c.get("exemplars_record_json")
+                if not raw_cands or not rec_json:
+                    continue
+                vecs = bge_embed(list(raw_cands))
+                kept = remove_near_duplicates(list(raw_cands), vecs, args.cutoff)
+                ablation_items.append(
+                    {
+                        "case_id": c["case_id"],
+                        "genre": c["genre"],
+                        "move": c["move"],
+                        "original_text": c["original_text"],
+                        "candidates": tuple(kept),
+                        "record": from_json(rec_json),
+                        "dropped_count": len(raw_cands) - len(kept),
+                    }
+                )
+            ablation_result = run_provisional_critic_ablation(
+                case_items=ablation_items,
+                block_embed=bge_embed,
+                move_predictor=move_pred,
+                register_profiles=dataset.train_register_profiles,
+            )
+
+        bge_telemetry = bge_embed.telemetry()
+    finally:
+        bge_embed.close()
+
+    flags = default_flags()
+    default_enabled_signals = sum(1 for f in flags.values() if f.enabled)
+    summary: dict[str, Any] = {
+        "schema": "g02-dense-dedup-critic-ablation/1",
+        "computed_at": _utc_now_iso(),
+        "basis": (
+            "LLM-built / public-OOD provisional (public open-license OOD-01 only; "
+            "expert_count=0; $0.00 USD; not a G-02/G-06 gate verdict)"
+        ),
+        "reference_provenance": "llm_built",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "not_a_gate_verdict": True,
+        "offline_local_only": True,
+        "unwired_by_design": True,
+        "i6_default_enabled_signals": default_enabled_signals,
+        "i8_zero_aggregate_verified": True,
+        "source_model": payload.get("model"),
+        "step_a_candidates_sha256": _sha256_file(cand_path),
+        "onnx_sha256": onnx_sha,
+        "split": payload.get("split", {}),
+        "input_digests": dict(dataset.input_digests),
+        "bge_m3_telemetry": bge_telemetry,
+        "dedup_comparison": {
+            "plain": dedup_plain,
+            "exemplars": dedup_exemplars,
+        },
+        "total_wall_s": round(time.perf_counter() - t_wall_start, 4),
+    }
+    if ablation_result is not None:
+        summary["provisional_critic_ablation"] = ablation_result
+    _assert_no_i8_keys(summary)
+
+    summary_bytes = (
+        json.dumps(
+            summary,
+            sort_keys=True,
+            indent=2,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        + "\n"
+    ).encode("utf-8")
+    summary_path = out_dir / "dense_critic_summary.json"
+    summary_sha = _write_bytes_atomic(summary_path, summary_bytes)
+    print(
+        json.dumps(
+            {
+                "summary_path": str(summary_path),
+                "summary_sha256": summary_sha,
+                "i6_default_enabled_signals": default_enabled_signals,
+                "plain_hashed_dedup_rate": dedup_plain["hashed"]["deduplication_rate"],
+                "plain_dense_dedup_rate": dedup_plain["dense"]["deduplication_rate"],
+                "exemplars_hashed_dedup_rate": dedup_exemplars["hashed"]["deduplication_rate"],
+                "exemplars_dense_dedup_rate": dedup_exemplars["dense"]["deduplication_rate"],
+                "critic_top_1_shift_rate": (
+                    ablation_result["vf09_rerank"]["top_1_shift_rate"]
+                    if ablation_result is not None
+                    else None
+                ),
+                "total_wall_s": summary["total_wall_s"],
+            },
+            sort_keys=True,
+        )
+    )
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "ablate":
+        return _run_ablate_command(args)
+
     out_dir = validate_safe_out_dir(args.out)
+    if args.save_candidates is not None:
+        validate_safe_out_dir(args.save_candidates.parent)
     if args.synthetic:
         dataset = build_synthetic_3arm_dataset(
             count=args.count, pca_dims=args.pca_dims, seed=args.sample_seed
@@ -1650,9 +2622,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         exemplar_limit=args.exemplar_limit,
         max_per_document=args.max_per_document,
         cutoff=args.cutoff,
+        dedup_embedder=args.dedup_embedder,
+        provisional_critic_ablation=args.provisional_critic_ablation,
+        onnx_path=args.onnx_path,
+        capture_candidates=args.save_candidates is not None,
         continue_on_error=True,
         dry_run=args.dry_run,
     )
+
+    if args.save_candidates is not None and "captured_candidates" in result:
+        cand_bytes = (
+            json.dumps(
+                result["captured_candidates"],
+                sort_keys=True,
+                indent=2,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        _write_bytes_atomic(args.save_candidates, cand_bytes)
 
     summary_bytes = (
         json.dumps(
