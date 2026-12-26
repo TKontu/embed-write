@@ -496,6 +496,94 @@ class LiveDraftPilotEndToEndTests(unittest.TestCase):
                     f"banned aggregate key found in summary: {key!r}",
                 )
 
+    def test_cli_coverage_penalty_default_and_override(self):
+        parser = pilot._build_arg_parser()
+        default_args = parser.parse_args(["generate", "--model", "fake-model"])
+        self.assertEqual(default_args.coverage_penalty, 0.0)
+        cov_args = parser.parse_args(
+            [
+                "generate",
+                "--model",
+                "fake-model",
+                "--source-scorer",
+                "embedding",
+                "--coverage-penalty",
+                "0.35",
+            ]
+        )
+        self.assertAlmostEqual(cov_args.coverage_penalty, 0.35)
+
+    def test_coverage_penalty_threaded_in_generate_and_recorded_in_manifest_and_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path, distill_dir = _make_synthetic_dataset(root, n_docs=12)
+            out_dir = root / "pilot_out_cov"
+
+            def fake_transport(request):
+                body = json.loads(request.data.decode("utf-8"))
+                user_msg = body["messages"][-1]["content"]
+                first_src = "Synthetic baseline recorded 10 ms latency."
+                for line in user_msg.splitlines():
+                    if line.startswith("- ["):
+                        _, _, rest = line.partition("): ")
+                        if rest:
+                            first_src = rest
+                            break
+                payload = {"choices": [{"message": {"content": first_src}}]}
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+
+            manifest = pilot.run_generate(
+                public_path=public_path,
+                distill_dir=distill_dir,
+                out_dir=out_dir,
+                model="fake-local-model",
+                gateway_url="http://127.0.0.1:9292/v1",
+                train_count=7,
+                target_docs=2,
+                min_support=5,
+                pca_dims=4,
+                seed=0,
+                max_moves=2,
+                k_sources=2,
+                coverage_penalty=0.35,
+                transport=fake_transport,
+            )
+            self.assertAlmostEqual(manifest["coverage_penalty"], 0.35)
+            self.assertTrue(manifest["all_drafts_status_draft"])
+            self.assertTrue(manifest["all_blocks_machine_provenance"])
+            self.assertIn("ad02_source_selection", manifest["aggregate"])
+            self.assertGreater(
+                manifest["aggregate"]["ad02_source_selection"]["unique_selected_count"], 0
+            )
+
+            def fake_embed_texts(texts):
+                return [[1.0, 0.1, 0.2, 0.3] for _ in texts]
+
+            def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                return EntailmentResult(
+                    label=LABEL_ENTAILS if hypothesis in premise else LABEL_NEUTRAL,
+                    entailment_prob=0.9 if hypothesis in premise else 0.1,
+                    neutral_prob=0.05 if hypothesis in premise else 0.8,
+                    contradiction_prob=0.05 if hypothesis in premise else 0.1,
+                )
+
+            summary = pilot.run_verify(
+                out_dir=out_dir,
+                embed_texts_fn=fake_embed_texts,
+                entailment_fn=fake_nli,
+            )
+            self.assertAlmostEqual(summary["coverage_penalty"], 0.35)
+            self.assertFalse(summary["stage2_wired_in_ui"])
+            self.assertTrue(summary["all_drafts_status_draft"])
+            self.assertTrue(summary["all_blocks_machine_provenance"])
+            raw_summary = (out_dir / "draft_pilot_summary.json").read_text(encoding="utf-8")
+            self.assertNotIn("Synthetic system", raw_summary)
+            for key in _collect_all_keys(summary):
+                self.assertIsNone(
+                    _BANNED_AGGREGATE_RE.search(key),
+                    f"banned aggregate key found in summary: {key!r}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

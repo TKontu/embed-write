@@ -63,9 +63,18 @@ def select_sources(
     *,
     k: int = 5,
     min_score: float = 0.0,
+    coverage_penalty: float = 0.0,
 ) -> SelectionReport:
     if k < 1:
         raise ValueError(f"k must be >= 1, got {k}")
+    if isinstance(coverage_penalty, bool) or not isinstance(coverage_penalty, (int, float)):
+        raise TypeError(
+            f"coverage_penalty must be a real number, got {type(coverage_penalty).__name__}"
+        )
+    coverage_penalty = float(coverage_penalty)
+    if not math.isfinite(coverage_penalty) or coverage_penalty < 0.0:
+        raise ValueError(f"coverage_penalty must be finite and >= 0.0, got {coverage_penalty!r}")
+
     requests = list(requests)
     seen_moves: set[str] = set()
     for req in requests:
@@ -79,8 +88,16 @@ def select_sources(
             raise ValueError(f"duplicate move name {req.move!r}")
         seen_moves.add(req.move)
 
-    # Min-heap per move of (score, -position, id): the root is the weakest kept entry, and among
+    # Min-heap per move of (raw_score, -position, id): the root is the weakest kept entry, and among
     # equal scores the latest item is evicted first, so ties keep first appearance.
+    # When coverage_penalty == 0.0, each heap holds at most k entries (O(len(requests) * k)).
+    # When coverage_penalty > 0.0, move m can have at most m * k items penalized by earlier moves, so
+    # keeping top (m + 1) * k candidates per move is exact while bounding memory to O(len(requests)^2 * k).
+    capacities = (
+        [(idx + 1) * k for idx in range(len(requests))]
+        if coverage_penalty > 0.0
+        else [k] * len(requests)
+    )
     heaps: list[list[tuple[float, int, str]]] = [[] for _ in requests]
     ids: list[str] = []
     id_set: set[str] = set()
@@ -91,24 +108,40 @@ def select_sources(
             raise ValueError(f"duplicate item id {it.id!r}")
         id_set.add(it.id)
         ids.append(it.id)
-        for req, heap in zip(requests, heaps):
+        for req, heap, cap in zip(requests, heaps, capacities):
             s = float(score(req.query, it))
             if not math.isfinite(s):
                 raise ValueError(f"non-finite score {s!r} for move {req.move!r}, item {it.id!r}")
             if s < min_score:
                 continue
             entry = (s, -pos, it.id)
-            if len(heap) < k:
+            if len(heap) < cap:
                 heapq.heappush(heap, entry)
             elif entry > heap[0]:
                 heapq.heapreplace(heap, entry)
 
     moves = []
     used: set[str] = set()
-    for req, heap in zip(requests, heaps):
-        ordered = sorted(heap, key=lambda e: (-e[0], -e[1]))
-        used.update(e[2] for e in ordered)
-        moves.append(MoveSelection(req.move, tuple(Selected(e[2], e[0]) for e in ordered)))
+    if coverage_penalty == 0.0:
+        for req, heap in zip(requests, heaps):
+            ordered = sorted(heap, key=lambda e: (-e[0], -e[1]))
+            used.update(e[2] for e in ordered)
+            moves.append(MoveSelection(req.move, tuple(Selected(e[2], e[0]) for e in ordered)))
+    else:
+        selected_counts: dict[str, int] = {}
+        for req, heap in zip(requests, heaps):
+            ordered = sorted(
+                heap,
+                key=lambda e: (
+                    -(e[0] - coverage_penalty * selected_counts.get(e[2], 0)),
+                    -e[0],
+                    -e[1],
+                ),
+            )[:k]
+            for entry in ordered:
+                selected_counts[entry[2]] = selected_counts.get(entry[2], 0) + 1
+                used.add(entry[2])
+            moves.append(MoveSelection(req.move, tuple(Selected(e[2], e[0]) for e in ordered)))
     return SelectionReport(tuple(moves), tuple(i for i in ids if i not in used))
 
 

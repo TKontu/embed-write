@@ -207,6 +207,7 @@ def generate_section(
     score: Callable[[str, SourceItem], float] = lexical_score,
     k_sources: int = 5,
     min_source_score: float = 0.0,
+    coverage_penalty: float = 0.0,
     exemplar_index: ExemplarIndex | None = None,
     query_vector_for_move: Callable[[str], Sequence[float]] | None = None,
     query_level: str = "sentence",
@@ -229,6 +230,9 @@ def generate_section(
         raise TypeError(f"score must be callable, got {type(score).__name__}")
     _require_int("k_sources", k_sources, minimum=1)
     _require_finite_number("min_source_score", min_source_score)
+    cov_penalty = _require_finite_number("coverage_penalty", coverage_penalty)
+    if cov_penalty < 0.0:
+        raise ValueError(f"coverage_penalty must be >= 0.0, got {coverage_penalty!r}")
     _require_int("exemplar_limit", exemplar_limit, minimum=0)
     if max_exemplars_per_document is not None:
         _require_int("max_exemplars_per_document", max_exemplars_per_document, minimum=1)
@@ -255,7 +259,12 @@ def generate_section(
 
     if plan.insufficient_support or not plan.moves:
         report = select_sources(
-            (), validated_items, score, k=k_sources, min_score=min_source_score
+            (),
+            validated_items,
+            score,
+            k=k_sources,
+            min_score=min_source_score,
+            coverage_penalty=cov_penalty,
         )
         return GeneratedSection(
             heading=clean_heading,
@@ -271,6 +280,7 @@ def generate_section(
         score,
         k=k_sources,
         min_score=min_source_score,
+        coverage_penalty=cov_penalty,
     )
     items_by_id = {item.id: item for item in validated_items}
     selection_by_move = {ms.move: ms for ms in selection_report.moves}
@@ -365,6 +375,7 @@ def generate_draft(
     score: Callable[[str, SourceItem], float] = lexical_score,
     k_sources: int = 5,
     min_source_score: float = 0.0,
+    coverage_penalty: float = 0.0,
     exemplar_index: ExemplarIndex | None = None,
     query_vector_for_move: Callable[[str], Sequence[float]] | None = None,
     query_level: str = "sentence",
@@ -419,6 +430,7 @@ def generate_draft(
             score=score,
             k_sources=k_sources,
             min_source_score=min_source_score,
+            coverage_penalty=coverage_penalty,
             exemplar_index=exemplar_index,
             query_vector_for_move=query_vector_for_move,
             query_level=query_level,

@@ -215,5 +215,117 @@ class EmbeddingScorerTest(unittest.TestCase):
         self.assertEqual(rep.unused_ids, ("i6",))
 
 
+class CoverageAwareSelectionTest(unittest.TestCase):
+    def test_zero_penalty_matches_default_single_pass_identically(self):
+        items = [item(f"i{idx}") for idx in range(6)]
+        score = table(
+            {
+                ("q1", "i0"): 0.9,
+                ("q1", "i1"): 0.8,
+                ("q1", "i2"): 0.7,
+                ("q1", "i3"): 0.6,
+                ("q2", "i0"): 0.9,
+                ("q2", "i1"): 0.8,
+                ("q2", "i2"): 0.7,
+                ("q2", "i3"): 0.6,
+            }
+        )
+        reqs = [MoveRequest("m1", "q1"), MoveRequest("m2", "q2")]
+        rep_default = select_sources(reqs, items, score, k=2, min_score=0.1)
+        rep_zero = select_sources(reqs, items, score, k=2, min_score=0.1, coverage_penalty=0.0)
+        self.assertEqual(rep_default, rep_zero)
+
+    def test_coverage_penalty_validation_rejects_bool_nonfinite_and_negative(self):
+        reqs = [MoveRequest("m1", "q1")]
+        items = [item("a")]
+        one = lambda q, it: 1.0
+        for bad in (True, False, "0.2"):
+            with self.assertRaises((TypeError, ValueError)):
+                select_sources(reqs, items, one, coverage_penalty=bad)  # type: ignore[arg-type]
+        for bad in (-0.01, -1.0, math.nan, math.inf, -math.inf):
+            with self.assertRaises(ValueError):
+                select_sources(reqs, items, one, coverage_penalty=bad)
+
+    def test_coverage_penalty_reduces_unused_ids_and_preserves_raw_scores(self):
+        # 3 moves competing for overlapping top items:
+        # i0..i5 all score high; without penalty all 3 moves pick (i0, i1), leaving 4 unused.
+        # With penalty=0.35:
+        #   m1 picks i0 (0.95), i1 (0.90) -> counts: i0=1, i1=1
+        #   m2 effective scores: i0=0.60, i1=0.55, i2=0.85, i3=0.80, i4=0.75, i5=0.70
+        #      -> m2 picks i2 (0.85), i3 (0.80) -> counts: i0=1, i1=1, i2=1, i3=1
+        #   m3 effective scores: i0=0.60, i1=0.55, i2=0.50, i3=0.45, i4=0.75, i5=0.70
+        #      -> m3 picks i4 (0.75), i5 (0.70) -> 0 unused!
+        items = [item(f"i{idx}") for idx in range(6)]
+        raw_scores = {"i0": 0.95, "i1": 0.90, "i2": 0.85, "i3": 0.80, "i4": 0.75, "i5": 0.70}
+        score = lambda q, it: raw_scores[it.id]
+        reqs = [MoveRequest("m1", "q1"), MoveRequest("m2", "q2"), MoveRequest("m3", "q3")]
+
+        rep_indep = select_sources(reqs, items, score, k=2, min_score=0.1, coverage_penalty=0.0)
+        rep_cov = select_sources(reqs, items, score, k=2, min_score=0.1, coverage_penalty=0.35)
+
+        self.assertEqual(len(rep_indep.unused_ids), 4)
+        self.assertEqual(len(rep_cov.unused_ids), 0)
+        self.assertLess(len(rep_cov.unused_ids), len(rep_indep.unused_ids))
+
+        # Exact selections in request order, and Selected.score holds raw_score (not penalized)
+        self.assertEqual(rep_cov.moves[0].selected, (Selected("i0", 0.95), Selected("i1", 0.90)))
+        self.assertEqual(rep_cov.moves[1].selected, (Selected("i2", 0.85), Selected("i3", 0.80)))
+        self.assertEqual(rep_cov.moves[2].selected, (Selected("i4", 0.75), Selected("i5", 0.70)))
+
+    def test_coverage_penalty_min_score_and_tie_breaking_and_repeat_count(self):
+        # Verify:
+        # 1) Items with raw_score < min_score are never selected even if unpenalized.
+        # 2) Deterministic tie-breaking: (-effective_score, -raw_score, pos).
+        # 3) Penalty scales linearly with prior selection count c (raw_score - penalty * c).
+        items = [item("a"), item("b"), item("c"), item("below")]
+        score = table(
+            {
+                ("q1", "a"): 1.0,
+                ("q1", "b"): 0.7,
+                ("q1", "c"): 0.7,
+                ("q1", "below"): 0.05,
+                ("q2", "a"): 1.0,  # eff = 1.0 - 0.3 = 0.7 (raw 1.0 beats b/c raw 0.7 on tie!)
+                ("q2", "b"): 0.7,  # eff = 0.7, raw = 0.7, pos = 1
+                ("q2", "c"): 0.7,  # eff = 0.7, raw = 0.7, pos = 2
+                ("q2", "below"): 0.05,
+                ("q3", "a"): 1.0,  # selected twice -> eff = 1.0 - 0.6 = 0.4
+                ("q3", "b"): 0.7,  # eff = 0.7, pos = 1 -> beats c (pos = 2) and a (eff = 0.4)
+                ("q3", "c"): 0.7,  # eff = 0.7, pos = 2
+                ("q3", "below"): 0.05,
+            }
+        )
+        reqs = [MoveRequest("m1", "q1"), MoveRequest("m2", "q2"), MoveRequest("m3", "q3")]
+        rep = select_sources(reqs, items, score, k=1, min_score=0.1, coverage_penalty=0.3)
+
+        self.assertEqual(rep.moves[0].selected, (Selected("a", 1.0),))
+        # In m2, a has eff=0.7 (raw=1.0) vs b/c eff=0.7 (raw=0.7) -> tie-break picks higher raw_score (a)
+        self.assertEqual(rep.moves[1].selected, (Selected("a", 1.0),))
+        # In m3, a has c=2 so eff=0.4; b and c tie at eff=0.7, raw=0.7 -> pos picks b
+        self.assertEqual(rep.moves[2].selected, (Selected("b", 0.7),))
+        self.assertEqual(rep.unused_ids, ("c", "below"))
+
+    def test_coverage_penalty_generator_iterated_once(self):
+        calls = []
+
+        def gen():
+            calls.append(1)
+            for idx in range(5):
+                yield item(f"x{idx}")
+
+        g = gen()
+        rep = select_sources(
+            [MoveRequest("m1", "q1"), MoveRequest("m2", "q2")],
+            g,
+            lambda q, it: 1.0,
+            k=2,
+            coverage_penalty=0.5,
+        )
+        self.assertEqual(calls, [1])
+        self.assertEqual(list(g), [])
+        self.assertEqual([s.item_id for s in rep.moves[0].selected], ["x0", "x1"])
+        self.assertEqual([s.item_id for s in rep.moves[1].selected], ["x2", "x3"])
+        self.assertEqual(rep.unused_ids, ("x4",))
+
+
 if __name__ == "__main__":
     unittest.main()
