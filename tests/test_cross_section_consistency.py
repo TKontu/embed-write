@@ -712,5 +712,107 @@ class TestScaleBoundsAndInvariantI8(unittest.TestCase):
             find_factual_contradictions(sents, nli_fn=BadTypeNLI())  # type: ignore[arg-type]
 
 
+class TestMultiMentionSetReconciliation(unittest.TestCase):
+    """D-192 P2 Residual #1: 1-to-1 set reconciliation across cross-section sentence pairs."""
+
+    def test_identical_multi_quantity_sentence_across_sections_yields_zero_conflicts(self) -> None:
+        text = "Latency dropped from 120 ms to 40 ms."
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", text),
+            SectionSentence("n2", "sec-res", "results", text),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents), [])
+
+        # Unit-equivalent identical multi-quantity pair also reconciles to zero conflicts.
+        sents_equiv = [
+            SectionSentence("n1", "sec-sum", "summary", "Latency dropped from 500 ms to 200 ms."),
+            SectionSentence("n2", "sec-res", "results", "Latency dropped from 0.5 s to 0.2 s."),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents_equiv), [])
+
+    def test_identical_multi_date_sentence_across_sections_yields_zero_conflicts(self) -> None:
+        text = "Collected between 2018 and 2024."
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", text),
+            SectionSentence("n2", "sec-res", "results", text),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents), [])
+
+        # Compatible precision dates (year-only vs ISO) in multi-date sentence also reconcile.
+        sents_compat = [
+            SectionSentence("n1", "sec-sum", "summary", "Collected between 2018 and 2024."),
+            SectionSentence("n2", "sec-res", "results", "Collected between 2018-03-01 and 2024-11-15."),
+        ]
+        self.assertEqual(find_numerical_conflicts(sents_compat), [])
+
+    def test_partial_change_multi_quantity_flags_only_residual_mismatch(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Latency dropped from 120 ms to 40 ms."),
+            SectionSentence("n2", "sec-res", "results", "Latency dropped from 120 ms to 60 ms."),
+        ]
+        conflicts = find_numerical_conflicts(sents)
+        self.assertEqual(len(conflicts), 1)
+        c = conflicts[0]
+        self.assertEqual(c.kind, "quantity_conflict")
+        self.assertIsInstance(c.mention_a, QuantityMention)
+        self.assertIsInstance(c.mention_b, QuantityMention)
+        self.assertAlmostEqual(c.mention_a.value, 0.04)
+        self.assertAlmostEqual(c.mention_b.value, 0.06)
+        # D-198 symmetric pair structure & D-197 non-directive labels.
+        self.assertNotEqual(c.section_id_a, c.section_id_b)
+        self.assertTrue(c.node_id_a and c.node_id_b)
+        lint_non_directive_label(c.kind)
+        lint_non_directive_label(c.method_ref)
+        lint_non_directive_label(c.layer)
+
+    def test_partial_change_multi_date_flags_only_residual_mismatch(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Collected between 2018 and 2024."),
+            SectionSentence("n2", "sec-res", "results", "Collected between 2018 and 2026."),
+        ]
+        conflicts = find_numerical_conflicts(sents)
+        self.assertEqual(len(conflicts), 1)
+        c = conflicts[0]
+        self.assertEqual(c.kind, "date_conflict")
+        self.assertIsInstance(c.mention_a, DateMention)
+        self.assertIsInstance(c.mention_b, DateMention)
+        self.assertEqual(c.mention_a.canonical, "2024")
+        self.assertEqual(c.mention_b.canonical, "2026")
+        self.assertNotEqual(c.section_id_a, c.section_id_b)
+        self.assertTrue(c.node_id_a and c.node_id_b)
+        lint_non_directive_label(c.kind)
+        lint_non_directive_label(c.method_ref)
+        lint_non_directive_label(c.layer)
+
+    def test_duplicate_mention_multiset_reconciliation_cancels_one_to_one(self) -> None:
+        sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Trial started in 2020 and repeated in 2020."),
+            SectionSentence("n2", "sec-res", "results", "Trial started in 2020 and repeated in 2022."),
+        ]
+        conflicts = find_numerical_conflicts(sents)
+        self.assertEqual(len(conflicts), 1)
+        c = conflicts[0]
+        self.assertEqual(c.kind, "date_conflict")
+        self.assertEqual(c.mention_a.canonical, "2020")
+        self.assertEqual(c.mention_b.canonical, "2022")
+
+    def test_single_mention_quantity_and_date_recall_unchanged(self) -> None:
+        qty_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Model error rate was 12.4%."),
+            SectionSentence("n2", "sec-res", "results", "Model error rate was 18.2%."),
+        ]
+        qty_conflicts = find_numerical_conflicts(qty_sents)
+        self.assertEqual(len(qty_conflicts), 1)
+        self.assertEqual(qty_conflicts[0].kind, "quantity_conflict")
+
+        date_sents = [
+            SectionSentence("n1", "sec-sum", "summary", "Field survey began in 2021."),
+            SectionSentence("n2", "sec-res", "results", "Field survey began in 2026."),
+        ]
+        date_conflicts = find_numerical_conflicts(date_sents)
+        self.assertEqual(len(date_conflicts), 1)
+        self.assertEqual(date_conflicts[0].kind, "date_conflict")
+
+
 if __name__ == "__main__":
     unittest.main()
