@@ -30,7 +30,9 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+import contextlib
 from datetime import datetime, timezone
+import gc
 import hashlib
 import json
 import math
@@ -67,6 +69,11 @@ DEFAULT_PUBLIC_INPUT_PATH = Path("/work/embed-write/output/moves/mv136-r313/publ
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_OUTPUT_DIR = Path("/work/embed-write/output/d192-consistency-pilot-r313")
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
+DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
+DEFAULT_PREFILTER = "lexical"
+VALID_PREFILTERS: tuple[str, ...] = ("lexical", "dense")
+DEFAULT_SIMILARITY_THRESHOLD = 0.60
+DEFAULT_SIMILARITY_THRESHOLDS: tuple[float, ...] = (0.55, 0.60, 0.65, 0.70, 0.75)
 DEFAULT_SEED = 192201
 DEFAULT_N_EXCERPTS = 40
 DEFAULT_N_QUANTITY = 40
@@ -546,6 +553,161 @@ def _resolve_local_hf_model_path(model_id: str) -> str:
     return model_id
 
 
+def _validate_prefilter(prefilter: object) -> str:
+    if not isinstance(prefilter, str) or prefilter not in VALID_PREFILTERS:
+        raise ValueError(
+            f"prefilter must be one of {VALID_PREFILTERS}, got {prefilter!r}"
+        )
+    return prefilter
+
+
+def _validate_similarity_threshold(
+    value: object,
+    *,
+    name: str = "similarity_threshold",
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite number in [0.0, 1.0], got {value!r}")
+    fval = float(value)
+    if not math.isfinite(fval) or not (0.0 <= fval <= 1.0):
+        raise ValueError(f"{name} must be a finite number in [0.0, 1.0], got {value!r}")
+    return fval
+
+
+def _cosine_similarity(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
+    if len(vec_a) != len(vec_b):
+        raise ValueError("embeddings must have matching dimensions")
+    dot = 0.0
+    norm_a = 0.0
+    norm_b = 0.0
+    for a, b in zip(vec_a, vec_b):
+        dot += a * b
+        norm_a += a * a
+        norm_b += b * b
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
+
+
+def _embed_bge_m3_sentences(
+    texts: Sequence[str],
+    *,
+    model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    max_length: int = 512,
+) -> tuple[list[tuple[float, ...]], dict[str, Any]]:
+    """Lazily load offline BAAI/bge-m3 (bf16 on CUDA, CLS + L2 norm) and free VRAM cleanly."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    # Lazy ML imports inside GPU embedder only (zero top-level torch/transformers/numpy, I9).
+    import torch  # noqa: PLC0415
+    import torch.nn.functional as F  # noqa: PLC0415
+    from transformers import AutoModel, AutoTokenizer  # noqa: PLC0415
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device_name = torch.cuda.get_device_name(0) if device == "cuda" else "cpu"
+    if device == "cuda":
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
+    t_load = time.perf_counter()
+    resolved = _resolve_local_hf_model_path(model_id)
+    tokenizer = AutoTokenizer.from_pretrained(resolved, local_files_only=True)
+    model = AutoModel.from_pretrained(resolved, local_files_only=True)
+    model = model.to(device)
+    model.eval()
+    load_s = round(time.perf_counter() - t_load, 4)
+
+    text_list = list(texts)
+    vectors: list[tuple[float, ...]] = []
+    t_embed = time.perf_counter()
+    with torch.inference_mode():
+        for start in range(0, len(text_list), batch_size):
+            chunk = text_list[start : start + batch_size]
+            enc = tokenizer(
+                chunk,
+                padding=True,
+                truncation=True,
+                max_length=max_length,
+                return_tensors="pt",
+            )
+            enc = {k: v.to(device) for k, v in enc.items()}
+            cast_ctx = (
+                torch.autocast("cuda", dtype=torch.bfloat16)
+                if device == "cuda"
+                else contextlib.nullcontext()
+            )
+            with cast_ctx:
+                outputs = model(**enc)
+            cls_emb = outputs.last_hidden_state[:, 0].float()
+            norm_emb = F.normalize(cls_emb, p=2, dim=-1)
+            for row in norm_emb.cpu().tolist():
+                vectors.append(tuple(float(x) for x in row))
+
+    if device == "cuda":
+        torch.cuda.synchronize()
+    embed_s = round(time.perf_counter() - t_embed, 4)
+    peak_vram_mb = (
+        round(float(torch.cuda.max_memory_allocated()) / (1024.0**2), 2)
+        if device == "cuda"
+        else None
+    )
+
+    del model, tokenizer
+    gc.collect()
+    if device == "cuda":
+        torch.cuda.empty_cache()
+
+    dim = len(vectors[0]) if vectors else 0
+    return vectors, {
+        "model_id": model_id,
+        "dim": dim,
+        "device": device,
+        "device_name": device_name,
+        "precision": "bf16" if device == "cuda" else "fp32",
+        "pooling": "cls_l2_norm",
+        "batch_size": batch_size,
+        "unique_sentences": len(text_list),
+        "load_s": load_s,
+        "embed_s": embed_s,
+        "peak_vram_mb": peak_vram_mb,
+    }
+
+
+class _CachedNLIScorer:
+    """Thin caching wrapper around a batched NLI callable for threshold sweeps."""
+
+    def __init__(self, inner: Callable[[str, str], EntailmentResult]) -> None:
+        self._inner = inner
+        self._cache: dict[tuple[str, str], EntailmentResult] = {}
+
+    def score_batch(self, pairs: Sequence[tuple[str, str]]) -> list[EntailmentResult]:
+        missing: list[tuple[str, str]] = []
+        missing_seen: set[tuple[str, str]] = set()
+        for pair in pairs:
+            if pair not in self._cache and pair not in missing_seen:
+                missing.append(pair)
+                missing_seen.add(pair)
+        if missing:
+            inner_batch = getattr(self._inner, "score_batch", None)
+            if callable(inner_batch):
+                computed = inner_batch(missing)
+            else:
+                computed = [self._inner(a, b) for a, b in missing]
+            if len(computed) != len(missing):
+                raise ValueError(
+                    f"NLI scorer returned {len(computed)} results for {len(missing)} pairs"
+                )
+            for pair, res in zip(missing, computed):
+                self._cache[pair] = res
+        return [self._cache[pair] for pair in pairs]
+
+    def __call__(self, premise: str, hypothesis: str) -> EntailmentResult:
+        return self.score_batch([(premise, hypothesis)])[0]
+
+
 def _load_deberta_nli_scorer(
     model_id: str = DEFAULT_NLI_MODEL_ID,
     *,
@@ -885,6 +1047,10 @@ def run_pilot(
     out_path: str | Path = DEFAULT_OUTPUT_DIR,
     distill_dir: str | Path | None = DEFAULT_DISTILL_DIR,
     model_id: str = DEFAULT_NLI_MODEL_ID,
+    bge_model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    prefilter: str = DEFAULT_PREFILTER,
+    similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+    similarity_thresholds: Sequence[float] = DEFAULT_SIMILARITY_THRESHOLDS,
     batch_size: int = DEFAULT_BATCH_SIZE,
     n_excerpts: int = DEFAULT_N_EXCERPTS,
     n_quantity: int = DEFAULT_N_QUANTITY,
@@ -893,9 +1059,17 @@ def run_pilot(
     max_sentences_per_excerpt: int = DEFAULT_MAX_SENTENCES_PER_EXCERPT,
     seed: int = DEFAULT_SEED,
     nli_scorer: Callable[[str, str], EntailmentResult] | None = None,
+    sentence_embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
 ) -> dict[str, Any]:
     """Execute the 4-condition D-192 P2 consistency & batched NLI validation pilot."""
     t_total = time.perf_counter()
+    prefilter_mode = _validate_prefilter(prefilter)
+    sim_thr = _validate_similarity_threshold(similarity_threshold, name="similarity_threshold")
+    sweep_thresholds = tuple(
+        _validate_similarity_threshold(t, name="similarity_thresholds item")
+        for t in similarity_thresholds
+    )
+
     resolved_out = validate_output_path(out_path)
     summary_file = resolved_out if resolved_out.suffix == ".json" else resolved_out / "summary.json"
     validate_output_path(summary_file)
@@ -910,6 +1084,93 @@ def run_pilot(
         "cross_section_consistency" not in flags or not flags["cross_section_consistency"].enabled
     )
 
+    # Sample Condition 1 excerpts and Condition 2-4 pairs in the exact deterministic RNG order.
+    excerpts = _sample_baseline_excerpts(
+        docs_sections,
+        n_excerpts=n_excerpts,
+        max_sentences=max_sentences_per_excerpt,
+        rng=rng,
+    )
+    qty_pairs, date_pairs, neg_pairs, control_pairs = _sample_perturbation_candidates(
+        docs_sections,
+        n_quantity=n_quantity,
+        n_date=n_date,
+        n_negation=n_negation,
+        rng=rng,
+    )
+
+    # Dense prefilter: embed unique Condition 1 + Condition 4 sentences with BGE-M3
+    # and free BGE-M3 VRAM before loading DeBERTa-NLI.
+    emb_map: dict[str, tuple[float, ...]] = {}
+    bge_stats: dict[str, Any] | None = None
+    if prefilter_mode == "dense":
+        unique_texts: list[str] = []
+        seen_texts: set[str] = set()
+
+        def _add_text(txt: str) -> None:
+            if txt not in seen_texts:
+                seen_texts.add(txt)
+                unique_texts.append(txt)
+
+        for sents in excerpts:
+            for s in sents:
+                _add_text(s.text)
+        for _doc, orig, pert, _rule in neg_pairs:
+            _add_text(orig)
+            _add_text(pert)
+        for _doc, sa, sb in control_pairs:
+            _add_text(sa)
+            _add_text(sb)
+
+        if sentence_embedder is not None:
+            t_emb = time.perf_counter()
+            raw_vecs = sentence_embedder(unique_texts)
+            embed_s = round(time.perf_counter() - t_emb, 4)
+            if len(raw_vecs) != len(unique_texts):
+                raise ValueError(
+                    f"sentence_embedder returned {len(raw_vecs)} vectors for "
+                    f"{len(unique_texts)} sentences"
+                )
+            vecs = [tuple(float(x) for x in v) for v in raw_vecs]
+            bge_stats = {
+                "model_id": getattr(sentence_embedder, "model_id", bge_model_id),
+                "dim": len(vecs[0]) if vecs else 0,
+                "device": "injected",
+                "device_name": getattr(sentence_embedder, "device_name", "injected"),
+                "precision": "injected",
+                "pooling": "injected",
+                "batch_size": batch_size,
+                "unique_sentences": len(unique_texts),
+                "load_s": getattr(sentence_embedder, "load_s", 0.0),
+                "embed_s": embed_s,
+                "peak_vram_mb": None,
+            }
+        else:
+            vecs, bge_stats = _embed_bge_m3_sentences(
+                unique_texts,
+                model_id=bge_model_id,
+                batch_size=batch_size,
+            )
+
+        for txt, vec in zip(unique_texts, vecs):
+            emb_map[txt] = vec
+
+        excerpts = [
+            [
+                SectionSentence(
+                    node_id=s.node_id,
+                    section_id=s.section_id,
+                    section_type=s.section_type,
+                    text=s.text,
+                    role=s.role,
+                    marks=s.marks,
+                    embedding=emb_map[s.text],
+                )
+                for s in sents
+            ]
+            for sents in excerpts
+        ]
+
     nli_stats: dict[str, Any] = {}
     if nli_scorer is None:
         nli_scorer, nli_stats = _load_deberta_nli_scorer(model_id=model_id, batch_size=batch_size)
@@ -923,16 +1184,16 @@ def run_pilot(
             "load_s": getattr(nli_scorer, "load_s", 0.0),
         }
 
+    cached_nli = _CachedNLIScorer(nli_scorer) if prefilter_mode == "dense" else None
+    nli_for_eval: Callable[[str, str], EntailmentResult] = (
+        cached_nli if cached_nli is not None else nli_scorer
+    )
+    active_min_sim = sim_thr if prefilter_mode == "dense" else 0.25
+
     d197_violations = 0
     d198_violations = 0
 
     # --- Condition 1: unperturbed_baseline ---
-    excerpts = _sample_baseline_excerpts(
-        docs_sections,
-        n_excerpts=n_excerpts,
-        max_sentences=max_sentences_per_excerpt,
-        rng=rng,
-    )
     rule_lat_ms: list[float] = []
     nli_lat_ms: list[float] = []
     docs_with_num = 0
@@ -972,7 +1233,11 @@ def run_pilot(
             docs_with_date += 1
 
         t1 = time.perf_counter()
-        rep_nli = check_cross_section_consistency(sents, nli_fn=nli_scorer)
+        rep_nli = check_cross_section_consistency(
+            sents,
+            nli_fn=nli_for_eval,
+            min_similarity=active_min_sim,
+        )
         nli_lat_ms.append((time.perf_counter() - t1) * 1000.0)
 
         v197, v198 = _audit_conflicts(rep_nli.numerical_conflicts, rep_nli.factual_contradictions)
@@ -988,15 +1253,6 @@ def run_pilot(
             docs_with_any += 1
 
     n_eval = len(excerpts)
-
-    # --- Sample perturbation candidates ---
-    qty_pairs, date_pairs, neg_pairs, control_pairs = _sample_perturbation_candidates(
-        docs_sections,
-        n_quantity=n_quantity,
-        n_date=n_date,
-        n_negation=n_negation,
-        rng=rng,
-    )
 
     # --- Condition 2: quantity_perturbed ---
     qty_detected = 0
@@ -1057,17 +1313,35 @@ def run_pilot(
     for _doc, _orig, _pert, rule_name in neg_pairs:
         rule_counts[rule_name] += 1
 
-    pos_probs, pos_batch_ms = _score_pairs_bidirectional_batched(pos_text_pairs, nli_scorer)
-    ctrl_probs, ctrl_batch_ms = _score_pairs_bidirectional_batched(ctrl_text_pairs, nli_scorer)
+    pos_probs, pos_batch_ms = _score_pairs_bidirectional_batched(pos_text_pairs, nli_for_eval)
+    ctrl_probs, ctrl_batch_ms = _score_pairs_bidirectional_batched(ctrl_text_pairs, nli_for_eval)
 
     # Also run check_cross_section_consistency end-to-end on the negation pairs for D-197/D-198 audit.
     e2e_neg_detected = 0
     for idx, (doc_id, orig, pert, _rule) in enumerate(neg_pairs):
         sents = [
-            SectionSentence(f"n_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role="report_finding"),
-            SectionSentence(f"n_{idx}_b", f"{doc_id}::sec_b", "results", pert, role="report_finding"),
+            SectionSentence(
+                f"n_{idx}_a",
+                f"{doc_id}::sec_a",
+                "summary",
+                orig,
+                role="report_finding",
+                embedding=emb_map.get(orig) if prefilter_mode == "dense" else None,
+            ),
+            SectionSentence(
+                f"n_{idx}_b",
+                f"{doc_id}::sec_b",
+                "results",
+                pert,
+                role="report_finding",
+                embedding=emb_map.get(pert) if prefilter_mode == "dense" else None,
+            ),
         ]
-        rep = check_cross_section_consistency(sents, nli_fn=nli_scorer)
+        rep = check_cross_section_consistency(
+            sents,
+            nli_fn=nli_for_eval,
+            min_similarity=active_min_sim,
+        )
         v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
         d197_violations += v197
         d198_violations += v198
@@ -1079,7 +1353,73 @@ def run_pilot(
     default_070 = next(row for row in sweep if math.isclose(float(row["threshold"]), 0.70, abs_tol=1e-4))
     best_f1_row = max(sweep, key=lambda r: (float(r["f1"]), -float(r["threshold"])))
 
-    peak_vram_mb = _current_peak_vram_mb()
+    # --- Dense prefilter similarity threshold sweep ---
+    sim_sweep: list[dict[str, Any]] | None = None
+    cond4_pos_cos_dist: dict[str, float | int | None] | None = None
+    cond4_ctrl_cos_dist: dict[str, float | int | None] | None = None
+    if prefilter_mode == "dense":
+        pos_sims = [_cosine_similarity(emb_map[a], emb_map[b]) for a, b in pos_text_pairs]
+        ctrl_sims = [_cosine_similarity(emb_map[a], emb_map[b]) for a, b in ctrl_text_pairs]
+        cond4_pos_cos_dist = summarize_distribution(pos_sims)
+        cond4_ctrl_cos_dist = summarize_distribution(ctrl_sims)
+
+        sim_sweep = []
+        for thr in sweep_thresholds:
+            sw_pairs = 0
+            sw_fact = 0
+            sw_docs_fact = 0
+            for sents in excerpts:
+                rep_sw = check_cross_section_consistency(
+                    sents,
+                    nli_fn=nli_for_eval,
+                    min_similarity=thr,
+                )
+                v197, v198 = _audit_conflicts(
+                    rep_sw.numerical_conflicts, rep_sw.factual_contradictions
+                )
+                d197_violations += v197
+                d198_violations += v198
+                sw_pairs += rep_sw.pairs_checked_factual
+                fc_count = len(rep_sw.factual_contradictions)
+                sw_fact += fc_count
+                if fc_count > 0:
+                    sw_docs_fact += 1
+
+            pos_passed = sum(1 for s in pos_sims if s >= thr)
+            ctrl_passed = sum(1 for s in ctrl_sims if s >= thr)
+            e2e_pos_probs = [p if s >= thr else 0.0 for p, s in zip(pos_probs, pos_sims)]
+            e2e_ctrl_probs = [p if s >= thr else 0.0 for p, s in zip(ctrl_probs, ctrl_sims)]
+            e2e_auroc = mann_whitney_auroc(e2e_pos_probs, e2e_ctrl_probs)
+            e2e_070 = binary_metrics_at_threshold(e2e_pos_probs, e2e_ctrl_probs, 0.70)
+
+            sim_sweep.append(
+                {
+                    "similarity_threshold": round(float(thr), 4),
+                    "baseline_pairs_checked_factual": sw_pairs,
+                    "baseline_docs_with_factual_contradiction": sw_docs_fact,
+                    "baseline_total_factual_contradictions": sw_fact,
+                    "baseline_nli_firing_rate": round(sw_docs_fact / n_eval, 6) if n_eval else 0.0,
+                    "cond4_pos_passed": pos_passed,
+                    "cond4_pos_prefilter_pass_rate": round(
+                        pos_passed / len(pos_sims), 6
+                    )
+                    if pos_sims
+                    else 0.0,
+                    "cond4_ctrl_passed": ctrl_passed,
+                    "cond4_ctrl_prefilter_pass_rate": round(
+                        ctrl_passed / len(ctrl_sims), 6
+                    )
+                    if ctrl_sims
+                    else 0.0,
+                    "cond4_e2e_auroc": e2e_auroc,
+                    "cond4_e2e_at_0_70": e2e_070,
+                }
+            )
+
+    nli_peak_vram_mb = _current_peak_vram_mb()
+    bge_peak_vram_mb = bge_stats.get("peak_vram_mb") if bge_stats is not None else None
+    vram_candidates = [v for v in (nli_peak_vram_mb, bge_peak_vram_mb) if v is not None]
+    peak_vram_mb = max(vram_candidates) if vram_candidates else None
     batch_lats = nli_stats.get("batch_latencies_ms") or []
     total_s = round(time.perf_counter() - t_total, 4)
 
@@ -1092,6 +1432,11 @@ def run_pilot(
         "is_gate_verdict": False,
         "seed": seed,
         "gq_lease_id": os.environ.get("GQ_LEASE_ID") or None,
+        "prefilter": {
+            "mode": prefilter_mode,
+            "similarity_threshold": round(active_min_sim, 4),
+            "bge_model_id": bge_model_id if prefilter_mode == "dense" else None,
+        },
         "input": {
             "public_jsonl": str(validate_input_path(input_path)),
             "public_jsonl_sha256": input_sha256,
@@ -1106,9 +1451,11 @@ def run_pilot(
             "batch_size": batch_size,
             "load_s": nli_stats.get("load_s"),
             "peak_vram_mb": peak_vram_mb,
+            "nli_peak_vram_mb": nli_peak_vram_mb,
             "nli_pairs_evaluated": nli_stats.get("pairs_scored"),
             "nli_batches": nli_stats.get("batches"),
             "batch_latency_ms": summarize_distribution(batch_lats),
+            "bge_embedder": bge_stats,
             "total_s": total_s,
         },
         "conditions": {
@@ -1168,8 +1515,21 @@ def run_pilot(
                 "ms_per_pair": round(
                     (pos_batch_ms + ctrl_batch_ms) / max(1, len(pos_probs) + len(ctrl_probs)), 4
                 ),
+                **(
+                    {
+                        "positive_cosine_similarity": cond4_pos_cos_dist,
+                        "control_cosine_similarity": cond4_ctrl_cos_dist,
+                    }
+                    if prefilter_mode == "dense"
+                    else {}
+                ),
             },
         },
+        **(
+            {"similarity_threshold_sweep": sim_sweep}
+            if sim_sweep is not None
+            else {}
+        ),
         "invariants": {
             "d197_violations": d197_violations,
             "d198_violations": d198_violations,
@@ -1216,6 +1576,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Output directory (writes summary.json) or explicit .json path under output/.",
     )
     run_p.add_argument("--model-id", default=DEFAULT_NLI_MODEL_ID)
+    run_p.add_argument(
+        "--prefilter",
+        choices=VALID_PREFILTERS,
+        default=DEFAULT_PREFILTER,
+        help="Factual prefilter mode: lexical Jaccard (default) or dense BGE-M3 cosine.",
+    )
+    run_p.add_argument(
+        "--bge-model",
+        default=DEFAULT_BGE_M3_MODEL_ID,
+        help="Local BGE-M3 model id/path used when --prefilter dense.",
+    )
+    run_p.add_argument(
+        "--similarity-threshold",
+        type=float,
+        default=DEFAULT_SIMILARITY_THRESHOLD,
+        help="Dense cosine similarity threshold in [0.0, 1.0] (default: 0.60).",
+    )
     run_p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     run_p.add_argument("--n-excerpts", type=int, default=DEFAULT_N_EXCERPTS)
     run_p.add_argument("--n-quantity", type=int, default=DEFAULT_N_QUANTITY)
@@ -1236,6 +1613,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 out_path=args.out,
                 distill_dir=args.distill_dir,
                 model_id=args.model_id,
+                bge_model_id=args.bge_model,
+                prefilter=args.prefilter,
+                similarity_threshold=args.similarity_threshold,
                 batch_size=args.batch_size,
                 n_excerpts=args.n_excerpts,
                 n_quantity=args.n_quantity,
@@ -1253,6 +1633,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "output_path": summary["output_path"],
                     "output_sha256": summary["output_sha256"],
                     "basis": summary["basis"],
+                    "prefilter": summary["prefilter"]["mode"],
+                    "similarity_threshold": summary["prefilter"]["similarity_threshold"],
+                    "baseline_pairs_checked_factual": summary["conditions"]["unperturbed_baseline"][
+                        "with_nli"
+                    ]["pairs_checked_factual"],
                     "auroc": summary["conditions"]["semantic_negation_perturbed"]["auroc"],
                     "quantity_recall": summary["conditions"]["quantity_perturbed"]["recall"],
                     "date_recall": summary["conditions"]["date_perturbed"]["recall"],

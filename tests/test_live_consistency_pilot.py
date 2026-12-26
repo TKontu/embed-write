@@ -21,6 +21,10 @@ from analysis.entailment import (
     LABEL_NEUTRAL,
 )
 from analysis.live_consistency_pilot import (
+    DEFAULT_BGE_M3_MODEL_ID,
+    DEFAULT_PREFILTER,
+    DEFAULT_SIMILARITY_THRESHOLD,
+    DEFAULT_SIMILARITY_THRESHOLDS,
     DEFAULT_THRESHOLDS,
     load_public_documents,
     main,
@@ -364,6 +368,244 @@ class TestOfflineRunPilotAndInvariants(unittest.TestCase):
     def test_cli_refuses_bad_paths_cleanly(self) -> None:
         rc = main(["run", "--input", "/work/embed-write/corpus/secret.jsonl", "--out", "/tmp/x"])
         self.assertNotEqual(rc, 0)
+
+
+def _make_paraphrased_public_jsonl(path: Path, n_docs: int = 4) -> None:
+    """Create a synthetic public JSONL where cross-section claims share zero lexical tokens."""
+    records = []
+    for i in range(n_docs):
+        doc_id = f"synth_para_doc_{i:02d}"
+        records.append(
+            {
+                "doc": doc_id,
+                "section": "sec-1",
+                "heading": "Abstract",
+                "area": "synth_cs",
+                "source": "synth",
+                "use": "main",
+                "paragraphs": [
+                    {
+                        "frame": [
+                            f"Solar panels generate {18.0 + i:.1f}% output during winter daylight.",
+                            f"Turbine assembly started in {2017 + i} at the northern facility.",
+                            f"The cooling loop is active under peak summer demand in run {i + 1}.",
+                        ]
+                    }
+                ],
+            }
+        )
+        records.append(
+            {
+                "doc": doc_id,
+                "section": "sec-2",
+                "heading": "Conclusion",
+                "area": "synth_cs",
+                "source": "synth",
+                "use": "main",
+                "paragraphs": [
+                    {
+                        "frame": [
+                            f"Photovoltaic arrays yield minimal energy under cold cloudy skies.",
+                            f"Rotor fabrication finished by {2017 + i} near coastal harbors.",
+                            f"Thermal circulation stays halted whenever ambient heat rises.",
+                        ]
+                    }
+                ],
+            }
+        )
+    path.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+
+
+class _FakeSentenceEmbedder:
+    """Deterministic offline fake sentence embedder for dense prefilter TDD."""
+
+    def __init__(self) -> None:
+        self.calls: list[int] = []
+        self.model_id = "fake-bge-m3"
+        self.device_name = "cpu-fake"
+        self.load_s = 0.01
+
+    def _vec(self, text: str) -> tuple[float, float, float, float]:
+        low = text.lower()
+        # Paraphrased pair with zero lexical overlap maps to nearly identical unit vectors (~0.98).
+        if "solar panels" in low:
+            return (1.0, 0.0, 0.0, 0.0)
+        if "photovoltaic arrays" in low:
+            return (0.98, 0.198997, 0.0, 0.0)
+        # Second paraphrased pair maps to ~0.72 cosine similarity (passes 0.60, fails 0.75).
+        if "cooling loop" in low:
+            return (0.0, 1.0, 0.0, 0.0)
+        if "thermal circulation" in low:
+            return (0.0, 0.72, 0.693974, 0.0)
+        # Turbine / rotor pair orthogonal to others.
+        if "turbine" in low:
+            return (0.0, 0.0, 1.0, 0.0)
+        if "rotor" in low:
+            return (0.0, 0.0, 0.40, 0.916515)
+        return (0.0, 0.0, 0.0, 1.0)
+
+    def __call__(self, texts: list[str]) -> list[tuple[float, ...]]:
+        self.calls.append(len(texts))
+        return [self._vec(t) for t in texts]
+
+
+class TestDensePrefilterAndSweep(unittest.TestCase):
+    def test_defaults_and_validation(self) -> None:
+        self.assertEqual(DEFAULT_PREFILTER, "lexical")
+        self.assertEqual(DEFAULT_BGE_M3_MODEL_ID, "BAAI/bge-m3")
+        self.assertEqual(DEFAULT_SIMILARITY_THRESHOLD, 0.60)
+        self.assertEqual(DEFAULT_SIMILARITY_THRESHOLDS, (0.55, 0.60, 0.65, 0.70, 0.75))
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            input_jsonl = td_path / "public.jsonl"
+            _make_synthetic_public_jsonl(input_jsonl, n_docs=4)
+            fake_nli = _FakeBatchedNLI()
+
+            with self.assertRaises(ValueError):
+                run_pilot(
+                    input_path=input_jsonl,
+                    out_path=td_path / "bad-prefilter",
+                    prefilter="hybrid",
+                    n_excerpts=2,
+                    n_quantity=2,
+                    n_date=2,
+                    n_negation=2,
+                    nli_scorer=fake_nli,
+                    distill_dir=None,
+                )
+
+            for bad_thr in (-0.01, 1.01, float("nan"), float("inf"), True, False, "0.60"):
+                with self.subTest(bad_thr=bad_thr), self.assertRaises(ValueError):
+                    run_pilot(
+                        input_path=input_jsonl,
+                        out_path=td_path / "bad-thr",
+                        prefilter="dense",
+                        similarity_threshold=bad_thr,  # type: ignore[arg-type]
+                        n_excerpts=2,
+                        n_quantity=2,
+                        n_date=2,
+                        n_negation=2,
+                        nli_scorer=fake_nli,
+                        sentence_embedder=_FakeSentenceEmbedder(),
+                        distill_dir=None,
+                    )
+
+        # CLI rejects invalid prefilter or out-of-range similarity threshold.
+        self.assertNotEqual(main(["run", "--prefilter", "bogus"]), 0)
+        self.assertNotEqual(
+            main(["run", "--prefilter", "dense", "--similarity-threshold", "1.5"]), 0
+        )
+
+    def test_dense_prefilter_passes_paraphrased_pairs_and_records_threshold_sweep(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            input_jsonl = td_path / "public.jsonl"
+            _make_paraphrased_public_jsonl(input_jsonl, n_docs=4)
+
+            # Lexical mode misses zero-overlap paraphrased pairs and never calls embedder.
+            lex_nli = _FakeBatchedNLI()
+            lex_emb = _FakeSentenceEmbedder()
+            lex_summary = run_pilot(
+                input_path=input_jsonl,
+                out_path=td_path / "lex-out",
+                prefilter="lexical",
+                n_excerpts=4,
+                n_quantity=4,
+                n_date=4,
+                n_negation=4,
+                seed=7,
+                nli_scorer=lex_nli,
+                sentence_embedder=lex_emb,
+                distill_dir=None,
+            )
+            self.assertEqual(lex_emb.calls, [])
+            self.assertEqual(
+                lex_summary["conditions"]["unperturbed_baseline"]["with_nli"][
+                    "pairs_checked_factual"
+                ],
+                0,
+            )
+
+            # Dense mode populates embeddings, passes paraphrased pairs, and records sweep.
+            dense_nli = _FakeBatchedNLI()
+            dense_emb = _FakeSentenceEmbedder()
+            dense_summary = run_pilot(
+                input_path=input_jsonl,
+                out_path=td_path / "dense-out",
+                prefilter="dense",
+                similarity_threshold=0.60,
+                bge_model_id=DEFAULT_BGE_M3_MODEL_ID,
+                n_excerpts=4,
+                n_quantity=4,
+                n_date=4,
+                n_negation=4,
+                seed=7,
+                nli_scorer=dense_nli,
+                sentence_embedder=dense_emb,
+                distill_dir=None,
+            )
+            self.assertEqual(len(dense_emb.calls), 1)
+            self.assertGreater(dense_emb.calls[0], 0)
+
+            summary_file = td_path / "dense-out" / "summary.json"
+            self.assertTrue(summary_file.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_file).st_mode), 0o600)
+
+            raw_json = summary_file.read_text(encoding="utf-8")
+            parsed = json.loads(raw_json)
+
+            # Zero raw prose in summary.json (I8).
+            for snippet in (
+                "Solar panels",
+                "Photovoltaic arrays",
+                "cooling loop",
+                "Thermal circulation",
+            ):
+                self.assertNotIn(snippet, raw_json)
+
+            # Dense prefilter passed paraphrased pairs that lexical missed.
+            dense_pairs = parsed["conditions"]["unperturbed_baseline"]["with_nli"][
+                "pairs_checked_factual"
+            ]
+            self.assertGreater(dense_pairs, 0)
+
+            # Prefilter metadata and similarity threshold sweep recorded.
+            pf = parsed["prefilter"]
+            self.assertEqual(pf["mode"], "dense")
+            self.assertEqual(pf["similarity_threshold"], 0.60)
+            self.assertEqual(pf["bge_model_id"], DEFAULT_BGE_M3_MODEL_ID)
+
+            sweep = parsed["similarity_threshold_sweep"]
+            self.assertEqual(
+                [row["similarity_threshold"] for row in sweep],
+                list(DEFAULT_SIMILARITY_THRESHOLDS),
+            )
+            # At 0.60 both (~0.98 and ~0.72) pass; at 0.75 only ~0.98 passes -> monotonic drop.
+            row_060 = next(r for r in sweep if r["similarity_threshold"] == 0.60)
+            row_075 = next(r for r in sweep if r["similarity_threshold"] == 0.75)
+            self.assertGreater(
+                row_060["baseline_pairs_checked_factual"],
+                row_075["baseline_pairs_checked_factual"],
+            )
+            for row in sweep:
+                self.assertIn("baseline_pairs_checked_factual", row)
+                self.assertIn("baseline_total_factual_contradictions", row)
+                self.assertIn("baseline_nli_firing_rate", row)
+                self.assertIn("cond4_pos_prefilter_pass_rate", row)
+                self.assertIn("cond4_ctrl_prefilter_pass_rate", row)
+                self.assertIn("cond4_e2e_auroc", row)
+                self.assertIn("cond4_e2e_at_0_70", row)
+                self.assertIn("recall", row["cond4_e2e_at_0_70"])
+                self.assertIn("f1", row["cond4_e2e_at_0_70"])
+
+            # Invariants I2, I6, I8, I9, D-197, D-198 verified.
+            inv = parsed["invariants"]
+            self.assertEqual(inv["d197_violations"], 0)
+            self.assertEqual(inv["d198_violations"], 0)
+            self.assertTrue(inv["i6_default_off_verified"])
+            self.assertTrue(inv["i8_clean"])
+            self.assertTrue(inv["i9_offline_local_only"])
 
 
 if __name__ == "__main__":
