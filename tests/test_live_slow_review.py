@@ -152,6 +152,50 @@ class TestPromptAndParser(unittest.TestCase):
         self.assertIn("s2", p1)
         lint_non_directive_label(p1)
 
+    def test_render_slow_review_prompt_allows_ordinary_banned_terms_in_author_prose(self) -> None:
+        sents = [
+            {
+                "node_id": "s1",
+                "text": "The filter keeps the signal score stable and improves image quality.",
+            },
+            {
+                "node_id": "s2",
+                "text": "Phase coherence remains correct even when we cut and remove outliers.",
+            },
+            {
+                "node_id": "s3",
+                "text": "Future work should trim, delete, or rewrite the legacy preprocessing step.",
+            },
+        ]
+        section_text = " ".join(s["text"] for s in sents)
+        prompt = mod.render_slow_review_prompt("sec-score-quality", section_text, sents)
+        for sent in sents:
+            self.assertIn(sent["node_id"], prompt)
+            self.assertIn(sent["text"], prompt)
+        self.assertIn("sec-score-quality", prompt)
+        for role in mod.D161_ROLES:
+            self.assertIn(role, prompt)
+
+    def test_static_prompt_template_and_roles_remain_strictly_linted(self) -> None:
+        self.assertTrue(hasattr(mod, "_STATIC_PROMPT_TEMPLATE"))
+        self.assertTrue(callable(getattr(mod, "_lint_static_prompt_template", None)))
+        # Default static template + D161_ROLES must pass lint.
+        cleaned = mod._lint_static_prompt_template()
+        lint_non_directive_label(cleaned)
+
+        # Any banned term in the static template must be rejected.
+        for bad_term in ("quality", "score", "correct", "coherence", "keeps", "cut", "rewrite"):
+            bad_template = mod._STATIC_PROMPT_TEMPLATE + f"\nRate {bad_term}.\n"
+            with self.subTest(bad_template_term=bad_term):
+                with self.assertRaises(ValueError):
+                    mod._lint_static_prompt_template(template=bad_template)
+
+        # Any banned term in the roles taxonomy must be rejected.
+        for bad_role in ("quality_check", "score_text", "cut_sentence", "rewrite_clause"):
+            with self.subTest(bad_role=bad_role):
+                with self.assertRaises(ValueError):
+                    mod._lint_static_prompt_template(roles=(*mod.D161_ROLES, bad_role))
+
     def test_parse_slow_review_response_valid_and_fenced(self) -> None:
         raw = json.dumps(
             [
@@ -300,6 +344,152 @@ class TestLiveTwoLayerExercise(unittest.TestCase):
                 model_version="fake-gemma-26b-gguf",
                 out_dir=REPO_ROOT / "docs" / "forbidden-out",
             )
+
+
+class TestOodLintFixProbe(unittest.TestCase):
+    def _build_synthetic_ood_fixture(self, root: Path) -> tuple[Path, Path, list[str]]:
+        distill_dir = root / "output" / "distill-test"
+        distill_dir.mkdir(parents=True, exist_ok=True)
+        public_jsonl = root / "output" / "public-test" / "public.jsonl"
+        public_jsonl.parent.mkdir(parents=True, exist_ok=True)
+
+        # Create 10 synthetic public docs so held_out_fraction=1.0 or 0.5 selects multiple docs.
+        doc_records: list[dict[str, str]] = []
+        pub_rows: list[dict[str, object]] = []
+        raw_prose_samples: list[str] = []
+
+        for idx in range(6):
+            doc_id = f"arxiv_cs__2612.9000{idx}"
+            # Section 1: contains ordinary words from NON_DIRECTIVE_BANNED_TERMS
+            s1_texts = [
+                f"The filter keeps the signal score bounded in run {idx}.",
+                f"Phase coherence stays correct across quality checks in run {idx}.",
+                f"Outliers are cut and removed before the final calibration pass {idx}.",
+            ]
+            # Section 2: completely clean of banned words (should NOT be selected)
+            s2_texts = [
+                f"Sensors were equilibrated at twenty degrees Celsius in run {idx}.",
+                f"Baseline drift remained below one millivolt across cycles in run {idx}.",
+            ]
+            raw_prose_samples.extend(s1_texts)
+            raw_prose_samples.extend(s2_texts)
+
+            pub_rows.append(
+                {
+                    "doc": doc_id,
+                    "use": "main",
+                    "source": "arxiv",
+                    "section": "sec-1",
+                    "paragraphs": [{"frame": s1_texts}],
+                }
+            )
+            pub_rows.append(
+                {
+                    "doc": doc_id,
+                    "use": "main",
+                    "source": "arxiv",
+                    "section": "sec-2",
+                    "paragraphs": [{"frame": s2_texts}],
+                }
+            )
+            for s_idx in range(len(s1_texts)):
+                doc_records.append(
+                    {"node_id": f"{doc_id}__sec-1__p0000__s{s_idx:04d}", "document_id": doc_id}
+                )
+            for s_idx in range(len(s2_texts)):
+                doc_records.append(
+                    {"node_id": f"{doc_id}__sec-2__p0000__s{s_idx:04d}", "document_id": doc_id}
+                )
+
+        (distill_dir / "documents.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in doc_records) + "\n", encoding="utf-8"
+        )
+        public_jsonl.write_text(
+            "\n".join(json.dumps(r) for r in pub_rows) + "\n", encoding="utf-8"
+        )
+        return distill_dir, public_jsonl, raw_prose_samples
+
+    def test_validate_public_input_path_guards_private_and_non_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            for bad_name in ("private", "corpus", "test_half", "annotations", "mv33"):
+                bad_dir = tmp / "output" / bad_name
+                bad_dir.mkdir(parents=True, exist_ok=True)
+                with self.subTest(bad_name=bad_name):
+                    with self.assertRaises(ValueError):
+                        mod.validate_public_input_path(bad_dir, expect_dir=True)
+
+            non_output = tmp / "data" / "public.jsonl"
+            non_output.parent.mkdir(parents=True, exist_ok=True)
+            non_output.write_text("{}\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mod.validate_public_input_path(non_output, expect_dir=False)
+
+    def test_select_previously_lint_rejected_rejects_test_half_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            distill_dir, public_jsonl, _ = self._build_synthetic_ood_fixture(tmp)
+            # Inject a test_half row and ensure it is rejected.
+            bad_row = {
+                "doc": "arxiv_cs__2612.99999",
+                "use": "test_half",
+                "source": "arxiv",
+                "section": "sec-1",
+                "paragraphs": [{"frame": ["The filter keeps score high."]}],
+            }
+            with public_jsonl.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(bad_row) + "\n")
+            with self.assertRaises(ValueError):
+                mod.select_previously_lint_rejected_ood_sections(
+                    distill_dir,
+                    public_jsonl=public_jsonl,
+                    held_out_fraction=1.0,
+                )
+
+    def test_run_ood_lint_fix_probe_end_to_end_offline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            distill_dir, public_jsonl, raw_prose = self._build_synthetic_ood_fixture(tmp)
+            out_dir = tmp / "output" / "probe-out"
+            summary = mod.run_ood_lint_fix_probe(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                complete_fn=_fake_complete_fn,
+                model_version="fake-gemma-26b-gguf",
+                out_dir=out_dir,
+                max_sections=4,
+                held_out_fraction=1.0,
+            )
+            self.assertTrue(summary["i6_default_move_flag_off"])
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["cost_usd"], 0.0)
+            self.assertTrue(summary["not_a_gate_verdict"])
+            self.assertEqual(summary["selection"]["train_doc_overlap"], 0)
+            self.assertEqual(summary["selection"]["selected_sections"], 4)
+            self.assertEqual(summary["prompt_lint_fix"]["after_fix_prompt_lint_rejections"], 0)
+            self.assertEqual(summary["prompt_lint_fix"]["accepted_sections"], 4)
+            self.assertEqual(summary["prompt_lint_fix"]["acceptance_rate"], 1.0)
+            self.assertEqual(summary["prompt_lint_fix"]["parse_error_count"], 0)
+            self.assertTrue(summary["prompt_lint_fix"]["confirmed_replaced_provisional"])
+            self.assertTrue(summary["prompt_lint_fix"]["i4_fields_valid"])
+            self.assertEqual(summary["ly06_cache"]["cache_hits"], 4)
+            self.assertEqual(summary["ly06_cache"]["extra_llm_calls"], 0)
+            self.assertTrue(summary["ly05_staleness"]["in_flight_observed"])
+            self.assertEqual(summary["ly05_staleness"]["stale_status"], "stale")
+            self.assertGreaterEqual(summary["ly05_staleness"]["stale_discard_count"], 1)
+            self.assertEqual(summary["ds01_candidate_store"]["stored_candidates"], 12)
+            self.assertTrue(summary["ds01_candidate_store"]["model_version_match"])
+            self.assertTrue(summary["i8_d197_clean"])
+
+            summary_path = out_dir / "summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(summary_path.stat().st_mode & 0o777, 0o600)
+            raw_summary = summary_path.read_text(encoding="utf-8")
+            lowered = raw_summary.lower()
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, lowered)
+            for prose in raw_prose:
+                self.assertNotIn(prose, raw_summary)
 
 
 if __name__ == "__main__":

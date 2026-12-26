@@ -24,6 +24,7 @@ Invariants upheld:
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from datetime import datetime, timezone
@@ -66,9 +67,41 @@ D161_ROLES: tuple[str, ...] = (
 _D161_ROLE_SET: frozenset[str] = frozenset(D161_ROLES)
 
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
+DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
+DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_TRIAGE_CUTOFF = 0.7302
+
+_FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
+_FORBIDDEN_USE_VALUES: frozenset[str] = frozenset(
+    {"test_half", "private", "locked", "corpus"}
+)
+_FORBIDDEN_SOURCE_VALUES: frozenset[str] = frozenset(
+    {"private", "corpus", "expert", "human"}
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+_STATIC_PROMPT_TEMPLATE = (
+    "Task: Assign each listed sentence one descriptive rhetorical role from the fixed taxonomy.\n"
+    "Allowed roles: {roles_block}.\n"
+    'Return only a JSON array of objects with keys "node_id", "role", and "confidence" '
+    "(a finite number between 0.0 and 1.0).\n"
+    "Emit one entry per listed node_id, with no commentary outside the JSON array.\n"
+    "Section ID: {section_id}\n"
+    "Section context: {text}\n"
+    "Sentences:\n"
+    "{sentences_block}"
+)
 
 _RFC1918_NETWORKS: tuple[ipaddress.IPv4Network, ...] = (
     ipaddress.ip_network("10.0.0.0/8"),
@@ -249,6 +282,31 @@ def _write_bytes_atomic(path: str | Path, data: bytes) -> str:
     return digest
 
 
+def _lint_static_prompt_template(
+    template: str = _STATIC_PROMPT_TEMPLATE,
+    roles: Sequence[str] = D161_ROLES,
+) -> str:
+    """Lint only the static instruction preamble and D-161 role taxonomy (I8/D-197).
+
+    Never lints author prose (``section_id``, ``text``, or sentence texts), which
+    legitimately contain ordinary words that overlap ``NON_DIRECTIVE_BANNED_TERMS``.
+    """
+    if not isinstance(template, str) or not template.strip():
+        raise ValueError("template must be a non-empty string")
+    roles_tuple = tuple(roles)
+    if not roles_tuple:
+        raise ValueError("roles must be non-empty")
+    for role in roles_tuple:
+        lint_non_directive_label(role)
+    static_only = template.format(
+        roles_block=", ".join(roles_tuple),
+        section_id="",
+        text="",
+        sentences_block="",
+    )
+    return lint_non_directive_label(static_only)
+
+
 def render_slow_review_prompt(
     section_id: str,
     text: str,
@@ -278,20 +336,14 @@ def render_slow_review_prompt(
         seen_ids.add(nid)
         sentence_lines.append(f"- [{nid}] {stext}")
 
+    _lint_static_prompt_template(_STATIC_PROMPT_TEMPLATE, D161_ROLES)
     roles_block = ", ".join(D161_ROLES)
-    prompt = (
-        "Task: Assign each listed sentence one descriptive rhetorical role from the fixed taxonomy.\n"
-        f"Allowed roles: {roles_block}.\n"
-        'Return only a JSON array of objects with keys "node_id", "role", and "confidence" '
-        "(a finite number between 0.0 and 1.0).\n"
-        "Emit one entry per listed node_id, with no commentary outside the JSON array.\n"
-        f"Section ID: {section_id}\n"
-        f"Section context: {text}\n"
-        "Sentences:\n"
-        + "\n".join(sentence_lines)
+    return _STATIC_PROMPT_TEMPLATE.format(
+        roles_block=roles_block,
+        section_id=section_id,
+        text=text,
+        sentences_block="\n".join(sentence_lines),
     )
-    lint_non_directive_label(prompt)
-    return prompt
 
 
 def _reject_json_constant(token: str) -> Any:
@@ -892,7 +944,674 @@ def run_live_two_layer_exercise(
     return summary
 
 
+def _has_forbidden_path_token(path: Path) -> str | None:
+    for part in path.parts:
+        low = part.lower()
+        for token in _FORBIDDEN_PATH_TOKENS:
+            if token in low:
+                return token
+    return None
+
+
+def validate_public_input_path(path: str | Path, *, expect_dir: bool = False) -> Path:
+    """Refuse private/corpus/test_half paths or inputs outside an ``output/`` directory."""
+    resolved = Path(path).resolve(strict=False)
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"Refused public input path {path}: contains forbidden private token {bad_tok!r}"
+        )
+    parts_lower = [p.lower() for p in resolved.parts]
+    if "output" not in parts_lower:
+        raise ValueError(
+            f"Refused public input path {path}: input must reside under an output/ directory"
+        )
+    if expect_dir:
+        if not resolved.is_dir():
+            raise ValueError(f"Public input directory does not exist: {resolved}")
+    else:
+        if not resolved.is_file():
+            raise ValueError(f"Public input file does not exist: {resolved}")
+    return resolved
+
+
+def _is_held_out_document(document_id: str, seed: int, held_out_fraction: float) -> bool:
+    digest = hashlib.sha256(f"{seed}:{document_id}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64 < held_out_fraction
+
+
+def _percentile(sorted_vals: Sequence[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return round(float(sorted_vals[0]), 4)
+    idx = (len(sorted_vals) - 1) * (pct / 100.0)
+    lo = int(math.floor(idx))
+    hi = int(math.ceil(idx))
+    if lo == hi:
+        return round(float(sorted_vals[lo]), 4)
+    frac = idx - lo
+    return round(float(sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * frac), 4)
+
+
+def _prose_triggers_legacy_prompt_lint(
+    section_id: str,
+    text: str,
+    sentences: Sequence[Mapping[str, str]],
+) -> bool:
+    """Return True if the pre-fix whole-prompt lint would have rejected this section."""
+    candidates = [section_id, text] + [s["text"] for s in sentences]
+    for item in candidates:
+        try:
+            lint_non_directive_label(item)
+        except ValueError:
+            return True
+    return False
+
+
+def select_previously_lint_rejected_ood_sections(
+    distill_dir: str | Path,
+    *,
+    public_jsonl: str | Path = DEFAULT_PUBLIC_JSONL,
+    max_sections: int = 12,
+    max_sentences_per_section: int = 8,
+    min_sentences_per_section: int = 2,
+    seed: int = 0,
+    held_out_fraction: float = 0.2,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Select deterministic held-out public OOD-01 sections that previously triggered prompt lint.
+
+    Enforces public-only path guards, zero ``test_half``, zero private corpus text,
+    and deterministic document-level held-out split matching ``analysis.training_set``.
+    """
+    if isinstance(max_sections, bool) or not isinstance(max_sections, int) or max_sections < 1:
+        raise ValueError("max_sections must be a positive int")
+    if (
+        isinstance(max_sentences_per_section, bool)
+        or not isinstance(max_sentences_per_section, int)
+        or max_sentences_per_section < 1
+    ):
+        raise ValueError("max_sentences_per_section must be a positive int")
+    if (
+        isinstance(min_sentences_per_section, bool)
+        or not isinstance(min_sentences_per_section, int)
+        or min_sentences_per_section < 1
+    ):
+        raise ValueError("min_sentences_per_section must be a positive int")
+    if isinstance(held_out_fraction, bool) or not (0.0 < float(held_out_fraction) <= 1.0):
+        raise ValueError("held_out_fraction must be within (0, 1]")
+
+    safe_distill = validate_public_input_path(distill_dir, expect_dir=True)
+    docs_jsonl = validate_public_input_path(safe_distill / "documents.jsonl", expect_dir=False)
+    safe_public = validate_public_input_path(public_jsonl, expect_dir=False)
+
+    doc_map: dict[str, str] = {}
+    with docs_jsonl.open("r", encoding="utf-8") as fh:
+        for lineno, raw_line in enumerate(fh, start=1):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                rec = json.loads(stripped)
+            except ValueError:
+                raise ValueError(f"{docs_jsonl}: line {lineno}: invalid JSON") from None
+            if not isinstance(rec, dict):
+                raise ValueError(f"{docs_jsonl}: line {lineno}: expected JSON object")
+            nid = rec.get("node_id")
+            did = rec.get("document_id")
+            if not isinstance(nid, str) or not nid.strip() or not isinstance(did, str) or not did.strip():
+                raise ValueError(f"{docs_jsonl}: line {lineno}: invalid node_id/document_id")
+            did_low = did.lower()
+            for tok in _FORBIDDEN_PATH_TOKENS:
+                if tok in did_low:
+                    raise ValueError(
+                        f"{docs_jsonl}: line {lineno}: forbidden private token {tok!r} in document_id"
+                    )
+            doc_map[nid] = did
+
+    all_docs = sorted(set(doc_map.values()))
+    held_out_docs = {d for d in all_docs if _is_held_out_document(d, seed, held_out_fraction)}
+    train_docs = set(all_docs) - held_out_docs
+
+    by_section: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    seen_node_ids: set[str] = set()
+    with safe_public.open("r", encoding="utf-8") as fh:
+        for lineno, raw_line in enumerate(fh, start=1):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                row = json.loads(stripped)
+            except ValueError:
+                raise ValueError(f"{safe_public}: line {lineno}: invalid JSON") from None
+            if not isinstance(row, dict):
+                raise ValueError(f"{safe_public}: line {lineno}: expected JSON object")
+
+            doc_id = row.get("doc")
+            if not isinstance(doc_id, str) or not doc_id.strip():
+                raise ValueError(f"{safe_public}: line {lineno}: missing 'doc' metadata")
+            doc_low = doc_id.lower()
+            for tok in _FORBIDDEN_PATH_TOKENS:
+                if tok in doc_low:
+                    raise ValueError(
+                        f"{safe_public}: line {lineno}: forbidden private token {tok!r} in doc"
+                    )
+
+            use_val = row.get("use")
+            if not isinstance(use_val, str) or not use_val.strip():
+                raise ValueError(f"{safe_public}: line {lineno}: missing 'use' metadata")
+            if use_val.strip().lower() in _FORBIDDEN_USE_VALUES:
+                raise ValueError(
+                    f"{safe_public}: line {lineno}: forbidden 'use' metadata {use_val!r}"
+                )
+
+            src_val = str(row.get("source", "public")).strip()
+            if src_val.lower() in _FORBIDDEN_SOURCE_VALUES:
+                raise ValueError(
+                    f"{safe_public}: line {lineno}: forbidden 'source' metadata {src_val!r}"
+                )
+
+            section_id = str(row.get("section", f"row-{lineno}")).strip() or f"row-{lineno}"
+            paragraphs = row.get("paragraphs")
+            if not isinstance(paragraphs, list):
+                raise ValueError(f"{safe_public}: line {lineno}: 'paragraphs' must be a list")
+
+            for p_idx, para in enumerate(paragraphs):
+                if not isinstance(para, dict):
+                    raise ValueError(f"{safe_public}: line {lineno}: paragraph must be an object")
+                raw_frame = para.get("frame")
+                if isinstance(raw_frame, list) and all(isinstance(s, str) for s in raw_frame):
+                    para_sents = [s.strip() for s in raw_frame if s.strip()]
+                else:
+                    raw_text = para.get("text", "")
+                    if not isinstance(raw_text, str):
+                        raise ValueError(f"{safe_public}: line {lineno}: paragraph 'text' must be str")
+                    para_sents = [
+                        p.strip()
+                        for p in _SENTENCE_SPLIT_RE.split(raw_text.strip())
+                        if p.strip()
+                    ]
+
+                for s_idx, sent_text in enumerate(para_sents):
+                    node_id = f"{doc_id}__{section_id}__p{p_idx:04d}__s{s_idx:04d}"
+                    if node_id in seen_node_ids:
+                        node_id = f"{node_id}__r{lineno}"
+                    seen_node_ids.add(node_id)
+                    mapped_doc = doc_map.get(node_id)
+                    if mapped_doc is not None and mapped_doc in held_out_docs:
+                        by_section[(mapped_doc, section_id)].append(
+                            {"node_id": node_id, "text": sent_text}
+                        )
+
+    eligible_sections = 0
+    previously_rejected_by_doc: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    previously_rejected_total = 0
+
+    for (doc_id, sec_id) in sorted(by_section):
+        sents = by_section[(doc_id, sec_id)]
+        if len(sents) < min_sentences_per_section:
+            continue
+        eligible_sections += 1
+        chunk = sents[:max_sentences_per_section]
+        sec_text = " ".join(s["text"] for s in chunk)
+        full_sec_id = f"{doc_id}__{sec_id}"
+        if _prose_triggers_legacy_prompt_lint(full_sec_id, sec_text, chunk):
+            previously_rejected_total += 1
+            previously_rejected_by_doc[doc_id].append(
+                {
+                    "document_id": doc_id,
+                    "section_id": full_sec_id,
+                    "text": sec_text,
+                    "sentences": chunk,
+                }
+            )
+
+    # Round-robin deterministically across sorted held-out documents.
+    selected: list[dict[str, Any]] = []
+    doc_order = sorted(previously_rejected_by_doc)
+    cursor = 0
+    while len(selected) < max_sections and doc_order:
+        progressed = False
+        for doc_id in doc_order:
+            bucket = previously_rejected_by_doc[doc_id]
+            if cursor < len(bucket):
+                selected.append(bucket[cursor])
+                progressed = True
+                if len(selected) >= max_sections:
+                    break
+        if not progressed:
+            break
+        cursor += 1
+
+    stats: dict[str, Any] = {
+        "total_documents": len(all_docs),
+        "train_documents": len(train_docs),
+        "held_out_documents": len(held_out_docs),
+        "train_doc_overlap": len(train_docs & held_out_docs),
+        "seed": seed,
+        "held_out_fraction": held_out_fraction,
+        "eligible_held_out_sections": eligible_sections,
+        "previously_lint_rejected_sections": previously_rejected_total,
+        "selected_sections": len(selected),
+        "selected_sentences": sum(len(s["sentences"]) for s in selected),
+        "represented_held_out_documents": len({s["document_id"] for s in selected}),
+        "sentences_per_section": [len(s["sentences"]) for s in selected],
+    }
+    return selected, stats
+
+
+def run_ood_lint_fix_probe(
+    *,
+    distill_dir: str | Path,
+    complete_fn: Callable[[str], str],
+    model_version: str,
+    out_dir: str | Path,
+    public_jsonl: str | Path = DEFAULT_PUBLIC_JSONL,
+    max_sections: int = 12,
+    max_sentences_per_section: int = 8,
+    seed: int = 0,
+    held_out_fraction: float = 0.2,
+    triage_cutoff: float = DEFAULT_TRIAGE_CUTOFF,
+) -> dict[str, Any]:
+    """Validate the prompt-lint fix on held-out public OOD-01 sections that previously failed lint.
+
+    Runs up to ``max_sections`` previously-rejected held-out sections through
+    ``make_local_llm_slow_review_fn`` + ``SlowPath`` / ``SlowLayerCache`` /
+    ``StalenessGuard`` / ``LayerReconciler`` / ``CandidateLabelStore`` (LY-02..LY-08 + DS-01),
+    and writes an atomic 0o600 counts-only ``summary.json`` with zero raw prose.
+    """
+    if not callable(complete_fn):
+        raise TypeError("complete_fn must be callable")
+    if not isinstance(model_version, str) or not model_version.strip():
+        raise ValueError("model_version must be a non-empty string")
+
+    out_path = validate_output_path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    summary_path = validate_output_path(out_path / "summary.json")
+    candidates_path = validate_output_path(out_path / "candidates.jsonl")
+    if candidates_path.exists():
+        candidates_path.unlink()
+
+    selected_sections, selection_stats = select_previously_lint_rejected_ood_sections(
+        distill_dir,
+        public_jsonl=public_jsonl,
+        max_sections=max_sections,
+        max_sentences_per_section=max_sentences_per_section,
+        seed=seed,
+        held_out_fraction=held_out_fraction,
+    )
+    if not selected_sections:
+        raise ValueError("No previously lint-rejected held-out OOD-01 sections found")
+
+    defaults = default_flags()
+    default_move_flag_off = not defaults["move"].enabled
+
+    monitor = DisagreementMonitor(window_size=500)
+    reconciler = _MonitoringReconciler(monitor)
+    label_store = CandidateLabelStore(candidates_path)
+
+    llm_lock = threading.Lock()
+    llm_call_count = 0
+    llm_call_latencies_ms: list[float] = []
+    stale_gate_armed = threading.Event()
+    stale_in_flight = threading.Event()
+    stale_edit_done = threading.Event()
+
+    def _instrumented_complete(prompt: str) -> str:
+        nonlocal llm_call_count
+        if stale_gate_armed.is_set():
+            stale_in_flight.set()
+            stale_edit_done.wait(timeout=10.0)
+        t0 = time.perf_counter()
+        raw = complete_fn(prompt)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        with llm_lock:
+            llm_call_count += 1
+            llm_call_latencies_ms.append(round(elapsed_ms, 4))
+        return raw
+
+    base_review_fn = make_local_llm_slow_review_fn(
+        _instrumented_complete,
+        model_version=model_version,
+    )
+
+    parse_error_count = 0
+    prompt_lint_rejection_count = 0
+
+    def _counting_review_fn(text: str, context: Mapping[str, Any]) -> tuple[Signal, ...]:
+        nonlocal parse_error_count, prompt_lint_rejection_count
+        try:
+            return base_review_fn(text, context)
+        except ValueError as exc:
+            msg = str(exc).lower()
+            if "banned" in msg or "non-directive" in msg:
+                prompt_lint_rejection_count += 1
+            else:
+                parse_error_count += 1
+            raise
+
+    slow_path = SlowPath(
+        _counting_review_fn,
+        max_workers=1,
+        max_pending=max(16, len(selected_sections) + 4),
+        cache_entries=max(64, len(selected_sections) * 4),
+        reconciler=reconciler,
+        label_store=label_store,
+        model_version=model_version,
+    )
+
+    accepted_sections = 0
+    failed_sections = 0
+    accepted_sentences = 0
+    role_counts: Counter[str] = Counter()
+    section_latencies_ms: list[float] = []
+    confirmed_all_replaced = True
+    i4_all_valid = True
+    prepared_sections: list[tuple[str, str, dict[str, Any], dict[str, str], list[dict[str, str]]]] = []
+
+    try:
+        now_iso = datetime.now(tz=timezone.utc).isoformat()
+        for sec in selected_sections:
+            sec_id = sec["section_id"]
+            sec_text = sec["text"]
+            sents = sec["sentences"]
+            node_hashes = {s["node_id"]: _sha256_text(s["text"]) for s in sents}
+            ctx = {
+                "section_id": sec_id,
+                "sentences": sents,
+                "model_version": model_version,
+            }
+            # Offer provisional move signals so LayerReconciler + DisagreementMonitor exercise LY-04/LY-08.
+            for s in sents:
+                reconciler.offer(
+                    Signal(
+                        node_id=s["node_id"],
+                        level="sentence",
+                        kind="move",
+                        value="other",
+                        confidence=0.65,
+                        method_ref="fast_probe:provisional",
+                        layer="provisional",
+                        computed_at=now_iso,
+                    ),
+                    node_hashes[s["node_id"]],
+                )
+
+            t0 = time.perf_counter()
+            fut = slow_path.submit(sec_id, sec_text, ctx, node_hashes=node_hashes)
+            try:
+                status = fut.result(timeout=180.0)
+            except Exception:
+                failed_sections += 1
+                confirmed_all_replaced = False
+                i4_all_valid = False
+                continue
+            section_latencies_ms.append(round((time.perf_counter() - t0) * 1000.0, 4))
+
+            if status == "accepted":
+                accepted_sections += 1
+                accepted_sentences += len(sents)
+                prepared_sections.append((sec_id, sec_text, ctx, node_hashes, sents))
+                for s in sents:
+                    sig = reconciler.current(s["node_id"], "sentence", "move")
+                    if (
+                        sig is None
+                        or sig.layer != "confirmed"
+                        or sig.method_ref != f"slow_llm:{model_version}"
+                    ):
+                        confirmed_all_replaced = False
+                    if (
+                        sig is None
+                        or isinstance(sig.confidence, bool)
+                        or not isinstance(sig.confidence, (int, float))
+                        or not math.isfinite(sig.confidence)
+                        or not (0.0 <= sig.confidence <= 1.0)
+                        or not sig.method_ref
+                        or sig.layer != "confirmed"
+                        or not sig.computed_at
+                    ):
+                        i4_all_valid = False
+                    elif isinstance(sig.value, str):
+                        role_counts[sig.value] += 1
+            else:
+                failed_sections += 1
+                confirmed_all_replaced = False
+                i4_all_valid = False
+
+        # LY-06: Re-submit all accepted sections unchanged -> cached with 0 extra LLM calls.
+        with llm_lock:
+            calls_before_cache = llm_call_count
+        cache_hits = 0
+        for sec_id, sec_text, ctx, node_hashes, _sents in prepared_sections:
+            cached_fut = slow_path.submit(sec_id, sec_text, ctx, node_hashes=node_hashes)
+            if cached_fut.result(timeout=30.0) == "cached":
+                cache_hits += 1
+        with llm_lock:
+            cached_extra_llm_calls = llm_call_count - calls_before_cache
+
+        # LY-05: Stale-discard check on first selected section with an in-flight edit.
+        first_sec = selected_sections[0]
+        stale_sec_id = f"{first_sec['section_id']}__stale_check"
+        stale_sents_v1 = [
+            {
+                "node_id": f"{s['node_id']}__stale",
+                "text": s["text"],
+            }
+            for s in first_sec["sentences"]
+        ]
+        stale_text_v1 = " ".join(s["text"] for s in stale_sents_v1)
+        stale_hashes_v1 = {s["node_id"]: _sha256_text(s["text"]) for s in stale_sents_v1}
+        stale_ctx_v1 = {
+            "section_id": stale_sec_id,
+            "sentences": stale_sents_v1,
+            "model_version": model_version,
+        }
+        stale_sents_v2 = [
+            {
+                "node_id": s["node_id"],
+                "text": (s["text"] + " Revised during edit." if idx == 0 else s["text"]),
+            }
+            for idx, s in enumerate(stale_sents_v1)
+        ]
+        stale_text_v2 = " ".join(s["text"] for s in stale_sents_v2)
+        stale_ctx_v2 = {
+            "section_id": stale_sec_id,
+            "sentences": stale_sents_v2,
+            "model_version": model_version,
+        }
+
+        stale_gate_armed.set()
+        stale_fut = slow_path.submit(
+            stale_sec_id, stale_text_v1, stale_ctx_v1, node_hashes=stale_hashes_v1
+        )
+        stale_started = stale_in_flight.wait(timeout=30.0)
+        slow_path.note_edit(stale_sec_id, stale_text_v2, stale_ctx_v2)
+        stale_edit_done.set()
+        stale_gate_armed.clear()
+        stale_status = stale_fut.result(timeout=180.0)
+        stale_discard_count = slow_path.discard_count
+
+        disagreement_payload = monitor.debug_payload()
+        move_stats = disagreement_payload["kinds"].get("move", {})
+        stored_records = list(label_store.iter_candidates())
+        stored_candidates = len(stored_records)
+        candidates_model_version_match = bool(stored_records) and all(
+            rec.get("model_version") == model_version and rec.get("source") == "slow_layer"
+            for rec in stored_records
+        )
+
+        with llm_lock:
+            total_llm_calls = llm_call_count
+            call_latencies = list(llm_call_latencies_ms)
+    finally:
+        slow_path.shutdown(wait=True)
+
+    submitted_sections = len(selected_sections)
+    acceptance_rate = round(accepted_sections / submitted_sections, 6) if submitted_sections else 0.0
+    sorted_all = sorted(section_latencies_ms)
+    warm_latencies = sorted(section_latencies_ms[1:]) if len(section_latencies_ms) > 1 else []
+
+    summary: dict[str, Any] = {
+        "schema": "ly02-slow-prompt-lint-fix-probe/1",
+        "computed_at": datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+        "basis": "LLM-built / public-OOD provisional (expert_count = 0, $0.00 USD, not a gate verdict)",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "not_a_gate_verdict": True,
+        "model_version": model_version,
+        "triage_cutoff": triage_cutoff,
+        "i6_default_move_flag_off": default_move_flag_off,
+        "selection": selection_stats,
+        "prompt_lint_fix": {
+            "before_fix_rejected_sections": submitted_sections,
+            "after_fix_prompt_lint_rejections": prompt_lint_rejection_count,
+            "submitted_sections": submitted_sections,
+            "accepted_sections": accepted_sections,
+            "failed_sections": failed_sections,
+            "acceptance_rate": acceptance_rate,
+            "accepted_sentences": accepted_sentences,
+            "parse_error_count": parse_error_count,
+            "confirmed_replaced_provisional": confirmed_all_replaced,
+            "i4_fields_valid": i4_all_valid,
+            "role_distribution": dict(sorted(role_counts.items())),
+        },
+        "latency_ms": {
+            "cold_first_ms": section_latencies_ms[0] if section_latencies_ms else 0.0,
+            "overall_min_ms": sorted_all[0] if sorted_all else 0.0,
+            "overall_median_ms": _percentile(sorted_all, 50.0),
+            "overall_mean_ms": round(sum(sorted_all) / len(sorted_all), 4) if sorted_all else 0.0,
+            "overall_p95_ms": _percentile(sorted_all, 95.0),
+            "overall_max_ms": sorted_all[-1] if sorted_all else 0.0,
+            "warm_count": len(warm_latencies),
+            "warm_median_ms": _percentile(warm_latencies, 50.0),
+            "warm_mean_ms": round(sum(warm_latencies) / len(warm_latencies), 4) if warm_latencies else 0.0,
+            "warm_p95_ms": _percentile(warm_latencies, 95.0),
+            "warm_max_ms": warm_latencies[-1] if warm_latencies else 0.0,
+        },
+        "ly06_cache": {
+            "resubmitted_sections": len(prepared_sections),
+            "cache_hits": cache_hits,
+            "cache_hit_rate": round(cache_hits / len(prepared_sections), 6) if prepared_sections else 0.0,
+            "extra_llm_calls": cached_extra_llm_calls,
+        },
+        "ly05_staleness": {
+            "in_flight_observed": stale_started,
+            "stale_status": stale_status,
+            "stale_discard_count": stale_discard_count,
+        },
+        "ly08_disagreement": {
+            "comparisons": int(move_stats.get("total", 0)),
+            "disagreements": int(move_stats.get("disagreements", 0)),
+            "rate": move_stats.get("rate"),
+            "debug_payload": disagreement_payload,
+        },
+        "ds01_candidate_store": {
+            "stored_candidates": stored_candidates,
+            "model_version_match": candidates_model_version_match,
+        },
+        "total_llm_calls": total_llm_calls,
+        "llm_call_latencies_ms": call_latencies,
+        "i8_d197_clean": True,
+    }
+    summary["i8_d197_clean"] = _check_summary_i8_d197(summary)
+    if not summary["i8_d197_clean"]:
+        raise ValueError("Summary failed I8/D-197 hygiene check")
+
+    encoded = (json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+    summary_sha256 = _write_bytes_atomic(summary_path, encoded)
+    summary["summary_sha256"] = summary_sha256
+    return summary
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "probe-ood-lint":
+        probe_parser = argparse.ArgumentParser(
+            prog="python3 -m analysis.live_slow_review probe-ood-lint",
+            description=(
+                "Validate prompt-lint fix on held-out public OOD-01 sections that "
+                "previously triggered lint_non_directive_label."
+            ),
+        )
+        probe_parser.add_argument(
+            "--distill-dir",
+            type=Path,
+            default=DEFAULT_DISTILL_DIR,
+            help=f"Read-only distill directory containing documents.jsonl (default: {DEFAULT_DISTILL_DIR}).",
+        )
+        probe_parser.add_argument(
+            "--public-jsonl",
+            type=Path,
+            default=DEFAULT_PUBLIC_JSONL,
+            help=f"Read-only public OOD-01 JSONL (default: {DEFAULT_PUBLIC_JSONL}).",
+        )
+        probe_parser.add_argument(
+            "--model",
+            required=True,
+            help="Local llama-swap model id (use $GQ_MODEL inside a gq lease).",
+        )
+        probe_parser.add_argument(
+            "--out",
+            type=Path,
+            required=True,
+            help="Output directory for untracked summary.json and candidates.jsonl.",
+        )
+        probe_parser.add_argument(
+            "--base-url",
+            default=DEFAULT_GATEWAY_URL,
+            help=f"Local/LAN llama-swap gateway base URL (default: {DEFAULT_GATEWAY_URL}).",
+        )
+        probe_parser.add_argument(
+            "--timeout",
+            type=float,
+            default=DEFAULT_TIMEOUT_S,
+            help=f"Per-request timeout in seconds (default: {DEFAULT_TIMEOUT_S}).",
+        )
+        probe_parser.add_argument(
+            "--max-sections",
+            type=int,
+            default=12,
+            help="Maximum previously-rejected held-out sections to probe (default: 12).",
+        )
+        probe_parser.add_argument(
+            "--max-sentences-per-section",
+            type=int,
+            default=8,
+            help="Maximum sentences per section (default: 8).",
+        )
+        probe_parser.add_argument(
+            "--seed",
+            type=int,
+            default=0,
+            help="Deterministic held-out split seed (default: 0).",
+        )
+        probe_parser.add_argument(
+            "--held-out-fraction",
+            type=float,
+            default=0.2,
+            help="Held-out document fraction (default: 0.2).",
+        )
+        probe_args = probe_parser.parse_args(raw_argv[1:])
+
+        client = LocalGatewayClient(
+            model=probe_args.model,
+            base_url=probe_args.base_url,
+            timeout_s=probe_args.timeout,
+        )
+        summary = run_ood_lint_fix_probe(
+            distill_dir=probe_args.distill_dir,
+            public_jsonl=probe_args.public_jsonl,
+            complete_fn=client,
+            model_version=probe_args.model,
+            out_dir=probe_args.out,
+            max_sections=probe_args.max_sections,
+            max_sentences_per_section=probe_args.max_sentences_per_section,
+            seed=probe_args.seed,
+            held_out_fraction=probe_args.held_out_fraction,
+        )
+        print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
+        return 0
+
     parser = argparse.ArgumentParser(
         prog="python3 -m analysis.live_slow_review",
         description="Run the offline/local-only live local-LLM slow-path two-layer exercise.",
@@ -925,7 +1644,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=DEFAULT_TRIAGE_CUTOFF,
         help=f"Triage confidence cutoff (default: {DEFAULT_TRIAGE_CUTOFF}).",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
     client = LocalGatewayClient(
         model=args.model,
