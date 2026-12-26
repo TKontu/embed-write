@@ -234,3 +234,15 @@ export {
   renderSettingsPanel,
   mountCollapsibleSettingsPanel,
 } from './settings-panel.js';
+// AP-03: unwired by design until AP-01 / demo wiring mounts the Stage-1 genre selector.
+export {
+  GENRE_STORE_SCHEMA_VERSION,
+  GENRE_RESOLUTION_STATUSES,
+  validateGenreCatalogEntry,
+  validateGenreCatalog,
+  validateDocumentGenreSelection,
+  validateResolvedDocumentGenre,
+  resolveDocumentGenre,
+  renderGenreSelector,
+  mountGenreSelector,
+} from './genre-selector.js';
