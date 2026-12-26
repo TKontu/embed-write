@@ -87,3 +87,61 @@
 - **Unwired by design (`I4` / `I6`):** `generation/live_g02_3arm_pilot.py` is not wired into `service/live_analysis_server.py` or the editor UI; all gated verification axes (`VF-01`, `VF-02`, `VF-04`, `VF-05`) remain `status="not_available"` until their gates pass.
 - **Dense candidate deduplication:** Near-duplicate removal used the stdlib-only `HashedVectorEmbedder` (`dim = 128`, `Level.BLOCK`, `cutoff = 0.95`) rather than an extra BGE-M3 embedding pass.
 - **CPU thread cap note on GPU lease:** `gq` noted peak `9.6` threads during the brief `128`-dim NumPy PCA SVD setup inside the `llm=gemma-26b-gguf` lease; future runs invoking `fit_pca_projection` inside an LLM lease should cap `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2` or add `cpu:2`.
+
+---
+
+## 6. Dense Deduplication & Provisional Critic Ablation (`R313/A800`)
+
+- **Round / Assignment:** R313 / A800 (`G-02-dense-dedup-critic-pilot`)
+- **Basis:** **LLM-built / public-OOD provisional** (`reference_provenance = "llm_built"`, `expert_count = 0`, `$0.00` USD, **not a `G-02` or `G-06` gate verdict**). Uses exclusively the same public open-license OOD-01 split (`31` train docs, `9` held-out docs, `0` overlap, `12` stratified passages) and distilled CPU ONNX move classifier (`r313-mlp-candidate.onnx`, `sha256: a1d84197fe4b57b05b650d22b5b3753804e0f10c07b0bd809df5ea8f92d91fd7`). Zero private corpus text, zero private annotations, zero `test_half`, zero edit logs.
+- **Untracked artifact (gitignored, `0o600` atomic write, counts-only, zero raw text):**
+  - `/work/embed-write/output/g02-3arm-pilot-r313/dense_critic_summary.json` (`11,625` bytes, mode `0600`)
+  - `sha256`: `24b4f1d5dbc50d72cb6ca4466c2d77e8cb5f495fc170f7153f79d1cc880f332d`
+
+### 6.1 Code & Guardrail Updates (`R313/A800`)
+
+1. **Arm B / Arm C error isolation:** Split Arm B (`exemplars`) and Arm C (`exemplars_critic`) into separate `try ... except Exception` blocks so an Arm C exception under `continue_on_error=True` no longer increments `arm_b.failed` or overwrites Arm B's `"ok"` entry. Removed two unused imports (`unittest.mock.patch`, `service.verify_panel.AXIS_ORDER`) from `tests/test_live_g02_3arm_pilot.py`.
+2. **Opt-in dense deduplication (`--dedup-embedder {hashed,bge_m3}`, default `"hashed"`):** Added lazy-loading `BgeM3DenseEmbedder` (`local_files_only=True`, `HF_HUB_OFFLINE=1`, `Level.BLOCK` per `I2`, zero top-level `torch`/`transformers` imports per `I9`) and `compare_dedup_embedders(...)`.
+3. **Opt-in provisional critic-rerank ablation (`--provisional-critic-ablation`, default `False`):** Strictly offline ablation block (`not_a_gate_verdict = true`, `i6_default_enabled_signals = 0`, `i6_default_gate_off_verified = true`, `i8_zero_aggregate_verified = true`). Default-OFF `I6` gating is verified via `require_gate=True` returning `status="not_available"` on both `VF-01` and `VF-04` before scoring Arm B candidates with `r313-mlp-candidate.onnx` (`Level.SENTENCE` majority vote) and train-split `GenreRegisterProfile` (`level="block"`), then running `VF-09` `rerank_proposal` with zero aggregate score.
+4. **BLAS/OMP thread cap (`D-081`):** Step A ran with `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`, reducing peak CPU threads during the LLM lease from `9.6` (A789) to `0.5` (A800).
+
+### 6.2 Live Execution Leases (`gq` D-069 / D-089 / D-196)
+
+- **Step A (3-arm generation):** Lease `a12b6da423` (`llm=gemma-26b-gguf`, `$GQ_MODEL=gemma-26b-gguf`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`, duration `2m 2s`, pilot wall `110.9589 s`, peak `0.5` CPU threads). All `12/12` requests succeeded across Arm A, Arm B, and Arm C with `0` leaks. In-lease unload: `unloaded: c0.gemma-26b-gguf`.
+- **Step B (dense `BAAI/bge-m3` dedup + provisional critic ablation):** Lease `3188b11891` (`gpu.3090:1`, `NVIDIA GeForce RTX 3090`, `bf16`, `dim=1024`, `load_s = 4.4118 s`, `infer_s = 2.3917 s`, `peak_vram_mb = 2207.0 MiB`, `187` texts embedded, total wall `21.4605 s`, peak `1.1` CPU threads). Temporary Step A raw candidate file was removed after Step B completed.
+
+### 6.3 Hashed vs Dense `BAAI/bge-m3` Candidate Deduplication (`cutoff = 0.95`, `Level.BLOCK`)
+
+| Arm & Embedder | Raw / Dropped / Kept | Dedup Rate | Pairwise Cosine (min / median / mean / p95 / max) |
+| --- | ---: | ---: | --- |
+| Arm A (`plain`) — `hashed` (`dim=128`) | `24 / 1 / 23` | `0.0417` (`4.17%`) | `0.8501 / 0.8859 / 0.8947 / 0.9533 / 0.9580` |
+| Arm A (`plain`) — `bge_m3` (`dim=1024`) | `24 / 6 / 18` | `0.2500` (`25.00%`) | `0.8890 / 0.9520 / 0.9514 / 0.9858 / 0.9866` |
+| Arm B (`exemplars`) — `hashed` (`dim=128`) | `24 / 1 / 23` | `0.0417` (`4.17%`) | `0.8102 / 0.8830 / 0.8849 / 0.9554 / 0.9650` |
+| Arm B (`exemplars`) — `bge_m3` (`dim=1024`) | `24 / 6 / 18` | `0.2500` (`25.00%`) | `0.8679 / 0.9521 / 0.9454 / 0.9828 / 0.9834` |
+
+Dense `BAAI/bge-m3` (`Level.BLOCK`) detected `6x` as many near-duplicate rewrites at `cutoff = 0.95` (`25.00%` vs `4.17%` in both arms), with median pairwise cosine `0.952` vs `0.883–0.886` for hashed n-gram features.
+
+### 6.4 Provisional Critic-Rerank Ablation (`VF-01` + `VF-04` + `VF-09`, Opt-In Offline Only)
+
+Evaluated on the `12` Arm B requests (`18` dense-kept candidates: `6` two-candidate requests and `6` single-candidate requests after dense dedup). **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, `not_a_gate_verdict = true`, `i6_default_enabled_signals = 0`).**
+
+- **`VF-09` Critic Rerank (`service/proposal_rerank.py`, zero aggregate score per `I8`/`VF-10`):**
+  - `top_1_shifts = 2 / 12` (`top_1_shift_rate = 0.1667` overall; `2 / 6 = 0.3333` among multi-candidate requests).
+  - `rerank_overhead_ms`: min `0.1140` / median `0.1434` / mean `0.1451` / p95 `0.1836` / max `0.2206` ms.
+  - `gate_active_requests = 0`, `hidden_candidates_total = 0`, `ordering_kind = "default"`, `criteria = ["move_preserved", "register_fit"]`.
+- **`VF-01` Move Preserved (CPU ONNX `r313-mlp-candidate.onnx`, `Level.SENTENCE` majority vote):**
+  - `9 / 18` candidates preserved intended move (`preservation_rate = 0.5000`).
+  - Confidence distribution: min `0.4189` / median `0.5539` / mean `0.5958` / p95 `0.9062` / max `0.9270`.
+- **`VF-04` Register Fit (train-split `RG-01` `GenreRegisterProfile`, `level="block"`):**
+  - `12 / 18` candidates improved cosine distance to genre/move profile (`improvement_rate = 0.6667`).
+  - `distance_before`: min `0.2933` / median `0.3492` / mean `0.3616` / p95 `0.4504` / max `0.4504`.
+  - `distance_after`: min `0.3077` / median `0.3492` / mean `0.3537` / p95 `0.4357` / max `0.4392`.
+  - `improvement` (`before - after`): min `-0.0515` / median `+0.0128` / mean `+0.0078` / p95 `+0.0420` / max `+0.0439`.
+
+### 6.5 Verification (`R313/A800`)
+
+- **Offline TDD unit tests (`tests/test_live_g02_3arm_pilot.py`):** `11 / 11` passed (`0` skips; TDD red `ImportError` observed prior to implementation).
+- **Signal gates (`python -m analysis.signal_gates`):** `6 kinds, 6 gates, 1 passed, 0 violation(s)` (exit `0`).
+- **Level lint (`scripts/lint_levels.py generation/ tests/test_live_g02_3arm_pilot.py`):** `0` violations (exit `0`).
+- **No-aggregate lint (`scripts/lint_no_aggregate.py`):** `0` violations (exit `0`).
+- **Full offline gate (`gq` `cpu:8` lease `41dd4e0add`, `OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`, `--jobs 8`):** `Ran 9164 tests in 1000.6 s, skipped=64: OK` (`494` files, child math threads `1`, peak child RSS `2107 MiB`).
