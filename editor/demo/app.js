@@ -4,7 +4,8 @@ import { createEditor } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
-import { buildDescriptiveObservations, buildLiveBlockMoves, buildPairedObservations, createLiveAnalysisClient } from './live-analysis.js';
+import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
+  buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals } from './live-analysis.js';
 import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
@@ -185,7 +186,11 @@ let overlayName = DEFAULT_OVERLAY;
 
 /** RE-10: overlay and level for the status line; says so when the sample has no entries for it. */
 function overlaySummary() {
-  const n = moves.filter((e) => (e.overlay ?? DEFAULT_OVERLAY) === overlayName).length;
+  const staticN = moves.filter((e) => (e.overlay ?? DEFAULT_OVERLAY) === overlayName).length;
+  const liveN = liveAnalysisEnabled && !placementActive && overlayName !== 'moves'
+    ? filterLiveNonMoveSignals(liveSignals, { on: true, overlay: overlayName, granularity }).length
+    : 0;
+  const n = staticN + liveN;
   return n ? `${overlayName} overlay, ${granularity} level` : `${overlayName} overlay has no entries in this sample, ${granularity} level`;
 }
 
@@ -311,6 +316,10 @@ let liveAnalysisClient = null;
 let liveSignals = [];
 /** @type {ReturnType<typeof buildLiveBlockMoves>} */
 let liveBlockMoves = [];
+/** @type {ReturnType<typeof buildLiveSupportFlags>} */
+let liveSupportFlags = [];
+/** @type {ReturnType<typeof buildLiveRegisterFlags>} */
+let liveRegisterFlags = [];
 /** True while the currently loaded document is in placement-report mode (DE-07). */
 let placementActive = false;
 
@@ -354,24 +363,16 @@ function staticOverlayMoves() {
 }
 
 /**
- * Build non-mutating ProseMirror decorations for non-move live signals plus live+corrected block moves.
+ * Build non-mutating ProseMirror decorations for live+corrected block moves (only when active).
  * @param {import('prosemirror-model').Node} doc
- * @returns {{ nonMove: DecorationSet, withMoves: DecorationSet }}
+ * @returns {DecorationSet}
  */
-function buildLiveDecorations(doc) {
-  const nonMoveSignals = liveSignals
-    .filter((s) => s.kind !== 'move')
-    .map((s) => ({
-      ...s,
-      overlay: OVERLAYS.includes(s.kind) ? s.kind : DEFAULT_OVERLAY,
-      level: GRANULARITIES.includes(s.level) ? s.level : DEFAULT_GRANULARITY,
-    }));
-  const nonMove = signalDecorations(doc, nonMoveSignals);
-  if (placementActive || liveBlockMoves.length === 0) return { nonMove, withMoves: nonMove };
+function buildLiveMoveDecorations(doc) {
+  if (placementActive || liveBlockMoves.length === 0) return DecorationSet.empty;
 
   const liveBlocks = new Set(liveBlockMoves.map((e) => e.block));
   const resolvedLive = moves.filter((e) => isBlockMove(e) && liveBlocks.has(e.block));
-  if (resolvedLive.length === 0) return { nonMove, withMoves: nonMove };
+  if (resolvedLive.length === 0) return DecorationSet.empty;
 
   /** @type {Array<{ node: import('prosemirror-model').Node, offset: number }>} */
   const top = [];
@@ -409,35 +410,55 @@ function buildLiveDecorations(doc) {
     }
     moveDecos.push(Decoration.node(offset, offset + node.nodeSize, attrs));
   }
-  const withMoves = moveDecos.length > 0 ? nonMove.add(doc, moveDecos) : nonMove;
-  return { nonMove, withMoves };
+  return moveDecos.length > 0 ? DecorationSet.create(doc, moveDecos) : DecorationSet.empty;
 }
 
 /**
- * LY-01: render normalized live signals as non-mutating ProseMirror decorations (no doc steps, I8-clean).
+ * LY-01 / RE-09 / RE-10 / RE-11 / RE-14: render normalized live signals as non-mutating
+ * ProseMirror decorations (zero doc steps, I3/I8-clean), strictly obeying Overlay off,
+ * Overlay selector, and Granularity selector.
  */
 function liveAnalysisPlugin() {
+  /** @type {{ doc: any, signals: any, overlay: string, gran: string, set: DecorationSet } | null} */
+  let nonMoveCache = null;
   return new Plugin({
     key: liveAnalysisKey,
     state: {
-      init: () => ({ nonMove: DecorationSet.empty, withMoves: DecorationSet.empty }),
+      init: () => DecorationSet.empty,
       apply: (tr, prev) => {
         if (tr.getMeta(liveAnalysisKey) !== undefined || tr.getMeta('demo:corrected')) {
-          return buildLiveDecorations(tr.doc);
+          nonMoveCache = null;
+          return buildLiveMoveDecorations(tr.doc);
         }
-        return tr.docChanged
-          ? { nonMove: prev.nonMove.map(tr.mapping, tr.doc), withMoves: prev.withMoves.map(tr.mapping, tr.doc) }
-          : prev;
+        if (tr.docChanged) {
+          nonMoveCache = null;
+          return prev.map(tr.mapping, tr.doc);
+        }
+        return prev;
       },
     },
     props: {
       decorations: (editorState) => {
-        const s = liveAnalysisKey.getState(editorState);
-        if (!s) return DecorationSet.empty;
-        const showMoves = isMoveOverlayOn(editorState)
-          && selectedMoveGranularity(editorState) === 'paragraph'
-          && selectedMoveOverlaySelection(editorState) === 'moves';
-        return showMoves ? s.withMoves : s.nonMove;
+        if (!isMoveOverlayOn(editorState)) return DecorationSet.empty;
+        const overlay = selectedMoveOverlaySelection(editorState);
+        const gran = selectedMoveGranularity(editorState);
+        if (overlay === 'moves') {
+          if (gran !== 'paragraph') return DecorationSet.empty;
+          return liveAnalysisKey.getState(editorState) ?? DecorationSet.empty;
+        }
+        if (
+          nonMoveCache
+          && nonMoveCache.doc === editorState.doc
+          && nonMoveCache.signals === liveSignals
+          && nonMoveCache.overlay === overlay
+          && nonMoveCache.gran === gran
+        ) {
+          return nonMoveCache.set;
+        }
+        const filtered = filterLiveNonMoveSignals(liveSignals, { on: true, overlay, granularity: gran });
+        const set = filtered.length > 0 ? signalDecorations(editorState.doc, filtered) : DecorationSet.empty;
+        nonMoveCache = { doc: editorState.doc, signals: liveSignals, overlay, gran, set };
+        return set;
       },
     },
   });
@@ -604,6 +625,8 @@ function applyLiveSignals(signals) {
   liveSignals = Array.isArray(signals) ? signals : [];
   if (liveAnalysisEnabled && !placementActive) {
     liveBlockMoves = buildLiveBlockMoves(liveSignals, editor.view.state.doc);
+    liveSupportFlags = buildLiveSupportFlags(liveSignals, editor.view.state.doc);
+    liveRegisterFlags = buildLiveRegisterFlags(liveSignals, editor.view.state.doc);
     moves = computeEffectiveMoves();
   }
   editor.view.dispatch(editor.view.state.tr.setMeta(liveAnalysisKey, liveSignals));
@@ -648,6 +671,8 @@ async function load(name) {
   liveAnalysisClient?.cancel();
   liveSignals = [];
   liveBlockMoves = [];
+  liveSupportFlags = [];
+  liveRegisterFlags = [];
   placementActive = false;
   renderPairedSignalsPanel([], null);
   renderDescriptiveSignalsPanel([], null);
@@ -1255,7 +1280,8 @@ function blockExcerpt(/** @type {any} */ doc, /** @type {number} */ block, max =
 function supportFor(/** @type {any} */ view, /** @type {Element} */ el) {
   try {
     const block = view.state.doc.resolve(view.posAtDOM(el, 0)).index(0);
-    const evidence = supportEvidence(supportFlags, block);
+    const live = liveAnalysisEnabled && !placementActive ? supportEvidence(liveSupportFlags, block) : null;
+    const evidence = live ?? supportEvidence(supportFlags, block);
     return evidence ? { evidence, excerptOf: (/** @type {number} */ b) => blockExcerpt(view.state.doc, b) } : null;
   } catch { return null; }
 }
@@ -1268,7 +1294,8 @@ let registerFlags = [];
 function registerFor(/** @type {any} */ view, /** @type {Element} */ el) {
   try {
     const block = view.state.doc.resolve(view.posAtDOM(el, 0)).index(0);
-    return registerFlag(registerFlags, block);
+    const live = liveAnalysisEnabled && !placementActive ? registerFlag(liveRegisterFlags, block) : null;
+    return live ?? registerFlag(registerFlags, block);
   } catch { return null; }
 }
 

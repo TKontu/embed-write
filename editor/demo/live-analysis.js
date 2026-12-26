@@ -3,6 +3,9 @@
 // Zero external dependencies and zero `node:` imports so server.js buildImportMap() serves it cleanly.
 
 const VALID_LAYERS = new Set(['provisional', 'confirmed']);
+const VALID_OVERLAYS = new Set(['moves', 'register', 'support', 'redundancy', 'topic']);
+const VALID_GRANULARITIES = new Set(['section', 'paragraph', 'sentence']);
+const VALID_FITS = new Set(['out-of-place', 'off-register', 'unsupported']);
 // I8: banned quality/coherence/score vocabulary (matches analysis/signals.py BANNED_WORDS).
 const FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
 // D-197: banned judgmental/prescriptive vocabulary for objective signal labels.
@@ -161,7 +164,7 @@ export function normalizeAnalysisSignals(batchResponse) {
       }
 
       const level = typeof s.level === 'string' && s.level.trim() ? s.level.trim() : 'paragraph';
-      /** @type {{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', computed_at?: string }} */
+      /** @type {{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', overlay?: string, fit?: string, computed_at?: string }} */
       const clean = {
         node_id: nodeId,
         level,
@@ -171,6 +174,12 @@ export function normalizeAnalysisSignals(batchResponse) {
         method_ref: s.method_ref.trim(),
         layer: /** @type {'provisional' | 'confirmed'} */ (s.layer),
       };
+      if (typeof s.overlay === 'string' && VALID_OVERLAYS.has(s.overlay.trim())) {
+        clean.overlay = s.overlay.trim();
+      }
+      if (typeof s.fit === 'string' && VALID_FITS.has(s.fit.trim())) {
+        clean.fit = s.fit.trim();
+      }
       if (typeof s.computed_at === 'string' && s.computed_at.trim()) {
         clean.computed_at = s.computed_at.trim();
       }
@@ -918,17 +927,22 @@ function extractLiveMoveLabel(rawValue) {
   if (rawValue === null || rawValue === undefined) return '';
   if (typeof rawValue === 'string') {
     const clean = sanitizeObjectiveText(rawValue);
-    if (!clean || clean.toLowerCase() === 'abstained') return '';
+    const lower = clean.toLowerCase();
+    if (!clean || lower === 'abstained' || lower === 'cautious') return '';
     return clean;
   }
   if (typeof rawValue === 'object' && !Array.isArray(rawValue)) {
     const obj = /** @type {Record<string, unknown>} */ (rawValue);
     if (obj.abstained === true || obj.cautious === true) return '';
-    if (typeof obj.status === 'string' && obj.status.trim().toLowerCase() === 'abstained') return '';
+    if (typeof obj.status === 'string') {
+      const st = obj.status.trim().toLowerCase();
+      if (st === 'abstained' || st === 'cautious') return '';
+    }
     for (const key of ['move', 'role', 'label']) {
       if (typeof obj[key] === 'string') {
         const clean = sanitizeObjectiveText(obj[key]);
-        if (clean && clean.toLowerCase() !== 'abstained') return clean;
+        const lower = clean.toLowerCase();
+        if (clean && lower !== 'abstained' && lower !== 'cautious') return clean;
       }
     }
   }
@@ -964,11 +978,58 @@ function indexTopLevelBlockIds(doc) {
 }
 
 /**
+ * Count top-level blocks in a ProseMirror doc.
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @returns {number}
+ */
+function countTopLevelBlocks(doc) {
+  if (!doc) return 0;
+  if (typeof doc.childCount === 'number' && Number.isInteger(doc.childCount) && doc.childCount >= 0) {
+    return doc.childCount;
+  }
+  if (typeof doc.forEach === 'function') {
+    let count = 0;
+    doc.forEach(() => { count += 1; });
+    return count;
+  }
+  return 0;
+}
+
+/**
+ * Return true when a signal payload is abstained, cautious, null, undefined, or empty.
+ * @param {unknown} rawValue
+ * @returns {boolean}
+ */
+function isAbstainedOrEmptyValue(rawValue) {
+  if (rawValue === null || rawValue === undefined) return true;
+  if (typeof rawValue === 'string') {
+    const clean = sanitizeObjectiveText(rawValue);
+    const lower = clean.toLowerCase();
+    return !clean || lower === 'abstained' || lower === 'cautious';
+  }
+  if (typeof rawValue === 'object' && !Array.isArray(rawValue)) {
+    const obj = /** @type {Record<string, unknown>} */ (rawValue);
+    if (obj.abstained === true || obj.cautious === true) return true;
+    if (typeof obj.status === 'string') {
+      const st = obj.status.trim().toLowerCase();
+      if (st === 'abstained' || st === 'cautious') return true;
+    }
+    const keys = Object.keys(obj);
+    if (keys.length === 0) return true;
+    // Reject objects whose primary descriptive text field contains forbidden I8/D-197 vocabulary.
+    for (const key of ['feature', 'label', 'observation']) {
+      if (typeof obj[key] === 'string' && !sanitizeObjectiveText(obj[key])) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * OV-01 / OV-03 / IN-01 / I3 / I4 / I8 / D-197: Convert normalized live `move` signals into
  * deterministic top-level block-move entries suitable for Overview (`refreshOverview`) and
  * Inspector (`mountInspector`).
  * Duplicate signals for the same block resolve deterministically: `confirmed` > `provisional`,
- * then higher `confidence`, then lexicographical `move`.
+ * then higher `confidence`, then ASCII `<` on `move`.
  * @param {Array<{ node_id: string, level?: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
  * @param {import('prosemirror-model').Node | null | undefined} doc
  * @returns {Array<{ block: number, move: string, confidence: number, layer: 'provisional' | 'confirmed', method_ref: string, overlay: 'moves', level: 'paragraph' }>}
@@ -1030,11 +1091,305 @@ export function buildLiveBlockMoves(signals, doc) {
     if (
       rankDiff > 0
       || (rankDiff === 0 && candidate.confidence > existing.confidence)
-      || (rankDiff === 0 && candidate.confidence === existing.confidence && candidate.move.localeCompare(existing.move) < 0)
+      || (rankDiff === 0 && candidate.confidence === existing.confidence && candidate.move < existing.move)
     ) {
       byBlock.set(block, candidate);
     }
   }
 
   return [...byBlock.values()].sort((a, b) => a.block - b.block);
+}
+
+/**
+ * RE-09 / RE-10 / RE-11 / RE-14 / I3 / I4 / I8 / D-197: Filter normalized live non-move signals
+ * to those matching `(on, overlay, granularity)`, skipping abstained/cautious/null/empty signals
+ * and returning clean signal records with no computed colours.
+ * @param {unknown} signals
+ * @param {{ on?: boolean, overlay?: string, granularity?: string }} [opts]
+ * @returns {Array<{ node_id: string, kind: string, overlay: string, level: string, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', fit?: string }>}
+ */
+export function filterLiveNonMoveSignals(signals, { on = true, overlay = 'moves', granularity = 'paragraph' } = {}) {
+  if (!on || overlay === 'moves' || !Array.isArray(signals)) return [];
+  if (typeof overlay !== 'string' || !VALID_OVERLAYS.has(overlay)) return [];
+  if (typeof granularity !== 'string' || !VALID_GRANULARITIES.has(granularity)) return [];
+
+  /** @type {Array<{ node_id: string, kind: string, overlay: string, level: string, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', fit?: string }>} */
+  const out = [];
+  for (const raw of signals) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const s = /** @type {Record<string, unknown>} */ (raw);
+    if (s.abstained === true || s.cautious === true) continue;
+
+    const nodeId = typeof s.node_id === 'string' ? s.node_id.trim() : '';
+    if (!nodeId) continue;
+
+    const kind = typeof s.kind === 'string' ? s.kind.trim() : '';
+    if (!kind || kind === 'move') continue;
+    if (FORBIDDEN_I8_RE.test(kind) || FORBIDDEN_D197_RE.test(kind)) continue;
+
+    const rawOverlay = s.overlay !== undefined && s.overlay !== null ? s.overlay : kind;
+    if (typeof rawOverlay !== 'string') continue;
+    const sigOverlay = rawOverlay.trim();
+    if (!VALID_OVERLAYS.has(sigOverlay) || sigOverlay === 'moves' || sigOverlay !== overlay) continue;
+
+    let sigLevel = 'paragraph';
+    if (s.level !== undefined && s.level !== null) {
+      if (typeof s.level !== 'string') continue;
+      const trimmedLevel = s.level.trim();
+      if (trimmedLevel) sigLevel = trimmedLevel;
+    }
+    if (!VALID_GRANULARITIES.has(sigLevel) || sigLevel !== granularity) continue;
+
+    if (typeof s.confidence !== 'number' || !Number.isFinite(s.confidence) || s.confidence < 0 || s.confidence > 1) {
+      continue;
+    }
+    if (typeof s.layer !== 'string' || !VALID_LAYERS.has(s.layer)) continue;
+    const methodRef = typeof s.method_ref === 'string' ? s.method_ref.trim() : '';
+    if (!methodRef) continue;
+
+    if (isAbstainedOrEmptyValue(s.value)) continue;
+
+    /** @type {{ node_id: string, kind: string, overlay: string, level: string, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', fit?: string }} */
+    const entry = {
+      node_id: nodeId,
+      kind,
+      overlay: sigOverlay,
+      level: sigLevel,
+      confidence: s.confidence,
+      method_ref: methodRef,
+      layer: /** @type {'provisional' | 'confirmed'} */ (s.layer),
+    };
+    if (typeof s.fit === 'string' && VALID_FITS.has(s.fit.trim())) {
+      entry.fit = s.fit.trim();
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * IN-03 / I3 / I4 / I8 / D-197: Extract valid live `support` signals into deterministic records
+ * compatible with `supportEvidence(flags, block)` in `editor/src/inspector.js`.
+ * @param {unknown} signals
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @returns {Array<{ block: number, candidates: Array<{ block: number, score: number, excerpt?: string }> }>}
+ */
+export function buildLiveSupportFlags(signals, doc) {
+  if (!Array.isArray(signals) || signals.length === 0 || !doc) return [];
+  const blockById = indexTopLevelBlockIds(doc);
+  const blockCount = countTopLevelBlocks(doc);
+  if (blockById.size === 0 || blockCount === 0) return [];
+
+  /** @param {'provisional' | 'confirmed'} layer */
+  const layerRank = (layer) => (layer === 'confirmed' ? 2 : 1);
+
+  /** @type {Map<number, { block: number, candidates: Array<{ block: number, score: number, excerpt?: string }>, layer: 'provisional' | 'confirmed', confidence: number }>} */
+  const byBlock = new Map();
+
+  for (const raw of signals) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const sig = /** @type {Record<string, unknown>} */ (raw);
+    if (sig.abstained === true || sig.cautious === true) continue;
+
+    const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
+    if (kind !== 'support') continue;
+
+    if (sig.level !== undefined && sig.level !== null) {
+      if (typeof sig.level !== 'string') continue;
+      const lvl = sig.level.trim();
+      if (lvl !== '' && lvl !== 'paragraph') continue;
+    }
+
+    const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    if (!nodeId) continue;
+    const block = blockById.get(nodeId);
+    if (block === undefined) continue;
+
+    if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
+      continue;
+    }
+    if (typeof sig.layer !== 'string' || !VALID_LAYERS.has(sig.layer)) continue;
+    const methodRef = typeof sig.method_ref === 'string' ? sig.method_ref.trim() : '';
+    if (!methodRef) continue;
+
+    const val = sig.value;
+    if (val === null || val === undefined) continue;
+
+    /** @type {unknown[] | null} */
+    let rawCandidates = null;
+    if (Array.isArray(val)) {
+      rawCandidates = val;
+    } else if (typeof val === 'object') {
+      const obj = /** @type {Record<string, unknown>} */ (val);
+      if (obj.abstained === true || obj.cautious === true) continue;
+      if (typeof obj.status === 'string') {
+        const st = obj.status.trim().toLowerCase();
+        if (st === 'abstained' || st === 'cautious') continue;
+      }
+      if (Array.isArray(obj.candidates)) rawCandidates = obj.candidates;
+    }
+    if (rawCandidates === null) continue;
+
+    /** @type {Map<number, { block: number, score: number, excerpt?: string }>} */
+    const candByBlock = new Map();
+    for (const rc of rawCandidates) {
+      if (!rc || typeof rc !== 'object' || Array.isArray(rc)) continue;
+      const c = /** @type {Record<string, unknown>} */ (rc);
+
+      /** @type {number | undefined} */
+      let candBlock;
+      if (typeof c.node_id === 'string' && c.node_id.trim()) {
+        candBlock = blockById.get(c.node_id.trim());
+      } else if (Number.isInteger(c.block) && /** @type {number} */ (c.block) >= 0 && /** @type {number} */ (c.block) < blockCount) {
+        candBlock = /** @type {number} */ (c.block);
+      }
+      if (candBlock === undefined) continue;
+
+      const rawScore = c.similarity !== undefined
+        ? c.similarity
+        : (c.score !== undefined ? c.score : c.confidence);
+      if (typeof rawScore !== 'number' || !Number.isFinite(rawScore) || rawScore < 0 || rawScore > 1) {
+        continue;
+      }
+
+      /** @type {{ block: number, score: number, excerpt?: string }} */
+      const item = { block: candBlock, score: rawScore };
+      if (typeof c.excerpt === 'string') {
+        const cleanExcerpt = sanitizeObjectiveText(c.excerpt);
+        if (cleanExcerpt) item.excerpt = cleanExcerpt;
+      }
+
+      const prevCand = candByBlock.get(candBlock);
+      if (!prevCand || item.score > prevCand.score) {
+        candByBlock.set(candBlock, item);
+      }
+    }
+
+    const candidates = [...candByBlock.values()].sort((a, b) => b.score - a.score || a.block - b.block);
+    const layer = /** @type {'provisional' | 'confirmed'} */ (sig.layer);
+    const existing = byBlock.get(block);
+    if (!existing) {
+      byBlock.set(block, { block, candidates, layer, confidence: sig.confidence });
+      continue;
+    }
+    const rankDiff = layerRank(layer) - layerRank(existing.layer);
+    if (rankDiff > 0 || (rankDiff === 0 && sig.confidence > existing.confidence)) {
+      byBlock.set(block, { block, candidates, layer, confidence: sig.confidence });
+    }
+  }
+
+  return [...byBlock.values()]
+    .sort((a, b) => a.block - b.block)
+    .map(({ block, candidates }) => ({ block, candidates }));
+}
+
+/**
+ * IN-04 / I3 / I4 / I8 / D-197: Extract valid live `register` signals into deterministic records
+ * compatible with `registerFlag(flags, block)` in `editor/src/inspector.js`.
+ * Duplicate signals for the same block resolve deterministically: `confirmed` > `provisional`,
+ * then higher `confidence`, then ASCII `<` on `feature`.
+ * @param {unknown} signals
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @returns {Array<{ block: number, feature: string, note?: string, distance?: number }>}
+ */
+export function buildLiveRegisterFlags(signals, doc) {
+  if (!Array.isArray(signals) || signals.length === 0 || !doc) return [];
+  const blockById = indexTopLevelBlockIds(doc);
+  if (blockById.size === 0) return [];
+
+  /** @param {'provisional' | 'confirmed'} layer */
+  const layerRank = (layer) => (layer === 'confirmed' ? 2 : 1);
+
+  /** @type {Map<number, { block: number, feature: string, note?: string, distance?: number, layer: 'provisional' | 'confirmed', confidence: number }>} */
+  const byBlock = new Map();
+
+  for (const raw of signals) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const sig = /** @type {Record<string, unknown>} */ (raw);
+    if (sig.abstained === true || sig.cautious === true) continue;
+
+    const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
+    if (kind !== 'register') continue;
+
+    if (sig.level !== undefined && sig.level !== null) {
+      if (typeof sig.level !== 'string') continue;
+      const lvl = sig.level.trim();
+      if (lvl !== '' && lvl !== 'paragraph') continue;
+    }
+
+    const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    if (!nodeId) continue;
+    const block = blockById.get(nodeId);
+    if (block === undefined) continue;
+
+    if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
+      continue;
+    }
+    if (typeof sig.layer !== 'string' || !VALID_LAYERS.has(sig.layer)) continue;
+    const methodRef = typeof sig.method_ref === 'string' ? sig.method_ref.trim() : '';
+    if (!methodRef) continue;
+
+    const val = sig.value;
+    if (val === null || val === undefined) continue;
+
+    let feature = '';
+    /** @type {string | undefined} */
+    let note;
+    /** @type {number | undefined} */
+    let distance;
+
+    if (typeof val === 'string') {
+      const clean = sanitizeObjectiveText(val);
+      const lower = clean.toLowerCase();
+      if (!clean || lower === 'abstained' || lower === 'cautious') continue;
+      feature = clean;
+    } else if (typeof val === 'object' && !Array.isArray(val)) {
+      const obj = /** @type {Record<string, unknown>} */ (val);
+      if (obj.abstained === true || obj.cautious === true) continue;
+      if (typeof obj.status === 'string') {
+        const st = obj.status.trim().toLowerCase();
+        if (st === 'abstained' || st === 'cautious') continue;
+      }
+      const rawFeature = obj.feature ?? obj.label ?? obj.observation;
+      const cleanFeature = sanitizeObjectiveText(rawFeature);
+      const lower = cleanFeature.toLowerCase();
+      if (!cleanFeature || lower === 'abstained' || lower === 'cautious') continue;
+      feature = cleanFeature;
+
+      if (typeof obj.note === 'string') {
+        const cleanNote = sanitizeObjectiveText(obj.note);
+        if (cleanNote) note = cleanNote;
+      }
+      if (typeof obj.distance === 'number' && Number.isFinite(obj.distance) && obj.distance >= 0 && obj.distance <= 1) {
+        distance = obj.distance;
+      }
+    } else {
+      continue;
+    }
+
+    const layer = /** @type {'provisional' | 'confirmed'} */ (sig.layer);
+    const existing = byBlock.get(block);
+    if (!existing) {
+      byBlock.set(block, { block, feature, note, distance, layer, confidence: sig.confidence });
+      continue;
+    }
+    const rankDiff = layerRank(layer) - layerRank(existing.layer);
+    if (
+      rankDiff > 0
+      || (rankDiff === 0 && sig.confidence > existing.confidence)
+      || (rankDiff === 0 && sig.confidence === existing.confidence && feature < existing.feature)
+    ) {
+      byBlock.set(block, { block, feature, note, distance, layer, confidence: sig.confidence });
+    }
+  }
+
+  return [...byBlock.values()]
+    .sort((a, b) => a.block - b.block)
+    .map(({ block, feature, note, distance }) => {
+      /** @type {{ block: number, feature: string, note?: string, distance?: number }} */
+      const out = { block, feature };
+      if (note !== undefined) out.note = note;
+      if (distance !== undefined) out.distance = distance;
+      return out;
+    });
 }
