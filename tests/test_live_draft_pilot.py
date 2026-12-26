@@ -375,6 +375,127 @@ class LiveDraftPilotEndToEndTests(unittest.TestCase):
                     f"banned aggregate key found in summary: {key!r}",
                 )
 
+    def test_cli_source_scorer_default_and_embedding_mode(self):
+        parser = pilot._build_arg_parser()
+        default_args = parser.parse_args(["generate", "--model", "fake-model"])
+        self.assertEqual(default_args.source_scorer, "lexical")
+        emb_args = parser.parse_args(
+            ["generate", "--model", "fake-model", "--source-scorer", "embedding"]
+        )
+        self.assertEqual(emb_args.source_scorer, "embedding")
+        with self.assertRaises(SystemExit):
+            parser.parse_args(
+                ["generate", "--model", "fake-model", "--source-scorer", "invalid"]
+            )
+
+    def test_embedding_source_scorer_end_to_end_with_preembedded_vectors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path, distill_dir = _make_synthetic_dataset(root, n_docs=12)
+            out_dir = root / "pilot_out_emb"
+
+            def fake_embed_texts(texts):
+                vecs = []
+                for t in texts:
+                    low = t.lower()
+                    vecs.append(
+                        [
+                            1.0 if ("background" in low or "introduction" in low) else 0.1,
+                            1.0 if ("method" in low or "procedure" in low) else 0.1,
+                            1.0 if ("finding" in low or "results" in low) else 0.1,
+                            1.0 if ("mechanism" in low or "latency" in low) else 0.2,
+                        ]
+                    )
+                return vecs
+
+            embed_summary = pilot.run_embed_sources(
+                public_path=public_path,
+                distill_dir=distill_dir,
+                out_dir=out_dir,
+                train_count=7,
+                target_docs=2,
+                min_support=5,
+                pca_dims=4,
+                seed=0,
+                max_moves=2,
+                embed_texts_fn=fake_embed_texts,
+            )
+            vec_path = out_dir / "source_vectors.json"
+            self.assertTrue(vec_path.is_file())
+            self.assertEqual(os.stat(vec_path).st_mode & 0o777, 0o600)
+            self.assertGreater(embed_summary["query_count"], 0)
+            self.assertGreater(embed_summary["item_count"], 0)
+            self.assertEqual(embed_summary["vector_dim"], 4)
+            # Zero raw text in source_vectors.json
+            self.assertNotIn("Synthetic system", vec_path.read_text(encoding="utf-8"))
+
+            def fake_transport(request):
+                body = json.loads(request.data.decode("utf-8"))
+                user_msg = body["messages"][-1]["content"]
+                first_src = "Synthetic baseline recorded 10 ms latency."
+                for line in user_msg.splitlines():
+                    if line.startswith("- ["):
+                        _, _, rest = line.partition("): ")
+                        if rest:
+                            first_src = rest
+                            break
+                payload = {"choices": [{"message": {"content": first_src}}]}
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+
+            # Auto-loads source_vectors.json from out_dir when source_scorer="embedding"
+            manifest = pilot.run_generate(
+                public_path=public_path,
+                distill_dir=distill_dir,
+                out_dir=out_dir,
+                model="fake-local-model",
+                gateway_url="http://127.0.0.1:9292/v1",
+                train_count=7,
+                target_docs=2,
+                min_support=5,
+                pca_dims=4,
+                seed=0,
+                max_moves=2,
+                source_scorer="embedding",
+                transport=fake_transport,
+            )
+            self.assertEqual(manifest["source_scorer"], "embedding")
+            self.assertTrue(manifest["all_drafts_status_draft"])
+            self.assertTrue(manifest["all_blocks_machine_provenance"])
+            self.assertTrue(manifest["zero_doc_leakage"])
+            self.assertEqual(manifest["exemplar_self_doc_leaks"], 0)
+
+            def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                if hypothesis in premise:
+                    return EntailmentResult(
+                        label=LABEL_ENTAILS,
+                        entailment_prob=0.95,
+                        neutral_prob=0.04,
+                        contradiction_prob=0.01,
+                    )
+                return EntailmentResult(
+                    label=LABEL_NEUTRAL,
+                    entailment_prob=0.10,
+                    neutral_prob=0.80,
+                    contradiction_prob=0.10,
+                )
+
+            summary = pilot.run_verify(
+                out_dir=out_dir,
+                embed_texts_fn=fake_embed_texts,
+                entailment_fn=fake_nli,
+            )
+            self.assertEqual(summary["source_scorer"], "embedding")
+            self.assertFalse(summary["stage2_wired_in_ui"])
+            self.assertTrue(summary["all_drafts_status_draft"])
+            self.assertTrue(summary["all_blocks_machine_provenance"])
+            raw_summary = (out_dir / "draft_pilot_summary.json").read_text(encoding="utf-8")
+            self.assertNotIn("Synthetic system", raw_summary)
+            for key in _collect_all_keys(summary):
+                self.assertIsNone(
+                    _BANNED_AGGREGATE_RE.search(key),
+                    f"banned aggregate key found in summary: {key!r}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

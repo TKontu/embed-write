@@ -80,6 +80,7 @@ from service.source_items import (
     to_dict as source_item_to_dict,
     validate_source_item,
 )
+from service.source_selection import lexical_score, make_embedding_scorer
 
 DEFAULT_PUBLIC_PATH = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
@@ -87,6 +88,11 @@ DEFAULT_OUT_DIR = Path("/work/embed-write/output/ad03-draft-pilot-r313")
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
+
+SOURCE_SCORER_LEXICAL = "lexical"
+SOURCE_SCORER_EMBEDDING = "embedding"
+VALID_SOURCE_SCORERS: tuple[str, ...] = (SOURCE_SCORER_LEXICAL, SOURCE_SCORER_EMBEDDING)
+DEFAULT_SOURCE_VECTORS_FILENAME = "source_vectors.json"
 
 DEFAULT_GENRE = "public_ood"
 DEFAULT_SECTION_TYPES: tuple[str, ...] = ("introduction", "results")
@@ -808,6 +814,155 @@ def _plan_sections_with_fallback(
     return fallback_plans, True
 
 
+def _move_query_text(query: str) -> str:
+    """Format a MoveRequest query ('<section_type>: <move>') as natural text for embedding."""
+    return query.replace("_", " ").strip()
+
+
+def _collect_plan_queries(plans: Sequence[SectionPlan]) -> tuple[str, ...]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for plan in plans:
+        for req in plan.to_move_requests():
+            if req.query not in seen:
+                seen.add(req.query)
+                ordered.append(req.query)
+    return tuple(ordered)
+
+
+def run_embed_sources(
+    *,
+    public_path: str | Path = DEFAULT_PUBLIC_PATH,
+    distill_dir: str | Path = DEFAULT_DISTILL_DIR,
+    out_dir: str | Path = DEFAULT_OUT_DIR,
+    section_types: Sequence[str] = DEFAULT_SECTION_TYPES,
+    genre: str = DEFAULT_GENRE,
+    train_count: int = DEFAULT_TRAIN_COUNT,
+    target_docs: int = DEFAULT_TARGET_DOCS,
+    min_support: int = DEFAULT_MIN_SUPPORT,
+    max_moves: int = DEFAULT_MAX_MOVES,
+    pca_dims: int = DEFAULT_PCA_DIMS,
+    seed: int = DEFAULT_SEED,
+    bge_model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    batch_size: int = 32,
+    embed_lease_id: str | None = None,
+    embed_texts_fn: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
+) -> dict[str, Any]:
+    """Pre-embed AD-02 move queries and SourceItems under a clean GPU lease (I9)."""
+    safe_out = validate_safe_output_path(out_dir, distill_dir=distill_dir)
+    corpus = load_public_ood_corpus(public_path, distill_dir)
+    train_ids, heldout_ids = split_document_ids(
+        corpus.keys(),
+        train_count=train_count,
+        seed=seed,
+    )
+    transitions, expected, _, _, _, _ = build_train_models(
+        corpus, train_ids, genre=genre, pca_dims=pca_dims
+    )
+    plans, used_fallback = _plan_sections_with_fallback(
+        genre,
+        section_types,
+        transitions,
+        expected,
+        min_support=min_support,
+        max_moves=max_moves,
+    )
+    selected_targets = select_target_documents(corpus, heldout_ids, count=target_docs)
+    queries = _collect_plan_queries(plans)
+
+    doc_items: dict[str, tuple[SourceItem, ...]] = {
+        doc_id: build_source_items_for_doc(corpus[doc_id])
+        for doc_id in selected_targets
+    }
+
+    embed_stats: dict[str, Any] = {
+        "model_id": bge_model_id if embed_texts_fn is None else "injected",
+        "device": "injected" if embed_texts_fn is not None else "unknown",
+        "precision": "injected" if embed_texts_fn is not None else "unknown",
+        "load_s": 0.0,
+        "embed_s": 0.0,
+        "peak_vram_mb": 0.0,
+    }
+    if embed_texts_fn is None:
+        embed_texts_fn, embed_stats = _load_local_bge_m3_text_embedder(
+            bge_model_id, batch_size=batch_size
+        )
+
+    texts_to_embed: list[str] = [_move_query_text(q) for q in queries]
+    item_refs: list[tuple[str, str]] = []
+    for doc_id in selected_targets:
+        for it in doc_items[doc_id]:
+            texts_to_embed.append(it.content)
+            item_refs.append((doc_id, it.id))
+
+    all_vecs = [list(map(float, v)) for v in embed_texts_fn(texts_to_embed)]
+    query_vectors: dict[str, list[float]] = {
+        q: all_vecs[idx] for idx, q in enumerate(queries)
+    }
+    item_vectors_by_doc: dict[str, dict[str, list[float]]] = {
+        doc_id: {} for doc_id in selected_targets
+    }
+    offset = len(queries)
+    for idx, (doc_id, item_id) in enumerate(item_refs):
+        item_vectors_by_doc[doc_id][item_id] = all_vecs[offset + idx]
+
+    vector_dim = len(all_vecs[0]) if all_vecs else 0
+    resolved_lease = embed_lease_id or os.environ.get("GQ_LEASE_ID", "").strip() or None
+
+    # Vectors artifact contains only query keys, item IDs, and numeric vectors (zero raw text).
+    payload: dict[str, Any] = {
+        "embedded_at": _utc_now_iso(),
+        "basis": PILOT_BASIS,
+        "model_id": embed_stats["model_id"],
+        "embed_stats": embed_stats,
+        "embed_lease_id": resolved_lease,
+        "genre": genre,
+        "section_types": [p.section_type for p in plans],
+        "used_fallback_sections": used_fallback,
+        "split": {
+            "seed": seed,
+            "total_docs": len(corpus),
+            "train_docs": len(train_ids),
+            "heldout_docs": len(heldout_ids),
+            "target_docs": len(selected_targets),
+            "target_doc_ids": list(selected_targets),
+        },
+        "vector_dim": vector_dim,
+        "query_count": len(query_vectors),
+        "item_count": len(item_refs),
+        "query_vectors": query_vectors,
+        "item_vectors_by_doc": item_vectors_by_doc,
+    }
+    vec_path = safe_out / DEFAULT_SOURCE_VECTORS_FILENAME
+    vec_sha256 = write_json_atomic(vec_path, payload, distill_dir=distill_dir)
+    return {
+        "source_vectors_path": str(vec_path),
+        "source_vectors_sha256": vec_sha256,
+        "model_id": embed_stats["model_id"],
+        "embed_stats": embed_stats,
+        "peak_vram_mb": float(embed_stats.get("peak_vram_mb", 0.0)),
+        "embed_lease_id": resolved_lease,
+        "vector_dim": vector_dim,
+        "query_count": len(query_vectors),
+        "item_count": len(item_refs),
+        "target_doc_ids": list(selected_targets),
+    }
+
+
+def _load_source_vectors_file(
+    path: str | Path,
+) -> tuple[dict[str, list[float]], dict[str, dict[str, list[float]]], str, str | None]:
+    safe_path = validate_public_input_path(path)
+    raw_bytes = safe_path.read_bytes()
+    sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    data = json.loads(raw_bytes.decode("utf-8"))
+    q_vecs = data.get("query_vectors")
+    i_vecs = data.get("item_vectors_by_doc")
+    if not isinstance(q_vecs, dict) or not isinstance(i_vecs, dict):
+        raise ValueError(f"Invalid source vectors artifact: {safe_path}")
+    return q_vecs, i_vecs, sha256, data.get("embed_lease_id")
+
+
 def run_generate(
     *,
     model: str,
@@ -829,9 +984,17 @@ def run_generate(
     max_tokens: int = 512,
     timeout_s: float = 180.0,
     lease_id: str | None = None,
+    source_scorer: str = SOURCE_SCORER_LEXICAL,
+    source_vectors_path: str | Path | None = None,
+    bge_model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    embed_texts_fn: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
     transport: Callable[[urllib.request.Request], Any] | None = None,
 ) -> dict[str, Any]:
     """Step A: plan, generate, check, review-open, and persist Stage-2 drafts."""
+    if source_scorer not in VALID_SOURCE_SCORERS:
+        raise ValueError(
+            f"source_scorer must be one of {VALID_SOURCE_SCORERS}, got {source_scorer!r}"
+        )
     # Lazy-import pysbd-backed drafting/review modules so Step B (`verify`) can run
     # in GPU Python environments (/opt/venv/bin/python3) where pysbd is not installed.
     from service.draft_generator import generate_draft  # noqa: PLC0415
@@ -876,6 +1039,43 @@ def run_generate(
     headings = tuple(p.section_type.replace("_", " ").title() for p in plans)
     selected_targets = select_target_documents(corpus, heldout_ids, count=target_docs)
 
+    pre_query_vectors: dict[str, list[float]] | None = None
+    pre_item_vectors_by_doc: dict[str, dict[str, list[float]]] | None = None
+    source_vectors_sha256: str | None = None
+    embed_sources_lease_id: str | None = None
+
+    if source_scorer == SOURCE_SCORER_EMBEDDING:
+        candidate_vec_path: Path | None = None
+        if source_vectors_path is not None:
+            candidate_vec_path = Path(source_vectors_path)
+        elif embed_texts_fn is None and (safe_out / DEFAULT_SOURCE_VECTORS_FILENAME).is_file():
+            candidate_vec_path = safe_out / DEFAULT_SOURCE_VECTORS_FILENAME
+
+        if candidate_vec_path is not None:
+            (
+                pre_query_vectors,
+                pre_item_vectors_by_doc,
+                source_vectors_sha256,
+                embed_sources_lease_id,
+            ) = _load_source_vectors_file(candidate_vec_path)
+        else:
+            active_embed = embed_texts_fn
+            if active_embed is None:
+                active_embed, _ = _load_local_bge_m3_text_embedder(bge_model_id)
+            queries = _collect_plan_queries(plans)
+            texts_to_embed = [_move_query_text(q) for q in queries]
+            item_refs: list[tuple[str, str]] = []
+            for d_id in selected_targets:
+                for it in build_source_items_for_doc(corpus[d_id]):
+                    texts_to_embed.append(it.content)
+                    item_refs.append((d_id, it.id))
+            all_vecs = [list(map(float, v)) for v in active_embed(texts_to_embed)]
+            pre_query_vectors = {q: all_vecs[idx] for idx, q in enumerate(queries)}
+            pre_item_vectors_by_doc = {d_id: {} for d_id in selected_targets}
+            offset = len(queries)
+            for idx, (d_id, it_id) in enumerate(item_refs):
+                pre_item_vectors_by_doc[d_id][it_id] = all_vecs[offset + idx]
+
     client = build_local_llm_client(
         model,
         gateway_url=gateway_url,
@@ -916,6 +1116,16 @@ def run_generate(
                     return vec
             return global_centroid
 
+        if source_scorer == SOURCE_SCORER_EMBEDDING:
+            assert pre_query_vectors is not None
+            assert pre_item_vectors_by_doc is not None
+            doc_score_fn = make_embedding_scorer(
+                pre_query_vectors,
+                pre_item_vectors_by_doc[doc_id],
+            )
+        else:
+            doc_score_fn = lexical_score
+
         t_doc = time.perf_counter()
         draft = generate_draft(
             plans,
@@ -923,6 +1133,7 @@ def run_generate(
             items=source_items,
             client=client,
             sampling=sampling,
+            score=doc_score_fn,
             k_sources=k_sources,
             min_source_score=min_source_score,
             exemplar_index=exemplar_index,
@@ -1069,6 +1280,9 @@ def run_generate(
         "generated_at": _utc_now_iso(),
         "basis": PILOT_BASIS,
         "model": model,
+        "source_scorer": source_scorer,
+        "source_vectors_sha256": source_vectors_sha256,
+        "embed_sources_lease_id": embed_sources_lease_id,
         "genre": genre,
         "section_types": [p.section_type for p in plans],
         "used_fallback_sections": used_fallback,
@@ -1484,6 +1698,7 @@ def run_verify(
         "zero_doc_leakage": bool(manifest.get("zero_doc_leakage", True)),
         "exemplar_self_doc_leaks": total_self_leaks,
         "model": manifest.get("model") or draft_records[0].get("model"),
+        "source_scorer": manifest.get("source_scorer", SOURCE_SCORER_LEXICAL),
         "split": manifest.get("split", {}),
         "aggregate": manifest.get("aggregate", {}),
         "source_coverage_aggregate": {
@@ -1507,10 +1722,12 @@ def run_verify(
         },
         "peak_vram_mb": peak_vram_mb,
         "gq_leases": {
+            "embed_sources": manifest.get("embed_sources_lease_id"),
             "generate": manifest.get("generate_lease_id"),
             "verify": resolved_verify_lease,
         },
         "artifacts": {
+            "source_vectors_sha256": manifest.get("source_vectors_sha256"),
             "drafts_jsonl_sha256": drafts_sha256,
             "generate_manifest_sha256": manifest_sha256,
         },
@@ -1527,12 +1744,41 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_emb = sub.add_parser(
+        "embed-sources",
+        help="Step A0: pre-embed AD-02 move queries and SourceItems via offline BGE-M3.",
+    )
+    p_emb.add_argument("--public", default=str(DEFAULT_PUBLIC_PATH))
+    p_emb.add_argument("--distill-dir", default=str(DEFAULT_DISTILL_DIR))
+    p_emb.add_argument("--out", default=str(DEFAULT_OUT_DIR))
+    p_emb.add_argument("--train-count", type=int, default=DEFAULT_TRAIN_COUNT)
+    p_emb.add_argument("--target-docs", type=int, default=DEFAULT_TARGET_DOCS)
+    p_emb.add_argument("--min-support", type=int, default=DEFAULT_MIN_SUPPORT)
+    p_emb.add_argument("--max-moves", type=int, default=DEFAULT_MAX_MOVES)
+    p_emb.add_argument("--pca-dims", type=int, default=DEFAULT_PCA_DIMS)
+    p_emb.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    p_emb.add_argument("--bge-model", default=DEFAULT_BGE_M3_MODEL_ID)
+    p_emb.add_argument("--batch-size", type=int, default=32)
+    p_emb.add_argument("--lease-id", default=None)
+
     p_gen = sub.add_parser("generate", help="Step A: plan and generate Stage-2 drafts.")
     p_gen.add_argument("--model", required=True, help="Local llama-swap model id ($GQ_MODEL).")
     p_gen.add_argument("--public", default=str(DEFAULT_PUBLIC_PATH))
     p_gen.add_argument("--distill-dir", default=str(DEFAULT_DISTILL_DIR))
     p_gen.add_argument("--out", default=str(DEFAULT_OUT_DIR))
     p_gen.add_argument("--gateway-url", default=None)
+    p_gen.add_argument(
+        "--source-scorer",
+        choices=VALID_SOURCE_SCORERS,
+        default=SOURCE_SCORER_LEXICAL,
+        help="AD-02 source scorer: 'lexical' (default) or 'embedding'.",
+    )
+    p_gen.add_argument(
+        "--source-vectors",
+        default=None,
+        help="Optional path to pre-embedded source_vectors.json (auto-detected in --out if present).",
+    )
+    p_gen.add_argument("--bge-model", default=DEFAULT_BGE_M3_MODEL_ID)
     p_gen.add_argument("--train-count", type=int, default=DEFAULT_TRAIN_COUNT)
     p_gen.add_argument("--target-docs", type=int, default=DEFAULT_TARGET_DOCS)
     p_gen.add_argument("--min-support", type=int, default=DEFAULT_MIN_SUPPORT)
@@ -1557,6 +1803,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
+    if args.command == "embed-sources":
+        emb_summary = run_embed_sources(
+            public_path=args.public,
+            distill_dir=args.distill_dir,
+            out_dir=args.out,
+            train_count=args.train_count,
+            target_docs=args.target_docs,
+            min_support=args.min_support,
+            max_moves=args.max_moves,
+            pca_dims=args.pca_dims,
+            seed=args.seed,
+            bge_model_id=args.bge_model,
+            batch_size=args.batch_size,
+            embed_lease_id=args.lease_id,
+        )
+        print(json.dumps(emb_summary, indent=2, sort_keys=True))
+        return 0
     if args.command == "generate":
         manifest = run_generate(
             model=args.model,
@@ -1564,6 +1827,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             distill_dir=args.distill_dir,
             out_dir=args.out,
             gateway_url=args.gateway_url,
+            source_scorer=args.source_scorer,
+            source_vectors_path=args.source_vectors,
+            bge_model_id=args.bge_model,
             train_count=args.train_count,
             target_docs=args.target_docs,
             min_support=args.min_support,

@@ -74,3 +74,58 @@
 3. **Lexical source selection residual:** `AD-02` used `lexical_score` against `"<section_type>: <move>"` queries; replacing it with an embedding-based scorer (post `G-03`) is expected to improve source-item recall per move.
 4. **Lease ID env propagation:** `gq run` did not export `GQ_LEASE_ID` into the subprocess environment, so `draft_pilot_summary.json` recorded `gq_leases: {generate: null, verify: null}`; the actual lease IDs (`e0817fcd3a` and `5c607d575d`) are recorded above and in the round result JSON.
 5. **Scale bound:** Tested on `40` public OOD-01 documents (`31` train / `5` target drafts, `60` source facts, `63` draft sentences); full-corpus `100k`-passage memory and throughput remain an untested residual.
+
+---
+
+## Lexical vs. Embedding Source Selection Comparison (R313/A794, 2026-12-26)
+
+### Basis and Guardrails
+
+- **Basis:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, not a `G-02`/`G-05` verdict).**
+- **Data boundary:** Identical `40`-document public OOD-01 split (`seed=0`, `31` train / `9` held-out, same `5` target documents, `60` validated `SourceItem` inputs, `30` planned moves). Zero private corpus text, zero `test_half`, zero writes into `distill-r313/` or `output/ad03-draft-pilot-r313/`.
+- **Invariants:** `I5` (`all_drafts_status_draft = true`, `all_blocks_machine_provenance = true`, `mark_reviewed` never called), `I6` (`stage2_wired_in_ui = false`, default-OFF; `--source-scorer` defaults to `"lexical"`), `I8`/`D-197` (counts-only, zero aggregate quality scores, zero raw text), `I9` (pure-stdlib `make_embedding_scorer`, zero top-level ML imports, offline local models only).
+
+### Compute Leases and Artifacts (`output/ad03-draft-pilot-r313-emb/`)
+
+| Step | Resource / Claim | `gq` Lease ID | Model(s) | Outcome |
+|---|---|---|---|---|
+| Step A0 (`embed-sources`) | `gpu.3090:1` (`CUDA_VISIBLE_DEVICES=0`) | `61fbd11e53` | `BAAI/bge-m3` (`bf16`, `local_files_only=True`) | Exit `0`; `6` move queries + `60` source items (`1024`-d); load `4.3583 s`, embed `0.5657 s`, peak VRAM `2311.79 MB` |
+| Step A (`generate --source-scorer embedding`) | `llm=gemma-26b-gguf` | `899a8e4239` | `gemma-26b-gguf` (`$GQ_MODEL`) | Exit `0`; `37.2485 s` total across `30` moves; unloaded cleanly (`unloaded: c0.gemma-26b-gguf`) |
+| Step B (`verify`) | `gpu.3090:1` (`CUDA_VISIBLE_DEVICES=0`) | `2eec00033d` | `BAAI/bge-m3` (`bf16`) + `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`fp16`) | Exit `0`; embed `0.5616 s`, NLI `1.4546 s` (`180` pairs), verify total `2.035 s`, peak VRAM `3502.66 MB` |
+
+- **Output directory (gitignored, all files `0o600`, counts-only / zero raw text in JSON summaries & vectors):** `/work/embed-write/output/ad03-draft-pilot-r313-emb/`
+  - `source_vectors.json` SHA-256: `c1e06a1be9f772ec6f40ae4d872793e971fd4c9fcdd8cb54c53a5ce5809dd046`
+  - `drafts.jsonl` SHA-256: `6fa36168392ae3a3d3f4f5f1b51519305f15cc273942ada941f978ad93bd1c4a`
+  - `generate_manifest.json` SHA-256: `4e1bd493f19d89e6fc781f08d236b2badae5742c61d8c26362bab69a8ed91c4b`
+  - `draft_pilot_summary.json` SHA-256: `2d00bb05fcdb37f6c171fd1a5e5c7468aeb72e801705cd494d2f3a24e89a58ff`
+
+### Aggregate Comparison: Lexical (`A778`) vs. Embedding (`A794`)
+
+| Check / Module | Metric | `A778` Lexical Baseline | `A794` Embedding Scorer (`BGE-M3`) | Delta (`A794 - A778`) |
+|---|---|---:|---:|---:|
+| `AD-01` / `AD-03` | Planned / generated moves (`5` drafts) | `30 / 30` (`63` sents) | `30 / 30` (`62` sents) | `0 / 0` (`-1` sent) |
+| `EX-01` / `EX-02` | Self-document or held-out exemplar leaks | `0` | `0` | `0` |
+| `AD-06` / `AD-07` (`I5`) | `all_drafts_status_draft` / `all_blocks_machine_provenance` | `true / true` | `true / true` | unchanged |
+| `AD-04` (`check_grounding`) | Linked / unlinked / unknown-source sentences | `63 / 0 / 0` | `62 / 0 / 0` | `-1 / 0 / 0` |
+| `AD-05` (`check_quantities`) | Matched / unmatched quantities | `37 / 0` | `24 / 0` | `-13 / 0` |
+| `AD-08` (`open_draft_review`) | Open issues (`high` / `medium` / `low`) | `0` (`0 / 0 / 0`) | `0` (`0 / 0 / 0`) | `0` |
+| `D-192` P3 (`check_source_coverage`) | Addressed / partial / unaddressed (of `60` facts, `top_k=3`, `entailment_threshold=0.60`, `layer="confirmed"`) | `10 / 1 / 49` | `18 / 1 / 41` | **`+8` addressed / `0` partial / `-8` unaddressed** |
+| Latency | Generation total / verify total (s) | `41.012 / 9.362` | `37.2485 / 2.035` | `-3.7635 / -7.327` |
+
+### Per-Draft Comparison (Counts-Only, Zero Raw Text)
+
+| Target Document | `AD-04` Linked / Flagged (Emb) | `AD-05` Qty Matched / Unmatched (Emb) | `AD-08` Open Issues (Emb) | `D-192` P3 Lexical (`A778`) A / P / U | `D-192` P3 Embedding (`A794`) A / P / U | Addressed Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `gutenberg_essays_humanities__pg16643` | `12 / 0` | `0 / 0` | `0` | `0 / 0 / 12` | `2 / 0 / 10` | `+2` |
+| `arxiv_physics__2612.24220` | `12 / 0` | `12 / 0` | `0` | `2 / 0 / 10` | `3 / 0 / 9` | `+1` |
+| `arxiv_stat__2612.22889` | `13 / 0` | `7 / 0` | `0` | `5 / 0 / 7` | `8 / 1 / 3` | `+3` |
+| `arxiv_stat__2612.23491` | `13 / 0` | `0 / 0` | `0` | `0 / 0 / 12` | `1 / 0 / 11` | `+1` |
+| `gutenberg_essays_humanities__pg4212` | `12 / 0` | `5 / 0` | `0` | `3 / 1 / 8` | `4 / 0 / 8` | `+1` |
+| **Total** | **`62 / 0`** | **`24 / 0`** | **`0`** | **`10 / 1 / 49`** | **`18 / 1 / 41`** | **`+8`** |
+
+### Observations and Remaining Residuals
+
+1. **Residual #3 addressed:** Replacing `lexical_score` with `make_embedding_scorer` (`BAAI/bge-m3` cosine similarity) increased `D-192` P3 confirmed addressed source facts from `10` to `18` of `60` (`+8`, `+80%` relative) and reduced unaddressed facts from `49` to `41`, with positive gains on all `5` held-out documents and zero regressions on `AD-04` (`62/62` linked, `0` flagged), `AD-05` (`24/24` matched, `0` unmatched), or `AD-08` (`0` open issues).
+2. **Remaining unaddressed facts (`41/60`):** Even with dense retrieval, each move selects at most `k=5` items and emits `2–3` sentences across `6` moves per document; source items whose topic does not align with the planned `introduction` + `results` moves remain unused. Coverage-aware selection (tracking unused items across moves) is a natural follow-up once `G-03` selects the production embedding model.
+3. **Provisional OOD basis (`expert_count = 0`):** Still public OOD-01 with `llm_consensus` move labels; not a `G-02`/`G-05` gate verdict.
+4. **Lease ID env propagation:** `gq run` does not export `GQ_LEASE_ID` into subprocesses, so `draft_pilot_summary.json` records `null` in `gq_leases`; actual lease IDs (`61fbd11e53`, `899a8e4239`, `2eec00033d`) are documented above and in the round result JSON.
