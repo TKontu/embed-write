@@ -68,6 +68,7 @@ from analysis.fluff_pacing import (
     FLUFF_METHOD_REF,
     PACING_METHOD_REF,
     PacingEnvelope,
+    SUBSTANTIVE_MARKS,
     SectionProfile,
     SentenceInfo,
     assess_section_pacing,
@@ -77,8 +78,21 @@ from analysis.fluff_pacing import (
     pacing_hints_to_signals,
 )
 from analysis.live_context_ablation import normalize_section_type
-from analysis.onnx_export import OnnxClassifier, validate_sentence_batch
+from analysis.modernbert_fast_path import (
+    BundlePrediction,
+    CachedEmbedder,
+    ModernBertFastPathScorer,
+    SectionNode,
+)
 from analysis.redundancy import Unit, redundant_pairs
+from analysis.signal_contract import (
+    PairedAnchor,
+    SIGNAL_SCHEMA_V2,
+    SignalPair,
+    SignalProvenance,
+    build_signal_v2,
+    validate_signal_v2,
+)
 from analysis.signal_gates import DEFAULT_RESULTS_DIR, SignalFlag
 from analysis.signals import BANNED_WORDS, Signal, lint_non_directive_label
 from analysis.source_coverage import (
@@ -101,6 +115,13 @@ DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 DEFAULT_REDUNDANCY_METHOD_REF = "rd01-d194-cosine"
 DEFAULT_MARKS_METHOD_REF = "ds03-live-marks-onnx-r313"
+DEFAULT_FAST_CLASSIFIER = "onnx-mlp"
+VALID_FAST_CLASSIFIERS: tuple[str, ...] = ("onnx-mlp", "modernbert-hf")
+DEFAULT_MAX_LIVE_TOKENS = 1024
+DEFAULT_OPERATING_POINT = "strict_5pct"
+DEFAULT_EMBED_CACHE_MAX_ENTRIES = 16_384
+CONTEXTUAL_RESTATEMENT_NLI_THRESHOLD = 0.90
+DEFAULT_PROVENANCE_V2 = SignalProvenance(basis="LLM-built provisional", expert_count=0)
 TARGET_WARM_LATENCY_MS = 100.0
 
 FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
@@ -418,6 +439,7 @@ def make_bge_m3_embedder(
     batch_size: int = 32,
     max_length: int = 512,
     local_files_only: bool = True,
+    gpu_lock: threading.Lock | None = None,
 ) -> Callable[[tuple[DirtyNode, ...]], list[list[float]]]:
     """Return an offline BGE-M3 CLS+L2 sentence embedder with lazy torch/transformers imports."""
     if not isinstance(model_id, str) or not model_id.strip():
@@ -459,7 +481,7 @@ def make_bge_m3_embedder(
     load_s = round(time.perf_counter() - t0, 4)
 
     use_bf16 = device == "cuda"
-    lock = threading.Lock()
+    lock = gpu_lock if gpu_lock is not None else threading.Lock()
 
     def embed_fn(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
         if not nodes:
@@ -706,6 +728,7 @@ def load_local_nli_scorer(
     model_id: str = DEFAULT_NLI_MODEL_ID,
     *,
     batch_size: int = 32,
+    gpu_lock: threading.Lock | None = None,
 ) -> tuple[Callable[[str, str], EntailmentResult], dict[str, Any]]:
     """Lazy-load an offline local DeBERTa-NLI scorer with batched GPU scoring wrapped in a threading.Lock (I9)."""
     if not isinstance(model_id, str) or not model_id.strip():
@@ -733,7 +756,7 @@ def load_local_nli_scorer(
         "batch_size": batch_size,
     }
 
-    lock = threading.Lock()
+    lock = gpu_lock if gpu_lock is not None else threading.Lock()
     raw_batch = getattr(raw_scorer, "score_batch", None)
 
     def thread_safe_scorer(premise: str, hypothesis: str) -> EntailmentResult:
@@ -781,6 +804,8 @@ def make_onnx_move_classifier(
     intra_op_num_threads: int = 1,
 ) -> Callable[[tuple[DirtyNode, ...], Sequence[Sequence[float]]], tuple[Signal, ...]]:
     """Load an offline CPU OnnxClassifier and return a fast-path provisional move classify_fn."""
+    from analysis.onnx_export import OnnxClassifier
+
     resolved_path = Path(onnx_path)
     clf = OnnxClassifier.load(resolved_path, intra_op_num_threads=intra_op_num_threads)
     if method_ref is None:
@@ -828,6 +853,297 @@ def make_onnx_move_classifier(
     classify_fn.calibrator_method = clf.calibrator_method  # type: ignore[attr-defined]
     classify_fn.method_ref = resolved_ref  # type: ignore[attr-defined]
     return classify_fn
+
+
+def wrap_embedder_with_cache(
+    embed_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Sequence[float]]],
+    *,
+    model_id: str | None = None,
+    max_entries: int = DEFAULT_EMBED_CACHE_MAX_ENTRIES,
+) -> Callable[[tuple[DirtyNode, ...]], list[Any]]:
+    """Wrap any batch ``embed_fn`` with ``CachedEmbedder`` LRU while preserving single-call semantics."""
+    if not callable(embed_fn):
+        raise TypeError("embed_fn must be callable")
+    if hasattr(embed_fn, "cache") and isinstance(getattr(embed_fn, "cache"), CachedEmbedder):
+        return embed_fn  # type: ignore[return-value]
+
+    resolved_model_id = (
+        model_id.strip()
+        if isinstance(model_id, str) and model_id.strip()
+        else str(getattr(embed_fn, "model_id", "embedder"))
+    )
+
+    def _batch_adapter(texts: list[str]) -> Sequence[Any]:
+        miss_nodes = tuple(
+            DirtyNode(
+                node_id=f"_cache_miss_{idx}",
+                text=txt,
+                level="sentence",
+                content_hash=node_hash(txt),
+            )
+            for idx, txt in enumerate(texts)
+        )
+        return embed_fn(miss_nodes)
+
+    cache = CachedEmbedder(
+        _batch_adapter,
+        model_id=resolved_model_id,
+        max_entries=max_entries,
+    )
+
+    def cached_embed_fn(nodes: tuple[DirtyNode, ...]) -> list[Any]:
+        if not nodes:
+            return []
+        texts = [node.text for node in nodes]
+        hashes = [node.resolved_hash() for node in nodes]
+        return cache.embed_texts(texts, content_hashes=hashes)
+
+    cached_embed_fn.cache = cache  # type: ignore[attr-defined]
+    cached_embed_fn.cache_stats = cache.stats  # type: ignore[attr-defined]
+    cached_embed_fn.model_id = resolved_model_id  # type: ignore[attr-defined]
+    cached_embed_fn.device_name = getattr(embed_fn, "device_name", "cpu")  # type: ignore[attr-defined]
+    cached_embed_fn.precision = getattr(embed_fn, "precision", "fp32")  # type: ignore[attr-defined]
+    cached_embed_fn.load_s = getattr(embed_fn, "load_s", 0.0)  # type: ignore[attr-defined]
+    peak_fn = getattr(embed_fn, "peak_vram_mb", None)
+    if callable(peak_fn):
+        cached_embed_fn.peak_vram_mb = peak_fn  # type: ignore[attr-defined]
+    return cached_embed_fn
+
+
+def _build_node_contexts(
+    nodes: Sequence[DirtyNode],
+) -> dict[str, tuple[str, tuple[int, int]]]:
+    """Build surrounding paragraph/window context_text and exact highlight_span per node (D-199)."""
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for node in nodes:
+        stripped = node.text.strip()
+        if not stripped:
+            continue
+        sec_id = _resolve_section_id(node)
+        grouped.setdefault(sec_id, []).append((node.node_id, stripped))
+
+    contexts: dict[str, tuple[str, tuple[int, int]]] = {}
+    for sec_entries in grouped.values():
+        n_sec = len(sec_entries)
+        for idx, (nid, stripped) in enumerate(sec_entries):
+            lo = max(0, idx - 1)
+            hi = min(n_sec, idx + 2)
+            parts = [sec_entries[j][1] for j in range(lo, hi)]
+            context_text = " ".join(parts)
+            prefix_parts = parts[: idx - lo]
+            start = (len(" ".join(prefix_parts)) + 1) if prefix_parts else 0
+            end = start + len(stripped)
+            contexts[nid] = (context_text, (start, end))
+    return contexts
+
+
+def _enrich_redundancy_signal_v2(
+    sig: Mapping[str, Any],
+    *,
+    contexts_by_id: Mapping[str, tuple[str, tuple[int, int]]],
+    section_headings: Mapping[str, str],
+) -> dict[str, Any]:
+    """Attach canonical stw.signal/v2 and D-199 PairedAnchor fields to a redundancy signal."""
+    val = sig.get("value")
+    if not isinstance(val, Mapping):
+        return dict(sig)
+    node_id = str(sig.get("node_id", ""))
+    other_id = str(val.get("other_node_id", ""))
+    sec_a = str(val.get("section_a") or node_id)
+    sec_b = str(val.get("section_b") or other_id)
+    text_a = str(val.get("self_text") or "")
+    text_b = str(val.get("other_text") or "")
+    if not node_id or not other_id or not text_a or not text_b:
+        return dict(sig)
+
+    ctx_a, span_a = contexts_by_id.get(node_id, (text_a, (0, len(text_a))))
+    ctx_b, span_b = contexts_by_id.get(other_id, (text_b, (0, len(text_b))))
+    head_a = section_headings.get(sec_a, "")
+    head_b = section_headings.get(sec_b, "")
+    sec_type_a = normalize_section_type(head_a or sec_a)
+    sec_type_b = normalize_section_type(head_b or sec_b)
+    pair_id = "::".join(sorted((node_id, other_id)))
+
+    pair = SignalPair(
+        pair_id=pair_id,
+        anchor_a=PairedAnchor(
+            node_id=node_id,
+            section_id=sec_a,
+            section_heading=head_a,
+            section_type=sec_type_a,
+            sentence_text=text_a,
+            context_text=ctx_a,
+            highlight_span=span_a,
+        ),
+        anchor_b=PairedAnchor(
+            node_id=other_id,
+            section_id=sec_b,
+            section_heading=head_b,
+            section_type=sec_type_b,
+            sentence_text=text_b,
+            context_text=ctx_b,
+            highlight_span=span_b,
+        ),
+    )
+
+    v2 = build_signal_v2(
+        node_id=node_id,
+        level=str(sig.get("level") or "sentence"),
+        kind="redundancy",
+        subkind="repeated_passage",
+        label="Repeated passage",
+        confidence=float(sig.get("confidence", 0.0)),
+        method_ref=str(sig.get("method_ref") or DEFAULT_REDUNDANCY_METHOD_REF),
+        layer=str(sig.get("layer") or "provisional"),
+        computed_at=str(sig.get("computed_at") or _utc_now_iso()),
+        provenance=DEFAULT_PROVENANCE_V2,
+        observation="repeated_passage",
+        section_id=sec_a,
+        section_heading=head_a,
+        section_type=sec_type_a,
+        span=span_a,
+        writer_note="Similar passage appears in another section.",
+        evidence={"similarity": val.get("similarity")},
+        pair=pair,
+    )
+    # Preserve backward-compatible legacy keys alongside canonical stw.signal/v2 fields.
+    v2["value"].update(
+        {
+            "other_node_id": other_id,
+            "similarity": val.get("similarity"),
+            "section_a": sec_a,
+            "section_b": sec_b,
+            "self_text": text_a,
+            "other_text": text_b,
+        }
+    )
+    return v2
+
+
+def make_modernbert_move_and_marks_adapters(
+    scorer: ModernBertFastPathScorer,
+    *,
+    request_state: threading.local,
+    live: bool = True,
+) -> tuple[
+    Callable[[tuple[DirtyNode, ...], Any], tuple[Signal, ...]],
+    Callable[[tuple[DirtyNode, ...], Any], tuple[dict[str, Any], ...]],
+]:
+    """Create shared-pass ModernBertFastPathScorer move classifier and 8-mark detector."""
+    method_ref = lint_non_directive_label(f"modernbert-hf:{scorer.model_version}")
+    signal_kind_mark = lint_non_directive_label("mark")
+    signal_layer = lint_non_directive_label("provisional")
+
+    def _score_nodes(nodes: tuple[DirtyNode, ...]) -> dict[str, BundlePrediction]:
+        grouped: dict[str, list[DirtyNode]] = {}
+        for dn in nodes:
+            sec_id = _resolve_section_id(dn)
+            grouped.setdefault(sec_id, []).append(dn)
+
+        headings = getattr(request_state, "section_headings", None) or {}
+        preds_by_id: dict[str, BundlePrediction] = {}
+        for sec_id, sec_dirty in grouped.items():
+            heading = str(headings.get(sec_id, ""))
+            sec_nodes = tuple(
+                SectionNode(
+                    node_id=dn.node_id,
+                    text=dn.text,
+                    content_hash=dn.resolved_hash(),
+                    level=dn.level,
+                )
+                for dn in sec_dirty
+            )
+            sec_preds = scorer.score_section(
+                sec_id,
+                sec_nodes,
+                section_heading=heading,
+                live=live,
+            )
+            preds_by_id.update(sec_preds)
+        return preds_by_id
+
+    def classify_fn(nodes: tuple[DirtyNode, ...], embeddings: Any) -> tuple[Signal, ...]:
+        del embeddings
+        node_tuple = tuple(nodes)
+        if not node_tuple:
+            request_state.predictions = {}
+            return ()
+        preds_by_id = _score_nodes(node_tuple)
+        request_state.predictions = preds_by_id
+        computed_at = _utc_now_iso()
+        signals: list[Signal] = []
+        for dn in node_tuple:
+            pred = preds_by_id.get(dn.node_id)
+            if pred is None:
+                continue
+            signals.append(
+                Signal(
+                    node_id=dn.node_id,
+                    level=dn.level,
+                    kind="move",
+                    value=pred.role_label,
+                    confidence=max(0.0, min(1.0, float(pred.role_confidence))),
+                    method_ref=method_ref,
+                    layer="provisional",
+                    computed_at=computed_at,
+                )
+            )
+        return tuple(signals)
+
+    def marks_fn(
+        nodes: tuple[DirtyNode, ...],
+        embeddings: Any,
+    ) -> tuple[dict[str, Any], ...]:
+        del embeddings
+        node_tuple = tuple(nodes)
+        if not node_tuple:
+            return ()
+        preds_by_id = getattr(request_state, "predictions", None)
+        if not preds_by_id:
+            preds_by_id = _score_nodes(node_tuple)
+            request_state.predictions = preds_by_id
+        computed_at = _utc_now_iso()
+        emitted: list[dict[str, Any]] = []
+        for dn in node_tuple:
+            pred = preds_by_id.get(dn.node_id)
+            if pred is None:
+                continue
+            for mark_name, minfo in pred.marks.items():
+                if not minfo.get("positive"):
+                    continue
+                prob = max(0.0, min(1.0, float(minfo["p"])))
+                thr = float(minfo["threshold"])
+                rounded_prob = round(prob, 6)
+                emitted.append(
+                    {
+                        "node_id": dn.node_id,
+                        "level": "sentence",
+                        "kind": signal_kind_mark,
+                        "value": {
+                            "mark": lint_non_directive_label(mark_name),
+                            "present": True,
+                            "prob": rounded_prob,
+                            "threshold": round(thr, 6),
+                            "model_kind": "modernbert-hf",
+                            "active_source": "candidate",
+                        },
+                        "confidence": rounded_prob,
+                        "method_ref": method_ref,
+                        "layer": signal_layer,
+                        "computed_at": computed_at,
+                    }
+                )
+        return tuple(emitted)
+
+    classify_fn.role_accept_tau = scorer.role_accept_tau  # type: ignore[attr-defined]
+    classify_fn.model_version = scorer.model_version  # type: ignore[attr-defined]
+    classify_fn.method_ref = method_ref  # type: ignore[attr-defined]
+    classify_fn.scorer = scorer  # type: ignore[attr-defined]
+
+    marks_fn.head_count = len(scorer.metadata.marks)  # type: ignore[attr-defined]
+    marks_fn.mark_names = tuple(scorer.metadata.marks)  # type: ignore[attr-defined]
+    marks_fn.method_ref = method_ref  # type: ignore[attr-defined]
+    return classify_fn, marks_fn
 
 
 def _apply_temperature_to_probs(probs: Sequence[float], temperature: float) -> list[float]:
@@ -905,6 +1221,8 @@ def load_mark_onnx_heads(
             raise FileNotFoundError(
                 f"ONNX model for mark {clean_mark!r} does not exist: {onnx_file}"
             )
+
+        from analysis.onnx_export import OnnxClassifier
 
         clf = OnnxClassifier.load(onnx_file, intra_op_num_threads=intra_op_num_threads)
         if "present" not in clf.labels:
@@ -1027,8 +1345,15 @@ def make_marks_onnx_detector(
             }
         )
 
+    try:
+        from analysis.onnx_export import OnnxClassifier, validate_sentence_batch
+    except ModuleNotFoundError:
+        OnnxClassifier = None  # type: ignore[assignment]
+        validate_sentence_batch = None  # type: ignore[assignment]
+
     all_onnx_same_dim = (
-        all(isinstance(h["classifier"], OnnxClassifier) for h in resolved_heads)
+        OnnxClassifier is not None
+        and all(isinstance(h["classifier"], OnnxClassifier) for h in resolved_heads)
         and len({h["classifier"].dim for h in resolved_heads}) == 1
     )
     shared_onnx_dim = resolved_heads[0]["classifier"].dim if all_onnx_same_dim else None
@@ -1046,7 +1371,7 @@ def make_marks_onnx_detector(
 
         batch_input: Any = (
             validate_sentence_batch(embeddings, shared_onnx_dim, level="sentence")
-            if shared_onnx_dim is not None
+            if (shared_onnx_dim is not None and validate_sentence_batch is not None)
             else embeddings
         )
 
@@ -1212,9 +1537,11 @@ def make_contextual_density_detector(
     min_chars: int = 20,
     max_concrete_density: float = DEFAULT_MAX_CONCRETE_DENSITY,
     entailment_fn: Callable[[str, str], float] | None = None,
-    entailment_threshold: float = DEFAULT_ENTAILMENT_THRESHOLD,
+    entailment_threshold: float = CONTEXTUAL_RESTATEMENT_NLI_THRESHOLD,
     context_window: int = DEFAULT_CONTEXT_WINDOW,
     method_ref: str = FLUFF_METHOD_REF,
+    predictions_provider: Callable[[], Mapping[str, BundlePrediction]] | None = None,
+    section_headings_provider: Callable[[], Mapping[str, str]] | None = None,
 ) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
     """Return a pure-CPU D-192 P1 contextual density / restatement detector (I4, I8, D-197, I9)."""
     if _is_bool(min_chars) or not isinstance(min_chars, int) or min_chars < 0:
@@ -1249,6 +1576,9 @@ def make_contextual_density_detector(
         if not nodes:
             return ()
 
+        preds = predictions_provider() if predictions_provider is not None else {}
+        headings = section_headings_provider() if section_headings_provider is not None else {}
+
         grouped: dict[str, list[DirtyNode]] = {}
         for node in nodes:
             if len(node.text.strip()) < min_chars:
@@ -1263,13 +1593,27 @@ def make_contextual_density_detector(
         for sec_id, sec_nodes in grouped.items():
             for node in sec_nodes:
                 stripped = node.text.strip()
+                pred = preds.get(node.node_id)
+                if pred is not None:
+                    active_marks = tuple(
+                        m for m, minfo in pred.marks.items() if minfo.get("positive")
+                    )
+                    if "signposting_or_metadiscourse" in active_marks and not (
+                        set(active_marks) & SUBSTANTIVE_MARKS
+                    ):
+                        role = "signposting_or_metadiscourse"
+                    else:
+                        role = pred.role_label
+                else:
+                    role = "other"
+                    active_marks = ()
                 info = SentenceInfo(
                     node_id=node.node_id,
                     section_id=sec_id,
                     section_type=sec_id,
                     text=stripped,
-                    role="other",
-                    marks=(),
+                    role=role,
+                    marks=active_marks,
                 )
                 sentences.append(info)
                 sent_by_id[node.node_id] = info
@@ -1299,11 +1643,15 @@ def make_contextual_density_detector(
             n_qty, n_terms = count_concrete_entities(sent.text)
             word_count = sent.word_count or 0
             concrete_density = round((n_qty + n_terms) / max(word_count, 1), 4)
-            observation = (
-                "contextual_restatement"
-                if "contextual_restatement" in cand.reasons
-                else "low_contextual_density"
-            )
+            if "contextual_restatement" in cand.reasons:
+                observation = "contextual_restatement"
+                subkind = "contextual_restatement"
+            elif cand.matched_patterns:
+                observation = "low_contextual_density"
+                subkind = "framing_metadiscourse"
+            else:
+                observation = "low_contextual_density"
+                subkind = "low_concrete_density"
 
             lint_non_directive_label(diag.kind)
             lint_non_directive_label(diag.method_ref)
@@ -1314,26 +1662,43 @@ def make_contextual_density_detector(
             for pat in cand.matched_patterns:
                 lint_non_directive_label(pat)
 
-            emitted.append(
+            sec_heading = str(headings.get(cand.section_id, ""))
+            sec_type = normalize_section_type(sec_heading or cand.section_id)
+            v2 = build_signal_v2(
+                node_id=diag.node_id,
+                level="sentence",
+                kind="contextual_density",
+                subkind=subkind,
+                label="Contextual density",
+                confidence=max(0.0, min(1.0, float(diag.confidence))),
+                method_ref=diag.method_ref,
+                layer=diag.layer,
+                computed_at=diag.computed_at,
+                provenance=DEFAULT_PROVENANCE_V2,
+                observation=observation,
+                section_id=cand.section_id,
+                section_heading=sec_heading,
+                section_type=sec_type,
+                span=[0, len(sent.text)],
+                writer_note="",
+                evidence={
+                    "reasons": list(cand.reasons),
+                    "matched_patterns": list(cand.matched_patterns),
+                    "concrete_density": concrete_density,
+                    "word_count": word_count,
+                    "entailment_prob": cand.entailment_prob,
+                },
+            )
+            v2["value"].update(
                 {
-                    "node_id": diag.node_id,
-                    "level": "sentence",
-                    "kind": diag.kind,
-                    "value": {
-                        "observation": observation,
-                        "section_id": cand.section_id,
-                        "reasons": list(cand.reasons),
-                        "matched_patterns": list(cand.matched_patterns),
-                        "concrete_density": concrete_density,
-                        "word_count": word_count,
-                        "entailment_prob": cand.entailment_prob,
-                    },
-                    "confidence": max(0.0, min(1.0, float(diag.confidence))),
-                    "method_ref": diag.method_ref,
-                    "layer": diag.layer,
-                    "computed_at": diag.computed_at,
+                    "reasons": list(cand.reasons),
+                    "matched_patterns": list(cand.matched_patterns),
+                    "concrete_density": concrete_density,
+                    "word_count": word_count,
+                    "entailment_prob": cand.entailment_prob,
                 }
             )
+            emitted.append(v2)
         return tuple(emitted)
 
     return contextual_density_fn
@@ -1350,8 +1715,10 @@ def make_cross_section_consistency_detector(
     contradiction_threshold: float = 0.70,
     min_similarity: float = 0.25,
     max_pairs_factual: int = 200,
+    predictions_provider: Callable[[], Mapping[str, BundlePrediction]] | None = None,
+    section_headings_provider: Callable[[], Mapping[str, str]] | None = None,
 ) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
-    """Return a pure-CPU D-192 P2 cross-section consistency detector emitting D-198 paired signals."""
+    """Return a pure-CPU D-192 P2 cross-section consistency detector emitting D-199/v2 paired signals."""
     if _is_bool(rel_tol) or not isinstance(rel_tol, (int, float)) or not math.isfinite(float(rel_tol)) or float(rel_tol) < 0.0:
         raise ValueError(f"rel_tol must be a finite number >= 0, got {rel_tol!r}")
     if _is_bool(abs_tol) or not isinstance(abs_tol, (int, float)) or not math.isfinite(float(abs_tol)) or float(abs_tol) < 0.0:
@@ -1392,6 +1759,10 @@ def make_cross_section_consistency_detector(
         if len(nodes) < 2:
             return ()
 
+        preds = predictions_provider() if predictions_provider is not None else {}
+        headings = section_headings_provider() if section_headings_provider is not None else {}
+        contexts_by_id = _build_node_contexts(nodes)
+
         grouped: dict[str, list[DirtyNode]] = {}
         text_by_id: dict[str, str] = {}
         for node in nodes:
@@ -1408,14 +1779,28 @@ def make_cross_section_consistency_detector(
         sentences: list[SectionSentence] = []
         for sec_id, sec_nodes in grouped.items():
             for node in sec_nodes:
+                pred = preds.get(node.node_id)
+                if pred is not None:
+                    role = pred.role_label
+                    active_marks = tuple(
+                        m for m, minfo in pred.marks.items() if minfo.get("positive")
+                    )
+                else:
+                    role = "report_finding_or_observation" if nli_fn is not None else ""
+                    active_marks = ()
+                ctx_text, h_span = contexts_by_id.get(
+                    node.node_id, (text_by_id[node.node_id], (0, len(text_by_id[node.node_id])))
+                )
                 sentences.append(
                     SectionSentence(
                         node_id=node.node_id,
                         section_id=sec_id,
                         section_type=sec_id,
                         text=text_by_id[node.node_id],
-                        role="report_finding" if nli_fn is not None else "",
-                        marks=(),
+                        role=role,
+                        marks=active_marks,
+                        context_text=ctx_text,
+                        highlight_span=h_span,
                     )
                 )
 
@@ -1440,6 +1825,78 @@ def make_cross_section_consistency_detector(
         computed_at = _utc_now_iso()
         emitted: list[dict[str, Any]] = []
 
+        def _build_pair_v2(
+            *,
+            self_id: str,
+            other_id: str,
+            sec_a: str,
+            sec_b: str,
+            text_a: str,
+            text_b: str,
+            ctx_a: str,
+            span_a: tuple[int, int],
+            ctx_b: str,
+            span_b: tuple[int, int],
+            mention_span_a: tuple[int, int] | None,
+            mention_span_b: tuple[int, int] | None,
+            obs: str,
+            conf: float,
+            mref: str,
+            layer: str,
+            evidence: dict[str, Any],
+            legacy_fields: dict[str, Any],
+        ) -> dict[str, Any]:
+            head_a = str(headings.get(sec_a, ""))
+            head_b = str(headings.get(sec_b, ""))
+            sec_type_a = normalize_section_type(head_a or sec_a)
+            sec_type_b = normalize_section_type(head_b or sec_b)
+            pair_id = "::".join(sorted((self_id, other_id)))
+            pair = SignalPair(
+                pair_id=pair_id,
+                anchor_a=PairedAnchor(
+                    node_id=self_id,
+                    section_id=sec_a,
+                    section_heading=head_a,
+                    section_type=sec_type_a,
+                    sentence_text=text_a,
+                    context_text=ctx_a,
+                    highlight_span=span_a,
+                    mention_span=mention_span_a,
+                ),
+                anchor_b=PairedAnchor(
+                    node_id=other_id,
+                    section_id=sec_b,
+                    section_heading=head_b,
+                    section_type=sec_type_b,
+                    sentence_text=text_b,
+                    context_text=ctx_b,
+                    highlight_span=span_b,
+                    mention_span=mention_span_b,
+                ),
+            )
+            v2 = build_signal_v2(
+                node_id=self_id,
+                level="sentence",
+                kind=signal_kind,
+                subkind=obs,
+                label="Cross-section consistency",
+                confidence=conf,
+                method_ref=mref,
+                layer=layer,
+                computed_at=computed_at,
+                provenance=DEFAULT_PROVENANCE_V2,
+                observation=obs,
+                section_id=sec_a,
+                section_heading=head_a,
+                section_type=sec_type_a,
+                span=span_a,
+                writer_note="",
+                evidence=evidence,
+                pair=pair,
+            )
+            v2["value"].update(legacy_fields)
+            return v2
+
         for conflict in report.numerical_conflicts:
             obs = lint_non_directive_label(conflict.kind)
             mref = lint_non_directive_label(conflict.method_ref)
@@ -1447,53 +1904,85 @@ def make_cross_section_consistency_detector(
             conf = max(0.0, min(1.0, float(conflict.context_overlap)))
             text_a = text_by_id.get(conflict.node_id_a, "")
             text_b = text_by_id.get(conflict.node_id_b, "")
+            ctx_a, span_a = contexts_by_id.get(conflict.node_id_a, (text_a, (0, len(text_a))))
+            ctx_b, span_b = contexts_by_id.get(conflict.node_id_b, (text_b, (0, len(text_b))))
+            if conflict.context_text_a and conflict.highlight_span_a:
+                ctx_a, span_a = conflict.context_text_a, conflict.highlight_span_a
+            if conflict.context_text_b and conflict.highlight_span_b:
+                ctx_b, span_b = conflict.context_text_b, conflict.highlight_span_b
             mention_a = conflict.mention_a.to_payload()
             mention_b = conflict.mention_b.to_payload()
             shared = list(conflict.shared_anchors)
 
             emitted.append(
-                {
-                    "node_id": conflict.node_id_a,
-                    "level": "sentence",
-                    "kind": signal_kind,
-                    "value": {
+                _build_pair_v2(
+                    self_id=conflict.node_id_a,
+                    other_id=conflict.node_id_b,
+                    sec_a=conflict.section_id_a,
+                    sec_b=conflict.section_id_b,
+                    text_a=text_a,
+                    text_b=text_b,
+                    ctx_a=ctx_a,
+                    span_a=span_a,
+                    ctx_b=ctx_b,
+                    span_b=span_b,
+                    mention_span_a=conflict.mention_a.span,
+                    mention_span_b=conflict.mention_b.span,
+                    obs=obs,
+                    conf=conf,
+                    mref=mref,
+                    layer=layer,
+                    evidence={
+                        "mention_a": mention_a,
+                        "mention_b": mention_b,
+                        "shared_anchors": shared,
+                    },
+                    legacy_fields={
                         "other_node_id": conflict.node_id_b,
                         "section_a": conflict.section_id_a,
                         "section_b": conflict.section_id_b,
                         "self_text": text_a,
                         "other_text": text_b,
-                        "observation": obs,
                         "mention_a": mention_a,
                         "mention_b": mention_b,
                         "shared_anchors": shared,
                     },
-                    "confidence": conf,
-                    "method_ref": mref,
-                    "layer": layer,
-                    "computed_at": computed_at,
-                }
+                )
             )
             emitted.append(
-                {
-                    "node_id": conflict.node_id_b,
-                    "level": "sentence",
-                    "kind": signal_kind,
-                    "value": {
+                _build_pair_v2(
+                    self_id=conflict.node_id_b,
+                    other_id=conflict.node_id_a,
+                    sec_a=conflict.section_id_b,
+                    sec_b=conflict.section_id_a,
+                    text_a=text_b,
+                    text_b=text_a,
+                    ctx_a=ctx_b,
+                    span_a=span_b,
+                    ctx_b=ctx_a,
+                    span_b=span_a,
+                    mention_span_a=conflict.mention_b.span,
+                    mention_span_b=conflict.mention_a.span,
+                    obs=obs,
+                    conf=conf,
+                    mref=mref,
+                    layer=layer,
+                    evidence={
+                        "mention_a": mention_b,
+                        "mention_b": mention_a,
+                        "shared_anchors": shared,
+                    },
+                    legacy_fields={
                         "other_node_id": conflict.node_id_a,
                         "section_a": conflict.section_id_b,
                         "section_b": conflict.section_id_a,
                         "self_text": text_b,
                         "other_text": text_a,
-                        "observation": obs,
                         "mention_a": mention_b,
                         "mention_b": mention_a,
                         "shared_anchors": shared,
                     },
-                    "confidence": conf,
-                    "method_ref": mref,
-                    "layer": layer,
-                    "computed_at": computed_at,
-                }
+                )
             )
 
         for contra in report.factual_contradictions:
@@ -1503,48 +1992,76 @@ def make_cross_section_consistency_detector(
             conf = max(0.0, min(1.0, float(contra.contradiction_prob)))
             c_prob = round(float(contra.contradiction_prob), 6)
             sim_val = round(float(contra.similarity), 6)
+            ctx_a, span_a = contexts_by_id.get(
+                contra.node_id_a, (contra.text_a, (0, len(contra.text_a)))
+            )
+            ctx_b, span_b = contexts_by_id.get(
+                contra.node_id_b, (contra.text_b, (0, len(contra.text_b)))
+            )
+            if contra.context_text_a and contra.highlight_span_a:
+                ctx_a, span_a = contra.context_text_a, contra.highlight_span_a
+            if contra.context_text_b and contra.highlight_span_b:
+                ctx_b, span_b = contra.context_text_b, contra.highlight_span_b
 
             emitted.append(
-                {
-                    "node_id": contra.node_id_a,
-                    "level": "sentence",
-                    "kind": signal_kind,
-                    "value": {
+                _build_pair_v2(
+                    self_id=contra.node_id_a,
+                    other_id=contra.node_id_b,
+                    sec_a=contra.section_id_a,
+                    sec_b=contra.section_id_b,
+                    text_a=contra.text_a,
+                    text_b=contra.text_b,
+                    ctx_a=ctx_a,
+                    span_a=span_a,
+                    ctx_b=ctx_b,
+                    span_b=span_b,
+                    mention_span_a=None,
+                    mention_span_b=None,
+                    obs=obs,
+                    conf=conf,
+                    mref=mref,
+                    layer=layer,
+                    evidence={"contradiction_prob": c_prob, "similarity": sim_val},
+                    legacy_fields={
                         "other_node_id": contra.node_id_b,
                         "section_a": contra.section_id_a,
                         "section_b": contra.section_id_b,
                         "self_text": contra.text_a,
                         "other_text": contra.text_b,
-                        "observation": obs,
                         "contradiction_prob": c_prob,
                         "similarity": sim_val,
                     },
-                    "confidence": conf,
-                    "method_ref": mref,
-                    "layer": layer,
-                    "computed_at": computed_at,
-                }
+                )
             )
             emitted.append(
-                {
-                    "node_id": contra.node_id_b,
-                    "level": "sentence",
-                    "kind": signal_kind,
-                    "value": {
+                _build_pair_v2(
+                    self_id=contra.node_id_b,
+                    other_id=contra.node_id_a,
+                    sec_a=contra.section_id_b,
+                    sec_b=contra.section_id_a,
+                    text_a=contra.text_b,
+                    text_b=contra.text_a,
+                    ctx_a=ctx_b,
+                    span_a=span_b,
+                    ctx_b=ctx_a,
+                    span_b=span_a,
+                    mention_span_a=None,
+                    mention_span_b=None,
+                    obs=obs,
+                    conf=conf,
+                    mref=mref,
+                    layer=layer,
+                    evidence={"contradiction_prob": c_prob, "similarity": sim_val},
+                    legacy_fields={
                         "other_node_id": contra.node_id_a,
                         "section_a": contra.section_id_b,
                         "section_b": contra.section_id_a,
                         "self_text": contra.text_b,
                         "other_text": contra.text_a,
-                        "observation": obs,
                         "contradiction_prob": c_prob,
                         "similarity": sim_val,
                     },
-                    "confidence": conf,
-                    "method_ref": mref,
-                    "layer": layer,
-                    "computed_at": computed_at,
-                }
+                )
             )
 
         return tuple(emitted)
@@ -1576,6 +2093,8 @@ def make_section_pacing_detector(
     min_support: int | None = None,
     section_type_normalizer: Callable[[str], str] | None = None,
     method_ref: str = PACING_METHOD_REF,
+    predictions_provider: Callable[[], Mapping[str, BundlePrediction]] | None = None,
+    section_headings_provider: Callable[[], Mapping[str, str]] | None = None,
 ) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
     """Return a pure-CPU D-192 P1 empirical section pacing detector (I4, I6, I8, D-197, I9)."""
     if not isinstance(envelope, PacingEnvelope):
@@ -1626,6 +2145,9 @@ def make_section_pacing_detector(
         if not nodes:
             return ()
 
+        preds = predictions_provider() if predictions_provider is not None else {}
+        headings = section_headings_provider() if section_headings_provider is not None else {}
+
         grouped: dict[str, list[DirtyNode]] = {}
         for node in nodes:
             sec_id = _resolve_section_id(node)
@@ -1635,14 +2157,20 @@ def make_section_pacing_detector(
         emitted: list[dict[str, Any]] = []
 
         for sec_id, sec_nodes in grouped.items():
-            sec_type = normalizer(sec_id)
+            sec_heading = str(headings.get(sec_id, ""))
+            sec_type = normalizer(sec_heading or sec_id)
+            role_counts: dict[str, int] = {}
+            for n in sec_nodes:
+                pred = preds.get(n.node_id)
+                if pred is not None:
+                    role_counts[pred.role_label] = role_counts.get(pred.role_label, 0) + 1
             profile = SectionProfile(
                 doc_id="live",
                 section_id=sec_id,
                 section_type=sec_type,
                 word_count=sum(len(n.text.split()) for n in sec_nodes),
                 sentence_count=len(sec_nodes),
-                role_counts={},
+                role_counts=role_counts,
             )
             hints = assess_section_pacing(
                 profile,
@@ -1672,32 +2200,55 @@ def make_section_pacing_detector(
                 lint_non_directive_label(hint.direction)
                 lint_non_directive_label(hint.message)
 
-                emitted.append(
+                subkind = (
+                    "length_outside_envelope"
+                    if hint.metric in ("word_count", "sentence_count")
+                    else "role_share_outside_envelope"
+                )
+                v2 = build_signal_v2(
+                    node_id=first_node_id,
+                    level="section",
+                    kind="section_pacing",
+                    subkind=subkind,
+                    label="Section pacing",
+                    confidence=max(0.0, min(1.0, float(diag.confidence))),
+                    method_ref=diag.method_ref,
+                    layer=diag.layer,
+                    computed_at=diag.computed_at,
+                    provenance=DEFAULT_PROVENANCE_V2,
+                    observation=observation,
+                    section_id=hint.section_id,
+                    section_heading=sec_heading,
+                    section_type=hint.section_type,
+                    span=None,
+                    writer_note=hint.message,
+                    evidence={
+                        "metric": hint.metric,
+                        "direction": hint.direction,
+                        "observed": hint.observed,
+                        "low_bound": hint.low_bound,
+                        "high_bound": hint.high_bound,
+                        "low_quantile": hint.low_quantile,
+                        "high_quantile": hint.high_quantile,
+                        "n_docs": hint.n_docs,
+                        "n_sections": hint.n_sections,
+                    },
+                )
+                v2["value"].update(
                     {
-                        "node_id": first_node_id,
-                        "level": "section",
-                        "kind": diag.kind,
-                        "value": {
-                            "observation": observation,
-                            "section_id": hint.section_id,
-                            "section_type": hint.section_type,
-                            "metric": hint.metric,
-                            "direction": hint.direction,
-                            "observed": hint.observed,
-                            "low_bound": hint.low_bound,
-                            "high_bound": hint.high_bound,
-                            "low_quantile": hint.low_quantile,
-                            "high_quantile": hint.high_quantile,
-                            "n_docs": hint.n_docs,
-                            "n_sections": hint.n_sections,
-                            "message": hint.message,
-                        },
-                        "confidence": max(0.0, min(1.0, float(diag.confidence))),
-                        "method_ref": diag.method_ref,
-                        "layer": diag.layer,
-                        "computed_at": diag.computed_at,
+                        "metric": hint.metric,
+                        "direction": hint.direction,
+                        "observed": hint.observed,
+                        "low_bound": hint.low_bound,
+                        "high_bound": hint.high_bound,
+                        "low_quantile": hint.low_quantile,
+                        "high_quantile": hint.high_quantile,
+                        "n_docs": hint.n_docs,
+                        "n_sections": hint.n_sections,
+                        "message": hint.message,
                     }
                 )
+                emitted.append(v2)
 
         return tuple(emitted)
 
@@ -1827,6 +2378,7 @@ def make_source_coverage_detector(
     similarity_threshold: float = 0.55,
     partial_similarity_threshold: float = 0.35,
     entailment_fn: Callable[[str, str], Any] | None = None,
+    section_headings_provider: Callable[[], Mapping[str, str]] | None = None,
 ) -> Callable[[tuple[DirtyNode, ...], Sequence[Sequence[float]]], tuple[dict[str, Any], ...]]:
     """Return a D-192 P3 source-coverage detector reusing batch vectors (I4, I6, I8, D-197, I9)."""
     facts_tuple = tuple(source_facts)
@@ -1898,6 +2450,10 @@ def make_source_coverage_detector(
         )
 
         attach_node_id = nodes[0].node_id
+        attach_sec_id = _resolve_section_id(nodes[0])
+        headings = section_headings_provider() if section_headings_provider is not None else {}
+        attach_sec_heading = str(headings.get(attach_sec_id, ""))
+        attach_sec_type = normalize_section_type(attach_sec_heading or attach_sec_id)
         computed_at = _utc_now_iso()
         emitted: list[dict[str, Any]] = []
         for item in report.items:
@@ -1908,25 +2464,44 @@ def make_source_coverage_detector(
             lint_non_directive_label(expected_layer)
             lint_non_directive_label(item.observation)
             best_match_unit_id = item.top_matches[0].node_id if item.top_matches else None
-            emitted.append(
+            best_sim = round(float(item.best_similarity), 4)
+            v2 = build_signal_v2(
+                node_id=attach_node_id,
+                level="document",
+                kind="source_coverage",
+                subkind=item.observation,
+                label="Source coverage",
+                confidence=max(0.0, min(1.0, float(item.confidence))),
+                method_ref=item.method_ref,
+                layer=expected_layer,
+                computed_at=computed_at,
+                provenance=DEFAULT_PROVENANCE_V2,
+                observation=item.observation,
+                section_id=attach_sec_id,
+                section_heading=attach_sec_heading,
+                section_type=attach_sec_type,
+                span=None,
+                writer_note="",
+                evidence={
+                    "fact_id": item.fact_id,
+                    "fact_text": item.fact_text,
+                    "source_id": item.source_ref,
+                    "heading": item.category,
+                    "best_similarity": best_sim,
+                    "best_match_unit_id": best_match_unit_id,
+                },
+            )
+            v2["value"].update(
                 {
-                    "node_id": attach_node_id,
-                    "level": "document",
-                    "kind": signal_kind,
-                    "value": {
-                        "observation": item.observation,
-                        "fact_id": item.fact_id,
-                        "source_id": item.source_ref,
-                        "heading": item.category,
-                        "best_similarity": round(float(item.best_similarity), 4),
-                        "best_match_unit_id": best_match_unit_id,
-                    },
-                    "confidence": max(0.0, min(1.0, float(item.confidence))),
-                    "method_ref": item.method_ref,
-                    "layer": expected_layer,
-                    "computed_at": computed_at,
+                    "fact_id": item.fact_id,
+                    "fact_text": item.fact_text,
+                    "source_id": item.source_ref,
+                    "heading": item.category,
+                    "best_similarity": best_sim,
+                    "best_match_unit_id": best_match_unit_id,
                 }
             )
+            emitted.append(v2)
         return tuple(emitted)
 
     return source_coverage_fn
@@ -1934,7 +2509,15 @@ def make_source_coverage_detector(
 
 def build_live_analysis_service(
     *,
-    onnx_path: str | os.PathLike[str],
+    onnx_path: str | os.PathLike[str] | None = None,
+    fast_classifier: str = DEFAULT_FAST_CLASSIFIER,
+    hf_model_dir: str | os.PathLike[str] | None = None,
+    max_live_tokens: int = DEFAULT_MAX_LIVE_TOKENS,
+    operating_point: str = DEFAULT_OPERATING_POINT,
+    enable_provisional_moves: bool = False,
+    fast_scorer: ModernBertFastPathScorer | None = None,
+    embed_cache_max_entries: int = DEFAULT_EMBED_CACHE_MAX_ENTRIES,
+    gpu_lock: threading.Lock | None = None,
     embedder: str = "bge-m3",
     device: str = "cuda",
     host: str = "127.0.0.1",
@@ -1979,10 +2562,26 @@ def build_live_analysis_service(
     ]
     | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
-    """Create a loopback-only live AnalysisService wired to ONNX + BGE-M3/stub + RD-01."""
+    """Create a loopback-only live AnalysisService wired to ModernBERT/ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
         raise NetworkGuardError(
             f"live analysis server is loopback-only (I9); refused host={host!r} (expected '127.0.0.1')"
+        )
+    if fast_classifier not in VALID_FAST_CLASSIFIERS:
+        raise ValueError(
+            f"unsupported fast_classifier {fast_classifier!r}; expected one of {VALID_FAST_CLASSIFIERS}"
+        )
+    if _is_bool(max_live_tokens) or not isinstance(max_live_tokens, int) or max_live_tokens < 1:
+        raise ValueError(f"max_live_tokens must be a positive int, got {max_live_tokens!r}")
+    if not isinstance(operating_point, str) or not operating_point.strip():
+        raise ValueError(f"operating_point must be a non-empty string, got {operating_point!r}")
+    if type(enable_provisional_moves) is not bool:
+        raise ValueError(
+            f"enable_provisional_moves must be a bool, got {enable_provisional_moves!r}"
+        )
+    if _is_bool(embed_cache_max_entries) or not isinstance(embed_cache_max_entries, int) or embed_cache_max_entries < 1:
+        raise ValueError(
+            f"embed_cache_max_entries must be a positive int, got {embed_cache_max_entries!r}"
         )
     if type(enable_contextual_density) is not bool:
         raise ValueError(
@@ -2020,10 +2619,20 @@ def build_live_analysis_service(
         raise TypeError("source_coverage_fn must be callable or None")
     if marks_fn is not None and not callable(marks_fn):
         raise TypeError("marks_fn must be callable or None")
+
+    # Instant I6 rollback: onnx-mlp OR omitting hf_model_dir/fast_scorer stays on DS-03 CPU ONNX MLP.
+    use_modernbert = fast_classifier == "modernbert-hf" and (
+        fast_scorer is not None or hf_model_dir is not None
+    )
+    if not use_modernbert and classify_fn is None and onnx_path is None:
+        raise ValueError(
+            "onnx_path is required when fast_classifier='onnx-mlp' (or when hf_model_dir is omitted)"
+        )
+
     if enable_marks:
-        if marks_fn is None and marks_summary_path is None:
+        if marks_fn is None and marks_summary_path is None and not use_modernbert:
             raise ValueError(
-                "enable_marks=True requires marks_summary_path or marks_fn"
+                "enable_marks=True requires marks_summary_path, marks_fn, or fast_classifier='modernbert-hf'"
             )
         if (
             marks_fn is None
@@ -2060,11 +2669,37 @@ def build_live_analysis_service(
                 "source_facts, or source_facts_path"
             )
 
-    resolved_classify = (
-        classify_fn
-        if classify_fn is not None
-        else make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
-    )
+    shared_gpu_lock = gpu_lock if gpu_lock is not None else threading.Lock()
+    request_state = threading.local()
+
+    active_scorer: ModernBertFastPathScorer | None = None
+    modernbert_marks_fn = None
+    if classify_fn is not None:
+        resolved_classify = classify_fn
+        active_scorer = fast_scorer or getattr(classify_fn, "scorer", None)
+    elif use_modernbert:
+        if fast_scorer is not None:
+            active_scorer = fast_scorer
+        else:
+            assert hf_model_dir is not None
+            active_scorer = ModernBertFastPathScorer(
+                hf_model_dir,
+                device=device,
+                operating_point=operating_point,
+                max_live_tokens=max_live_tokens,
+                lock=shared_gpu_lock,
+            )
+        resolved_classify, modernbert_marks_fn = make_modernbert_move_and_marks_adapters(
+            active_scorer,
+            request_state=request_state,
+            live=True,
+        )
+    else:
+        assert onnx_path is not None
+        resolved_classify = make_onnx_move_classifier(
+            onnx_path, intra_op_num_threads=intra_op_num_threads
+        )
+
     resolved_redundancy = (
         redundancy_fn
         if redundancy_fn is not None
@@ -2076,39 +2711,31 @@ def build_live_analysis_service(
     )
 
     if embed_fn is not None:
-        resolved_embed = embed_fn
+        raw_embed = embed_fn
     elif embedder == "bge-m3":
-        resolved_embed = make_bge_m3_embedder(
+        raw_embed = make_bge_m3_embedder(
             model_id=DEFAULT_BGE_M3_MODEL_ID,
             device=device,
             local_files_only=True,
+            gpu_lock=shared_gpu_lock,
         )
     elif embedder == "hash-stub":
         stub_dim = int(getattr(resolved_classify, "onnx_dim", 1024))
-        resolved_embed = make_hash_stub_embedder(dim=stub_dim)
+        raw_embed = make_hash_stub_embedder(dim=stub_dim)
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
 
-    if (
-        not enable_contextual_density
-        and not enable_cross_section_consistency
-        and not enable_section_pacing
-        and not enable_source_coverage
-        and not enable_marks
-    ):
-        return create_analysis_service(
-            embed_fn=resolved_embed,
-            classify_fn=resolved_classify,
-            redundancy_fn=resolved_redundancy,
-            signal_flags=signal_flags,
-            enforce_gates=enforce_gates,
-            visibility=visibility,
-            results_dir=results_dir,
-            show_cautious=show_cautious,
-            host=host,
-            port=port,
-            max_batch=max_batch,
-        )
+    resolved_embed = wrap_embedder_with_cache(
+        raw_embed,
+        model_id=getattr(raw_embed, "model_id", embedder),
+        max_entries=embed_cache_max_entries,
+    )
+
+    def _get_predictions() -> Mapping[str, BundlePrediction]:
+        return getattr(request_state, "predictions", None) or {}
+
+    def _get_section_headings() -> Mapping[str, str]:
+        return getattr(request_state, "section_headings", None) or {}
 
     resolved_nli: Callable[[str, str], Any] | None = None
     needs_nli_detector = (
@@ -2120,7 +2747,7 @@ def build_live_analysis_service(
         if nli_fn is not None:
             resolved_nli = nli_fn
         else:
-            resolved_nli, _ = load_local_nli_scorer(nli_model)
+            resolved_nli, _ = load_local_nli_scorer(nli_model, gpu_lock=shared_gpu_lock)
 
     density_entailment_fn = (
         _adapt_nli_for_contextual_density(resolved_nli)
@@ -2137,7 +2764,11 @@ def build_live_analysis_service(
         (
             contextual_density_fn
             if contextual_density_fn is not None
-            else make_contextual_density_detector(entailment_fn=density_entailment_fn)
+            else make_contextual_density_detector(
+                entailment_fn=density_entailment_fn,
+                predictions_provider=_get_predictions,
+                section_headings_provider=_get_section_headings,
+            )
         )
         if enable_contextual_density
         else None
@@ -2146,7 +2777,11 @@ def build_live_analysis_service(
         (
             consistency_fn
             if consistency_fn is not None
-            else make_cross_section_consistency_detector(nli_fn=shared_entailment_result_fn)
+            else make_cross_section_consistency_detector(
+                nli_fn=shared_entailment_result_fn,
+                predictions_provider=_get_predictions,
+                section_headings_provider=_get_section_headings,
+            )
         )
         if enable_cross_section_consistency
         else None
@@ -2156,11 +2791,17 @@ def build_live_analysis_service(
         if pacing_fn is not None:
             resolved_pacing = pacing_fn
         elif pacing_envelope is not None:
-            resolved_pacing = make_section_pacing_detector(pacing_envelope)
+            resolved_pacing = make_section_pacing_detector(
+                pacing_envelope,
+                predictions_provider=_get_predictions,
+                section_headings_provider=_get_section_headings,
+            )
         else:
             assert pacing_envelope_path is not None
             resolved_pacing = make_section_pacing_detector(
-                load_pacing_envelope(pacing_envelope_path)
+                load_pacing_envelope(pacing_envelope_path),
+                predictions_provider=_get_predictions,
+                section_headings_provider=_get_section_headings,
             )
     resolved_source_coverage = None
     if enable_source_coverage:
@@ -2170,6 +2811,7 @@ def build_live_analysis_service(
             resolved_source_coverage = make_source_coverage_detector(
                 source_facts,
                 entailment_fn=shared_entailment_result_fn,
+                section_headings_provider=_get_section_headings,
             )
         else:
             assert source_facts_path is not None
@@ -2178,12 +2820,21 @@ def build_live_analysis_service(
             resolved_source_coverage = make_source_coverage_detector(
                 embedded_facts,
                 entailment_fn=shared_entailment_result_fn,
+                section_headings_provider=_get_section_headings,
             )
 
     resolved_marks = None
     if enable_marks:
         if marks_fn is not None:
             resolved_marks = marks_fn
+        elif modernbert_marks_fn is not None:
+            resolved_marks = modernbert_marks_fn
+        elif active_scorer is not None and marks_summary_path is None:
+            _, resolved_marks = make_modernbert_move_and_marks_adapters(
+                active_scorer,
+                request_state=request_state,
+                live=True,
+            )
         else:
             assert marks_summary_path is not None
             loaded_mark_heads = load_mark_onnx_heads(
@@ -2203,21 +2854,60 @@ def build_live_analysis_service(
     else:
         handler_embed = resolved_embed
 
+    resolved_flags = signal_flags
+    if enable_provisional_moves and resolved_flags is None:
+        from analysis.signal_gates import default_flags as _default_flags
+        from analysis.signals import registered_kinds as _registered_kinds
+
+        flags_copy = _default_flags(_registered_kinds())
+        if "move" in flags_copy:
+            flags_copy["move"] = SignalFlag("move", flags_copy["move"].gates, enabled=True)
+        resolved_flags = flags_copy
+
+    role_accept_tau = (
+        active_scorer.role_accept_tau
+        if active_scorer is not None
+        else getattr(resolved_classify, "role_accept_tau", None)
+    )
+
     handler = TwoLayerAnalysisHandler(
         embed_fn=handler_embed,
         classify_fn=resolved_classify,
         redundancy_fn=resolved_redundancy,
-        signal_flags=signal_flags,
+        signal_flags=resolved_flags,
         enforce_gates=enforce_gates,
         visibility=visibility,
         results_dir=results_dir,
         show_cautious=show_cautious,
+        role_accept_tau=role_accept_tau,
     )
 
     def wrapped_handler(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if needs_embed_capture:
             embed_capture.last_nodes = None
             embed_capture.last_vectors = None
+        request_state.predictions = {}
+        sec_headings: dict[str, str] = {}
+        for item in items:
+            if not isinstance(item, Mapping):
+                continue
+            raw_sec = item.get("section_id")
+            nid = item.get("id")
+            sec_id = (
+                raw_sec.strip()
+                if isinstance(raw_sec, str) and raw_sec.strip()
+                else (
+                    _resolve_section_id(DirtyNode(node_id=str(nid), text=str(item.get("text", ""))))
+                    if isinstance(nid, str) and nid.strip()
+                    else None
+                )
+            )
+            raw_head = item.get("section_heading")
+            if sec_id and isinstance(raw_head, str):
+                prev_h = sec_headings.get(sec_id)
+                if prev_h is None or (not prev_h.strip() and raw_head.strip()):
+                    sec_headings[sec_id] = raw_head
+        request_state.section_headings = sec_headings
         try:
             base_outputs = handler(items)
             if not base_outputs:
@@ -2232,6 +2922,27 @@ def build_live_analysis_service(
                 )
                 for item in items
             )
+            contexts_by_id = _build_node_contexts(nodes)
+
+            # Enrich serialized redundancy signals with canonical stw.signal/v2 + D-199 pairs.
+            enriched_base: list[dict[str, Any]] = []
+            for entry in base_outputs:
+                sigs = entry.get("signals", [])
+                if any(s.get("kind") == "redundancy" for s in sigs):
+                    new_sigs = [
+                        _enrich_redundancy_signal_v2(
+                            s,
+                            contexts_by_id=contexts_by_id,
+                            section_headings=sec_headings,
+                        )
+                        if s.get("kind") == "redundancy"
+                        else s
+                        for s in sigs
+                    ]
+                    enriched_base.append({**entry, "signals": new_sigs})
+                else:
+                    enriched_base.append(entry)
+
             extra_by_node: dict[str, list[dict[str, Any]]] = {}
             if resolved_density is not None:
                 for sig in resolved_density(nodes):
@@ -2270,9 +2981,9 @@ def build_live_analysis_service(
                     sig_dict = dict(sig)
                     extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
             if not extra_by_node:
-                return base_outputs
+                return enriched_base
             merged: list[dict[str, Any]] = []
-            for entry in base_outputs:
+            for entry in enriched_base:
                 extras = extra_by_node.get(entry["node_id"])
                 if extras:
                     merged.append({**entry, "signals": [*entry["signals"], *extras]})
@@ -2283,6 +2994,8 @@ def build_live_analysis_service(
             if needs_embed_capture:
                 embed_capture.last_nodes = None
                 embed_capture.last_vectors = None
+            request_state.predictions = {}
+            request_state.section_headings = {}
 
     try:
         service = AnalysisService(
@@ -2658,13 +3371,63 @@ def _verify_batch_response(
         )
     )
 
+    # Validate stw.signal/v2 contract, D-199 paired context, and live source_coverage fact_text.
+    v2_kinds = {
+        "redundancy",
+        "contextual_density",
+        "cross_section_consistency",
+        "section_pacing",
+        "source_coverage",
+    }
+    v2_valid = True
+    d199_valid = True
+    sc_fact_text_present = True
+    for entry in results:
+        inner = entry.get("result", {})
+        for sig in inner.get("signals", []):
+            kind = sig.get("kind")
+            if kind in v2_kinds:
+                try:
+                    validated = validate_signal_v2(sig)
+                except (ValueError, TypeError):
+                    v2_valid = False
+                    continue
+                if kind in ("redundancy", "cross_section_consistency"):
+                    pair = validated["value"].get("pair")
+                    if not isinstance(pair, dict):
+                        d199_valid = False
+                    else:
+                        for ak in ("anchor_a", "anchor_b"):
+                            anc = pair.get(ak, {})
+                            if (
+                                not isinstance(anc.get("context_text"), str)
+                                or not anc["context_text"].strip()
+                                or not isinstance(anc.get("highlight_span"), list)
+                                or len(anc["highlight_span"]) != 2
+                            ):
+                                d199_valid = False
+                if kind == "source_coverage":
+                    val = sig.get("value", {})
+                    ft = val.get("fact_text") if isinstance(val, dict) else None
+                    if not isinstance(ft, str) or not ft.strip():
+                        sc_fact_text_present = False
+    verification["stw_signal_v2_valid"] = v2_valid
+    verification["d199_paired_context_valid"] = d199_valid
+    if enable_source_coverage:
+        verification["source_coverage_fact_text_present"] = sc_fact_text_present
+
     return verification
 
 
 def run_benchmark(
     *,
-    onnx_path: Path | str,
+    onnx_path: Path | str | None = None,
     out_path: Path | str,
+    fast_classifier: str = DEFAULT_FAST_CLASSIFIER,
+    hf_model_dir: Path | str | None = None,
+    max_live_tokens: int = DEFAULT_MAX_LIVE_TOKENS,
+    operating_point: str = DEFAULT_OPERATING_POINT,
+    fast_scorer: ModernBertFastPathScorer | None = None,
     embedder: str = "bge-m3",
     device: str = "cuda",
     warmup: int = 5,
@@ -2691,6 +3454,14 @@ def run_benchmark(
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
+    if fast_classifier not in VALID_FAST_CLASSIFIERS:
+        raise ValueError(
+            f"unsupported fast_classifier {fast_classifier!r}; expected one of {VALID_FAST_CLASSIFIERS}"
+        )
+    if _is_bool(max_live_tokens) or not isinstance(max_live_tokens, int) or max_live_tokens < 1:
+        raise ValueError(f"max_live_tokens must be a positive int, got {max_live_tokens!r}")
+    if not isinstance(operating_point, str) or not operating_point.strip():
+        raise ValueError(f"operating_point must be a non-empty string, got {operating_point!r}")
     if _is_bool(warmup) or not isinstance(warmup, int) or warmup < 0:
         raise ValueError(f"warmup must be an int >= 0, got {warmup!r}")
     if _is_bool(repeats) or not isinstance(repeats, int) or repeats < 1:
@@ -2727,6 +3498,23 @@ def run_benchmark(
     if marks_fn is not None and not callable(marks_fn):
         raise TypeError("marks_fn must be callable or None")
 
+    use_modernbert = fast_classifier == "modernbert-hf" and (
+        fast_scorer is not None or hf_model_dir is not None
+    )
+    if not use_modernbert and onnx_path is None:
+        raise ValueError(
+            "onnx_path is required when fast_classifier='onnx-mlp' (or when hf_model_dir is omitted)"
+        )
+
+    shared_gpu_lock = threading.Lock()
+    request_state = threading.local()
+
+    def _get_predictions() -> Mapping[str, BundlePrediction]:
+        return getattr(request_state, "predictions", None) or {}
+
+    def _get_section_headings() -> Mapping[str, str]:
+        return getattr(request_state, "section_headings", None) or {}
+
     envelope: PacingEnvelope | None = None
     base_pacing = None
     if enable_section_pacing:
@@ -2737,7 +3525,11 @@ def run_benchmark(
                 "enable_section_pacing=True requires a non-empty pacing_envelope_path"
             )
         envelope = load_pacing_envelope(pacing_envelope_path)
-        base_pacing = make_section_pacing_detector(envelope)
+        base_pacing = make_section_pacing_detector(
+            envelope,
+            predictions_provider=_get_predictions,
+            section_headings_provider=_get_section_headings,
+        )
 
     fact_specs: tuple[dict[str, str], ...] | None = None
     if enable_source_coverage:
@@ -2748,18 +3540,49 @@ def run_benchmark(
         else:
             fact_specs = SYNTHETIC_D192_SOURCE_FACTS
 
-    base_classify = make_onnx_move_classifier(onnx_path, intra_op_num_threads=intra_op_num_threads)
+    active_scorer: ModernBertFastPathScorer | None = None
+    modernbert_marks_fn = None
+    if use_modernbert:
+        if fast_scorer is not None:
+            active_scorer = fast_scorer
+        else:
+            assert hf_model_dir is not None
+            active_scorer = ModernBertFastPathScorer(
+                hf_model_dir,
+                device=device,
+                operating_point=operating_point,
+                max_live_tokens=max_live_tokens,
+                lock=shared_gpu_lock,
+            )
+        base_classify, modernbert_marks_fn = make_modernbert_move_and_marks_adapters(
+            active_scorer,
+            request_state=request_state,
+            live=True,
+        )
+    else:
+        assert onnx_path is not None
+        base_classify = make_onnx_move_classifier(
+            onnx_path, intra_op_num_threads=intra_op_num_threads
+        )
+
     base_redundancy = make_objective_redundancy_detector(threshold=redundancy_threshold)
     if embedder == "bge-m3":
-        base_embed = make_bge_m3_embedder(
+        raw_embed = make_bge_m3_embedder(
             model_id=DEFAULT_BGE_M3_MODEL_ID,
             device=device,
             local_files_only=True,
+            gpu_lock=shared_gpu_lock,
         )
     elif embedder == "hash-stub":
-        base_embed = make_hash_stub_embedder(dim=int(getattr(base_classify, "onnx_dim", 1024)))
+        raw_embed = make_hash_stub_embedder(dim=int(getattr(base_classify, "onnx_dim", 1024)))
     else:
         raise ValueError(f"unsupported embedder {embedder!r}; expected 'bge-m3' or 'hash-stub'")
+
+    base_embed = wrap_embedder_with_cache(
+        raw_embed,
+        model_id=getattr(raw_embed, "model_id", embedder),
+        max_entries=DEFAULT_EMBED_CACHE_MAX_ENTRIES,
+    )
 
     resolved_nli: Callable[[str, str], Any] | None = None
     nli_load_s = 0.0
@@ -2768,7 +3591,7 @@ def run_benchmark(
             resolved_nli = nli_fn
             nli_load_s = float(getattr(nli_fn, "load_s", 0.0))
         else:
-            resolved_nli, nli_stats = load_local_nli_scorer(nli_model)
+            resolved_nli, nli_stats = load_local_nli_scorer(nli_model, gpu_lock=shared_gpu_lock)
             nli_load_s = float(nli_stats.get("load_s", 0.0))
 
     density_entailment_fn = (
@@ -2783,12 +3606,20 @@ def run_benchmark(
     )
 
     base_density = (
-        make_contextual_density_detector(entailment_fn=density_entailment_fn)
+        make_contextual_density_detector(
+            entailment_fn=density_entailment_fn,
+            predictions_provider=_get_predictions,
+            section_headings_provider=_get_section_headings,
+        )
         if enable_contextual_density
         else None
     )
     base_consistency = (
-        make_cross_section_consistency_detector(nli_fn=shared_entailment_result_fn)
+        make_cross_section_consistency_detector(
+            nli_fn=shared_entailment_result_fn,
+            predictions_provider=_get_predictions,
+            section_headings_provider=_get_section_headings,
+        )
         if enable_cross_section_consistency
         else None
     )
@@ -2801,6 +3632,7 @@ def run_benchmark(
         base_source_coverage = make_source_coverage_detector(
             embedded_source_facts,
             entailment_fn=shared_entailment_result_fn,
+            section_headings_provider=_get_section_headings,
         )
 
     base_marks = None
@@ -2809,12 +3641,15 @@ def run_benchmark(
         if marks_fn is not None:
             base_marks = marks_fn
             marks_head_count = int(getattr(marks_fn, "head_count", 0))
+        elif modernbert_marks_fn is not None:
+            base_marks = modernbert_marks_fn
+            marks_head_count = int(getattr(modernbert_marks_fn, "head_count", 0))
         else:
             if marks_summary_path is None or (
                 isinstance(marks_summary_path, str) and not marks_summary_path.strip()
             ):
                 raise ValueError(
-                    "enable_marks=True requires a non-empty marks_summary_path or marks_fn"
+                    "enable_marks=True requires a non-empty marks_summary_path, marks_fn, or modernbert-hf"
                 )
             loaded_mark_heads = load_mark_onnx_heads(
                 marks_summary_path,
@@ -2842,11 +3677,20 @@ def run_benchmark(
         stage_state["embed_ms"] = (time.perf_counter() - t0) * 1000.0
         return out
 
+    timed_embed.cache = base_embed.cache  # type: ignore[attr-defined]
+    timed_embed.cache_stats = base_embed.cache_stats  # type: ignore[attr-defined]
+    timed_embed.model_id = base_embed.model_id  # type: ignore[attr-defined]
+
     def timed_classify(nodes: tuple[DirtyNode, ...], embs: Any) -> tuple[Signal, ...]:
         t0 = time.perf_counter()
         out = base_classify(nodes, embs)
         stage_state["classify_ms"] = (time.perf_counter() - t0) * 1000.0
         return out
+
+    if hasattr(base_classify, "role_accept_tau"):
+        timed_classify.role_accept_tau = base_classify.role_accept_tau  # type: ignore[attr-defined]
+    if hasattr(base_classify, "scorer"):
+        timed_classify.scorer = base_classify.scorer  # type: ignore[attr-defined]
 
     def timed_redundancy(nodes: tuple[DirtyNode, ...], embs: Any) -> tuple[Signal, ...]:
         t0 = time.perf_counter()
@@ -2935,6 +3779,12 @@ def run_benchmark(
 
     service, handler = build_live_analysis_service(
         onnx_path=onnx_path,
+        fast_classifier=fast_classifier,
+        hf_model_dir=hf_model_dir,
+        max_live_tokens=max_live_tokens,
+        operating_point=operating_point,
+        fast_scorer=active_scorer,
+        gpu_lock=shared_gpu_lock,
         embedder=embedder,
         device=device,
         host="127.0.0.1",
@@ -2975,13 +3825,28 @@ def run_benchmark(
     marks_samples: list[float] = []
     gate_verification: dict[str, Any] = {}
     all_single_embed_calls = True
+    cold_initial_ms: float | None = None
+
+    def _dirty_edit_items(base_list: list[dict[str, Any]], edit_idx: int) -> list[dict[str, Any]]:
+        """Simulate a 1-paragraph dirty edit on sec1::s2 so unchanged sections hit LRU caches."""
+        mutated = [dict(it) for it in base_list]
+        target_pos = next((i for i, it in enumerate(mutated) if it["id"] == "sec1::s2"), 2)
+        new_text = (
+            f"Each titanium fixture was annealed for six hours prior to baseline mounting in cycle {edit_idx}."
+        )
+        mutated[target_pos]["text"] = new_text
+        mutated[target_pos]["hash"] = node_hash(new_text)
+        return mutated
 
     try:
         with service:
             host, port = service.address
-            for _ in range(warmup):
+            if use_modernbert:
+                # Measure cold/initial full-document pass (all sections & embeddings miss cache).
                 embed_call_tracker["count"] = 0
+                t_cold = time.perf_counter()
                 status, payload = _post_loopback_batch(host, port, items)
+                cold_initial_ms = round((time.perf_counter() - t_cold) * 1000.0, 4)
                 if embed_call_tracker["count"] != 1:
                     all_single_embed_calls = False
                 gate_verification = _verify_batch_response(
@@ -2999,10 +3864,34 @@ def run_benchmark(
                     single_embed_call_per_request=all_single_embed_calls,
                 )
 
-            for _ in range(repeats):
+            for w_idx in range(warmup):
+                req_items = _dirty_edit_items(items, w_idx + 1) if use_modernbert else items
+                embed_call_tracker["count"] = 0
+                status, payload = _post_loopback_batch(host, port, req_items)
+                if embed_call_tracker["count"] != 1:
+                    all_single_embed_calls = False
+                gate_verification = _verify_batch_response(
+                    status,
+                    payload,
+                    expected_ids,
+                    repeat_pair,
+                    enable_contextual_density=enable_contextual_density,
+                    enable_cross_section_consistency=enable_cross_section_consistency,
+                    enable_section_pacing=enable_section_pacing,
+                    pacing_envelope=envelope,
+                    enable_source_coverage=enable_source_coverage,
+                    enable_nli=enable_nli,
+                    enable_marks=enable_marks,
+                    single_embed_call_per_request=all_single_embed_calls,
+                )
+
+            for r_idx in range(repeats):
+                req_items = (
+                    _dirty_edit_items(items, warmup + r_idx + 1) if use_modernbert else items
+                )
                 embed_call_tracker["count"] = 0
                 t0 = time.perf_counter()
-                status, payload = _post_loopback_batch(host, port, items)
+                status, payload = _post_loopback_batch(host, port, req_items)
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 if embed_call_tracker["count"] != 1:
                     all_single_embed_calls = False
@@ -3043,6 +3932,29 @@ def run_benchmark(
     peak_vram_fn = getattr(base_embed, "peak_vram_mb", None)
     peak_vram = peak_vram_fn() if callable(peak_vram_fn) else None
 
+    embed_cs = base_embed.cache_stats()
+    cache_stats_summary: dict[str, Any] = {
+        "embed_cache": {
+            "hits": embed_cs.hits,
+            "misses": embed_cs.misses,
+            "embed_calls": embed_cs.embed_calls,
+            "evictions": embed_cs.evictions,
+            "size": embed_cs.size,
+            "max_entries": embed_cs.max_entries,
+        }
+    }
+    if active_scorer is not None:
+        sec_cs = active_scorer.cache_stats()
+        cache_stats_summary["section_cache"] = {
+            "hits": sec_cs.hits,
+            "misses": sec_cs.misses,
+            "evictions": sec_cs.evictions,
+            "size": sec_cs.size,
+            "max_sections": sec_cs.max_sections,
+            "forward_calls": sec_cs.forward_calls,
+            "windowed_calls": sec_cs.windowed_calls,
+        }
+
     stage_breakdown_ms: dict[str, dict[str, float]] = {
         "embed_ms": _summarize_ms(embed_samples),
         "classify_ms": _summarize_ms(classify_samples),
@@ -3065,6 +3977,17 @@ def run_benchmark(
         "schema": "ly01-live-onnx-service-bench/1",
         "basis": "LLM-built / synthetic benchmark (provisional)",
         "offline": True,
+        "fast_classifier": "modernbert-hf" if use_modernbert else "onnx-mlp",
+        "hf_model_dir": str(Path(hf_model_dir)) if (use_modernbert and hf_model_dir is not None) else None,
+        "max_live_tokens": max_live_tokens,
+        "operating_point": operating_point,
+        "modernbert_load_s": (
+            round(float(active_scorer.model_load_seconds), 4)
+            if active_scorer is not None
+            else 0.0
+        ),
+        "cold_initial_ms": cold_initial_ms,
+        "cache_stats": cache_stats_summary,
         "embedder": embedder,
         "embed_model_id": getattr(base_embed, "model_id", embedder),
         "device": device,
@@ -3072,7 +3995,7 @@ def run_benchmark(
         "precision": getattr(base_embed, "precision", "fp32"),
         "embed_load_s": getattr(base_embed, "load_s", 0.0),
         "peak_vram_mb": peak_vram,
-        "onnx_model": str(Path(onnx_path)),
+        "onnx_model": str(Path(onnx_path)) if onnx_path is not None else None,
         "onnx_kind": getattr(base_classify, "onnx_kind", None),
         "onnx_dim": getattr(base_classify, "onnx_dim", None),
         "onnx_num_labels": len(getattr(base_classify, "onnx_labels", ())),
@@ -3111,6 +4034,8 @@ def run_benchmark(
         "latency_ms": {
             **e2e_stats,
             "target_ms": TARGET_WARM_LATENCY_MS,
+            "under_55ms_median": e2e_stats["median_ms"] <= 55.0,
+            "under_75ms_p95": e2e_stats["p95_ms"] <= 75.0,
             "under_100ms_median": e2e_stats["median_ms"] < TARGET_WARM_LATENCY_MS,
             "under_100ms_p95": e2e_stats["p95_ms"] < TARGET_WARM_LATENCY_MS,
         },
@@ -3134,6 +4059,11 @@ def run_benchmark(
 def _cmd_serve(args: argparse.Namespace) -> int:
     service, handler = build_live_analysis_service(
         onnx_path=args.onnx_model,
+        fast_classifier=args.fast_classifier,
+        hf_model_dir=args.hf_model_dir,
+        max_live_tokens=args.max_live_tokens,
+        operating_point=args.operating_point,
+        enable_provisional_moves=args.enable_provisional_moves,
         embedder=args.embedder,
         device=args.device,
         host=args.host,
@@ -3163,7 +4093,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             host, port = service.address
             ready = {
                 "url": f"http://{host}:{port}",
-                "onnx_model": str(args.onnx_model),
+                "fast_classifier": args.fast_classifier,
+                "hf_model_dir": str(args.hf_model_dir) if args.hf_model_dir is not None else None,
+                "onnx_model": str(args.onnx_model) if args.onnx_model is not None else None,
                 "embedder": args.embedder,
                 "enabled_kinds": sorted(k for k, f in handler.flags.items() if f.enabled),
             }
@@ -3181,6 +4113,10 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def _cmd_bench(args: argparse.Namespace) -> int:
     summary = run_benchmark(
         onnx_path=args.onnx_model,
+        fast_classifier=args.fast_classifier,
+        hf_model_dir=args.hf_model_dir,
+        max_live_tokens=args.max_live_tokens,
+        operating_point=args.operating_point,
         out_path=args.out,
         embedder=args.embedder,
         device=args.device,
@@ -3209,7 +4145,35 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve_p = sub.add_parser("serve", help="Start loopback live analysis HTTP server")
-    serve_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
+    serve_p.add_argument("--onnx-model", default=None, help="Path to exported PT-05 .onnx model")
+    serve_p.add_argument(
+        "--fast-classifier",
+        choices=VALID_FAST_CLASSIFIERS,
+        default=DEFAULT_FAST_CLASSIFIER,
+        help="Fast-path classifier backend (default: onnx-mlp for instant I6 rollback)",
+    )
+    serve_p.add_argument(
+        "--hf-model-dir",
+        default=None,
+        help="Path to local HuggingFace ModernBertForRhetoricalMoves model directory",
+    )
+    serve_p.add_argument(
+        "--max-live-tokens",
+        type=int,
+        default=DEFAULT_MAX_LIVE_TOKENS,
+        help="Live paragraph-aligned token window cap for ModernBertFastPathScorer (default: 1024)",
+    )
+    serve_p.add_argument(
+        "--operating-point",
+        default=DEFAULT_OPERATING_POINT,
+        help="Calibration operating point for ModernBertFastPathScorer (default: strict_5pct)",
+    )
+    serve_p.add_argument(
+        "--enable-provisional-moves",
+        action="store_true",
+        default=False,
+        help="Opt-in provisional move signals (default: off per I6 until G-01 passes)",
+    )
     serve_p.add_argument("--embedder", choices=("bge-m3", "hash-stub"), default="bge-m3")
     serve_p.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     serve_p.add_argument("--host", default="127.0.0.1")
@@ -3264,16 +4228,38 @@ def build_parser() -> argparse.ArgumentParser:
         "--enable-marks",
         action="store_true",
         default=False,
-        help="Opt-in distilled G-04 8-mark CPU ONNX signals (default: off per I6)",
+        help="Opt-in distilled G-04 8-mark signals (default: off per I6)",
     )
     serve_p.add_argument(
         "--marks-summary-json",
         default=None,
-        help="Path to distill_marks_summary.json (used with --enable-marks)",
+        help="Path to distill_marks_summary.json (used with --enable-marks and onnx-mlp)",
     )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")
-    bench_p.add_argument("--onnx-model", required=True, help="Path to exported PT-05 .onnx model")
+    bench_p.add_argument("--onnx-model", default=None, help="Path to exported PT-05 .onnx model")
+    bench_p.add_argument(
+        "--fast-classifier",
+        choices=VALID_FAST_CLASSIFIERS,
+        default=DEFAULT_FAST_CLASSIFIER,
+        help="Fast-path classifier backend (default: onnx-mlp for instant I6 rollback)",
+    )
+    bench_p.add_argument(
+        "--hf-model-dir",
+        default=None,
+        help="Path to local HuggingFace ModernBertForRhetoricalMoves model directory",
+    )
+    bench_p.add_argument(
+        "--max-live-tokens",
+        type=int,
+        default=DEFAULT_MAX_LIVE_TOKENS,
+        help="Live paragraph-aligned token window cap for ModernBertFastPathScorer (default: 1024)",
+    )
+    bench_p.add_argument(
+        "--operating-point",
+        default=DEFAULT_OPERATING_POINT,
+        help="Calibration operating point for ModernBertFastPathScorer (default: strict_5pct)",
+    )
     bench_p.add_argument("--out", required=True, help="Destination counts-only JSON path")
     bench_p.add_argument("--embedder", choices=("bge-m3", "hash-stub"), default="bge-m3")
     bench_p.add_argument("--device", choices=("cuda", "cpu"), default="cuda")

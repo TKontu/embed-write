@@ -427,3 +427,45 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 - **Fast-path `marks_ms` bottleneck resolved; `embed_ms` now dominates:** With `marks_ms` reduced to `1.61–5.63 ms` across `12`–`60` sentences, warm fast-path e2e latency is now dominated by `embed_ms` (`37.45 ms` at `12s`, `54.65 ms` at `30s`, `97.49 ms` at `60s` under concurrent host CPU load) and `cross_section_consistency_ms` (`21.95 ms` at `60s`).
 - **Concurrent host CPU load on `30s` p95 (`137.30 ms`):** Multiple `cpu:8` gate jobs ran concurrently during lease `745e5c1376`, inflating `embed_ms` and pushing `30s` p95 above `100 ms` despite median reaching `97.74 ms`.
 - **Provisional LLM-built synthetic workload (`expert_count = 0`, `$0.00` USD):** All scaling benchmarks use newly invented synthetic sentences, `3` synthetic source facts, public-OOD length-only pacing envelopes (`40` open-license docs), and LLM-distilled ONNX heads; `G-01` `move` remains gated off under `I6`, and none of these numbers constitute a gate verdict.
+
+## ModernBERT-large GPU Fast-Path + Two-Tier LRU + `stw.signal/v2` Dirty-Edit Benchmark (R313/A833, 2026-12-26)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional), `expert_count = 0`, `$0.00` USD, not a gate verdict** — `SYNTHETIC_D192_BENCH_ITEMS` (`12` newly invented synthetic technical sentences across `3` sections; `1` cold/initial full-document pass + `5` warmup + `20` timed 1-paragraph dirty-edit loopback `POST /v1/batch` requests where `sec1::s2` is mutated each iteration while `sec2` and `sec3` hit `ModernBertFastPathScorer` section LRU and `11/12` sentences hit `CachedEmbedder` LRU) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` synthetic source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, `40` open-license docs). Strictly local offline compute (`I9`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `USE_HUB_KERNELS=NO`), zero private corpus text, and zero expert judgments.
+- **`gq` lease & thread cap (`D-069`, `D-081`):** `1b897ea350` (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, 15s wall time of 4m estimated; executed via `/work/embed-write-train/venv/bin/python`).
+- **GPU / Co-Resident VRAM:** `NVIDIA GeForce RTX 3090`, co-resident peak CUDA VRAM **`2947.66 MiB`** (target `<= 4,200 MB`, `12.0%` of 24 GB) for co-resident `BAAI/bge-m3` (`bf16`, load time `2.4434 s`) + `ModernBertFastPathScorer` (`/work/embed-write/output/hf-rhetorical-moves-v1`, `bf16` SDPA, `operating_point="strict_5pct"`, `max_live_tokens=1024`, load time `2.5020 s`), serialized under a shared `_gpu_lock = threading.Lock()` + `torch.inference_mode()`.
+- **Active 6-layer + 8-mark stack:** `BGE-M3` (`bf16`) wrapped in `CachedEmbedder` (`max_entries=16,384`) + `ModernBertFastPathScorer` (`bf16`, scoring all `9` heads — `1` role + `8` marks with `D-191` Option A `states_own_conclusion >= 0.50` floor — in a single GPU forward pass) + `RD-01`/`D-194` `redundancy` + `D-192` P1 `contextual_density` (receiving cached `(role_label, active_marks)` with `SUBSTANTIVE_MARKS` protection and `0.90` NLI threshold) + `D-192` P1 `section_pacing` (receiving `role_counts`, safe on length-only envelope) + `D-192` P2 `cross_section_consistency` (receiving `D-161` roles and emitting `D-199` `context_text`/`highlight_span` pairs) + `D-192` P3 `source_coverage` (preserving `fact_text` in live UI `/v1/batch` responses, counts-only in bench JSON) + canonical `stw.signal/v2` contract (`G-01` `move` gated off under `I6`).
+- **Benchmark artifact (gitignored, counts-only JSON):** `/work/embed-write/output/ly01-d192-live-bench/bench_summary_modernbert_fast_path.json` (SHA-256: `538627933fb3cfc86083165142f163b1e725f2b7e679134adadabf7deef00861`).
+
+### Cold/Initial vs Warm 1-Paragraph Dirty-Edit HTTP `/v1/batch` Latency
+
+| Metric | Measured (ms) | Target (ms) | Status |
+| --- | ---: | ---: | --- |
+| Cold / initial full-document pass | `105.4360` | — | Initial uncached load (3 sections, 12 sentences) |
+| Warm dirty-edit Mean | `51.9690` | `< 100.0` | Under target |
+| Warm dirty-edit Median (p50) | **`49.9362`** | `<= 55.0` | **Passes** (`under_55ms_median=true`, `under_100ms_median=true`) |
+| Warm dirty-edit p95 | **`60.8122`** | `<= 75.0` | **Passes** (`under_75ms_p95=true`, `under_100ms_p95=true`) |
+| Warm dirty-edit Max | `71.4160` | `< 100.0` | Under target |
+
+### Full 8-Stage Breakdown (Warm 1-Paragraph Dirty Edit, 12 Sentences / 3 Sections / 3 Facts / 8 Marks)
+
+| Stage | Mean (ms) | Median (ms) | p95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `classify_ms` (`ModernBertFastPathScorer` `bf16`, 1 dirty section; 2 cached) | `25.1688` | **`24.4529`** | `29.1840` | `29.5081` |
+| `embed_ms` (`BGE-M3` `bf16` + `CachedEmbedder`, 1 dirty sent; 11 cached) | `19.1777` | **`18.5879`** | `21.6518` | `30.3054` |
+| `redundancy_ms` (RD-01 NumPy vectorized) | `1.5769` | **`1.4620`** | `2.0370` | `2.0432` |
+| `source_coverage_ms` (D-192 P3 retrieval, reused vectors) | `1.1267` | **`1.0010`** | `1.4628` | `2.3994` |
+| `cross_section_consistency_ms` (D-192 P2, D-161 roles + D-199 pairs) | `0.8967` | **`0.8042`** | `1.2293` | `1.2764` |
+| `contextual_density_ms` (D-192 P1, cached role + marks) | `0.6878` | **`0.6440`** | `0.8780` | `0.8948` |
+| `section_pacing_ms` (D-192 P1 length-only envelope + role_counts) | `0.5818` | **`0.5401`** | `0.7520` | `0.7661` |
+| `marks_ms` (8 G-04 marks reused from ModernBERT single pass) | `0.0571` | **`0.0508`** | `0.0723` | `0.1182` |
+
+**Cache & Gate Verification (Live HTTP 200 Responses):**
+- **Two-tier LRU cache stats:** `embed_cache` (`hits=277`, `misses=38`, `embed_calls=27`, `evictions=0`, `size=38/16384`); `section_cache` (`hits=50`, `misses=28`, `forward_calls=28`, `evictions=0`, `size=28/512`, `windowed_calls=0`).
+- **HTTP status & counts:** `http_status=200`, `batch_size=12`, `total_signals_per_request=23`, `emitted_kinds=["contextual_density", "cross_section_consistency", "mark", "redundancy", "section_pacing", "source_coverage"]` (`marks_count=9`, `marks_head_count=8`, `contextual_density_count=1`, `cross_section_consistency_count=2`, `section_pacing_count=6`, `source_coverage_count=1`).
+- **Invariants & contracts:** `single_embed_call_per_request=true`, `move_gated_off_under_i6=true`, `i4_all_valid=true`, `i8_d197_all_clean=true`, `d198_all_symmetric=true`, `d199_paired_context_valid=true`, `stw_signal_v2_valid=true`, `source_coverage_fact_text_present=true`, `section_pacing_zero_role_share_hints=true`. `analysis.signals._REGISTRY` remains untouched at 6 pre-registered kinds (`0` violations), and zero top-level `torch`/`transformers`/`onnxruntime` imports are loaded in Gate Python (`.venv`) or training Python (`/work/embed-write-train/venv/bin/python`).
+
+### Updated Residuals (ModernBERT-large GPU Fast-Path)
+
+- **Provisional LLM-built synthetic workload (`expert_count = 0`, `$0.00` USD):** Benchmark uses `12` newly invented synthetic sentences + `3` synthetic source facts + public-OOD length-only pacing envelope (`40` open-license docs) and LLM-trained `hf-rhetorical-moves-v1` weights; `G-01` `move` remains gated off by default under `I6` (`--enable-provisional-moves` default `False`), and `--fast-classifier onnx-mlp` remains available for instant rollback.
+- **Short-section fixture (`windowed_calls=0`):** Each synthetic section fits well within `max_live_tokens=1024`, so live paragraph-aligned token windowing was exercised in unit tests (`tests/test_modernbert_fast_path.py`) rather than triggered on this 12-sentence fixture.
+- **Retrieval-only `D-192` (`--enable-nli` OFF):** Live benchmark ran with `--enable-nli` OFF (`I6` default); opt-in DeBERTa-NLI shares the same `_gpu_lock` when enabled.

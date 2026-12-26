@@ -1272,7 +1272,11 @@ class D192SectionPacingLiveWiringTest(unittest.TestCase):
                 expected_value_keys = {
                     "observation",
                     "section_id",
+                    "section_heading",
                     "section_type",
+                    "span",
+                    "writer_note",
+                    "evidence",
                     "metric",
                     "direction",
                     "observed",
@@ -1760,7 +1764,14 @@ class D192SourceCoverageLiveWiringTest(unittest.TestCase):
                         set(val.keys()),
                         {
                             "observation",
+                            "section_id",
+                            "section_heading",
+                            "section_type",
+                            "span",
+                            "writer_note",
+                            "evidence",
                             "fact_id",
+                            "fact_text",
                             "source_id",
                             "heading",
                             "best_similarity",
@@ -3086,6 +3097,357 @@ class ScaledBenchmarkWorkloadTest(unittest.TestCase):
             ]
         )
         self.assertEqual(scaled_args.scale_sentences, 60)
+
+
+class ModernBertLiveServerWiringTest(unittest.TestCase):
+    def _make_fake_scorer(
+        self,
+        tmp_dir: Path,
+        *,
+        role_by_prefix: Mapping[str, str] | None = None,
+        positive_marks_by_prefix: Mapping[str, tuple[str, ...]] | None = None,
+    ):
+        from analysis.modernbert_fast_path import ModernBertFastPathScorer
+        from tests.test_modernbert_fast_path import (
+            MARK_LABELS,
+            ROLE_LABELS,
+            _FakeModernBertBackend,
+            _write_hf_model_dir,
+        )
+
+        mdir = _write_hf_model_dir(tmp_dir / "hf_model")
+        role_map = dict(role_by_prefix or {})
+        marks_map = dict(positive_marks_by_prefix or {})
+
+        class _ConfigurableFakeBackend(_FakeModernBertBackend):
+            def encode_text(self, text: str) -> list[int]:
+                # Store text lookup keyed by token tuple so forward_spans can inspect it.
+                toks = super().encode_text(text)
+                self._tok_to_text[tuple(toks)] = text
+                return toks
+
+            def __init__(self) -> None:
+                super().__init__()
+                self._tok_to_text: dict[tuple[int, ...], str] = {}
+
+            def forward_spans(
+                self,
+                input_ids: Sequence[int],
+                span_starts: Sequence[int],
+                span_ends: Sequence[int],
+            ) -> tuple[list[list[float]], list[list[float]]]:
+                role_logits, mark_logits = super().forward_spans(input_ids, span_starts, span_ends)
+                for i, (s, e) in enumerate(zip(span_starts, span_ends, strict=True)):
+                    span_text = self._tok_to_text.get(tuple(input_ids[s:e]), "")
+                    for pref, rname in role_map.items():
+                        if pref in span_text and rname in ROLE_LABELS:
+                            row = [-2.0] * len(ROLE_LABELS)
+                            row[ROLE_LABELS.index(rname)] = 4.0
+                            role_logits[i] = row
+                            break
+                    for pref, mlist in marks_map.items():
+                        if pref in span_text:
+                            mrow = [-2.0] * len(MARK_LABELS)
+                            for mname in mlist:
+                                if mname in MARK_LABELS:
+                                    mrow[MARK_LABELS.index(mname)] = 4.0
+                            mark_logits[i] = mrow
+                            break
+                return role_logits, mark_logits
+
+        backend = _ConfigurableFakeBackend()
+        scorer = ModernBertFastPathScorer(
+            mdir,
+            backend=backend,
+            max_live_tokens=1024,
+            warmup_passes=0,
+        )
+        return scorer, backend
+
+    def test_cli_fast_classifier_flags_and_onnx_rollback_defaults(self):
+        parser = build_parser()
+
+        serve_default = parser.parse_args(["serve", "--onnx-model", "tiny.onnx"])
+        self.assertEqual(serve_default.fast_classifier, "onnx-mlp")
+        self.assertIsNone(serve_default.hf_model_dir)
+        self.assertEqual(serve_default.max_live_tokens, 1024)
+        self.assertEqual(serve_default.operating_point, "strict_5pct")
+        self.assertFalse(serve_default.enable_provisional_moves)
+
+        serve_mb = parser.parse_args(
+            [
+                "serve",
+                "--fast-classifier",
+                "modernbert-hf",
+                "--hf-model-dir",
+                "/tmp/hf-model",
+                "--max-live-tokens",
+                "512",
+                "--operating-point",
+                "high_coverage_10pct",
+            ]
+        )
+        self.assertEqual(serve_mb.fast_classifier, "modernbert-hf")
+        self.assertEqual(serve_mb.hf_model_dir, "/tmp/hf-model")
+        self.assertEqual(serve_mb.max_live_tokens, 512)
+        self.assertEqual(serve_mb.operating_point, "high_coverage_10pct")
+        self.assertIsNone(serve_mb.onnx_model)
+
+        bench_mb = parser.parse_args(
+            [
+                "bench",
+                "--fast-classifier",
+                "modernbert-hf",
+                "--hf-model-dir",
+                "/tmp/hf-model",
+                "--out",
+                "/tmp/out.json",
+                "--enable-marks",
+            ]
+        )
+        self.assertEqual(bench_mb.fast_classifier, "modernbert-hf")
+        self.assertEqual(bench_mb.hf_model_dir, "/tmp/hf-model")
+        self.assertIsNone(bench_mb.onnx_model)
+        self.assertTrue(bench_mb.enable_marks)
+
+    def test_contextual_density_nli_threshold_default_is_090_and_substantive_marks_protect(self):
+        from analysis.modernbert_fast_path import BundlePrediction
+        from types import MappingProxyType
+
+        # 1. Default entailment_threshold is 0.90 (R313/A806): 0.87 does NOT trigger, 0.92 DOES.
+        nodes = (
+            DirtyNode("sec1::s0", "The pressure sensor recorded 18.5 kPa across four cycles.", section_id="sec1"),
+            DirtyNode("sec1::s1", "The recorded measurement remained stable throughout the test run.", section_id="sec1"),
+        )
+        det_087 = make_contextual_density_detector(entailment_fn=lambda p, h: 0.87)
+        sigs_087 = det_087(nodes)
+        self.assertFalse(
+            any("contextual_restatement" in s["value"].get("reasons", []) for s in sigs_087)
+        )
+        det_092 = make_contextual_density_detector(entailment_fn=lambda p, h: 0.92)
+        sigs_092 = det_092(nodes)
+        self.assertTrue(
+            any("contextual_restatement" in s["value"].get("reasons", []) for s in sigs_092)
+        )
+
+        # 2. Cached substantive mark protects a low-concrete-density sentence from being flagged.
+        protected_node = DirtyNode(
+            "sec1::s3",
+            "In this section, we will discuss the general approach in general terms.",
+            section_id="sec1",
+        )
+        pred_protected = BundlePrediction(
+            node_id="sec1::s3",
+            role_label="other",
+            role_confidence=0.95,
+            role_accepted=True,
+            role_probs=MappingProxyType({"other": 0.95}),
+            marks=MappingProxyType(
+                {"cites_source": MappingProxyType({"p": 0.92, "positive": True, "threshold": 0.45})}
+            ),
+        )
+        det_protected = make_contextual_density_detector(
+            predictions_provider=lambda: {"sec1::s3": pred_protected},
+        )
+        self.assertEqual(det_protected((protected_node,)), ())
+
+    def test_modernbert_fast_path_cached_embedder_v2_and_d206_gaps(self):
+        from analysis.signal_contract import validate_signal_v2
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            scorer, backend = self._make_fake_scorer(
+                tmp_dir,
+                role_by_prefix={
+                    "In this section": "other",
+                    "cooling manifold pressure": "report_finding_or_observation",
+                },
+                positive_marks_by_prefix={
+                    "cooling manifold pressure": ("quantified", "states_own_conclusion"),
+                },
+            )
+            from analysis.fluff_pacing import SectionProfile, fit_pacing_envelope
+
+            env = fit_pacing_envelope(
+                [
+                    SectionProfile(
+                        doc_id=f"d{i}",
+                        section_id="sec",
+                        section_type="other",
+                        word_count=100 + i * 20,
+                        sentence_count=10 + i,
+                        role_counts={},
+                    )
+                    for i in range(10)
+                ]
+            )
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(env.to_dict()), encoding="utf-8")
+            facts_path = tmp_dir / "facts.json"
+            facts_path.write_text(
+                json.dumps({"facts": list(SYNTHETIC_D192_SOURCE_FACTS)}),
+                encoding="utf-8",
+            )
+
+            base_embed = make_hash_stub_embedder(dim=32)
+            underlying_embed_texts: list[list[str]] = []
+
+            def tracking_embed(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+                underlying_embed_texts.append([n.text for n in nodes])
+                return base_embed(nodes)
+
+            service, handler = build_live_analysis_service(
+                onnx_path=None,
+                fast_classifier="modernbert-hf",
+                fast_scorer=scorer,
+                embedder="hash-stub",
+                embed_fn=tracking_embed,
+                host="127.0.0.1",
+                port=0,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+                enable_source_coverage=True,
+                source_facts_path=facts_path,
+                enable_marks=True,
+            )
+            # LY-03 triage_cutoff synced with ModernBertFastPathScorer.role_accept_tau
+            self.assertAlmostEqual(handler.triage_cutoff, scorer.role_accept_tau, places=6)
+
+            with service:
+                host, port = service.address
+                items_v1 = [
+                    {
+                        "id": nid,
+                        "text": txt,
+                        "hash": node_hash(txt),
+                        "section_id": nid.split("::", 1)[0],
+                        "section_heading": f"Heading {nid.split('::', 1)[0]}",
+                    }
+                    for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+                ]
+                status1, payload1 = _post_batch(host, port, items_v1)
+                self.assertEqual(status1, 200)
+
+                # All 5 v2 signal kinds emitted and valid under stw.signal/v2!
+                all_sigs = [
+                    sig
+                    for entry in payload1["results"]
+                    for sig in entry["result"]["signals"]
+                ]
+                kinds = {s["kind"] for s in all_sigs}
+                self.assertNotIn("move", kinds)
+                self.assertTrue(
+                    {
+                        "redundancy",
+                        "contextual_density",
+                        "cross_section_consistency",
+                        "section_pacing",
+                        "source_coverage",
+                        "mark",
+                    }.issubset(kinds)
+                )
+
+                for sig in all_sigs:
+                    if sig["kind"] in (
+                        "redundancy",
+                        "contextual_density",
+                        "cross_section_consistency",
+                        "section_pacing",
+                        "source_coverage",
+                    ):
+                        validated = validate_signal_v2(sig)
+                        self.assertEqual(validated["schema"], "stw.signal/v2")
+                        if sig["kind"] in ("redundancy", "cross_section_consistency"):
+                            pair = validated["value"]["pair"]
+                            self.assertTrue(pair["anchor_a"]["context_text"])
+                            self.assertTrue(pair["anchor_b"]["context_text"])
+                            self.assertEqual(len(pair["anchor_a"]["highlight_span"]), 2)
+                            self.assertEqual(len(pair["anchor_b"]["highlight_span"]), 2)
+                    if sig["kind"] == "source_coverage":
+                        # Live UI response preserves fact_text
+                        self.assertTrue(sig["value"].get("fact_text"))
+
+                # 2nd request: edit only 1 sentence in sec1 -> sec2 & sec3 hit section cache,
+                # and 11/12 sentences hit CachedEmbedder LRU (only 1 dirty sentence embedded)!
+                forwards_before = len(backend.forward_calls)
+                embed_calls_before = len(underlying_embed_texts)
+                items_v2 = [dict(it) for it in items_v1]
+                edited_text = "Each titanium fixture was annealed for seven hours prior to baseline mounting."
+                items_v2[2]["text"] = edited_text
+                items_v2[2]["hash"] = node_hash(edited_text)
+                status2, payload2 = _post_batch(host, port, items_v2)
+                self.assertEqual(status2, 200)
+
+                # Only 1 section forward call (sec1) instead of 3!
+                self.assertEqual(len(backend.forward_calls) - forwards_before, 1)
+                # Only 1 dirty sentence sent to underlying embedder!
+                self.assertEqual(len(underlying_embed_texts) - embed_calls_before, 1)
+                self.assertEqual(underlying_embed_texts[-1], [edited_text])
+            handler.shutdown()
+
+    def test_run_benchmark_modernbert_dirty_edit_counts_only_and_i9_clean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            scorer, _ = self._make_fake_scorer(
+                tmp_dir,
+                role_by_prefix={
+                    "In this section": "other",
+                    "cooling manifold pressure": "report_finding_or_observation",
+                },
+                positive_marks_by_prefix={
+                    "cooling manifold pressure": ("quantified", "states_own_conclusion"),
+                },
+            )
+            from analysis.fluff_pacing import SectionProfile, fit_pacing_envelope
+
+            env = fit_pacing_envelope(
+                [
+                    SectionProfile(
+                        doc_id=f"d{i}",
+                        section_id="sec",
+                        section_type="other",
+                        word_count=100 + i * 20,
+                        sentence_count=10 + i,
+                        role_counts={},
+                    )
+                    for i in range(10)
+                ]
+            )
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(env.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_modernbert.json"
+            summary = run_benchmark(
+                onnx_path=None,
+                fast_classifier="modernbert-hf",
+                fast_scorer=scorer,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=3,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+                enable_source_coverage=True,
+                enable_marks=True,
+            )
+            self.assertEqual(summary["fast_classifier"], "modernbert-hf")
+            self.assertIn("cold_initial_ms", summary)
+            self.assertGreater(summary["cache_stats"]["embed_cache"]["hits"], 0)
+            self.assertGreater(summary["cache_stats"]["section_cache"]["hits"], 0)
+            gv = summary["gate_verification"]
+            self.assertTrue(gv["single_embed_call_per_request"])
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertTrue(gv["stw_signal_v2_valid"])
+            self.assertTrue(gv["d199_paired_context_valid"])
+            self.assertTrue(gv["source_coverage_fact_text_present"])
+            # Counts-only summary JSON must never leak raw fact_text prose!
+            raw_json = out_path.read_text(encoding="utf-8")
+            self.assertNotIn("Helium mass spectrometry", raw_json)
+            self.assertNotIn("Sapphire observation viewports", raw_json)
 
 
 if __name__ == "__main__":
