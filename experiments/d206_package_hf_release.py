@@ -60,11 +60,17 @@ UNRELEASED_V1_MARKS: tuple[str, ...] = (
 FORBIDDEN_CASE_INSENSITIVE: tuple[str, ...] = (
     "tuomovendelin",
     "mv33",
+    "mv-33",
     "mv40",
+    "mv-40",
     "mv84",
+    "mv-84",
     "mv122",
+    "mv-122",
     "mv123",
+    "mv-123",
     "mv135",
+    "mv-135",
     "test_half",
     "discovery",
 )
@@ -266,13 +272,108 @@ def default_calibration() -> dict[str, Any]:
     }
 
 
+def normalize_calibration(raw_calibration: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize A824's `d206-calibration-v1` or canonical `d206-calibration/1` schema.
+
+    Maps `t_role`, `t_marks`, `tau_5pct`, `tau_10pct`, `role_accept_tau`, and `mark_taus`
+    into canonical `temperatures`, `operating_points.{strict_5pct, balanced_10pct}`,
+    `role_accept_tau`, and `mark_thresholds` while preserving full backward compatibility.
+    """
+    if not raw_calibration:
+        return default_calibration()
+
+    cal = dict(raw_calibration)
+
+    # 1. Temperatures
+    raw_temps = cal.get("temperatures")
+    temps: dict[str, float] = (
+        {str(k): float(v) for k, v in raw_temps.items() if v is not None}
+        if isinstance(raw_temps, dict)
+        else {}
+    )
+    if "role" not in temps and cal.get("t_role") is not None:
+        temps["role"] = float(cal["t_role"])
+    raw_t_marks = cal.get("t_marks")
+    if isinstance(raw_t_marks, dict):
+        for m_name, m_val in raw_t_marks.items():
+            if m_name not in temps and m_val is not None:
+                temps[str(m_name)] = float(m_val)
+    temps.setdefault("role", 1.0)
+    for m_name in MARK_LABELS:
+        temps.setdefault(m_name, 1.0)
+
+    # 2. Operating points (strict_5pct / balanced_10pct)
+    raw_ops = cal.get("operating_points")
+    ops: dict[str, dict[str, Any]] = (
+        {str(k): dict(v) for k, v in raw_ops.items() if isinstance(v, dict)}
+        if isinstance(raw_ops, dict)
+        else {}
+    )
+    for src_key, dst_key, default_target_ucb in (
+        ("tau_5pct", "strict_5pct", 0.05),
+        ("tau_10pct", "balanced_10pct", 0.10),
+    ):
+        if dst_key not in ops:
+            src_val = cal.get(src_key)
+            if isinstance(src_val, dict):
+                op_entry: dict[str, Any] = {}
+                if src_val.get("tau") is not None:
+                    op_entry["role_accept_tau"] = float(src_val["tau"])
+                if src_val.get("ucb90") is not None:
+                    op_entry["target_error_ucb90"] = float(src_val["ucb90"])
+                    op_entry["ucb90"] = float(src_val["ucb90"])
+                else:
+                    op_entry["target_error_ucb90"] = float(default_target_ucb)
+                if src_val.get("err_hat") is not None:
+                    op_entry["oof_error"] = float(src_val["err_hat"])
+                if src_val.get("coverage") is not None:
+                    op_entry["oof_coverage"] = float(src_val["coverage"])
+                if op_entry:
+                    ops[dst_key] = op_entry
+            elif src_val is not None:
+                ops[dst_key] = {
+                    "role_accept_tau": float(src_val),
+                    "target_error_ucb90": float(default_target_ucb),
+                }
+
+    # 3. Default role_accept_tau
+    if cal.get("role_accept_tau") is not None:
+        role_accept_tau = float(cal["role_accept_tau"])
+    elif (ops.get("strict_5pct") or {}).get("role_accept_tau") is not None:
+        role_accept_tau = float(ops["strict_5pct"]["role_accept_tau"])
+    else:
+        role_accept_tau = 0.85
+
+    # 4. Mark thresholds
+    raw_thr = cal.get("mark_thresholds")
+    mark_thresholds: dict[str, float] = (
+        {str(k): float(v) for k, v in raw_thr.items() if v is not None}
+        if isinstance(raw_thr, dict)
+        else {}
+    )
+    raw_mark_taus = cal.get("mark_taus")
+    if isinstance(raw_mark_taus, dict):
+        for m_name, m_val in raw_mark_taus.items():
+            if m_name not in mark_thresholds and m_val is not None:
+                mark_thresholds[str(m_name)] = float(m_val)
+    for m_name in MARK_LABELS:
+        mark_thresholds.setdefault(m_name, 0.5)
+
+    cal["temperatures"] = temps
+    cal["operating_points"] = ops
+    cal["role_accept_tau"] = role_accept_tau
+    cal["mark_thresholds"] = mark_thresholds
+    return cal
+
+
 def resolve_operating_tau(calibration: dict[str, Any], operating_point: str = "strict_5pct") -> float:
-    ops = calibration.get("operating_points") or {}
+    norm = normalize_calibration(calibration)
+    ops = norm.get("operating_points") or {}
     if operating_point in ops and isinstance(ops[operating_point], dict):
         tau = ops[operating_point].get("role_accept_tau")
         if tau is not None:
             return float(tau)
-    return float(calibration.get("role_accept_tau", 0.85))
+    return float(norm.get("role_accept_tau", 0.85))
 
 
 def format_sentence_predictions(
@@ -286,10 +387,11 @@ def format_sentence_predictions(
     mark_labels: Sequence[str] = MARK_LABELS,
 ) -> list[dict[str, Any]]:
     """Convert raw logits into calibrated, strictly non-directive per-sentence dicts."""
-    temps = calibration.get("temperatures") or {}
+    norm_cal = normalize_calibration(calibration)
+    temps = norm_cal.get("temperatures") or {}
     role_temp = float(temps.get("role", 1.0))
-    tau = resolve_operating_tau(calibration, operating_point)
-    mark_thresholds = calibration.get("mark_thresholds") or {}
+    tau = resolve_operating_tau(norm_cal, operating_point)
+    mark_thresholds = norm_cal.get("mark_thresholds") or {}
 
     results: list[dict[str, Any]] = []
     for r_row, m_row, p_idx, s_idx in zip(role_logits, mark_logits, paragraph_indices, sentence_indices):
@@ -415,9 +517,104 @@ def sanitize_tokenizer_config(raw_config: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def normalize_eval_summary(raw_summary: dict[str, Any]) -> dict[str, Any]:
+    """Normalize A824's `d206-eval-summary-v1` or canonical `d206-eval-summary/1` schema."""
+    summary = dict(raw_summary)
+    iso = summary.get("isolation") if isinstance(summary.get("isolation"), dict) else {}
+
+    if "train_docs" not in summary and iso.get("n_train_docs") is not None:
+        summary["train_docs"] = int(iso["n_train_docs"])
+    if "eval_docs" not in summary:
+        if summary.get("ood_n_docs") is not None:
+            summary["eval_docs"] = int(summary["ood_n_docs"])
+        elif iso.get("n_ood_docs") is not None:
+            summary["eval_docs"] = int(iso["n_ood_docs"])
+    if "eval_sentences" not in summary and summary.get("ood_n_sentences") is not None:
+        summary["eval_sentences"] = int(summary["ood_n_sentences"])
+
+    single = summary.get("single_model_ood")
+    if isinstance(single, dict):
+        boot = summary.get("single_model_ood_bootstrap")
+        ci95 = boot.get("ci95") if isinstance(boot, dict) and isinstance(boot.get("ci95"), dict) else {}
+
+        def _with_ci(val: Any, ci_key: str) -> Any:
+            if val is None:
+                return None
+            if isinstance(val, dict) and "value" in val:
+                return val
+            ci = ci95.get(ci_key)
+            if isinstance(ci, (list, tuple)) and len(ci) == 2 and ci[0] is not None and ci[1] is not None:
+                return {"value": float(val), "ci_low": float(ci[0]), "ci_high": float(ci[1])}
+            return {"value": float(val)}
+
+        overall = dict(summary.get("overall") or {})
+        for key in ("role_kappa", "role_macro_f1", "ece", "nll", "brier"):
+            if key not in overall and single.get(key) is not None:
+                overall[key] = _with_ci(single.get(key), key)
+
+        for src_op, dst_op, err_ci, cov_ci in (
+            ("selective_5pct", "strict_5pct", "err_5pct", "cov_5pct"),
+            ("selective_10pct", "balanced_10pct", "err_10pct", "cov_10pct"),
+        ):
+            if dst_op not in overall and isinstance(single.get(src_op), dict):
+                s_op = single[src_op]
+                overall[dst_op] = {
+                    "tau": float(s_op["tau"]) if s_op.get("tau") is not None else None,
+                    "selective_error": _with_ci(s_op.get("error"), err_ci),
+                    "coverage": _with_ci(s_op.get("coverage"), cov_ci),
+                }
+        summary["overall"] = overall
+
+        domains = dict(summary.get("domains") or {})
+        by_src = single.get("by_source") if isinstance(single.get("by_source"), dict) else {}
+        ood_lic = iso.get("ood_license_counts") if isinstance(iso.get("ood_license_counts"), dict) else {}
+        for src_key, d_raw in by_src.items():
+            if src_key in domains or not isinstance(d_raw, dict):
+                continue
+            docs_val: Any = None
+            if d_raw.get("docs") is not None:
+                docs_val = int(d_raw["docs"])
+            elif d_raw.get("n_docs") is not None:
+                docs_val = int(d_raw["n_docs"])
+            elif ood_lic:
+                if src_key == "arxiv":
+                    cnt = sum(int(v) for k, v in ood_lic.items() if "cc by" in str(k).lower() or "arxiv" in str(k).lower())
+                    if cnt > 0:
+                        docs_val = cnt
+                elif src_key == "gutenberg":
+                    cnt = sum(int(v) for k, v in ood_lic.items() if "gutenberg" in str(k).lower() or "public domain" in str(k).lower())
+                    if cnt > 0:
+                        docs_val = cnt
+            if docs_val is None and d_raw.get("n_agreed") is not None:
+                docs_val = f"{int(d_raw['n_agreed'])} sents"
+            domains[src_key] = {
+                "docs": docs_val if docs_val is not None else "n/a",
+                "role_kappa": _with_ci(d_raw.get("role_kappa"), f"{src_key}_role_kappa"),
+                "role_macro_f1": _with_ci(d_raw.get("role_macro_f1"), f"{src_key}_role_macro_f1"),
+                "strict_5pct_error": _with_ci(d_raw.get("err_5pct"), f"{src_key}_err_5pct"),
+                "strict_5pct_coverage": _with_ci(d_raw.get("cov_5pct"), f"{src_key}_cov_5pct"),
+            }
+        summary["domains"] = domains
+
+        marks = dict(summary.get("marks") or {})
+        raw_marks = single.get("marks") if isinstance(single.get("marks"), dict) else {}
+        for m_name, m_raw in raw_marks.items():
+            if m_name in marks or not isinstance(m_raw, dict):
+                continue
+            f1_val = m_raw.get("f1") if m_raw.get("f1") is not None else m_raw.get("f1_pos")
+            marks[m_name] = {
+                "kappa": _with_ci(m_raw.get("kappa"), f"mark_{m_name}_kappa"),
+                "f1": _with_ci(f1_val, f"mark_{m_name}_f1"),
+            }
+        summary["marks"] = marks
+
+    return summary
+
+
 def sanitize_eval_summary(raw_summary: dict[str, Any]) -> dict[str, Any]:
-    """Strip doc IDs, local paths, and prose from eval_summary.json."""
+    """Strip doc IDs, local paths, and prose from eval_summary.json and normalize schema."""
     cleaned = _strip_forbidden_tree(dict(raw_summary))
+    cleaned = normalize_eval_summary(cleaned)
     cleaned.setdefault("expert_count", 0)
     cleaned.setdefault("train_docs", 80)
     cleaned.setdefault("eval_docs", 40)
@@ -553,6 +750,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import os
+from pathlib import Path
 import re
 from typing import Any, Sequence
 
@@ -629,8 +828,8 @@ class HybridSpanPool(nn.Module):
         mean_pool = torch.where(has_content, mean_raw, sep_pool)
 
         attn_logits = self.attn_proj(hidden_states).squeeze(-1).unsqueeze(1)
-        masked_logits = attn_logits.expand_as(content_mask).masked_fill(~content_mask, -1e4)
-        attn_weights = torch.softmax(masked_logits, dim=-1) * content_f
+        masked_logits = attn_logits.float().expand_as(content_mask).masked_fill(~content_mask, -1e4)
+        attn_weights = torch.softmax(masked_logits, dim=-1).to(hidden_states.dtype) * content_f
         attn_raw = torch.bmm(attn_weights, hidden_states)
         attn_pool = torch.where(has_content, attn_raw, sep_pool)
 
@@ -811,6 +1010,45 @@ def _sigmoid(val: float, temperature: float) -> float:
     return ez / (1.0 + ez)
 
 
+def _normalize_calibration(raw_cal: dict[str, Any] | None) -> dict[str, Any]:
+    cal = dict(raw_cal) if isinstance(raw_cal, dict) else {}
+    raw_temps = cal.get("temperatures")
+    temps = {str(k): float(v) for k, v in raw_temps.items() if v is not None} if isinstance(raw_temps, dict) else {}
+    if "role" not in temps and cal.get("t_role") is not None:
+        temps["role"] = float(cal["t_role"])
+    if isinstance(cal.get("t_marks"), dict):
+        for k, v in cal["t_marks"].items():
+            if k not in temps and v is not None:
+                temps[str(k)] = float(v)
+    temps.setdefault("role", 1.0)
+
+    raw_ops = cal.get("operating_points")
+    ops = {str(k): dict(v) for k, v in raw_ops.items() if isinstance(v, dict)} if isinstance(raw_ops, dict) else {}
+    for src_k, dst_k in (("tau_5pct", "strict_5pct"), ("tau_10pct", "balanced_10pct")):
+        if dst_k not in ops and cal.get(src_k) is not None:
+            sv = cal[src_k]
+            if isinstance(sv, dict) and sv.get("tau") is not None:
+                ops[dst_k] = {"role_accept_tau": float(sv["tau"])}
+            elif not isinstance(sv, dict):
+                ops[dst_k] = {"role_accept_tau": float(sv)}
+
+    raw_thr = cal.get("mark_thresholds")
+    mark_thr = {str(k): float(v) for k, v in raw_thr.items() if v is not None} if isinstance(raw_thr, dict) else {}
+    if isinstance(cal.get("mark_taus"), dict):
+        for k, v in cal["mark_taus"].items():
+            if k not in mark_thr and v is not None:
+                mark_thr[str(k)] = float(v)
+
+    role_tau = cal.get("role_accept_tau")
+    if role_tau is None:
+        role_tau = (ops.get("strict_5pct") or {}).get("role_accept_tau", 0.85)
+    cal["temperatures"] = temps
+    cal["operating_points"] = ops
+    cal["role_accept_tau"] = float(role_tau)
+    cal["mark_thresholds"] = mark_thr
+    return cal
+
+
 class ModernBertForRhetoricalMoves(ModernBertPreTrainedModel):
     """Section-context 9-head ModernBERT rhetorical moves & discourse marks tagger."""
 
@@ -880,7 +1118,8 @@ class ModernBertForRhetoricalMoves(ModernBertPreTrainedModel):
             source = getattr(self, "name_or_path", None) or getattr(self.config, "_name_or_path", None)
             if not source:
                 raise ValueError("Pass tokenizer=... or load model via from_pretrained(model_dir)")
-            self._cached_tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True)
+            local_only = Path(str(source)).exists() or os.environ.get("HF_HUB_OFFLINE") == "1"
+            self._cached_tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=local_only)
         return self._cached_tokenizer
 
     @torch.inference_mode()
@@ -903,7 +1142,7 @@ class ModernBertForRhetoricalMoves(ModernBertPreTrainedModel):
         was_training = self.training
         self.eval()
 
-        cal = getattr(self.config, "calibration", None) or {}
+        cal = _normalize_calibration(getattr(self.config, "calibration", None))
         temps = cal.get("temperatures") or {}
         role_temp = float(temps.get("role", 1.0))
         ops = cal.get("operating_points") or {}
@@ -1045,6 +1284,45 @@ def _sigmoid(val: float, temperature: float) -> float:
     return ez / (1.0 + ez)
 
 
+def _normalize_calibration(raw_cal: dict[str, Any] | None) -> dict[str, Any]:
+    cal = dict(raw_cal) if isinstance(raw_cal, dict) else {}
+    raw_temps = cal.get("temperatures")
+    temps = {str(k): float(v) for k, v in raw_temps.items() if v is not None} if isinstance(raw_temps, dict) else {}
+    if "role" not in temps and cal.get("t_role") is not None:
+        temps["role"] = float(cal["t_role"])
+    if isinstance(cal.get("t_marks"), dict):
+        for k, v in cal["t_marks"].items():
+            if k not in temps and v is not None:
+                temps[str(k)] = float(v)
+    temps.setdefault("role", 1.0)
+
+    raw_ops = cal.get("operating_points")
+    ops = {str(k): dict(v) for k, v in raw_ops.items() if isinstance(v, dict)} if isinstance(raw_ops, dict) else {}
+    for src_k, dst_k in (("tau_5pct", "strict_5pct"), ("tau_10pct", "balanced_10pct")):
+        if dst_k not in ops and cal.get(src_k) is not None:
+            sv = cal[src_k]
+            if isinstance(sv, dict) and sv.get("tau") is not None:
+                ops[dst_k] = {"role_accept_tau": float(sv["tau"])}
+            elif not isinstance(sv, dict):
+                ops[dst_k] = {"role_accept_tau": float(sv)}
+
+    raw_thr = cal.get("mark_thresholds")
+    mark_thr = {str(k): float(v) for k, v in raw_thr.items() if v is not None} if isinstance(raw_thr, dict) else {}
+    if isinstance(cal.get("mark_taus"), dict):
+        for k, v in cal["mark_taus"].items():
+            if k not in mark_thr and v is not None:
+                mark_thr[str(k)] = float(v)
+
+    role_tau = cal.get("role_accept_tau")
+    if role_tau is None:
+        role_tau = (ops.get("strict_5pct") or {}).get("role_accept_tau", 0.85)
+    cal["temperatures"] = temps
+    cal["operating_points"] = ops
+    cal["role_accept_tau"] = float(role_tau)
+    cal["mark_thresholds"] = mark_thr
+    return cal
+
+
 class RhetoricalMovesOnnx:
     """1-line CPU ONNX predictor for ModernBertForRhetoricalMoves (zero PyTorch)."""
 
@@ -1058,9 +1336,9 @@ class RhetoricalMovesOnnx:
         self.config = json.loads((self.model_dir / "config.json").read_text(encoding="utf-8"))
         cal_path = self.model_dir / "calibration.json"
         if cal_path.is_file():
-            self.calibration = json.loads(cal_path.read_text(encoding="utf-8"))
+            self.calibration = _normalize_calibration(json.loads(cal_path.read_text(encoding="utf-8")))
         else:
-            self.calibration = self.config.get("calibration") or {}
+            self.calibration = _normalize_calibration(self.config.get("calibration") or {})
 
         self.role_labels: list[str] = list(self.config["role_labels"])
         self.mark_labels: list[str] = list(self.config["mark_labels"])
@@ -1450,6 +1728,8 @@ def render_model_card(
     model_name: str = "ModernBertForRhetoricalMoves-v1",
 ) -> str:
     """Render an unbiased, strictly non-directive Hugging Face README.md model card."""
+    eval_summary = normalize_eval_summary(eval_summary)
+    calibration = normalize_calibration(calibration)
     overall = eval_summary.get("overall") or {}
     domains = eval_summary.get("domains") or {}
     marks_eval = eval_summary.get("marks") or {}
@@ -1568,9 +1848,15 @@ preds = model.predict(
 ### Zero-PyTorch CPU ONNX (`tokenizers` + `numpy` + `onnxruntime`)
 
 ```python
-from onnx.onnx_inference import RhetoricalMovesOnnx
+import importlib.util
 
-preds = RhetoricalMovesOnnx("./hf-rhetorical-moves-v1").predict(
+spec = importlib.util.spec_from_file_location(
+    "rhetorical_moves_onnx", "./hf-rhetorical-moves-v1/onnx/onnx_inference.py"
+)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+preds = mod.RhetoricalMovesOnnx("./hf-rhetorical-moves-v1").predict(
     [["We evaluate the method across 40 open-license documents.", "Prior studies noted sensitivity to window length."]],
     heading="Methods",
     operating_point="strict_5pct",
@@ -1867,7 +2153,9 @@ def package_hf_release(
 
     # 1. Load & sanitize calibration and eval_summary
     if calibration_path and Path(calibration_path).is_file():
-        calibration = _strip_forbidden_tree(json.loads(Path(calibration_path).read_text(encoding="utf-8")))
+        calibration = normalize_calibration(
+            _strip_forbidden_tree(json.loads(Path(calibration_path).read_text(encoding="utf-8")))
+        )
     else:
         calibration = default_calibration()
 

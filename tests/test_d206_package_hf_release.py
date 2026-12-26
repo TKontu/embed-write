@@ -115,6 +115,142 @@ SAMPLE_EVAL_SUMMARY = {
     "checkpoint_path": "/work/embed-write/output/d206-public-modernbert-r313/best_model",
 }
 
+A824_CALIBRATION_V1 = {
+    "schema_version": "d206-calibration-v1",
+    "created_utc": "2026-12-26T12:00:00Z",
+    "basis": "LLM-built / public-only provisional",
+    "expert_count": 0,
+    "arm": "A3_section_span_soft_split",
+    "seeds": [20260417, 20260418],
+    "t_role": 1.3750,
+    "t_marks": {
+        "hedged": 1.2100,
+        "cites_source": 0.8800,
+        "quantified": 1.1400,
+        "evaluative": 1.3200,
+        "comparative_or_contrastive": 0.9300,
+        "causal_or_explanatory": 1.1800,
+        "signposting_or_metadiscourse": 0.9100,
+        "states_own_conclusion": 1.2900,
+    },
+    "role_accept_tau": 0.8725,
+    "tau_5pct": {
+        "feasible": True,
+        "tau": 0.8725,
+        "coverage": 0.6840,
+        "err_hat": 0.0365,
+        "ucb90": 0.0485,
+        "n_eff": 1120.0,
+    },
+    "tau_10pct": {
+        "feasible": True,
+        "tau": 0.7150,
+        "coverage": 0.8490,
+        "err_hat": 0.0790,
+        "ucb90": 0.0960,
+        "n_eff": 1390.0,
+    },
+    "mark_taus": {
+        "hedged": 0.4200,
+        "cites_source": 0.5600,
+        "quantified": 0.5350,
+        "evaluative": 0.4100,
+        "comparative_or_contrastive": 0.4850,
+        "causal_or_explanatory": 0.4400,
+        "signposting_or_metadiscourse": 0.5450,
+        "states_own_conclusion": 0.3950,
+    },
+}
+
+A824_EVAL_SUMMARY_V1 = {
+    "schema_version": "d206-eval-summary-v1",
+    "created_utc": "2026-12-26T12:30:00Z",
+    "basis": "LLM-built / public-only provisional",
+    "expert_count": 0,
+    "cloud_spend_usd": 0.0,
+    "public_only_verified": True,
+    "isolation": {
+        "n_train_docs": 80,
+        "n_ood_docs": 40,
+        "doc_overlap": 0,
+        "disallowed_marker_hits": 0,
+        "all_licenses_allowed": True,
+        "ood_license_counts": {
+            "CC BY 4.0": 24,
+            "CC BY-SA 4.0": 6,
+            "Public Domain (Project Gutenberg)": 10,
+        },
+    },
+    "arm": "A3_section_span_soft_split",
+    "ood_n_docs": 40,
+    "ood_n_sections": 182,
+    "ood_n_sentences": 3412,
+    "single_model_ood": {
+        "n_total_labelled": 3412,
+        "n_role_agreed": 2980,
+        "role_kappa": 0.7931,
+        "role_macro_f1": 0.7704,
+        "role_accuracy": 0.8312,
+        "ece": 0.0218,
+        "nll": 0.4987,
+        "brier": 0.2345,
+        "selective_5pct": {"tau": 0.8725, "coverage": 0.6912, "error": 0.0394, "n_accepted": 2060},
+        "selective_10pct": {"tau": 0.7150, "coverage": 0.8534, "error": 0.0812, "n_accepted": 2543},
+        "marks": {
+            "hedged": {"kappa": 0.7511, "f1_pos": 0.7923, "support": 3100, "n_pos": 620, "temperature": 1.21, "tau": 0.42},
+            "cites_source": {"kappa": 0.8842, "f1_pos": 0.9071, "support": 3250, "n_pos": 890, "temperature": 0.88, "tau": 0.56},
+            "quantified": {"kappa": 0.8415, "f1_pos": 0.8752, "support": 3180, "n_pos": 710, "temperature": 1.14, "tau": 0.535},
+            "evaluative": {"kappa": 0.7204, "f1_pos": 0.7618, "support": 3020, "n_pos": 540, "temperature": 1.32, "tau": 0.41},
+            "comparative_or_contrastive": {"kappa": 0.7689, "f1_pos": 0.8012, "support": 3110, "n_pos": 480, "temperature": 0.93, "tau": 0.485},
+            "causal_or_explanatory": {"kappa": 0.7402, "f1_pos": 0.7814, "support": 3090, "n_pos": 610, "temperature": 1.18, "tau": 0.44},
+            "signposting_or_metadiscourse": {"kappa": 0.8235, "f1_pos": 0.8491, "support": 3210, "n_pos": 350, "temperature": 0.91, "tau": 0.545},
+            "states_own_conclusion": {"kappa": 0.7018, "f1_pos": 0.7305, "support": 3050, "n_pos": 410, "temperature": 1.29, "tau": 0.395},
+        },
+        "by_source": {
+            "arxiv": {
+                "n_agreed": 2260,
+                "role_kappa": 0.8123,
+                "role_macro_f1": 0.7885,
+                "ece": 0.0195,
+                "cov_5pct": 0.7210,
+                "err_5pct": 0.0361,
+            },
+            "gutenberg": {
+                "n_agreed": 720,
+                "role_kappa": 0.7312,
+                "role_macro_f1": 0.7044,
+                "ece": 0.0288,
+                "cov_5pct": 0.5980,
+                "err_5pct": 0.0488,
+            },
+        },
+    },
+    "single_model_ood_bootstrap": {
+        "n_draws": 2000,
+        "seed": 20260419,
+        "n_docs": 40,
+        "ci95": {
+            "role_kappa": [0.7610, 0.8240],
+            "role_macro_f1": [0.7350, 0.8045],
+            "ece": [0.0155, 0.0295],
+            "cov_5pct": [0.6480, 0.7340],
+            "err_5pct": [0.0275, 0.0520],
+            "cov_10pct": [0.8190, 0.8860],
+            "err_10pct": [0.0660, 0.0975],
+            "arxiv_role_kappa": [0.7780, 0.8450],
+            "gutenberg_role_kappa": [0.6720, 0.7890],
+            "mark_hedged_kappa": [0.7110, 0.7890],
+            "mark_cites_source_kappa": [0.8540, 0.9120],
+            "mark_quantified_kappa": [0.8080, 0.8730],
+            "mark_evaluative_kappa": [0.6790, 0.7600],
+            "mark_comparative_or_contrastive_kappa": [0.7310, 0.8060],
+            "mark_causal_or_explanatory_kappa": [0.6990, 0.7790],
+            "mark_signposting_or_metadiscourse_kappa": [0.7860, 0.8590],
+            "mark_states_own_conclusion_kappa": [0.6520, 0.7490],
+        },
+    },
+}
+
 
 class TestD206PackageHfRelease(unittest.TestCase):
     def test_lazy_imports_i9(self) -> None:
@@ -279,6 +415,8 @@ class TestD206PackageHfRelease(unittest.TestCase):
         self.assertIn("0.8155", readme)
         self.assertIn("AutoModel.from_pretrained", readme)
         self.assertIn("RhetoricalMovesOnnx", readme)
+        self.assertNotIn("from onnx.onnx_inference import", readme)
+        self.assertIn("spec_from_file_location", readme)
 
         with tempfile.TemporaryDirectory() as td:
             pkg_dir = Path(td)
@@ -309,8 +447,11 @@ class TestD206PackageHfRelease(unittest.TestCase):
                 "192.168.0.94",
                 "tuomovendelin",
                 "mv33",
+                "mv-33",
                 "mv122",
+                "mv-122",
                 "mv135",
+                "mv-135",
                 "test_half",
                 "discovery",
                 "sk-1234567890",
@@ -367,6 +508,95 @@ class TestD206PackageHfRelease(unittest.TestCase):
 
         bad_res = pkg.evaluate_int8_gate(fp32, int8_bad)
         self.assertFalse(bad_res["passed"])
+
+    def test_normalize_calibration_a824_v1_schema_and_backward_compat(self) -> None:
+        from experiments import d206_package_hf_release as pkg
+
+        norm = pkg.normalize_calibration(A824_CALIBRATION_V1)
+        self.assertAlmostEqual(norm["temperatures"]["role"], 1.3750, places=6)
+        self.assertAlmostEqual(norm["temperatures"]["hedged"], 1.2100, places=6)
+        self.assertAlmostEqual(norm["temperatures"]["cites_source"], 0.8800, places=6)
+        self.assertAlmostEqual(norm["temperatures"]["states_own_conclusion"], 1.2900, places=6)
+        self.assertAlmostEqual(norm["role_accept_tau"], 0.8725, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["strict_5pct"]["role_accept_tau"], 0.8725, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["strict_5pct"]["oof_error"], 0.0365, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["strict_5pct"]["oof_coverage"], 0.6840, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["strict_5pct"]["target_error_ucb90"], 0.0485, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["balanced_10pct"]["role_accept_tau"], 0.7150, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["balanced_10pct"]["oof_error"], 0.0790, places=6)
+        self.assertAlmostEqual(norm["operating_points"]["balanced_10pct"]["oof_coverage"], 0.8490, places=6)
+        self.assertAlmostEqual(norm["mark_thresholds"]["hedged"], 0.4200, places=6)
+        self.assertAlmostEqual(norm["mark_thresholds"]["cites_source"], 0.5600, places=6)
+        self.assertAlmostEqual(norm["mark_thresholds"]["states_own_conclusion"], 0.3950, places=6)
+
+        # resolve_operating_tau and format_sentence_predictions must accept raw A824 payload directly
+        self.assertAlmostEqual(pkg.resolve_operating_tau(A824_CALIBRATION_V1, "strict_5pct"), 0.8725, places=6)
+        self.assertAlmostEqual(pkg.resolve_operating_tau(A824_CALIBRATION_V1, "balanced_10pct"), 0.7150, places=6)
+
+        # Logit giving softmax conf ~0.82 at T=1.375 (accepted at balanced 0.7150, rejected at strict 0.8725)
+        role_logits = [[0.0, 0.0, 0.0, 0.0, 4.9, 0.0, 0.0, 0.0, 0.0]]
+        # Mark logit 0.0 -> sigmoid=0.5: active for hedged (thr 0.42), inactive for cites_source (thr 0.56)
+        mark_logits = [[0.0] * len(pkg.MARK_LABELS)]
+        pred_strict = pkg.format_sentence_predictions(
+            role_logits, mark_logits, [0], [0], A824_CALIBRATION_V1, operating_point="strict_5pct"
+        )[0]
+        pred_bal = pkg.format_sentence_predictions(
+            role_logits, mark_logits, [0], [0], A824_CALIBRATION_V1, operating_point="balanced_10pct"
+        )[0]
+        self.assertFalse(pred_strict["role"]["accepted"])
+        self.assertTrue(pred_bal["role"]["accepted"])
+        self.assertTrue(pred_strict["marks"]["hedged"]["active"])
+        self.assertFalse(pred_strict["marks"]["cites_source"]["active"])
+        self.assertAlmostEqual(pred_strict["marks"]["hedged"]["threshold"], 0.4200, places=6)
+        self.assertAlmostEqual(pred_strict["marks"]["cites_source"]["threshold"], 0.5600, places=6)
+
+        # Backward compatibility with canonical schema
+        norm_canon = pkg.normalize_calibration(SAMPLE_CALIBRATION)
+        self.assertAlmostEqual(norm_canon["temperatures"]["role"], 1.1250, places=6)
+        self.assertAlmostEqual(norm_canon["operating_points"]["strict_5pct"]["role_accept_tau"], 0.8400, places=6)
+        self.assertAlmostEqual(norm_canon["operating_points"]["balanced_10pct"]["role_accept_tau"], 0.6900, places=6)
+        self.assertAlmostEqual(norm_canon["mark_thresholds"]["hedged"], 0.4750, places=6)
+
+    def test_normalize_eval_summary_a824_v1_model_card_zero_na(self) -> None:
+        from experiments import d206_package_hf_release as pkg
+
+        clean_eval = pkg.sanitize_eval_summary(A824_EVAL_SUMMARY_V1)
+        clean_cal = pkg.normalize_calibration(A824_CALIBRATION_V1)
+        readme = pkg.render_model_card(clean_eval, clean_cal)
+
+        # Zero n/a regressions on populated fields
+        self.assertNotIn("n/a", readme)
+        # Overall metrics & CIs
+        self.assertIn("0.7931 [0.7610, 0.8240]", readme)
+        self.assertIn("0.7704 [0.7350, 0.8045]", readme)
+        self.assertIn("0.0218 [0.0155, 0.0295]", readme)
+        self.assertIn("0.4987", readme)
+        self.assertIn("0.2345", readme)
+        self.assertIn("1.3750", readme)
+        self.assertIn("0.8725", readme)
+        self.assertIn("0.0394 [0.0275, 0.0520]", readme)
+        self.assertIn("0.6912 [0.6480, 0.7340]", readme)
+        self.assertIn("0.7150", readme)
+        self.assertIn("0.0812 [0.0660, 0.0975]", readme)
+        self.assertIn("0.8534 [0.8190, 0.8860]", readme)
+        # Domain breakdown & doc counts from isolation.ood_license_counts
+        self.assertIn("| arXiv (CC BY 4.0 / CC BY-SA 4.0) | 30 | 0.8123 [0.7780, 0.8450] | 0.7885 | 0.0361 | 0.7210 |", readme)
+        self.assertIn("| Project Gutenberg (Public Domain) | 10 | 0.7312 [0.6720, 0.7890] | 0.7044 | 0.0488 | 0.5980 |", readme)
+        # Marks table (f1_pos mapped to F1, mark kappa CIs, non-default temps & thresholds)
+        self.assertIn("| `hedged` | 0.7511 [0.7110, 0.7890] | 0.7923 | 1.2100 | 0.4200 |", readme)
+        self.assertIn("| `cites_source` | 0.8842 [0.8540, 0.9120] | 0.9071 | 0.8800 | 0.5600 |", readme)
+        self.assertIn("| `states_own_conclusion` | 0.7018 [0.6520, 0.7490] | 0.7305 | 1.2900 | 0.3950 |", readme)
+        self.assertIn("3412", readme)
+
+    def test_generated_modeling_fp32_softmax_and_conditional_local_files_only(self) -> None:
+        from experiments import d206_package_hf_release as pkg
+
+        mod_src = pkg.render_modeling_module()
+        self.assertIn("attn_logits.float()", mod_src)
+        self.assertIn(".to(hidden_states.dtype)", mod_src)
+        self.assertIn('os.environ.get("HF_HUB_OFFLINE") == "1"', mod_src)
+        self.assertIn("Path(str(source)).exists()", mod_src)
+        self.assertNotIn("AutoTokenizer.from_pretrained(source, local_files_only=True)", mod_src)
 
 
 if __name__ == "__main__":
