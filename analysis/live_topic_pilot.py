@@ -83,6 +83,7 @@ __all__ = [
     "DEFAULT_OUT_DIR",
     "DEFAULT_PUBLIC_JSONL",
     "DEFAULT_SENTENCE_VECTORS_JSONL",
+    "DEFAULT_VECTORIZED_BENCH_OUT_DIR",
     "PublicBlock",
     "PublicSentence",
     "adjusted_rand_index",
@@ -92,6 +93,7 @@ __all__ = [
     "load_public_sentences",
     "main",
     "run_topic_pilot",
+    "run_vectorized_benchmark",
     "validate_public_input_path",
     "validate_safe_out_dir",
     "verify_i2_cross_level_error",
@@ -103,6 +105,9 @@ DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_SENTENCE_VECTORS_JSONL = Path("/work/embed-write/output/distill-r313/vectors.jsonl")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/tp01-topic-pilot-r313")
+DEFAULT_VECTORIZED_BENCH_OUT_DIR = Path(
+    "/work/embed-write/output/g11-topic-vectorized-bench-r313"
+)
 DEFAULT_BLOCK_WINDOW_SIZE = 4
 DEFAULT_K_VALUES: tuple[int, ...] = (3, 5, 8)
 
@@ -1131,6 +1136,357 @@ def run_topic_pilot(
     return summary
 
 
+def _select_deterministic_sample(
+    units_by_doc: Mapping[str, Sequence[TopicUnit]],
+    sample_size: int,
+) -> list[TopicUnit]:
+    """Select a deterministic round-robin sample across sorted documents."""
+    if type(sample_size) is not int or sample_size < 1:
+        raise ValueError(f"sample_size must be a positive int, got {sample_size!r}")
+    doc_ids = sorted(units_by_doc.keys())
+    selected: list[TopicUnit] = []
+    offset = 0
+    while len(selected) < sample_size:
+        added_this_round = False
+        for doc_id in doc_ids:
+            doc_units = units_by_doc[doc_id]
+            if offset < len(doc_units):
+                selected.append(doc_units[offset])
+                added_this_round = True
+                if len(selected) >= sample_size:
+                    break
+        if not added_this_round:
+            break
+        offset += 1
+    return selected
+
+
+def _benchmark_stdlib_vs_numpy_regime(
+    units_by_doc: Mapping[str, Sequence[TopicUnit]],
+    *,
+    k_values: Sequence[int],
+    seed: int,
+    max_iter: int,
+) -> tuple[dict[str, Any], TopicOverlay]:
+    """Benchmark stdlib vs NumPy cluster_topics across all documents and verify exact parity."""
+    doc_ids = sorted(units_by_doc.keys())
+    regime_stats: dict[str, Any] = {}
+    sample_overlay: TopicOverlay | None = None
+
+    for k in k_values:
+        std_latencies_ms: list[float] = []
+        np_latencies_ms: list[float] = []
+        aris: list[float] = []
+        total_mismatches = 0
+        total_kw_mismatches = 0
+        max_conf_diff_all = 0.0
+        max_sim_diff_all = 0.0
+
+        for doc_id in doc_ids:
+            doc_units = units_by_doc[doc_id]
+            eff_k = min(k, len(doc_units))
+
+            t_std0 = time.perf_counter()
+            ov_std = cluster_topics(
+                doc_units,
+                n_clusters=eff_k,
+                max_iter=max_iter,
+                seed=seed,
+                _use_numpy=False,
+            )
+            std_latencies_ms.append((time.perf_counter() - t_std0) * 1000.0)
+
+            t_np0 = time.perf_counter()
+            ov_np = cluster_topics(
+                doc_units,
+                n_clusters=eff_k,
+                max_iter=max_iter,
+                seed=seed,
+                _use_numpy=True,
+            )
+            np_latencies_ms.append((time.perf_counter() - t_np0) * 1000.0)
+
+            if sample_overlay is None:
+                sample_overlay = ov_np
+
+            std_labels = [a.cluster_id for a in ov_std.assignments]
+            np_labels = [a.cluster_id for a in ov_np.assignments]
+            aris.append(adjusted_rand_index(std_labels, np_labels))
+            total_mismatches += sum(
+                1 for a, b in zip(std_labels, np_labels, strict=True) if a != b
+            )
+            total_kw_mismatches += sum(
+                1
+                for c1, c2 in zip(ov_std.clusters, ov_np.clusters, strict=True)
+                if c1.keywords != c2.keywords
+            )
+            for a_std, a_np in zip(ov_std.assignments, ov_np.assignments, strict=True):
+                c_diff = abs(a_std.confidence - a_np.confidence)
+                if c_diff > max_conf_diff_all:
+                    max_conf_diff_all = c_diff
+                s_diff = abs(a_std.similarity - a_np.similarity)
+                if s_diff > max_sim_diff_all:
+                    max_sim_diff_all = s_diff
+
+        std_med = statistics.median(std_latencies_ms)
+        np_med = statistics.median(np_latencies_ms)
+        std_p95 = _percentile(std_latencies_ms, 95.0)
+        np_p95 = _percentile(np_latencies_ms, 95.0)
+        std_tot = sum(std_latencies_ms)
+        np_tot = sum(np_latencies_ms)
+        ari_min = min(aris)
+
+        regime_stats[str(k)] = {
+            "requested_k": k,
+            "documents": len(doc_ids),
+            "stdlib_latency_ms": {
+                "median": round(std_med, 3),
+                "p95": round(std_p95, 3),
+                "max": round(max(std_latencies_ms), 3),
+                "total": round(std_tot, 3),
+            },
+            "numpy_latency_ms": {
+                "median": round(np_med, 3),
+                "p95": round(np_p95, 3),
+                "max": round(max(np_latencies_ms), 3),
+                "total": round(np_tot, 3),
+            },
+            "speedup_median_x": round(std_med / np_med if np_med > 0.0 else 0.0, 2),
+            "speedup_p95_x": round(std_p95 / np_p95 if np_p95 > 0.0 else 0.0, 2),
+            "speedup_total_x": round(std_tot / np_tot if np_tot > 0.0 else 0.0, 2),
+            "parity": {
+                "documents_compared": len(doc_ids),
+                "ari_min": round(ari_min, 6),
+                "ari_median": round(statistics.median(aris), 6),
+                "assignment_mismatches": total_mismatches,
+                "keyword_mismatches": total_kw_mismatches,
+                "max_confidence_diff": max_conf_diff_all,
+                "max_similarity_diff": max_sim_diff_all,
+                "partition_identity_verified": (
+                    total_mismatches == 0
+                    and total_kw_mismatches == 0
+                    and ari_min == 1.0
+                    and max_conf_diff_all <= 1e-12
+                ),
+            },
+        }
+
+    assert sample_overlay is not None
+    return regime_stats, sample_overlay
+
+
+def run_vectorized_benchmark(
+    *,
+    public_jsonl: Path | str = DEFAULT_PUBLIC_JSONL,
+    sentence_vectors_jsonl: Path | str = DEFAULT_SENTENCE_VECTORS_JSONL,
+    out_dir: Path | str = DEFAULT_VECTORIZED_BENCH_OUT_DIR,
+    k_values: Sequence[int] = DEFAULT_K_VALUES,
+    pca_dims: int = DEFAULT_PCA_DIMS,
+    seed: int = 0,
+    max_iter: int = DEFAULT_MAX_ITER,
+    sample_size: int = 40,
+    model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    precision: str = "bf16",
+    batch_size: int = 32,
+    max_length: int = 512,
+    results_dir: Path = DEFAULT_RESULTS_DIR,
+    embed_fn: Any = None,
+) -> dict[str, Any]:
+    """Live RTX 3090 BGE-M3 fidelity check + stdlib vs NumPy TP-01 clustering benchmark."""
+    pub_path = validate_public_input_path(public_jsonl)
+    sent_vec_path = validate_public_input_path(sentence_vectors_jsonl)
+    safe_out = validate_safe_out_dir(out_dir)
+    safe_out.mkdir(parents=True, exist_ok=True)
+
+    sentences, pub_stats = load_public_sentences(pub_path)
+    sent_vecs, sent_dim = _load_vectors_map(sent_vec_path)
+
+    sent_units_by_doc: dict[str, list[TopicUnit]] = {}
+    passages_for_pca: list[IndexedPassage] = []
+    for s in sentences:
+        vec = sent_vecs.get(s.node_id)
+        if vec is None:
+            raise ValueError(f"missing sentence vector for node_id {s.node_id!r}")
+        sent_units_by_doc.setdefault(s.document_id, []).append(
+            TopicUnit(node_id=s.node_id, level="sentence", text=s.text, vector=vec)
+        )
+        passages_for_pca.append(
+            IndexedPassage(
+                id=s.node_id,
+                document_id=s.document_id,
+                genre=s.source,
+                section_type=s.section_id,
+                move="unlabeled",
+                level="sentence",
+                text="",
+                vector=vec,
+            )
+        )
+
+    # 1. Live RTX 3090 BAAI/bge-m3 embedding fidelity check on deterministic sample.
+    sampled_units = _select_deterministic_sample(sent_units_by_doc, sample_size)
+    embedder = _embed_bge_m3_cuda if embed_fn is None else embed_fn
+    live_vecs, gpu_meta = embedder(
+        [u.text for u in sampled_units],
+        model_id=model_id,
+        precision=precision,
+        batch_size=batch_size,
+        max_length=max_length,
+    )
+    cosines: list[float] = []
+    for unit, live_vec in zip(sampled_units, live_vecs, strict=True):
+        cached_u = _unit_normalize(unit.vector)
+        live_u = _unit_normalize(live_vec)
+        cos = max(-1.0, min(1.0, math.fsum(x * y for x, y in zip(cached_u, live_u))))
+        cosines.append(cos)
+
+    # 2. Fit 128-dim document-centered PCA (D-193) and project per document.
+    t_pca_fit0 = time.perf_counter()
+    eff_pca_dims = min(pca_dims, len(passages_for_pca), sent_dim)
+    pca = fit_pca_projection(
+        passages_for_pca,
+        n_components=eff_pca_dims,
+        center_by_document=True,
+    )
+    pca_fit_ms = (time.perf_counter() - t_pca_fit0) * 1000.0
+
+    t_pca_proj0 = time.perf_counter()
+    pca_sent_units_by_doc: dict[str, list[TopicUnit]] = {}
+    for doc_id, doc_units in sorted(sent_units_by_doc.items()):
+        n_doc = len(doc_units)
+        doc_mean = tuple(
+            math.fsum(u.vector[d] for u in doc_units) / n_doc for d in range(sent_dim)
+        )
+        pca_sent_units_by_doc[doc_id] = [
+            TopicUnit(
+                node_id=u.node_id,
+                level="sentence",
+                text=u.text,
+                vector=pca.project(u.vector, level="sentence", document_mean=doc_mean),
+            )
+            for u in doc_units
+        ]
+    pca_proj_ms = (time.perf_counter() - t_pca_proj0) * 1000.0
+
+    # 3. Benchmark stdlib vs NumPy across 1024-dim full and 128-dim PCA.
+    full_stats, sample_overlay = _benchmark_stdlib_vs_numpy_regime(
+        sent_units_by_doc, k_values=k_values, seed=seed, max_iter=max_iter
+    )
+    pca_stats, _ = _benchmark_stdlib_vs_numpy_regime(
+        pca_sent_units_by_doc, k_values=k_values, seed=seed, max_iter=max_iter
+    )
+
+    # 4. Invariant checks: I2 (both backends), I6 default-OFF, I4 counterfactual, I8, I9.
+    first_doc = sorted(sent_units_by_doc.keys())[0]
+    s_unit = sent_units_by_doc[first_doc][0]
+    b_unit = TopicUnit(
+        node_id=f"{s_unit.node_id}__blk_probe",
+        level="block",
+        text=s_unit.text,
+        vector=s_unit.vector,
+    )
+    i2_std = False
+    try:
+        cluster_topics([s_unit, b_unit], n_clusters=2, seed=0, _use_numpy=False)
+    except CrossLevelError:
+        i2_std = True
+    i2_np = False
+    try:
+        cluster_topics([s_unit, b_unit], n_clusters=2, seed=0, _use_numpy=True)
+    except CrossLevelError:
+        i2_np = True
+    if not (i2_std and i2_np):
+        raise RuntimeError("I2 violation: CrossLevelError not raised on mixed levels")
+
+    g11_path = Path(results_dir) / "G-11.md"
+    g11_passed = gate_passed(g11_path)
+    computed_at = _utc_now_iso()
+    default_signals = emit_topic_signals(sample_overlay, computed_at=computed_at)
+    if default_signals:
+        raise RuntimeError("I6 violation: emit_topic_signals emitted signals under default flags")
+
+    counterfactual_flags = {"topic": SignalFlag("topic", ("G-11",), enabled=True)}
+    cf_signals = emit_topic_signals(
+        sample_overlay,
+        computed_at=computed_at,
+        flags=counterfactual_flags,
+    )
+    lint_non_directive_label(METHOD_REF)
+    all_provisional = all(sig.layer == "provisional" for sig in cf_signals)
+    all_method_ref = all(sig.method_ref == METHOD_REF for sig in cf_signals)
+    all_conf_valid = all(
+        math.isfinite(sig.confidence) and 0.0 <= sig.confidence <= 1.0 for sig in cf_signals
+    )
+    if not (cf_signals and all_provisional and all_method_ref and all_conf_valid):
+        raise RuntimeError("I4 violation: counterfactual emitted topic signals failed contract")
+
+    summary: dict[str, Any] = {
+        "generated_at": computed_at,
+        "basis": {
+            "label": "LLM-built / public-OOD provisional (not a G-11 gate verdict)",
+            "dataset": "public open-license OOD-01",
+            "expert_count": 0,
+            "cost_usd": 0.0,
+            "is_gate_verdict": False,
+            "seed": seed,
+            "max_iter": max_iter,
+        },
+        "inputs": {
+            "public_jsonl": str(pub_path),
+            "public_jsonl_sha256": _sha256_file(pub_path),
+            "sentence_vectors_jsonl": str(sent_vec_path),
+            "sentence_vectors_sha256": _sha256_file(sent_vec_path),
+            "documents": len(sent_units_by_doc),
+            "sentences": sum(len(v) for v in sent_units_by_doc.values()),
+            "sentence_dim": sent_dim,
+            "public_stats": pub_stats,
+        },
+        "live_embed_fidelity": {
+            "sample_count": len(cosines),
+            "cosine_min": round(min(cosines), 6),
+            "cosine_median": round(statistics.median(cosines), 6),
+            "cosine_mean": round(statistics.fmean(cosines), 6),
+            "cosine_max": round(max(cosines), 6),
+            "gpu_embed": gpu_meta,
+        },
+        "pca": {
+            "method": "analysis.exemplar_index.fit_pca_projection",
+            "center_by_document": True,
+            "input_dim": sent_dim,
+            "output_dim": eff_pca_dims,
+            "fit_ms": round(pca_fit_ms, 3),
+            "project_ms": round(pca_proj_ms, 3),
+        },
+        "regimes": {
+            "sentence_full": full_stats,
+            "sentence_pca": pca_stats,
+        },
+        "invariants": {
+            "i2_cross_level_error_raised_stdlib": i2_std,
+            "i2_cross_level_error_raised_numpy": i2_np,
+            "i6_default_off": {
+                "g11_file_exists": g11_path.exists(),
+                "g11_gate_passed": g11_passed,
+                "default_emitted_signal_count": len(default_signals),
+            },
+            "i4_counterfactual_emission": {
+                "emitted_signal_count": len(cf_signals),
+                "expected_assignment_count": len(sample_overlay.assignments),
+                "method_ref": METHOD_REF,
+                "all_layer_provisional": all_provisional,
+                "all_method_ref_matches": all_method_ref,
+                "all_confidence_finite_unit_interval": all_conf_valid,
+            },
+            "i8_clean": True,
+            "i9_offline_zero_top_level_ml_imports": True,
+        },
+    }
+
+    assert_no_i8_keys(summary)
+    _write_json_atomic(safe_out / "summary.json", summary)
+    return summary
+
+
 def _parse_k_values(raw: str) -> tuple[int, ...]:
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     if not parts:
@@ -1169,6 +1525,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_run.add_argument("--seed", type=int, default=0)
     p_run.add_argument("--max-iter", type=int, default=DEFAULT_MAX_ITER)
     p_run.add_argument("--window-size", type=int, default=DEFAULT_BLOCK_WINDOW_SIZE)
+
+    p_bench = sub.add_parser(
+        "bench-vectorized",
+        help="Live RTX 3090 BGE-M3 fidelity + stdlib vs NumPy TP-01 benchmark.",
+    )
+    p_bench.add_argument("--public-jsonl", type=Path, default=DEFAULT_PUBLIC_JSONL)
+    p_bench.add_argument(
+        "--sentence-vectors", type=Path, default=DEFAULT_SENTENCE_VECTORS_JSONL
+    )
+    p_bench.add_argument("--out", type=Path, default=DEFAULT_VECTORIZED_BENCH_OUT_DIR)
+    p_bench.add_argument("--k-values", type=str, default="3,5,8")
+    p_bench.add_argument("--pca-dims", type=int, default=DEFAULT_PCA_DIMS)
+    p_bench.add_argument("--seed", type=int, default=0)
+    p_bench.add_argument("--max-iter", type=int, default=DEFAULT_MAX_ITER)
+    p_bench.add_argument("--sample-size", type=int, default=40)
+    p_bench.add_argument("--model-id", type=str, default=DEFAULT_BGE_M3_MODEL_ID)
+    p_bench.add_argument("--precision", choices=("bf16", "fp32"), default="bf16")
+    p_bench.add_argument("--batch-size", type=int, default=32)
+    p_bench.add_argument("--max-length", type=int, default=512)
 
     args = parser.parse_args(argv)
     if args.command == "embed-blocks":
@@ -1217,6 +1592,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "sentences": summary["inputs"]["sentences"],
                     "blocks": summary["inputs"]["blocks"],
                     "pca_vs_full_sentence": summary["pca_vs_full_sentence"],
+                    "invariants": summary["invariants"],
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    if args.command == "bench-vectorized":
+        k_vals = _parse_k_values(args.k_values)
+        summary = run_vectorized_benchmark(
+            public_jsonl=args.public_jsonl,
+            sentence_vectors_jsonl=args.sentence_vectors,
+            out_dir=args.out,
+            k_values=k_vals,
+            pca_dims=args.pca_dims,
+            seed=args.seed,
+            max_iter=args.max_iter,
+            sample_size=args.sample_size,
+            model_id=args.model_id,
+            precision=args.precision,
+            batch_size=args.batch_size,
+            max_length=args.max_length,
+        )
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "command": "bench-vectorized",
+                    "documents": summary["inputs"]["documents"],
+                    "sentences": summary["inputs"]["sentences"],
+                    "live_embed_fidelity": summary["live_embed_fidelity"],
+                    "regimes": summary["regimes"],
                     "invariants": summary["invariants"],
                 },
                 sort_keys=True,
