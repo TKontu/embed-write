@@ -1156,6 +1156,31 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         ),
     },
     {
+        "item": "D-208",
+        "path": "docs/decisions.md",
+        "also": (
+            "docs/discovery/d201-public-dual-teacher-label-r313.md "
+            "docs/discovery/d204-gpt-oss-teacher-screen-r313.md "
+            "docs/discovery/d206-public-modernbert-train-eval-r313.md "
+            "docs/discovery/d206-hf-package-verification-r313.md "
+            "docs/discovery/d205-pdf-overlay-showcase-r313.md "
+            "experiments/results/D-208-demo-legend-browser.json "
+            "experiments/results/IR-04-fast-path-100k-latency.md "
+            "docs/discovery/d206-advisory-run2-r313.md "
+            "experiments/results/DE-06-live-paired-context-browser.json"
+        ),
+        "kind": "d208_d204_refresh",
+        "gate": "D-204–D-208",
+        "lead": "D-204–D-208: public HF checkpoint, PDF demo & Wave 1",
+        "limit": "LLM-built or synthetic provisional runs, no expert labels, opt-in flags off, move gated off",
+        "scope": (
+            "D-201/D-204 public dual-teacher labelling & gemma_fallback screen, "
+            "D-206 public ModernBERT-large 9-head checkpoint & verified local HF package, "
+            "D-205/D-207/D-208 original-PDF embed-write-demo overlay with Legend toggle, "
+            "and D-206 Advisory Run #2 + Wave 1 fast-path, stw.signal/v2 & DE-06 paired context"
+        ),
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -10157,6 +10182,252 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"missed κ >={d202_bar} (qwen+ministral {k_min}, qwen+granite {k_gra})→Gemma fallback (gemma-26b+qwen3.8-27b-hq+NOTICE); "
                 f"D-203 scroll-folding showcase (embed-write-demo, CC BY 4.0 arXiv {sc_arxiv}: {sc_tot}s/{sc_eval} scored, "
                 f"tau {sc_tau}, T {sc_temp}, 0 private hits, D-197/I8, 1440×900/390×844; LLM-built provisional, 0 expert, $0.00)"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "D-192/opt-in flags off, G-01 move off (I6)",
+        }
+
+    if kind == "d208_d204_refresh":
+        rec = _Record(rel_path, text)
+        d204_sec = rec.fig(r"(## D-204 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(gpt-oss-120b)", within=d204_sec)
+        rec.fig(r"(gemma-26b)", within=d204_sec)
+        rec.fig(r"(qwen3\.8-27b-hq)", within=d204_sec)
+        rec.fig(r"(NOTICE)", within=d204_sec)
+
+        d205_sec = rec.fig(r"(## D-205 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(embed-write-demo)", within=d205_sec)
+        rec.fig(r"(CC-BY)", within=d205_sec)
+        rec.fig(r"(0 px)", within=d205_sec)
+
+        d206_sec = rec.fig(r"(## D-206 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(Advisory Run #1)", within=d206_sec)
+        rec.fig(r"(Advisory Run #2)", within=d206_sec)
+        rec.fig(r"(ModernBERT-large)", within=d206_sec)
+
+        d207_sec = rec.fig(r"(## D-207 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(arXiv:\d+\.\d+v\d+)", within=d207_sec)
+        rec.fig(r"(CC BY 4\.0)", within=d207_sec)
+        rec.fig(r"(Details)", within=d207_sec)
+
+        d208_sec = rec.fig(r"(## D-208 —[\s\S]*?)(?=\n## D-|\Z)")
+        rec.fig(r"(Legend)", within=d208_sec)
+        rec.fig(r"(D-197)", within=d208_sec)
+        rec.fig(r"(1440×900)", within=d208_sec)
+        rec.fig(r"(390×844)", within=d208_sec)
+
+        also_rels = entry["also"].split()
+        if len(also_rels) != 9:
+            raise SystemExit(f"dev-log: {rel_path}: wanted 9 secondary records for {entry['item']}, got {len(also_rels)}.")
+        (
+            d201_rel,
+            d204_rel,
+            train_rel,
+            hf_rel,
+            d205_rel,
+            d208_json_rel,
+            ir04_rel,
+            adv2_rel,
+            de06_json_rel,
+        ) = also_rels
+        raw_texts: dict[str, str] = {}
+        for sec_rel in also_rels:
+            sec_path = repo_root / sec_rel
+            if not sec_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted the results record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            raw_texts[sec_rel] = sec_path.read_text(encoding="utf-8")
+
+        def _q(val: str, places: str) -> str:
+            return str(Decimal(val).quantize(Decimal(places), rounding=ROUND_HALF_UP))
+
+        def _require_json(sec_rel: str) -> dict[str, Any]:
+            try:
+                loaded = json.loads(raw_texts[sec_rel])
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"dev-log: {sec_rel}: invalid JSON for {entry['item']}: {exc}") from exc
+            if not isinstance(loaded, dict):
+                raise SystemExit(f"dev-log: {sec_rel}: expected JSON object for {entry['item']}.")
+            return loaded
+
+        # 1. Public dual-teacher labelling (D-201 / A814) & D-204 teacher screen (A818).
+        d201_rec = _Record(d201_rel, sanitize_text(raw_texts[d201_rel]))
+        d201_docs = d201_rec.fig(r"\|\s*Documents \(`n_docs`\)\s*\|\s*(\d+)\s*\|")
+        d201_sents = d201_rec.fig(r"\|\s*Unique labelled sentences \(`n_sentences`\)\s*\|\s*([\d,]+)\s*\|")
+        d201_k = _q(d201_rec.fig(r"\*\*Overall Cohen's \$\\kappa\$:\*\*\s*`([0-9.]+)`"), "0.0001")
+        d201_rec.fig(r"(expert_count = 0)")
+        d201_rec.fig(r"(\$0\.00)")
+
+        d204_rec = _Record(d204_rel, sanitize_text(raw_texts[d204_rel]))
+        d204_verdict = d204_rec.fig(r"\*\*Recommendation:\s*`(gemma_fallback)`")
+        d204_leases = d204_rec.fig(r"across \*\*(\d+) consecutive dual-RTX-3090 `gq` leases\*\*")
+        d204_rec.fig(r"(expert_count = 0)")
+        d204_rec.fig(r"(\$0\.00)")
+
+        # 2. D-206 public ModernBERT-large 9-head checkpoint (A824) & verified local HF package (A828).
+        train_rec = _Record(train_rel, sanitize_text(raw_texts[train_rel]))
+        ood_docs = train_rec.fig(r"disjoint `(\d+)`-doc `public-ood-eval`", 1)
+        ood_sents = train_rec.fig(r"disjoint `\d+`-doc `public-ood-eval`, `([\d,]+)` sentences", 1)
+        ood_single_line = train_rec.fig(r"(\*\*Single shipped model[^\n]+)")
+        ood_k = train_rec.fig(r"\*\*Role κ = `([0-9.]+)`\*\*", within=ood_single_line)
+        ood_f1 = train_rec.fig(r"\*\*Macro-F1 = `([0-9.]+)`\*\*", within=ood_single_line)
+        ood_ece = train_rec.fig(r"\*\*ECE = `([0-9.]+)`\*\*", within=ood_single_line)
+        ood_cov = train_rec.fig(r"\*\*Coverage = `([0-9.]+%)`\*\*", within=ood_single_line)
+        ood_err = train_rec.fig(r"\*\*Error = `([0-9.]+%)`\*\*", within=ood_single_line)
+        ood_min_mk = train_rec.fig(r"\*\*Min κ = `([0-9.]+)`\*\*", within=ood_single_line)
+        train_rec.fig(r"(expert_count = 0)")
+        train_rec.fig(r"(\$0\.00)")
+
+        hf_rec = _Record(hf_rel, sanitize_text(raw_texts[hf_rel]))
+        hf_rec.fig(r"(zero Hugging Face Hub push calls)")
+        hf_onnx_par = hf_rec.fig(r"\*\*`([0-9.]+%)` top-1 role parity\*\* \(`([\d,]+)/[\d,]+`", 1)
+        hf_ood_sents = hf_rec.fig(r"\*\*`[0-9.]+%` top-1 role parity\*\* \(`([\d,]+)/[\d,]+`", 1)
+        hf_int8_par = hf_rec.fig(r"\|\s*ONNX Runtime Dynamic INT8[^|]*\|\s*`[0-9.]+` \(`([0-9.]+%)`\)\s*\|")
+        hf_bf16_p50 = _q(hf_rec.fig(r"\*\*PyTorch `bf16` \(RTX 3090\):\*\* \*\*p50 = `([0-9.]+) ms`\*\*"), "0.01")
+        hf_bf16_p95 = _q(hf_rec.fig(r"\*\*PyTorch `bf16` \(RTX 3090\):\*\*.*?\*\*p95 = `([0-9.]+) ms`\*\*"), "0.01")
+        hf_bf16_vram = _q(hf_rec.fig(r"\*\*PyTorch `bf16` \(RTX 3090\):\*\*.*?peak VRAM = \*\*`([0-9.]+) MB`\*\*"), "1")
+        hf_rec.fig(r"(expert_count = 0)")
+        hf_rec.fig(r"(\$0\.00)")
+
+        # 3. D-205/D-207/D-208 original-PDF embed-write-demo showcase & browser Legend verification.
+        d205_rec = _Record(d205_rel, sanitize_text(raw_texts[d205_rel]))
+        d205_rec.fig(r"(CC BY 4\.0)")
+        d205_rec.fig(r"(D-197)")
+        d205_rec.fig(r"(I8)")
+        d205_rec.fig(r"(`expert_count = 0`, provisional)")
+
+        demo_json = _require_json(d208_json_rel)
+        demo_summary = demo_json.get("summary")
+        demo_checks = demo_json.get("checks")
+        demo_desk = demo_json.get("desktop_1440x900")
+        demo_mob = demo_json.get("mobile_390x844")
+        if (
+            demo_json.get("all_passed") is not True
+            or not isinstance(demo_summary, dict)
+            or not isinstance(demo_checks, dict)
+            or not isinstance(demo_desk, dict)
+            or not isinstance(demo_mob, dict)
+            or not isinstance(demo_summary.get("total_sentences"), int)
+            or isinstance(demo_summary.get("total_sentences"), bool)
+            or not isinstance(demo_summary.get("body_pages_covered"), int)
+            or isinstance(demo_summary.get("body_pages_covered"), bool)
+            or demo_json.get("copied_prose_hits") != 0
+            or demo_desk.get("legend_open_reflow_px") != 0
+            or demo_desk.get("light_overflow_px") != 0
+            or demo_desk.get("dark_overflow_px") != 0
+            or demo_mob.get("light_overflow_px") != 0
+            or demo_mob.get("dark_overflow_px") != 0
+            or demo_checks.get("legend_opens_all_roles_confidence_key_and_8_marks_desktop_light_and_dark") is not True
+            or demo_checks.get("legend_opens_all_roles_and_8_marks_mobile_light_and_dark") is not True
+            or demo_checks.get("zero_console_and_page_errors") is not True
+        ):
+            raise SystemExit(
+                f"dev-log: {d208_json_rel}: missing or failed D-208 demo legend browser verification fields."
+            )
+        demo_sents = str(demo_summary["total_sentences"])
+        demo_pages = str(demo_summary["body_pages_covered"])
+        demo_prose = str(demo_json["copied_prose_hits"])
+        demo_reflow = str(demo_desk["legend_open_reflow_px"])
+
+        # 4. D-206 Advisory Run #2 & Wave 1: IR-04 100k RTX 3090 bench (A830), stw.signal/v2 (A831), DE-06 (A832).
+        ir04_rec = _Record(ir04_rel, sanitize_text(raw_texts[ir04_rel]))
+        ir04_sec = ir04_rec.fig(r"(## ModernBERT-large HF GPU Fast-Path & Two-Tier LRU Cache[\s\S]*?)(?=\n## |\Z)")
+        tot_re = (
+            r"\|\s*\*\*Total \(keystroke -> updated fast-layer signal\)\*\*\s*\|\s*"
+            r"([0-9.]+)\s*\|\s*([0-9.]+)\s*\|\s*[0-9.]+\s*\|\s*[0-9.]+\s*\|\s*([0-9.]+)\s*\|"
+        )
+        w1_e2e_p50 = ir04_rec.fig(tot_re, 1, within=ir04_sec)
+        w1_e2e_p95 = ir04_rec.fig(tot_re, 2, within=ir04_sec)
+        w1_e2e_max = ir04_rec.fig(tot_re, 3, within=ir04_sec)
+        w1_vram_raw = ir04_rec.fig(r"\|\s*Co-resident Peak PyTorch VRAM \(MB\)\s*\|\s*`([0-9.]+)`", within=ir04_sec)
+        w1_vram = f"{Decimal(w1_vram_raw):,.2f}"
+        w1_cache = ir04_rec.fig(
+            r"\|\s*Unchanged-section LRU cache hit \(`max_sections=512`\)\s*\|\s*([0-9.]+)\s*\|",
+            within=ir04_sec,
+        )
+        ir04_rec.fig(r"(expert_count = 0)", within=ir04_sec)
+
+        adv2_rec = _Record(adv2_rel, sanitize_text(raw_texts[adv2_rel]))
+        adv2_rec.fig(r"(stw\.signal/v2)")
+        adv2_rec.fig(r"(service/server\.py)")
+        adv2_rec.fig(r"(R313/A831)")
+
+        de06_json = _require_json(de06_json_rel)
+        de06_cases = de06_json.get("cases")
+        de06_passed = de06_json.get("cases_passed")
+        de06_total = de06_json.get("cases_total")
+        if (
+            de06_json.get("all_passed") is not True
+            or de06_json.get("expert_count") != 0
+            or not isinstance(de06_passed, int)
+            or isinstance(de06_passed, bool)
+            or not isinstance(de06_total, int)
+            or isinstance(de06_total, bool)
+            or de06_passed != de06_total
+            or not isinstance(de06_cases, list)
+            or len(de06_cases) != de06_total
+            or any(
+                not isinstance(c, dict)
+                or c.get("passed") is not True
+                or c.get("console_or_page_errors_count") != 0
+                or c.get("max_reflow_px") != 0
+                or not isinstance(c.get("inspector_non_move"), dict)
+                or c["inspector_non_move"].get("no_move_correction_control") is not True
+                for c in de06_cases
+            )
+        ):
+            raise SystemExit(
+                f"dev-log: {de06_json_rel}: missing or failed DE-06 live paired-context browser verification fields."
+            )
+
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']}: "
+                f"gemma-26b+qwen3.8-27b-hq labelled {d201_sents} unique sentences across {d201_docs} verified open-license docs "
+                f"(role κ = {d201_k}; LLM-built public-only provisional, expert_count=0, $0.00); "
+                f"D-204 gpt-oss-120b screen failed warmup across {d204_leases} dual-3090 leases, confirming {d204_verdict}; "
+                f"D-206 ModernBERT-large 9-head checkpoint on disjoint {ood_docs}-doc public-ood-eval ({ood_sents} sents): "
+                f"Role κ = {ood_k}, Macro-F1 = {ood_f1}, ECE = {ood_ece}, Coverage @ tau_5pct = {ood_cov} at Error = {ood_err}, "
+                f"Min Mark κ = {ood_min_mk} (LLM-built public-only provisional, expert_count=0, $0.00); "
+                f"verified local HF package (never auto-pushed): ONNX FP32 {hf_onnx_par} top-1 role parity on {hf_ood_sents} real OOD sents "
+                f"(INT8 excluded at {hf_int8_par}), RTX 3090 bf16 p50 {hf_bf16_p50} ms / p95 {hf_bf16_p95} ms in {hf_bf16_vram} MB VRAM; "
+                f"D-205/D-207/D-208 original-PDF CC BY 4.0 embed-write-demo ({demo_sents} body sents across {demo_pages} pages, "
+                f"{demo_prose} copied prose, {demo_reflow} px reflow, collapsible Legend toggle, D-197/I8, Chromium 1440×900 & 390×844; LLM-built provisional, expert_count=0); "
+                f"D-206 Advisory Run #2 & Wave 1: ModernBertFastPathScorer+CachedEmbedder 100k-word RTX 3090 bench warm E2E "
+                f"{w1_e2e_p50} ms p50 / {w1_e2e_p95} ms p95 / {w1_e2e_max} ms max (<100 ms), co-resident VRAM {w1_vram} MB, cache hit {w1_cache} ms "
+                f"(synthetic/public-OOD provisional, expert_count=0), canonical stw.signal/v2 + service/server.py metadata preservation, "
+                f"and DE-06 closed with D-199 2-column paired context + dual ProseMirror highlight + non-move inspector (Chromium {de06_passed}/{de06_total})."
+            ),
+            "population": f"{d201_docs} open-license train + {ood_docs} public OOD docs + 1 CC BY 4.0 PDF + 100k synthetic doc (0 expert labels)",
+            "basis": "LLM-built / synthetic provisional (public OOD & open-license only, expert_count=0, $0.00 USD) + D-204–D-208 rulings",
+            "source": rel_path,
+            "verdict": "LLM-built/synth prov (0 expert, $0.00), flags off (I6) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"D-201/D-204 {d201_sents}s/{d201_docs}d κ {d201_k}, gpt-oss-120b 0/{d204_leases}→{d204_verdict}; "
+                f"D-206 HF ({ood_docs}d/{ood_sents}s): Role κ {ood_k}, F1 {ood_f1}, ECE {ood_ece}, Cov {ood_cov}@Err {ood_err}, MinM {ood_min_mk}, "
+                f"ONNX {hf_onnx_par} (INT8 {hf_int8_par} excl), bf16 {hf_bf16_p50}/{hf_bf16_p95} ms ({hf_bf16_vram} MB); "
+                f"D-205–D-208 PDF demo ({demo_sents}s/{demo_pages}p, Legend); "
+                f"Wave 1 100k {w1_e2e_p50}/{w1_e2e_p95}/{w1_e2e_max} ms ({w1_vram} MB, {w1_cache} ms), stw.signal/v2, DE-06 {de06_passed}/{de06_total}"
+            ),
+            "tldr": (
+                f"D-201/D-204 gemma-26b+qwen3.8-27b-hq labelled {d201_sents}s/{d201_docs} open docs "
+                f"(κ {d201_k}; LLM-built public-only provisional, 0 expert, $0.00); "
+                f"gpt-oss-120b failed warmup across {d204_leases} dual-3090 leases→Gemma fallback; "
+                f"D-206 ModernBERT-large 9-head ({ood_docs}-doc public-ood-eval/{ood_sents}s, LLM-built public-only provisional, 0 expert, $0.00): "
+                f"Role κ {ood_k}, Macro-F1 {ood_f1}, ECE {ood_ece}, Cov {ood_cov} @ Err {ood_err}, Min Mark κ {ood_min_mk}; "
+                f"local HF pkg (no auto-push): ONNX FP32 {hf_onnx_par} parity/{hf_ood_sents}s (INT8 excl {hf_int8_par}), "
+                f"3090 bf16 {hf_bf16_p50}/{hf_bf16_p95} ms ({hf_bf16_vram} MB); "
+                f"D-205/D-207/D-208 embed-write-demo CC BY 4.0 PDF ({demo_sents}s/{demo_pages}p, {demo_prose} prose, {demo_reflow} px reflow, Legend, D-197/I8, 1440×900/390×844; LLM-built provisional, 0 expert); "
+                f"Wave 1: 100k bench {w1_e2e_p50} ms/{w1_e2e_p95} ms/{w1_e2e_max} ms (<100 ms, {w1_vram} MB, cache {w1_cache} ms; synthetic/public-OOD provisional, 0 expert), "
+                f"stw.signal/v2+service/server.py, DE-06 D-199 paired context+non-move inspector ({de06_passed}/{de06_total})"
             ),
             "docs": "",
             "docs_said": "tracked",
