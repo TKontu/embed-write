@@ -208,7 +208,7 @@ test('live mode: support (candidates: []) and register signals populate .issues-
 });
 
 test('live mode: switching documents clears stale live support/register issues', async () => {
-  const { demoState } = await bootDemo('ov03-live-switch-doc', {
+  const { win, demoState } = await bootDemo('ov03-live-switch-doc', {
     analysisStatus: { enabled: true, url: 'http://127.0.0.1:9999' },
     samples: { 'doc-a.md': SAMPLE_1_MD, 'doc-b.md': SAMPLE_2_MD },
     onBatch: (items, callIndex) => {
@@ -237,7 +237,7 @@ test('live mode: switching documents clears stale live support/register issues',
   // Switch to doc-b.md
   const select = /** @type {HTMLSelectElement} */ (document.getElementById('samples'));
   select.value = 'doc-b.md';
-  select.dispatchEvent(new Event('change'));
+  select.dispatchEvent(new win.Event('change'));
   for (let i = 0; i < 200 && demoState.sample !== 'doc-b.md'; i += 1) {
     await new Promise((r) => setTimeout(r, 10));
   }
