@@ -342,3 +342,57 @@ Per-stage breakdown in `A751` (`12`-sentence batch): `embed_ms` median `26.5783 
 
 - **Provisional LLM-built mark heads & synthetic workload (`expert_count = 0`):** All 8 mark ONNX heads were distilled from `mv135p-r313/bundle` on public open-license OOD docs (`LLM-built`, `expert_count = 0`), and the live benchmark remains on `12` synthetic sentences + `3` synthetic source facts + provisional public-OOD length-only pacing envelope (`$0.00` USD, zero private corpus text); `--enable-marks` remains strictly opt-in default-OFF (`I6`), and `G-01` `move` remains gated off under `I6`.
 - **Per-head batch vector validation overhead in `marks_ms`:** Running 8 sequential `OnnxClassifier.predict_proba` calls on a 12×1024 batch took `26.64 ms` median (largely repeated per-element Python vector validation inside `OnnxClassifier.predict_proba` across 8 heads); sharing a single pre-validated float32 `np.ndarray` across heads or running heads concurrently is an easy follow-up if larger batches are needed.
+
+## 6-Layer + 8-Mark + Batched DeBERTa-NLI Scaling Benchmark (R313/A782, 2026-12-26)
+
+- **Basis:** **LLM-built / synthetic benchmark (provisional), `expert_count = 0`, `$0.00` USD, not a gate verdict** — deterministic multi-section synthetic workload (`build_scaled_bench_items(n)` cycling across `introduction`, `methods`, `results`, `discussion`, `conclusion` with varied section lengths, controlled cross-section repeat pairs, quantity/date conflicts, and low-concrete-density metadiscourse; 3 warmup + 10 timed loopback `POST /v1/batch` requests per point) + `SYNTHETIC_D192_SOURCE_FACTS` (`3` newly invented synthetic source facts embedded once at startup) + public-OOD length-only `PacingEnvelope` (`/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json`, `40` public open-license docs) + `8` distilled `G-04` binary mark CPU ONNX heads (`/work/embed-write/output/distill-marks-mlp-r313/distill_marks_summary.json`, `7` MLP + `1` logreg). Strictly local offline compute (`I9`), zero private corpus text, and zero expert judgments.
+- **`gq` lease:** `ee3e66e21d` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=0`, 2m52s wall time of 15m estimated; executed via `/opt/venv/bin/python3`).
+- **GPU / Models:** `NVIDIA GeForce RTX 3090`, `BAAI/bge-m3` (`bf16`, `local_files_only=True`), `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`fp16`, `local_files_only=True`, batched `batch_size=32`, lock-serialized), move head `/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx` (`CPUExecutionProvider`, `intra_op_num_threads=1`, gated off under `I6`), and `8` binary mark CPU ONNX heads (`CPUExecutionProvider`, `intra_op_num_threads=1`).
+- **Benchmark artifacts (gitignored, counts-only JSON under `/work/embed-write/output/ly01-d192-live-bench/`):**
+  - `bench_summary_6layer_marks_nli_12.json` — SHA-256: `b25295278d3def6d8473693cea417b8cc681f08f9db53cd836b5f7010fba4c62`
+  - `bench_summary_6layer_marks_nli_30.json` — SHA-256: `56c3e09f55d5d2a994e4613874e39ba66ed07814aecc0e4dbe9962721c81dd43`
+  - `bench_summary_6layer_marks_nli_60.json` — SHA-256: `565c6836bba90aabef9ee5ea3a566888c3757bc0ba17d6fe5bea6287688e70e6`
+  - `bench_summary_6layer_marks_fast_30.json` — SHA-256: `b52412001d4130ec3c524d2ebdeea92a96af393943b1c50a3a11a8c4ea160405`
+  - `bench_summary_6layer_marks_fast_60.json` — SHA-256: `50b82bc093cf53ab24c3e11bdfd2c46d1316490fed20aaea7eb5486741dcec1c`
+
+### End-to-End Warm HTTP `/v1/batch` Scaling & Co-Resident Peak VRAM
+
+| Configuration | Sentences | Sections | Peak VRAM (MiB) | Mean (ms) | Median (ms) | p95 (ms) | Max (ms) | `< 100 ms` Median / p95 | Signals / Req |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 6-layer + 8-mark fast path (`R313/A770`, no NLI) | `12` | `3` | `2201.47` | `59.5335` | `61.7344` | `67.5129` | `67.6217` | `true` / `true` | `22` |
+| 6-layer + 8-mark fast path (`R313/A782`, no NLI) | `30` | `5` | `2217.26` | `129.6151` | `130.2165` | `151.7229` | `154.4123` | `false` / `false` | `128` |
+| 6-layer + 8-mark fast path (`R313/A782`, no NLI) | `60` | `5` | `2222.82` | `299.9156` | `299.2628` | `328.4538` | `329.6030` | `false` / `false` | `675` |
+| 6-layer + 8-mark + batched NLI (`R313/A782`) | `12` | `5` | `3061.68` | `663.3253` | `695.3558` | `892.5668` | `935.7828` | `false` / `false` | `33` |
+| 6-layer + 8-mark + batched NLI (`R313/A782`) | `30` | `5` | `3254.69` | `715.6938` | `612.9874` | `1053.2426` | `1106.1206` | `false` / `false` | `236` |
+| 6-layer + 8-mark + batched NLI (`R313/A782`) | `60` | `5` | `3327.92` | `1338.6103` | `1329.8589` | `1521.7133` | `1560.3022` | `false` / `false` | `1071` |
+
+### Per-Stage Median Latency Breakdown Across Document Sizes (ms)
+
+| Stage | Fast `30s` (ms) | Fast `60s` (ms) | +NLI `12s` (ms) | +NLI `30s` (ms) | +NLI `60s` (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `embed_ms` (BGE-M3 `bf16`, RTX 3090, 1 call/req) | `28.2661` | `60.9246` | `97.3233` | `61.3513` | `68.3198` |
+| `classify_ms` (move ONNX MLP, CPU 1-thread) | `8.7824` | `18.6963` | `7.3021` | `10.0295` | `17.6980` |
+| `redundancy_ms` (RD-01 NumPy vectorized) | `5.4810` | `11.7278` | `5.9864` | `5.6349` | `10.5843` |
+| `contextual_density_ms` (D-192 P1) | `2.1926` | `4.5210` | `169.4610` | `71.8875` | `137.0362` |
+| `cross_section_consistency_ms` (D-192 P2) | `4.8371` | `21.3403` | `158.4594` | `310.0370` | `841.3854` |
+| `section_pacing_ms` (D-192 P1 envelope) | `0.7036` | `0.4706` | `0.8085` | `0.7057` | `0.4824` |
+| `source_coverage_ms` (D-192 P3, reused vectors) | `3.1856` | `6.5011` | `170.3753` | `67.0785` | `63.8959` |
+| `marks_ms` (8 G-04 CPU ONNX heads, reused vectors) | `65.5010` | `138.7344` | `55.0713` | `75.5771` | `141.1921` |
+
+**Key findings:**
+1. **Fast-path `< 100 ms` ceiling sits between `12` and `30` sentences:** Without NLI, warm e2e median rises from `61.73 ms` (`12` sentences, `A770`) to `130.22 ms` (`30` sentences) and `299.26 ms` (`60` sentences). Across both `30` and `60` sentences, `marks_ms` (`65.50 ms` at `30s`, `138.73 ms` at `60s` — ~`46–50%` of e2e) is the dominant fast-path bottleneck due to 8× repeated per-element Python vector validation in `OnnxClassifier.predict_proba`, followed by `embed_ms` (`28.27 ms` -> `60.92 ms`).
+2. **Co-resident VRAM remains compact across `12`–`60` sentences:** Peak allocated CUDA VRAM for co-resident `BGE-M3 bf16` + batched `DeBERTa-v3-large fp16` rises modestly from `3061.68 MiB` (`12s`) to `3254.69 MiB` (`30s`) and `3327.92 MiB` (`60s`) — under `14%` of a single 24 GB RTX 3090 (`3.7 / 24 GB` total process peak reported by `gq`).
+3. **NLI scaling is dominated by `cross_section_consistency_ms`:** At `60` sentences with `--enable-nli`, `cross_section_consistency_ms` reaches `841.39 ms` median (`63%` of `1329.86 ms` e2e) because cross-section candidate pairs grow super-linearly (`1014` symmetric signals emitted across 5 sections), whereas `contextual_density_ms` (`137.04 ms`), `source_coverage_ms` (`63.90 ms`), `embed_ms` (`68.32 ms`), `redundancy_ms` (`10.58 ms`), and `section_pacing_ms` (`0.48 ms`) stay bounded. Note that the `12s` `+NLI` sub-run experienced brief concurrent host CPU contention (`embed_ms` `97.32 ms`, `contextual_density_ms` `169.46 ms`, `source_coverage_ms` `170.38 ms`) compared to the quieter `30s` and `60s` sub-runs.
+
+### Gate & Invariant Verification (All 5 Scaling Runs, Live HTTP 200)
+
+- **All 5 runs (`12s`/`30s`/`60s` `+NLI`, `30s`/`60s` fast path):** `http_status=200`, `emitted_kinds=["contextual_density", "cross_section_consistency", "mark", "redundancy", "section_pacing", "source_coverage"]`, `marks_head_count=8`, `single_embed_call_per_request=true`, `move_gated_off_under_i6=true`, `redundancy_emitted_for_repeat_pair=true`, `i4_all_valid=true`, `i8_d197_all_clean=true`, `d198_all_symmetric=true`, `marks_emitted=true` (`marks_count=6` at `12s`, `16` at `30s`, `33` at `60s`), `marks_d197_clean=true`, `marks_i4_valid=true`, `section_pacing_zero_role_share_hints=true`.
+- **NLI confirmed-layer promotion (`12s`/`30s`/`60s` `+NLI`):** `enable_nli=true`, `source_coverage_confirmed_layer=true`, `source_coverage_count=2`.
+- **`I6` / `I9` isolation:** `--scale-sentences` defaults to `None` (100% backward-compatible built-in fixture), all `D-192`/`--enable-marks`/`--enable-nli` flags remain strict default-OFF `bool` opt-in, `analysis.signals._REGISTRY` remains untouched at 6 pre-registered kinds (`0` violations), and zero top-level `torch`/`transformers` imports are loaded in Gate Python.
+
+### Updated Residuals (6-Layer + 8-Mark + Batched NLI Scaling)
+
+- **Fast-path `marks_ms` scaling (`65.5 ms` at `30s`, `138.7 ms` at `60s`):** Repeated per-element Python vector validation across 8 sequential CPU ONNX mark heads is the primary reason the retrieval-only fast path crosses `100 ms` between `12` and `30` sentences; pre-validating a single shared float32 `np.ndarray` across heads would materially raise the `< 100 ms` sentence ceiling.
+- **Super-linear `cross_section_consistency` pair growth under `--enable-nli`:** At `60` sentences on the synthetic template (which shares `"trial N"` / technical anchor nouns across sections), `cross_section_consistency_ms` reached `841.39 ms` median (`1014` symmetric signals); bounding or ranking cross-section NLI candidate pairs or routing NLI to an async slow path remains recommended for full-document interactive latency.
+- **Host CPU contention variance on `12s` `+NLI`:** Shared-host CPU load during the initial `12s` `+NLI` sub-run inflated its median (`695.36 ms`) slightly above the `30s` `+NLI` median (`612.99 ms`).
+- **Provisional LLM-built synthetic workload (`expert_count = 0`, `$0.00` USD):** All scaling benchmarks use newly invented synthetic sentences, `3` synthetic source facts, public-OOD length-only pacing envelopes (`40` open-license docs), and LLM-distilled ONNX heads; `G-01` `move` remains gated off under `I6`, and none of these numbers constitute a gate verdict.
