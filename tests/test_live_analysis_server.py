@@ -25,6 +25,7 @@ from analysis.signals import BANNED_WORDS, lint_non_directive_label, registered_
 from service.contract import node_hash
 from service.live_analysis_server import (
     DEFAULT_NLI_MODEL_ID,
+    SCALED_BENCH_SECTIONS,
     SYNTHETIC_BENCH_ITEMS,
     SYNTHETIC_D192_BENCH_ITEMS,
     SYNTHETIC_D192_REPEAT_PAIR,
@@ -34,6 +35,7 @@ from service.live_analysis_server import (
     _adapt_nli_for_entailment_result,
     build_live_analysis_service,
     build_parser,
+    build_scaled_bench_items,
     embed_source_facts,
     load_local_nli_scorer,
     load_mark_onnx_heads,
@@ -2831,6 +2833,192 @@ class LiveMarksOnnxWiringTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, msg=f"I9 import check failed: {proc.stderr}")
+
+
+class ScaledBenchmarkWorkloadTest(unittest.TestCase):
+    def _build_multi_section_envelope(self):
+        profiles = []
+        for idx in range(6):
+            for sec_type in SCALED_BENCH_SECTIONS:
+                profiles.append(
+                    SectionProfile(
+                        doc_id=f"synth_pub_{idx}",
+                        section_id=f"{sec_type}_{idx}",
+                        section_type=sec_type,
+                        word_count=800 + idx * 40,
+                        sentence_count=35 + idx * 3,
+                        role_counts={},
+                    )
+                )
+        return fit_pacing_envelope(profiles, min_support=5)
+
+    def test_build_scaled_bench_items_determinism_structure_and_validation(self):
+        for bad in (0, -5, 11, True, False, 12.0, "30", None):
+            with self.assertRaises(ValueError):
+                build_scaled_bench_items(bad)  # type: ignore[arg-type]
+
+        for n in (12, 30, 60):
+            items_a = build_scaled_bench_items(n)
+            items_b = build_scaled_bench_items(n)
+            self.assertIsInstance(items_a, tuple)
+            self.assertEqual(items_a, items_b)
+            self.assertEqual(len(items_a), n)
+
+            ids = [str(it["id"]) for it in items_a]
+            self.assertEqual(len(set(ids)), n)
+
+            sections_seen: dict[str, int] = {}
+            for it in items_a:
+                self.assertIn("id", it)
+                self.assertIn("section_id", it)
+                self.assertIn("text", it)
+                self.assertIn("hash", it)
+                sec = str(it["section_id"])
+                txt = str(it["text"])
+                self.assertIn(sec, SCALED_BENCH_SECTIONS)
+                self.assertTrue(str(it["id"]).startswith(f"{sec}::"))
+                self.assertEqual(it["hash"], node_hash(txt))
+                self.assertGreaterEqual(len(txt.strip()), 20)
+                sections_seen[sec] = sections_seen.get(sec, 0) + 1
+                low = txt.lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(banned, low)
+
+            self.assertEqual(set(sections_seen.keys()), set(SCALED_BENCH_SECTIONS))
+            self.assertGreater(len(set(sections_seen.values())), 1)
+
+    def test_run_benchmark_combined_6layer_marks_nli_scaled_30_offline(self):
+        envelope = self._build_multi_section_envelope()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dim = 16
+            onnx_path = _export_tiny_onnx(tmp_dir / "tiny.onnx", dim=dim)
+            env_path = tmp_dir / "pacing_envelope.json"
+            env_path.write_text(json.dumps(envelope.to_dict()), encoding="utf-8")
+            out_path = tmp_dir / "bench_6layer_marks_nli_30.json"
+
+            class BatchedFakeNLI:
+                def __call__(self, premise: str, hypothesis: str) -> EntailmentResult:
+                    raise AssertionError("score_batch expected when available")
+
+                def score_batch(
+                    self, pairs: list[tuple[str, str]]
+                ) -> list[EntailmentResult]:
+                    out: list[EntailmentResult] = []
+                    for premise, hypothesis in pairs:
+                        if (
+                            ("18.5 kPa" in premise and "31.2 kPa" in hypothesis)
+                            or ("31.2 kPa" in premise and "18.5 kPa" in hypothesis)
+                        ):
+                            out.append(EntailmentResult("contradicts", 0.05, 0.10, 0.85))
+                        elif premise.strip() == hypothesis.strip():
+                            out.append(EntailmentResult("entails", 0.95, 0.04, 0.01))
+                        else:
+                            out.append(EntailmentResult("neutral", 0.05, 0.90, 0.05))
+                    return out
+
+            def fake_marks(
+                nodes: tuple[DirtyNode, ...],
+                vectors: list[list[float]],
+            ) -> tuple[dict, ...]:
+                del vectors
+                emitted = []
+                for idx in range(8):
+                    node = nodes[idx % len(nodes)]
+                    emitted.append(
+                        {
+                            "node_id": node.node_id,
+                            "level": "sentence",
+                            "kind": "mark",
+                            "value": {
+                                "mark": f"synthetic_mark_{idx}",
+                                "present": True,
+                                "prob": 0.85,
+                                "threshold": 0.50,
+                                "model_kind": "mlp",
+                                "active_source": "candidate",
+                            },
+                            "confidence": 0.85,
+                            "method_ref": "ds03-live-marks-onnx-r313",
+                            "layer": "provisional",
+                            "computed_at": "2026-12-26T00:00:00Z",
+                        }
+                    )
+                return tuple(emitted)
+
+            fake_marks.head_count = 8  # type: ignore[attr-defined]
+
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=2,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_section_pacing=True,
+                pacing_envelope_path=env_path,
+                enable_source_coverage=True,
+                enable_nli=True,
+                nli_fn=BatchedFakeNLI(),
+                enable_marks=True,
+                marks_fn=fake_marks,
+                scale_sentences=30,
+            )
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(summary["http_status"], 200)
+            self.assertEqual(summary["scale_sentences"], 30)
+            self.assertEqual(summary["n_sentences"], 30)
+            self.assertEqual(summary["synthetic_sentences"], 30)
+            self.assertEqual(summary["synthetic_sections"], 5)
+            self.assertEqual(summary["marks_head_count"], 8)
+            self.assertIs(summary["enable_marks"], True)
+            self.assertIs(summary["enable_nli"], True)
+
+            gv = summary["gate_verification"]
+            self.assertEqual(gv["batch_size"], 30)
+            self.assertTrue(gv["single_embed_call_per_request"])
+            self.assertTrue(gv["source_coverage_confirmed_layer"])
+            self.assertEqual(gv["marks_count"], 8)
+            self.assertTrue(gv["move_gated_off_under_i6"])
+            self.assertTrue(gv["i4_all_valid"])
+            self.assertTrue(gv["i8_d197_all_clean"])
+            self.assertTrue(gv["d198_all_symmetric"])
+            self.assertEqual(len(registered_kinds()), 6)
+
+            # Reject invalid scale_sentences in run_benchmark
+            for bad_scale in (0, 11, True, False):
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=tmp_dir / "bad_scale.json",
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        scale_sentences=bad_scale,  # type: ignore[arg-type]
+                    )
+
+    def test_cli_scale_sentences_parsing(self):
+        parser = build_parser()
+        default_args = parser.parse_args(
+            ["bench", "--onnx-model", "tiny.onnx", "--out", "/tmp/out.json"]
+        )
+        self.assertIsNone(default_args.scale_sentences)
+
+        scaled_args = parser.parse_args(
+            [
+                "bench",
+                "--onnx-model",
+                "tiny.onnx",
+                "--out",
+                "/tmp/out.json",
+                "--scale-sentences",
+                "60",
+            ]
+        )
+        self.assertEqual(scaled_args.scale_sentences, 60)
 
 
 if __name__ == "__main__":

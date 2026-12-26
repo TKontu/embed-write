@@ -182,6 +182,135 @@ SYNTHETIC_D192_SOURCE_FACTS: tuple[dict[str, str], ...] = (
     },
 )
 
+SCALED_BENCH_SECTIONS: tuple[str, ...] = (
+    "introduction",
+    "methods",
+    "results",
+    "discussion",
+    "conclusion",
+)
+SCALED_BENCH_PRIMARY_REPEAT_PAIR: tuple[str, str] = ("introduction::s0", "discussion::s0")
+_SCALED_REPEAT_SENTENCE_2 = (
+    "Cryogenic valve actuation latency remained under fourteen milliseconds throughout endurance testing."
+)
+_SCALED_INSTRUMENTS: tuple[str, ...] = (
+    "Laser vibrometers",
+    "Capacitive probes",
+    "Piezoelectric transducers",
+    "Platinum resistance sensors",
+    "Hall-effect gaussmeters",
+    "Ultrasonic flowmeters",
+    "Quartz microbalances",
+    "Fiber Bragg gratings",
+)
+_SCALED_METRICS: tuple[str, ...] = (
+    "harmonic phase lag",
+    "thermal boundary conductance",
+    "radial bearing runout",
+    "dielectric loss tangent",
+    "laminar shear stress",
+    "magnetic flux density",
+    "acoustic impedance shift",
+    "spectral linewidth drift",
+)
+_SCALED_SUBSYSTEMS: tuple[str, ...] = (
+    "titanium stator housing",
+    "ceramic waveguide junction",
+    "copper heat exchanger",
+    "borosilicate observation cell",
+    "stainless vacuum bellows",
+    "tungsten emitter assembly",
+    "graphite collimator ring",
+)
+_SCALED_REGIMES: tuple[str, ...] = (
+    "isothermal soak intervals",
+    "stepped current ramps",
+    "low-pressure purge cycles",
+    "continuous duty sweeps",
+    "cold-start transients",
+)
+
+
+def build_scaled_bench_items(n_sentences: int) -> tuple[dict[str, object], ...]:
+    """Generate a deterministic multi-section synthetic benchmark document of n_sentences >= 12.
+
+    Uses newly invented synthetic technical sentences only (zero private or corpus text),
+    cycling across introduction, methods, results, discussion, and conclusion with varied
+    section lengths, controlled cross-section repeat pairs, quantity/date conflicts, and
+    low-concrete-density metadiscourse sentences.
+    """
+    if _is_bool(n_sentences) or not isinstance(n_sentences, int) or n_sentences < 12:
+        raise ValueError(f"n_sentences must be an int >= 12, got {n_sentences!r}")
+
+    # Weighted cycle across the 5 sections so section lengths are always varied.
+    cycle = (0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1)
+    sec_counts = [0] * len(SCALED_BENCH_SECTIONS)
+    for i in range(n_sentences):
+        sec_counts[cycle[i % len(cycle)]] += 1
+
+    has_second_repeat = sec_counts[1] >= 4 and sec_counts[4] >= 3
+    fixed_texts: dict[tuple[str, int], str] = {
+        ("introduction", 0): _SYNTHETIC_REPEAT_SENTENCE,
+        (
+            "introduction",
+            1,
+        ): "Optical interferometers recorded axial displacement at ten kilohertz without aliasing.",
+        (
+            "introduction",
+            2,
+        ): "In this section, we will discuss the general approach in general terms.",
+        (
+            "methods",
+            0,
+        ): "The cooling manifold pressure drop measured 18.5 kPa during steady-state operation.",
+        (
+            "methods",
+            1,
+        ): "The turbine baseline campaign started in 2021 for assembly calibration.",
+        (
+            "results",
+            0,
+        ): "The cooling manifold pressure drop measured 31.2 kPa during steady-state operation.",
+        ("discussion", 0): _SYNTHETIC_REPEAT_SENTENCE,
+        (
+            "conclusion",
+            0,
+        ): "The turbine baseline campaign started in 2024 for assembly calibration.",
+    }
+    if has_second_repeat:
+        fixed_texts[("methods", 3)] = _SCALED_REPEAT_SENTENCE_2
+        fixed_texts[("conclusion", 2)] = _SCALED_REPEAT_SENTENCE_2
+    if sec_counts[3] >= 4:
+        fixed_texts[("discussion", 3)] = (
+            "Overall, the general framework provides a broad context for the main considerations."
+        )
+
+    items: list[dict[str, object]] = []
+    fill_idx = 0
+    for sec_name, count in zip(SCALED_BENCH_SECTIONS, sec_counts, strict=True):
+        for local_idx in range(count):
+            nid = f"{sec_name}::s{local_idx}"
+            text = fixed_texts.get((sec_name, local_idx))
+            if text is None:
+                inst = _SCALED_INSTRUMENTS[fill_idx % len(_SCALED_INSTRUMENTS)]
+                metric = _SCALED_METRICS[(fill_idx * 3 + 1) % len(_SCALED_METRICS)]
+                subsys = _SCALED_SUBSYSTEMS[(fill_idx * 5 + 2) % len(_SCALED_SUBSYSTEMS)]
+                regime = _SCALED_REGIMES[(fill_idx * 7 + 3) % len(_SCALED_REGIMES)]
+                text = (
+                    f"{inst} logged {metric} along the {subsys} during "
+                    f"{regime} in trial {fill_idx + 1}."
+                )
+                fill_idx += 1
+            items.append(
+                {
+                    "id": nid,
+                    "section_id": sec_name,
+                    "text": text,
+                    "hash": node_hash(text),
+                }
+            )
+    return tuple(items)
+
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -2158,7 +2287,7 @@ def build_live_analysis_service(
 
 def _post_loopback_batch(host: str, port: int, items: Sequence[Mapping[str, Any]]) -> tuple[int, dict[str, Any]]:
     body = json.dumps({"items": list(items)}).encode("utf-8")
-    conn = http.client.HTTPConnection(host, port, timeout=30.0)
+    conn = http.client.HTTPConnection(host, port, timeout=120.0)
     try:
         conn.request(
             "POST",
@@ -2500,8 +2629,22 @@ def _verify_batch_response(
         verification["marks_count"] = len(mark_signals)
         verification["marks_d197_clean"] = True
         verification["marks_i4_valid"] = marks_i4_ok
-        if single_embed_call_per_request is not None:
-            verification["single_embed_call_per_request"] = bool(single_embed_call_per_request)
+
+    if single_embed_call_per_request is not None:
+        verification["single_embed_call_per_request"] = bool(single_embed_call_per_request)
+
+    verification["i4_all_valid"] = bool(
+        i4_ok and (verification.get("marks_i4_valid", True) if enable_marks else True)
+    )
+    verification["i8_d197_all_clean"] = bool(i8_clean)
+    verification["d198_all_symmetric"] = bool(
+        repeat_emitted
+        and (
+            verification.get("cross_section_consistency_d198_symmetric", False)
+            if enable_cross_section_consistency
+            else True
+        )
+    )
 
     return verification
 
@@ -2532,6 +2675,7 @@ def run_benchmark(
         Iterable[Mapping[str, Any]],
     ]
     | None = None,
+    scale_sentences: int | None = None,
 ) -> dict[str, Any]:
     """Run an end-to-end loopback HTTP /v1/batch smoke and warm latency benchmark."""
     safe_out = validate_safe_out_path(out_path)
@@ -2539,6 +2683,9 @@ def run_benchmark(
         raise ValueError(f"warmup must be an int >= 0, got {warmup!r}")
     if _is_bool(repeats) or not isinstance(repeats, int) or repeats < 1:
         raise ValueError(f"repeats must be an int >= 1, got {repeats!r}")
+    scaled_items: tuple[dict[str, object], ...] | None = None
+    if scale_sentences is not None:
+        scaled_items = build_scaled_bench_items(scale_sentences)
     if type(enable_contextual_density) is not bool:
         raise ValueError(
             f"enable_contextual_density must be a bool, got {enable_contextual_density!r}"
@@ -2741,6 +2888,39 @@ def run_benchmark(
             stage_state["marks_ms"] = (time.perf_counter() - t0) * 1000.0
             return out
 
+    if scaled_items is not None:
+        items = [
+            {
+                "id": str(it["id"]),
+                "text": str(it["text"]),
+                "hash": str(it["hash"]),
+            }
+            for it in scaled_items
+        ]
+        expected_ids = [str(it["id"]) for it in scaled_items]
+        expected_id_set = set(expected_ids)
+        repeat_pair = SCALED_BENCH_PRIMARY_REPEAT_PAIR
+        synthetic_sections = len({str(it["section_id"]) for it in scaled_items})
+        synthetic_repeat_pairs = (
+            2 if ("methods::s3" in expected_id_set and "conclusion::s2" in expected_id_set) else 1
+        )
+    else:
+        use_d192_fixture = (
+            enable_contextual_density
+            or enable_cross_section_consistency
+            or enable_section_pacing
+            or enable_source_coverage
+        )
+        bench_items = SYNTHETIC_D192_BENCH_ITEMS if use_d192_fixture else SYNTHETIC_BENCH_ITEMS
+        repeat_pair = SYNTHETIC_D192_REPEAT_PAIR if use_d192_fixture else SYNTHETIC_REPEAT_PAIR
+        items = [
+            {"id": nid, "text": txt, "hash": node_hash(txt)}
+            for nid, txt in bench_items
+        ]
+        expected_ids = [nid for nid, _ in bench_items]
+        synthetic_sections = 3
+        synthetic_repeat_pairs = 1
+
     service, handler = build_live_analysis_service(
         onnx_path=onnx_path,
         embedder=embedder,
@@ -2750,6 +2930,7 @@ def run_benchmark(
         redundancy_threshold=redundancy_threshold,
         intra_op_num_threads=intra_op_num_threads,
         enforce_gates=True,
+        max_batch=max(256, len(items)),
         embed_fn=timed_embed,
         classify_fn=timed_classify,
         redundancy_fn=timed_redundancy,
@@ -2770,21 +2951,6 @@ def run_benchmark(
         marks_summary_path=marks_summary_path,
         marks_fn=timed_marks,
     )
-
-    use_d192_fixture = (
-        enable_contextual_density
-        or enable_cross_section_consistency
-        or enable_section_pacing
-        or enable_source_coverage
-    )
-    bench_items = SYNTHETIC_D192_BENCH_ITEMS if use_d192_fixture else SYNTHETIC_BENCH_ITEMS
-    repeat_pair = SYNTHETIC_D192_REPEAT_PAIR if use_d192_fixture else SYNTHETIC_REPEAT_PAIR
-
-    items = [
-        {"id": nid, "text": txt, "hash": node_hash(txt)}
-        for nid, txt in bench_items
-    ]
-    expected_ids = [nid for nid, _ in bench_items]
 
     e2e_samples: list[float] = []
     embed_samples: list[float] = []
@@ -2923,9 +3089,11 @@ def run_benchmark(
         "marks_head_count": marks_head_count,
         "warmup": warmup,
         "repeats": repeats,
-        "synthetic_sections": 3,
+        "scale_sentences": scale_sentences,
+        "n_sentences": len(items),
+        "synthetic_sections": synthetic_sections,
         "synthetic_sentences": len(items),
-        "synthetic_repeat_pairs": 1,
+        "synthetic_repeat_pairs": synthetic_repeat_pairs,
         "http_status": gate_verification["http_status"],
         "gate_verification": gate_verification,
         "latency_ms": {
@@ -3017,6 +3185,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         nli_model=args.nli_model,
         enable_marks=args.enable_marks,
         marks_summary_path=args.marks_summary_json,
+        scale_sentences=args.scale_sentences,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
@@ -3154,6 +3323,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--marks-summary-json",
         default=None,
         help="Path to distill_marks_summary.json (used with --enable-marks)",
+    )
+    bench_p.add_argument(
+        "--scale-sentences",
+        type=int,
+        default=None,
+        help="Optional synthetic scaling workload sentence count (>= 12; default: None preserves built-in fixture)",
     )
     return parser
 
