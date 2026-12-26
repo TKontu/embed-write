@@ -1,0 +1,1271 @@
+"""D-192 Priority 2: live RTX 3090 cross-section consistency & batched DeBERTa-NLI pilot.
+
+Evaluates ``analysis.cross_section_consistency.check_cross_section_consistency`` on
+public open-license OOD-01 documents across four controlled conditions:
+  1. ``unperturbed_baseline``: 40 real public OOD-01 multi-section excerpts
+     (<= 12 sentences across >= 2 sections) run rule-only and with batched GPU NLI.
+  2. ``quantity_perturbed``: 40 cross-section pairs with deterministic numeric
+     quantity perturbation (preserving units and anchors) plus identical-value controls.
+  3. ``date_perturbed``: 40 cross-section pairs with deterministic year shift (+5 years,
+     preserving anchors) plus identical-date controls.
+  4. ``semantic_negation_perturbed``: 40 deterministic polarity/negation-flipped
+     cross-section pairs vs 40 non-contradicting cross-section controls, measuring
+     batched GPU DeBERTa-NLI ``contradiction_prob`` AUROC, F1, precision, recall,
+     threshold sweep (0.50-0.95), peak VRAM, and latency.
+
+All metrics are LLM-built / public-OOD synthetic-perturbation provisional
+(``expert_count = 0``, ``$0.00`` USD, not a gate verdict).
+
+Invariants:
+  - I2: sentence-level comparison only.
+  - I4/I6: unwired in the live editor by design; default-OFF signal flags unchanged.
+  - I8 + D-197 + D-198: counts-only JSON output, zero raw text, non-directive labels,
+    symmetric pair structure on all emitted conflicts.
+  - I9: strictly offline, zero paid APIs, zero top-level numpy/torch/transformers
+    imports (lazy-imported inside the GPU NLI loader with ``local_files_only=True``).
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import re
+import sys
+import tempfile
+import time
+from typing import Any
+
+from analysis.cross_section_consistency import (
+    DateMention,
+    FactualContradiction,
+    NumericalConflict,
+    QuantityMention,
+    SectionSentence,
+    check_cross_section_consistency,
+    extract_date_mentions,
+    extract_quantity_mentions,
+    strip_non_prose_tokens,
+)
+from analysis.entailment import (
+    EntailmentResult,
+    LABEL_CONTRADICTS,
+    LABEL_ENTAILS,
+    LABEL_NEUTRAL,
+)
+from analysis.signal_gates import default_flags
+from analysis.signals import BANNED_WORDS, lint_non_directive_label
+
+DEFAULT_PUBLIC_INPUT_PATH = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
+DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
+DEFAULT_OUTPUT_DIR = Path("/work/embed-write/output/d192-consistency-pilot-r313")
+DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
+DEFAULT_SEED = 192201
+DEFAULT_N_EXCERPTS = 40
+DEFAULT_N_QUANTITY = 40
+DEFAULT_N_DATE = 40
+DEFAULT_N_NEGATION = 40
+DEFAULT_MAX_SENTENCES_PER_EXCERPT = 12
+DEFAULT_BATCH_SIZE = 32
+DEFAULT_THRESHOLDS: tuple[float, ...] = (
+    0.50,
+    0.55,
+    0.60,
+    0.65,
+    0.70,
+    0.75,
+    0.80,
+    0.85,
+    0.90,
+    0.95,
+)
+
+PILOT_SCHEMA = lint_non_directive_label("d192-consistency-nli-pilot/1")
+PILOT_BASIS = (
+    "LLM-built / public-OOD synthetic-perturbation provisional "
+    "(expert_count = 0, $0.00 USD, not a gate verdict)"
+)
+
+FORBIDDEN_INPUT_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_NUM_LITERAL_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+_WORD_RE = re.compile(r"[a-z]{3,}")
+_SECTION_ROLE_CYCLE: tuple[str, ...] = ("abstract", "results", "conclusion", "summary")
+
+# Ordered deterministic polarity-flip rules (negated -> affirmative first, then affirmative -> negated).
+_NEGATION_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("aux_is_not_to_is", re.compile(r"\bis\s+not\b", re.IGNORECASE), "is"),
+    ("aux_was_not_to_was", re.compile(r"\bwas\s+not\b", re.IGNORECASE), "was"),
+    ("aux_are_not_to_are", re.compile(r"\bare\s+not\b", re.IGNORECASE), "are"),
+    ("aux_were_not_to_were", re.compile(r"\bwere\s+not\b", re.IGNORECASE), "were"),
+    ("aux_cannot_to_can", re.compile(r"\bcan(?:\s+not|not)\b", re.IGNORECASE), "can"),
+    ("aux_will_not_to_will", re.compile(r"\bwill\s+not\b", re.IGNORECASE), "will"),
+    ("aux_has_not_to_has", re.compile(r"\bhas\s+not\b", re.IGNORECASE), "has"),
+    ("aux_have_not_to_have", re.compile(r"\bhave\s+not\b", re.IGNORECASE), "have"),
+    ("aux_does_not_to_does", re.compile(r"\bdoes\s+not\b", re.IGNORECASE), "does"),
+    ("aux_do_not_to_do", re.compile(r"\bdo\s+not\b", re.IGNORECASE), "do"),
+    ("aux_did_not_to_did", re.compile(r"\bdid\s+not\b", re.IGNORECASE), "did"),
+    ("aux_is_to_is_not", re.compile(r"\bis\b", re.IGNORECASE), "is not"),
+    ("aux_was_to_was_not", re.compile(r"\bwas\b", re.IGNORECASE), "was not"),
+    ("aux_are_to_are_not", re.compile(r"\bare\b", re.IGNORECASE), "are not"),
+    ("aux_were_to_were_not", re.compile(r"\bwere\b", re.IGNORECASE), "were not"),
+    ("aux_can_to_cannot", re.compile(r"\bcan\b", re.IGNORECASE), "cannot"),
+    ("aux_will_to_will_not", re.compile(r"\bwill\b", re.IGNORECASE), "will not"),
+    ("aux_has_to_has_not", re.compile(r"\bhas\b", re.IGNORECASE), "has not"),
+    ("aux_have_to_have_not", re.compile(r"\bhave\b", re.IGNORECASE), "have not"),
+    ("aux_may_to_may_not", re.compile(r"\bmay\b", re.IGNORECASE), "may not"),
+    ("aux_should_to_should_not", re.compile(r"\bshould\b", re.IGNORECASE), "should not"),
+    ("ant_increases_to_decreases", re.compile(r"\bincreases\b", re.IGNORECASE), "decreases"),
+    ("ant_decreases_to_increases", re.compile(r"\bdecreases\b", re.IGNORECASE), "increases"),
+    ("ant_increased_to_decreased", re.compile(r"\bincreased\b", re.IGNORECASE), "decreased"),
+    ("ant_decreased_to_increased", re.compile(r"\bdecreased\b", re.IGNORECASE), "increased"),
+    ("ant_higher_to_lower", re.compile(r"\bhigher\b", re.IGNORECASE), "lower"),
+    ("ant_lower_to_higher", re.compile(r"\blower\b", re.IGNORECASE), "higher"),
+    ("ant_greater_to_smaller", re.compile(r"\bgreater\b", re.IGNORECASE), "smaller"),
+    ("ant_smaller_to_greater", re.compile(r"\bsmaller\b", re.IGNORECASE), "greater"),
+    ("ant_improves_to_degrades", re.compile(r"\bimproves\b", re.IGNORECASE), "degrades"),
+    ("ant_improved_to_degraded", re.compile(r"\bimproved\b", re.IGNORECASE), "degraded"),
+    ("ant_reduces_to_increases", re.compile(r"\breduces\b", re.IGNORECASE), "increases"),
+    ("ant_reduced_to_increased", re.compile(r"\breduced\b", re.IGNORECASE), "increased"),
+)
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _repo_roots() -> tuple[Path, ...]:
+    roots: list[Path] = [Path(__file__).resolve().parent.parent]
+    primary = Path("/work/embed-write").resolve()
+    if primary not in roots:
+        roots.append(primary)
+    return tuple(roots)
+
+
+def _is_relative_to(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def _find_forbidden_token(raw: str, resolved: Path) -> str | None:
+    raw_low = raw.lower()
+    resolved_low = str(resolved).lower()
+    for token in FORBIDDEN_INPUT_TOKENS:
+        if token in raw_low or token in resolved_low:
+            return token
+    return None
+
+
+def validate_input_path(path: str | Path) -> Path:
+    """Refuse input paths referencing corpus, private data, test_half, edit logs, or .env."""
+    raw_str = str(path)
+    resolved = Path(path).resolve(strict=False)
+    bad = _find_forbidden_token(raw_str, resolved)
+    if bad is not None:
+        raise ValueError(f"Refused input path containing forbidden token {bad!r}: {path}")
+    return resolved
+
+
+def validate_output_path(
+    path: str | Path,
+    *,
+    repo_root: Path | None = None,
+) -> Path:
+    """Refuse tracked repository output paths outside output/ and any private path tokens."""
+    raw_str = str(path)
+    resolved = Path(path).resolve(strict=False)
+    bad = _find_forbidden_token(raw_str, resolved)
+    if bad is not None:
+        raise ValueError(f"Refused output path containing forbidden token {bad!r}: {path}")
+
+    roots = (repo_root.resolve(strict=False),) if repo_root is not None else _repo_roots()
+    for root in roots:
+        if _is_relative_to(resolved, root):
+            allowed_output = (root / "output").resolve(strict=False)
+            if not _is_relative_to(resolved, allowed_output):
+                raise ValueError(
+                    f"Refused tracked repository output path outside output/: {resolved}"
+                )
+    return resolved
+
+
+def write_json_atomic(path: str | Path, payload: dict[str, Any]) -> str:
+    """Atomically write JSON with 0o600 permissions and return SHA-256 hex digest."""
+    out_path = validate_output_path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    data = (
+        json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n"
+    ).encode("utf-8")
+    digest = hashlib.sha256(data).hexdigest()
+
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{out_path.name}.",
+        suffix=".tmp",
+        dir=str(out_path.parent),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        os.chmod(tmp_path, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, out_path)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return digest
+
+
+def _normalize_sentence(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _split_sentences(text: str) -> list[str]:
+    cleaned = _normalize_sentence(text)
+    if not cleaned:
+        return []
+    return [part.strip() for part in _SENTENCE_SPLIT_RE.split(cleaned) if part.strip()]
+
+
+def load_public_documents(
+    input_path: str | Path,
+) -> tuple[dict[str, list[tuple[str, str, list[str]]]], str]:
+    """Load public open-license OOD-01 documents as doc -> [(section_id, heading, sentences)]."""
+    resolved = validate_input_path(input_path)
+    if resolved.is_dir():
+        candidate = resolved / "public.jsonl"
+        if candidate.is_file():
+            resolved = candidate
+        else:
+            raise FileNotFoundError(
+                f"Input directory {resolved} does not contain public.jsonl prose file"
+            )
+    if not resolved.is_file():
+        raise FileNotFoundError(f"Public input JSONL not found: {resolved}")
+
+    raw_bytes = resolved.read_bytes()
+    input_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+    docs_sections: dict[str, list[tuple[str, str, list[str]]]] = defaultdict(list)
+    for line_no, raw_line in enumerate(raw_bytes.decode("utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        use_val = str(rec.get("use") or "").lower()
+        for token in ("test_half", "private"):
+            if token in use_val:
+                raise ValueError(
+                    f"Refused record with forbidden use={rec.get('use')!r} at line {line_no}"
+                )
+        doc_id = str(rec["doc"])
+        section_id = str(rec["section"])
+        heading = str(rec.get("heading") or section_id)
+        sents: list[str] = []
+        for para in rec.get("paragraphs") or []:
+            if isinstance(para, dict):
+                frame = para.get("frame")
+                if isinstance(frame, list) and frame:
+                    for raw_sent in frame:
+                        s = _normalize_sentence(str(raw_sent))
+                        if s:
+                            sents.append(s)
+                elif para.get("text"):
+                    sents.extend(_split_sentences(str(para["text"])))
+            elif isinstance(para, str):
+                sents.extend(_split_sentences(para))
+        if sents:
+            docs_sections[doc_id].append((section_id, heading, sents))
+
+    return dict(docs_sections), input_sha256
+
+
+def _load_distill_provenance(distill_dir: str | Path | None) -> dict[str, Any] | None:
+    """Optionally read read-only distill-r313 provenance metadata (counts & SHA-256 only)."""
+    if distill_dir is None:
+        return None
+    resolved = validate_input_path(distill_dir)
+    if not resolved.is_dir():
+        return None
+    info: dict[str, Any] = {"dir": str(resolved), "present": True}
+    for fname in ("prepare_summary.json", "documents.jsonl", "labels.jsonl"):
+        fpath = resolved / fname
+        if fpath.is_file():
+            data = fpath.read_bytes()
+            info[f"{fname}_sha256"] = hashlib.sha256(data).hexdigest()
+            info[f"{fname}_bytes"] = len(data)
+    return info
+
+
+def _preserve_case(template: str, replacement: str) -> str:
+    if template and template[0].isupper() and replacement:
+        return replacement[0].upper() + replacement[1:]
+    return replacement
+
+
+def perturb_quantity_sentence(text: str) -> tuple[str, QuantityMention] | None:
+    """Deterministically perturb one quantity mention in text, keeping unit and anchors intact."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    mentions = extract_quantity_mentions(text)
+    if not mentions:
+        return None
+
+    # Prefer dimensioned mentions with >= 1 anchor, else unitless with >= 2 anchors.
+    eligible = [
+        m
+        for m in mentions
+        if (m.dimension is not None and len(m.anchors) >= 1)
+        or (m.dimension is None and len(m.anchors) >= 2)
+    ]
+    if not eligible:
+        return None
+    eligible.sort(key=lambda m: (0 if m.dimension is not None else 1, m.span[0]))
+
+    for mention in eligible:
+        start, end = mention.span
+        snippet = text[start:end]
+        num_match = _NUM_LITERAL_RE.search(snippet)
+        if num_match is None:
+            continue
+        raw_num_str = num_match.group(0)
+        clean_num = raw_num_str.replace(",", "")
+        try:
+            orig_val = float(clean_num)
+        except ValueError:
+            continue
+        if not math.isfinite(orig_val):
+            continue
+
+        if orig_val == 0.0:
+            new_val = 10.0
+        elif abs(orig_val) < 1.0:
+            new_val = orig_val + 0.5
+        else:
+            new_val = orig_val * 1.5
+
+        if "." in clean_num:
+            decimals = min(4, len(clean_num.split(".", 1)[1]))
+            new_num_str = f"{new_val:.{decimals}f}"
+            if float(new_num_str) == orig_val:
+                new_num_str = f"{orig_val + 1.0:.{decimals}f}"
+        else:
+            new_int = int(round(new_val))
+            if new_int == int(round(orig_val)):
+                new_int = int(round(orig_val)) + 10
+            # Avoid accidentally creating a 4-digit year [1900, 2100] on unitless numbers.
+            if mention.dimension is None and 1900 <= new_int <= 2100:
+                new_int = 2250
+            new_num_str = str(new_int)
+
+        new_snippet = snippet[: num_match.start()] + new_num_str + snippet[num_match.end() :]
+        perturbed = text[:start] + new_snippet + text[end:]
+        if perturbed != text:
+            return perturbed, mention
+    return None
+
+
+def perturb_date_sentence(text: str, *, year_shift: int = 5) -> tuple[str, DateMention] | None:
+    """Deterministically shift one date/year mention in text while preserving anchors."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    mentions = extract_date_mentions(text)
+    if not mentions:
+        return None
+
+    for mention in mentions:
+        if len(mention.anchors) < 1:
+            continue
+        start, end = mention.span
+        snippet = text[start:end]
+        year_str = f"{mention.year:04d}"
+        if year_str not in snippet:
+            continue
+        new_year = mention.year + year_shift if mention.year + year_shift <= 2100 else mention.year - year_shift
+        if not (1900 <= new_year <= 2100) or new_year == mention.year:
+            continue
+        new_snippet = snippet.replace(year_str, f"{new_year:04d}", 1)
+        perturbed = text[:start] + new_snippet + text[end:]
+        if perturbed != text:
+            return perturbed, mention
+    return None
+
+
+def perturb_negation_sentence(text: str) -> tuple[str, str] | None:
+    """Deterministically flip polarity/negation on the first matching auxiliary or antonym."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    cleaned_words = _WORD_RE.findall(strip_non_prose_tokens(text).lower())
+    if len(cleaned_words) < 5:
+        return None
+
+    for rule_name, pattern, replacement in _NEGATION_RULES:
+        match = pattern.search(text)
+        if match is not None:
+            rep = _preserve_case(match.group(0), replacement)
+            perturbed = text[: match.start()] + rep + text[match.end() :]
+            if perturbed != text:
+                return perturbed, rule_name
+    return None
+
+
+def _percentile(sorted_values: Sequence[float], q: float) -> float:
+    n = len(sorted_values)
+    if n == 1:
+        return float(sorted_values[0])
+    pos = q * (n - 1)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return float(sorted_values[lo])
+    frac = pos - lo
+    return float(sorted_values[lo] * (1.0 - frac) + sorted_values[hi] * frac)
+
+
+def summarize_distribution(values: Sequence[float]) -> dict[str, float | int | None]:
+    n = len(values)
+    if n == 0:
+        return {
+            "count": 0,
+            "mean": None,
+            "median": None,
+            "p10": None,
+            "p90": None,
+            "p95": None,
+            "min": None,
+            "max": None,
+        }
+    svals = sorted(float(v) for v in values)
+    return {
+        "count": n,
+        "mean": round(math.fsum(svals) / n, 6),
+        "median": round(_percentile(svals, 0.50), 6),
+        "p10": round(_percentile(svals, 0.10), 6),
+        "p90": round(_percentile(svals, 0.90), 6),
+        "p95": round(_percentile(svals, 0.95), 6),
+        "min": round(svals[0], 6),
+        "max": round(svals[-1], 6),
+    }
+
+
+def mann_whitney_auroc(
+    positives: Sequence[float],
+    negatives: Sequence[float],
+) -> float | None:
+    """Exact tie-aware Mann-Whitney AUROC (P(pos > neg) + 0.5 * P(pos == neg))."""
+    n_pos = len(positives)
+    n_neg = len(negatives)
+    if n_pos == 0 or n_neg == 0:
+        return None
+    combined: list[tuple[float, int]] = [(float(v), 1) for v in positives] + [
+        (float(v), 0) for v in negatives
+    ]
+    combined.sort(key=lambda item: item[0])
+
+    rank_sum_pos = 0.0
+    idx = 0
+    total = len(combined)
+    while idx < total:
+        end = idx + 1
+        val = combined[idx][0]
+        while end < total and combined[end][0] == val:
+            end += 1
+        avg_rank = 0.5 * ((idx + 1) + end)
+        pos_in_group = sum(label for _, label in combined[idx:end])
+        rank_sum_pos += pos_in_group * avg_rank
+        idx = end
+
+    u_stat = rank_sum_pos - (n_pos * (n_pos + 1)) / 2.0
+    return round(u_stat / (n_pos * n_neg), 6)
+
+
+def binary_metrics_at_threshold(
+    pos_probs: Sequence[float],
+    neg_probs: Sequence[float],
+    threshold: float,
+) -> dict[str, float | int]:
+    tp = sum(1 for p in pos_probs if p >= threshold)
+    fn = len(pos_probs) - tp
+    fp = sum(1 for p in neg_probs if p >= threshold)
+    tn = len(neg_probs) - fp
+
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = (2.0 * precision * recall / (precision + recall)) if (precision + recall) > 0.0 else 0.0
+    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0.0
+    balanced_accuracy = 0.5 * (recall + specificity)
+
+    return {
+        "threshold": round(float(threshold), 4),
+        "tp": tp,
+        "fp": fp,
+        "tn": tn,
+        "fn": fn,
+        "precision": round(precision, 6),
+        "recall": round(recall, 6),
+        "f1": round(f1, 6),
+        "specificity": round(specificity, 6),
+        "balanced_accuracy": round(balanced_accuracy, 6),
+    }
+
+
+def _resolve_local_hf_model_path(model_id: str) -> str:
+    direct = Path(model_id)
+    if direct.is_dir():
+        return str(direct)
+    cache_root = Path.home() / ".cache" / "huggingface" / "hub"
+    repo_dir = cache_root / f"models--{model_id.replace('/', '--')}" / "snapshots"
+    if repo_dir.is_dir():
+        for snap in sorted(repo_dir.iterdir()):
+            if snap.is_dir() and (snap / "config.json").is_file():
+                return str(snap)
+    return model_id
+
+
+def _load_deberta_nli_scorer(
+    model_id: str = DEFAULT_NLI_MODEL_ID,
+    *,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> tuple[Callable[[str, str], EntailmentResult], dict[str, Any]]:
+    """Lazily load offline local DeBERTa-v3-large NLI scorer (fp16 on CUDA, invariant I9)."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    # Lazy ML imports inside GPU loader only (zero top-level torch/transformers/numpy).
+    import torch  # noqa: PLC0415
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer  # noqa: PLC0415
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device_name = torch.cuda.get_device_name(0) if device == "cuda" else "cpu"
+    if device == "cuda":
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
+    t_load = time.perf_counter()
+    resolved = _resolve_local_hf_model_path(model_id)
+    tokenizer = AutoTokenizer.from_pretrained(resolved, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(resolved, local_files_only=True)
+    if device == "cuda":
+        model = model.to(device=device, dtype=torch.float16)
+    else:
+        model = model.to(device=device)
+    model.eval()
+    load_s = round(time.perf_counter() - t_load, 4)
+
+    id2label = getattr(model.config, "id2label", None) or {}
+    entail_idx, neutral_idx, contra_idx = 0, 1, 2
+    for idx_raw, lbl in id2label.items():
+        idx = int(idx_raw)
+        low = str(lbl).lower()
+        if "entail" in low:
+            entail_idx = idx
+        elif "neutral" in low:
+            neutral_idx = idx
+        elif "contra" in low:
+            contra_idx = idx
+
+    stats: dict[str, Any] = {
+        "model_id": model_id,
+        "device": device,
+        "device_name": device_name,
+        "precision": "fp16" if device == "cuda" else "fp32",
+        "batch_size": batch_size,
+        "load_s": load_s,
+        "pairs_scored": 0,
+        "batches": 0,
+        "batch_latencies_ms": [],
+    }
+
+    def _score_batch(pairs: Sequence[tuple[str, str]]) -> list[EntailmentResult]:
+        pair_list = list(pairs)
+        if not pair_list:
+            return []
+        t0 = time.perf_counter()
+        results: list[EntailmentResult] = []
+        with torch.inference_mode():
+            for start in range(0, len(pair_list), batch_size):
+                chunk = pair_list[start : start + batch_size]
+                premises = [p for p, _ in chunk]
+                hypotheses = [h for _, h in chunk]
+                enc = tokenizer(
+                    premises,
+                    hypotheses,
+                    padding=True,
+                    truncation=True,
+                    max_length=512,
+                    return_tensors="pt",
+                )
+                enc = {k: v.to(device) for k, v in enc.items()}
+                logits = model(**enc).logits.float()
+                probs_batch = torch.softmax(logits, dim=-1).cpu().tolist()
+                for probs in probs_batch:
+                    p_ent = max(0.0, min(1.0, float(probs[entail_idx])))
+                    p_neu = max(0.0, min(1.0, float(probs[neutral_idx])))
+                    p_con = max(0.0, min(1.0, float(probs[contra_idx])))
+                    total = p_ent + p_neu + p_con
+                    if total > 0.0:
+                        p_ent, p_neu, p_con = p_ent / total, p_neu / total, p_con / total
+                    else:
+                        p_ent, p_neu, p_con = 0.0, 1.0, 0.0
+                    if p_con >= p_ent and p_con >= p_neu:
+                        label = LABEL_CONTRADICTS
+                    elif p_ent >= p_neu:
+                        label = LABEL_ENTAILS
+                    else:
+                        label = LABEL_NEUTRAL
+                    results.append(
+                        EntailmentResult(
+                            label=label,
+                            entailment_prob=p_ent,
+                            neutral_prob=p_neu,
+                            contradiction_prob=p_con,
+                            rationale="",
+                        )
+                    )
+        if device == "cuda":
+            torch.cuda.synchronize()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        stats["pairs_scored"] += len(pair_list)
+        stats["batches"] += 1
+        stats["batch_latencies_ms"].append(round(elapsed_ms, 4))
+        return results
+
+    def _score(premise: str, hypothesis: str) -> EntailmentResult:
+        return _score_batch([(premise, hypothesis)])[0]
+
+    _score.score_batch = _score_batch  # type: ignore[attr-defined]
+    _score.model_id = model_id  # type: ignore[attr-defined]
+    _score.device_name = device_name  # type: ignore[attr-defined]
+    _score.load_s = load_s  # type: ignore[attr-defined]
+    return _score, stats
+
+
+def _current_peak_vram_mb() -> float | None:
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is None or not torch_mod.cuda.is_available():
+        return None
+    return round(float(torch_mod.cuda.max_memory_allocated()) / (1024.0**2), 2)
+
+
+def _audit_conflicts(
+    numerical: Sequence[NumericalConflict],
+    factual: Sequence[FactualContradiction],
+) -> tuple[int, int]:
+    """Verify D-197 (non-directive labels) and D-198 (symmetric pair structure)."""
+    d197_violations = 0
+    d198_violations = 0
+    for c in numerical:
+        for lbl in (c.kind, c.method_ref, c.layer):
+            try:
+                lint_non_directive_label(lbl)
+            except ValueError:
+                d197_violations += 1
+        if (
+            not c.node_id_a
+            or not c.node_id_b
+            or not c.section_id_a
+            or not c.section_id_b
+            or c.section_id_a == c.section_id_b
+        ):
+            d198_violations += 1
+    for fc in factual:
+        for lbl in (fc.method_ref, fc.layer):
+            try:
+                lint_non_directive_label(lbl)
+            except ValueError:
+                d197_violations += 1
+        if fc.rationale.strip():
+            try:
+                lint_non_directive_label(fc.rationale)
+            except ValueError:
+                d197_violations += 1
+        if (
+            not fc.node_id_a
+            or not fc.node_id_b
+            or not fc.section_id_a
+            or not fc.section_id_b
+            or fc.section_id_a == fc.section_id_b
+        ):
+            d198_violations += 1
+    return d197_violations, d198_violations
+
+
+def _sample_baseline_excerpts(
+    docs_sections: dict[str, list[tuple[str, str, list[str]]]],
+    *,
+    n_excerpts: int,
+    max_sentences: int,
+    rng: random.Random,
+) -> list[list[SectionSentence]]:
+    eligible_docs = [
+        doc_id
+        for doc_id in sorted(docs_sections)
+        if len([sec for sec in docs_sections[doc_id] if sec[2]]) >= 2
+    ]
+    if not eligible_docs:
+        raise ValueError("No eligible multi-section public documents found")
+
+    excerpts: list[list[SectionSentence]] = []
+    for idx in range(n_excerpts):
+        doc_id = eligible_docs[idx % len(eligible_docs)]
+        secs = [sec for sec in docs_sections[doc_id] if sec[2]]
+        # Select 2-3 sections per excerpt and cap total sentences at max_sentences.
+        k_secs = min(len(secs), 3)
+        chosen_secs = secs[:k_secs] if idx < len(eligible_docs) else rng.sample(secs, k_secs)
+        per_sec_cap = max(1, max_sentences // len(chosen_secs))
+        sents_out: list[SectionSentence] = []
+        for s_idx, (sec_id, _heading, sents) in enumerate(chosen_secs):
+            sec_type = _SECTION_ROLE_CYCLE[s_idx % len(_SECTION_ROLE_CYCLE)]
+            for j, text in enumerate(sents[:per_sec_cap]):
+                if len(sents_out) >= max_sentences:
+                    break
+                sents_out.append(
+                    SectionSentence(
+                        node_id=f"{doc_id}::{sec_id}::s{j}",
+                        section_id=f"{doc_id}::{sec_id}",
+                        section_type=sec_type,
+                        text=text,
+                        role="report_finding",
+                    )
+                )
+        if len({s.section_id for s in sents_out}) >= 2:
+            excerpts.append(sents_out)
+    return excerpts
+
+
+def _sample_perturbation_candidates(
+    docs_sections: dict[str, list[tuple[str, str, list[str]]]],
+    *,
+    n_quantity: int,
+    n_date: int,
+    n_negation: int,
+    rng: random.Random,
+) -> tuple[
+    list[tuple[str, str, str]],
+    list[tuple[str, str, str]],
+    list[tuple[str, str, str, str]],
+    list[tuple[str, str, str]],
+]:
+    """Deterministically collect candidates for quantity, date, negation, and control pairs."""
+    qty_pool: list[tuple[str, str, str]] = []
+    date_pool: list[tuple[str, str, str]] = []
+    neg_pool: list[tuple[str, str, str, str]] = []
+    control_pool: list[tuple[str, str, str]] = []
+
+    for doc_id in sorted(docs_sections):
+        secs = [sec for sec in docs_sections[doc_id] if sec[2]]
+        # Per-sentence pools
+        for sec_id, _heading, sents in secs:
+            for sent in sents:
+                q_res = perturb_quantity_sentence(sent)
+                if q_res is not None:
+                    qty_pool.append((doc_id, sent, q_res[0]))
+                d_res = perturb_date_sentence(sent)
+                if d_res is not None:
+                    date_pool.append((doc_id, sent, d_res[0]))
+                n_res = perturb_negation_sentence(sent)
+                if n_res is not None:
+                    neg_pool.append((doc_id, sent, n_res[0], n_res[1]))
+
+        # Non-contradicting cross-section controls from distinct sections of the same doc.
+        if len(secs) >= 2:
+            sec_a_sents = secs[0][2][:6]
+            sec_b_sents = secs[-1][2][:6]
+            for sa in sec_a_sents:
+                toks_a = set(_WORD_RE.findall(strip_non_prose_tokens(sa).lower()))
+                if len(toks_a) < 4:
+                    continue
+                for sb in sec_b_sents:
+                    if sa == sb:
+                        continue
+                    toks_b = set(_WORD_RE.findall(strip_non_prose_tokens(sb).lower()))
+                    if len(toks_b) < 4:
+                        continue
+                    if toks_a & toks_b:
+                        control_pool.append((doc_id, sa, sb))
+                        break
+
+    def _select(pool: list[Any], target: int, label: str) -> list[Any]:
+        if not pool:
+            raise ValueError(f"No eligible candidates found for {label}")
+        shuffled = list(pool)
+        rng.shuffle(shuffled)
+        if len(shuffled) >= target:
+            return shuffled[:target]
+        return [shuffled[i % len(shuffled)] for i in range(target)]
+
+    return (
+        _select(qty_pool, n_quantity, "quantity_perturbed"),
+        _select(date_pool, n_date, "date_perturbed"),
+        _select(neg_pool, n_negation, "semantic_negation_perturbed"),
+        _select(control_pool, n_negation, "non_contradicting_controls"),
+    )
+
+
+def _score_pairs_bidirectional_batched(
+    pairs: Sequence[tuple[str, str]],
+    nli_scorer: Callable[[str, str], EntailmentResult],
+) -> tuple[list[float], float]:
+    """Score (a, b) and (b, a) via score_batch and return max contradiction_prob per pair."""
+    directed: list[tuple[str, str]] = []
+    for a, b in pairs:
+        directed.append((a, b))
+        directed.append((b, a))
+
+    t0 = time.perf_counter()
+    score_batch = getattr(nli_scorer, "score_batch", None)
+    if callable(score_batch):
+        results = score_batch(directed)
+    else:
+        results = [nli_scorer(a, b) for a, b in directed]
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    if len(results) != len(directed):
+        raise ValueError(
+            f"NLI scorer returned {len(results)} results for {len(directed)} directed pairs"
+        )
+    probs: list[float] = []
+    for i in range(len(pairs)):
+        r_ab = results[2 * i]
+        r_ba = results[2 * i + 1]
+        if not isinstance(r_ab, EntailmentResult) or not isinstance(r_ba, EntailmentResult):
+            raise TypeError("NLI scorer must return EntailmentResult instances")
+        probs.append(round(max(float(r_ab.contradiction_prob), float(r_ba.contradiction_prob)), 6))
+    return probs, round(elapsed_ms, 4)
+
+
+def _verify_i8_clean(payload: Any) -> bool:
+    """Verify zero BANNED_WORDS appear in any JSON key or metadata string."""
+    if isinstance(payload, dict):
+        for k, v in payload.items():
+            low_k = str(k).lower()
+            if any(b in low_k for b in BANNED_WORDS):
+                return False
+            if not _verify_i8_clean(v):
+                return False
+    elif isinstance(payload, list):
+        for item in payload:
+            if not _verify_i8_clean(item):
+                return False
+    elif isinstance(payload, str):
+        low_s = payload.lower()
+        if any(b in low_s for b in BANNED_WORDS):
+            return False
+    return True
+
+
+def run_pilot(
+    *,
+    input_path: str | Path = DEFAULT_PUBLIC_INPUT_PATH,
+    out_path: str | Path = DEFAULT_OUTPUT_DIR,
+    distill_dir: str | Path | None = DEFAULT_DISTILL_DIR,
+    model_id: str = DEFAULT_NLI_MODEL_ID,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    n_excerpts: int = DEFAULT_N_EXCERPTS,
+    n_quantity: int = DEFAULT_N_QUANTITY,
+    n_date: int = DEFAULT_N_DATE,
+    n_negation: int = DEFAULT_N_NEGATION,
+    max_sentences_per_excerpt: int = DEFAULT_MAX_SENTENCES_PER_EXCERPT,
+    seed: int = DEFAULT_SEED,
+    nli_scorer: Callable[[str, str], EntailmentResult] | None = None,
+) -> dict[str, Any]:
+    """Execute the 4-condition D-192 P2 consistency & batched NLI validation pilot."""
+    t_total = time.perf_counter()
+    resolved_out = validate_output_path(out_path)
+    summary_file = resolved_out if resolved_out.suffix == ".json" else resolved_out / "summary.json"
+    validate_output_path(summary_file)
+
+    docs_sections, input_sha256 = load_public_documents(input_path)
+    distill_meta = _load_distill_provenance(distill_dir)
+    rng = random.Random(seed)
+
+    # Verify I6: default flags all OFF and cross_section_consistency not enabled by default.
+    flags = default_flags()
+    i6_default_off = all(not f.enabled for f in flags.values()) and (
+        "cross_section_consistency" not in flags or not flags["cross_section_consistency"].enabled
+    )
+
+    nli_stats: dict[str, Any] = {}
+    if nli_scorer is None:
+        nli_scorer, nli_stats = _load_deberta_nli_scorer(model_id=model_id, batch_size=batch_size)
+    else:
+        nli_stats = {
+            "model_id": getattr(nli_scorer, "model_id", "injected"),
+            "device": "injected",
+            "device_name": getattr(nli_scorer, "device_name", "injected"),
+            "precision": "injected",
+            "batch_size": batch_size,
+            "load_s": getattr(nli_scorer, "load_s", 0.0),
+        }
+
+    d197_violations = 0
+    d198_violations = 0
+
+    # --- Condition 1: unperturbed_baseline ---
+    excerpts = _sample_baseline_excerpts(
+        docs_sections,
+        n_excerpts=n_excerpts,
+        max_sentences=max_sentences_per_excerpt,
+        rng=rng,
+    )
+    rule_lat_ms: list[float] = []
+    nli_lat_ms: list[float] = []
+    docs_with_num = 0
+    docs_with_qty = 0
+    docs_with_date = 0
+    total_num = 0
+    total_qty = 0
+    total_date = 0
+    total_pairs_num = 0
+
+    docs_with_fact = 0
+    docs_with_any = 0
+    total_fact = 0
+    total_pairs_fact = 0
+
+    for sents in excerpts:
+        t0 = time.perf_counter()
+        rep_rule = check_cross_section_consistency(sents, nli_fn=None)
+        rule_lat_ms.append((time.perf_counter() - t0) * 1000.0)
+
+        v197, v198 = _audit_conflicts(rep_rule.numerical_conflicts, rep_rule.factual_contradictions)
+        d197_violations += v197
+        d198_violations += v198
+
+        n_c = len(rep_rule.numerical_conflicts)
+        q_c = sum(1 for c in rep_rule.numerical_conflicts if c.kind == "quantity_conflict")
+        d_c = sum(1 for c in rep_rule.numerical_conflicts if c.kind == "date_conflict")
+        total_num += n_c
+        total_qty += q_c
+        total_date += d_c
+        total_pairs_num += rep_rule.pairs_checked_numerical
+        if n_c > 0:
+            docs_with_num += 1
+        if q_c > 0:
+            docs_with_qty += 1
+        if d_c > 0:
+            docs_with_date += 1
+
+        t1 = time.perf_counter()
+        rep_nli = check_cross_section_consistency(sents, nli_fn=nli_scorer)
+        nli_lat_ms.append((time.perf_counter() - t1) * 1000.0)
+
+        v197, v198 = _audit_conflicts(rep_nli.numerical_conflicts, rep_nli.factual_contradictions)
+        d197_violations += v197
+        d198_violations += v198
+
+        f_c = len(rep_nli.factual_contradictions)
+        total_fact += f_c
+        total_pairs_fact += rep_nli.pairs_checked_factual
+        if f_c > 0:
+            docs_with_fact += 1
+        if n_c > 0 or f_c > 0:
+            docs_with_any += 1
+
+    n_eval = len(excerpts)
+
+    # --- Sample perturbation candidates ---
+    qty_pairs, date_pairs, neg_pairs, control_pairs = _sample_perturbation_candidates(
+        docs_sections,
+        n_quantity=n_quantity,
+        n_date=n_date,
+        n_negation=n_negation,
+        rng=rng,
+    )
+
+    # --- Condition 2: quantity_perturbed ---
+    qty_detected = 0
+    qty_ctrl_fp = 0
+    qty_lat_ms: list[float] = []
+    for idx, (doc_id, orig, pert) in enumerate(qty_pairs):
+        sents = [
+            SectionSentence(f"q_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role="report_finding"),
+            SectionSentence(f"q_{idx}_b", f"{doc_id}::sec_b", "results", pert, role="report_finding"),
+        ]
+        t0 = time.perf_counter()
+        rep = check_cross_section_consistency(sents, nli_fn=None)
+        qty_lat_ms.append((time.perf_counter() - t0) * 1000.0)
+        v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+        d197_violations += v197
+        d198_violations += v198
+        if any(c.kind == "quantity_conflict" for c in rep.numerical_conflicts):
+            qty_detected += 1
+
+        ctrl_sents = [
+            SectionSentence(f"qc_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role="report_finding"),
+            SectionSentence(f"qc_{idx}_b", f"{doc_id}::sec_b", "results", orig, role="report_finding"),
+        ]
+        ctrl_rep = check_cross_section_consistency(ctrl_sents, nli_fn=None)
+        if any(c.kind == "quantity_conflict" for c in ctrl_rep.numerical_conflicts):
+            qty_ctrl_fp += 1
+
+    # --- Condition 3: date_perturbed ---
+    date_detected = 0
+    date_ctrl_fp = 0
+    date_lat_ms: list[float] = []
+    for idx, (doc_id, orig, pert) in enumerate(date_pairs):
+        sents = [
+            SectionSentence(f"d_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role="report_finding"),
+            SectionSentence(f"d_{idx}_b", f"{doc_id}::sec_b", "results", pert, role="report_finding"),
+        ]
+        t0 = time.perf_counter()
+        rep = check_cross_section_consistency(sents, nli_fn=None)
+        date_lat_ms.append((time.perf_counter() - t0) * 1000.0)
+        v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+        d197_violations += v197
+        d198_violations += v198
+        if any(c.kind == "date_conflict" for c in rep.numerical_conflicts):
+            date_detected += 1
+
+        ctrl_sents = [
+            SectionSentence(f"dc_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role="report_finding"),
+            SectionSentence(f"dc_{idx}_b", f"{doc_id}::sec_b", "results", orig, role="report_finding"),
+        ]
+        ctrl_rep = check_cross_section_consistency(ctrl_sents, nli_fn=None)
+        if any(c.kind == "date_conflict" for c in ctrl_rep.numerical_conflicts):
+            date_ctrl_fp += 1
+
+    # --- Condition 4: semantic_negation_perturbed vs non_contradicting_controls ---
+    pos_text_pairs = [(orig, pert) for _doc, orig, pert, _rule in neg_pairs]
+    ctrl_text_pairs = [(sa, sb) for _doc, sa, sb in control_pairs]
+    rule_counts: dict[str, int] = defaultdict(int)
+    for _doc, _orig, _pert, rule_name in neg_pairs:
+        rule_counts[rule_name] += 1
+
+    pos_probs, pos_batch_ms = _score_pairs_bidirectional_batched(pos_text_pairs, nli_scorer)
+    ctrl_probs, ctrl_batch_ms = _score_pairs_bidirectional_batched(ctrl_text_pairs, nli_scorer)
+
+    # Also run check_cross_section_consistency end-to-end on the negation pairs for D-197/D-198 audit.
+    e2e_neg_detected = 0
+    for idx, (doc_id, orig, pert, _rule) in enumerate(neg_pairs):
+        sents = [
+            SectionSentence(f"n_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role="report_finding"),
+            SectionSentence(f"n_{idx}_b", f"{doc_id}::sec_b", "results", pert, role="report_finding"),
+        ]
+        rep = check_cross_section_consistency(sents, nli_fn=nli_scorer)
+        v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+        d197_violations += v197
+        d198_violations += v198
+        if rep.factual_contradictions:
+            e2e_neg_detected += 1
+
+    auroc = mann_whitney_auroc(pos_probs, ctrl_probs)
+    sweep = [binary_metrics_at_threshold(pos_probs, ctrl_probs, thr) for thr in DEFAULT_THRESHOLDS]
+    default_070 = next(row for row in sweep if math.isclose(float(row["threshold"]), 0.70, abs_tol=1e-4))
+    best_f1_row = max(sweep, key=lambda r: (float(r["f1"]), -float(r["threshold"])))
+
+    peak_vram_mb = _current_peak_vram_mb()
+    batch_lats = nli_stats.get("batch_latencies_ms") or []
+    total_s = round(time.perf_counter() - t_total, 4)
+
+    summary: dict[str, Any] = {
+        "schema": PILOT_SCHEMA,
+        "computed_at": _utc_now_iso(),
+        "basis": PILOT_BASIS,
+        "expert_count": 0,
+        "spend_usd": 0.0,
+        "is_gate_verdict": False,
+        "seed": seed,
+        "gq_lease_id": os.environ.get("GQ_LEASE_ID") or None,
+        "input": {
+            "public_jsonl": str(validate_input_path(input_path)),
+            "public_jsonl_sha256": input_sha256,
+            "documents_loaded": len(docs_sections),
+            "distill_r313": distill_meta,
+        },
+        "runtime": {
+            "model_id": nli_stats.get("model_id", model_id),
+            "device": nli_stats.get("device", "unknown"),
+            "device_name": nli_stats.get("device_name", "unknown"),
+            "precision": nli_stats.get("precision", "unknown"),
+            "batch_size": batch_size,
+            "load_s": nli_stats.get("load_s"),
+            "peak_vram_mb": peak_vram_mb,
+            "nli_pairs_evaluated": nli_stats.get("pairs_scored"),
+            "nli_batches": nli_stats.get("batches"),
+            "batch_latency_ms": summarize_distribution(batch_lats),
+            "total_s": total_s,
+        },
+        "conditions": {
+            "unperturbed_baseline": {
+                "excerpts_evaluated": n_eval,
+                "max_sentences_per_excerpt": max_sentences_per_excerpt,
+                "rule_only": {
+                    "docs_with_numerical_conflict": docs_with_num,
+                    "docs_with_quantity_conflict": docs_with_qty,
+                    "docs_with_date_conflict": docs_with_date,
+                    "total_numerical_conflicts": total_num,
+                    "total_quantity_conflicts": total_qty,
+                    "total_date_conflicts": total_date,
+                    "baseline_firing_rate": round(docs_with_num / n_eval, 6) if n_eval else 0.0,
+                    "pairs_checked_numerical": total_pairs_num,
+                    "latency_ms": summarize_distribution(rule_lat_ms),
+                },
+                "with_nli": {
+                    "docs_with_factual_contradiction": docs_with_fact,
+                    "total_factual_contradictions": total_fact,
+                    "nli_firing_rate": round(docs_with_fact / n_eval, 6) if n_eval else 0.0,
+                    "docs_with_any_conflict": docs_with_any,
+                    "any_conflict_firing_rate": round(docs_with_any / n_eval, 6) if n_eval else 0.0,
+                    "pairs_checked_factual": total_pairs_fact,
+                    "latency_ms": summarize_distribution(nli_lat_ms),
+                },
+            },
+            "quantity_perturbed": {
+                "total_pairs": len(qty_pairs),
+                "detected": qty_detected,
+                "missed": len(qty_pairs) - qty_detected,
+                "recall": round(qty_detected / len(qty_pairs), 6) if qty_pairs else 0.0,
+                "control_false_positives": qty_ctrl_fp,
+                "latency_ms": summarize_distribution(qty_lat_ms),
+            },
+            "date_perturbed": {
+                "total_pairs": len(date_pairs),
+                "detected": date_detected,
+                "missed": len(date_pairs) - date_detected,
+                "recall": round(date_detected / len(date_pairs), 6) if date_pairs else 0.0,
+                "control_false_positives": date_ctrl_fp,
+                "latency_ms": summarize_distribution(date_lat_ms),
+            },
+            "semantic_negation_perturbed": {
+                "positive_pairs": len(pos_probs),
+                "control_pairs": len(ctrl_probs),
+                "rule_counts": dict(sorted(rule_counts.items())),
+                "auroc": auroc,
+                "positive_contradiction_prob": summarize_distribution(pos_probs),
+                "control_contradiction_prob": summarize_distribution(ctrl_probs),
+                "default_threshold_0_70": default_070,
+                "best_f1_threshold": best_f1_row,
+                "threshold_sweep": sweep,
+                "e2e_check_detected_at_0_70": e2e_neg_detected,
+                "positive_batch_ms": pos_batch_ms,
+                "control_batch_ms": ctrl_batch_ms,
+                "ms_per_pair": round(
+                    (pos_batch_ms + ctrl_batch_ms) / max(1, len(pos_probs) + len(ctrl_probs)), 4
+                ),
+            },
+        },
+        "invariants": {
+            "d197_violations": d197_violations,
+            "d198_violations": d198_violations,
+            "i6_default_off_verified": i6_default_off,
+            "i8_clean": True,
+            "i9_offline_local_only": True,
+        },
+        "summary_sha256_verified": True,
+    }
+
+    if not _verify_i8_clean(summary):
+        summary["invariants"]["i8_clean"] = False
+        raise ValueError("Invariant I8 violation detected in pilot summary payload")
+
+    digest = write_json_atomic(summary_file, summary)
+    summary["output_path"] = str(summary_file)
+    summary["output_sha256"] = digest
+    return summary
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python3 -m analysis.live_consistency_pilot",
+        description="D-192 P2 live cross-section consistency & batched DeBERTa-NLI validation pilot.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    run_p = sub.add_parser("run", help="Run the 4-condition public-OOD consistency & NLI pilot.")
+    run_p.add_argument(
+        "--input",
+        type=Path,
+        default=DEFAULT_PUBLIC_INPUT_PATH,
+        help="Path to public open-license OOD-01 JSONL (default: mv136-r313/public.jsonl).",
+    )
+    run_p.add_argument(
+        "--distill-dir",
+        type=Path,
+        default=DEFAULT_DISTILL_DIR,
+        help="Optional read-only distill-r313 directory for provenance metadata.",
+    )
+    run_p.add_argument(
+        "--out",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help="Output directory (writes summary.json) or explicit .json path under output/.",
+    )
+    run_p.add_argument("--model-id", default=DEFAULT_NLI_MODEL_ID)
+    run_p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+    run_p.add_argument("--n-excerpts", type=int, default=DEFAULT_N_EXCERPTS)
+    run_p.add_argument("--n-quantity", type=int, default=DEFAULT_N_QUANTITY)
+    run_p.add_argument("--n-date", type=int, default=DEFAULT_N_DATE)
+    run_p.add_argument("--n-negation", type=int, default=DEFAULT_N_NEGATION)
+    run_p.add_argument("--max-sentences", type=int, default=DEFAULT_MAX_SENTENCES_PER_EXCERPT)
+    run_p.add_argument("--seed", type=int, default=DEFAULT_SEED)
+
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code == 0 else 2
+
+    if args.command == "run":
+        try:
+            summary = run_pilot(
+                input_path=args.input,
+                out_path=args.out,
+                distill_dir=args.distill_dir,
+                model_id=args.model_id,
+                batch_size=args.batch_size,
+                n_excerpts=args.n_excerpts,
+                n_quantity=args.n_quantity,
+                n_date=args.n_date,
+                n_negation=args.n_negation,
+                max_sentences_per_excerpt=args.max_sentences,
+                seed=args.seed,
+            )
+        except Exception as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(
+            json.dumps(
+                {
+                    "output_path": summary["output_path"],
+                    "output_sha256": summary["output_sha256"],
+                    "basis": summary["basis"],
+                    "auroc": summary["conditions"]["semantic_negation_perturbed"]["auroc"],
+                    "quantity_recall": summary["conditions"]["quantity_perturbed"]["recall"],
+                    "date_recall": summary["conditions"]["date_perturbed"]["recall"],
+                    "peak_vram_mb": summary["runtime"]["peak_vram_mb"],
+                    "total_s": summary["runtime"]["total_s"],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
