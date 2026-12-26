@@ -97,3 +97,63 @@
 3. **Pure-Python cosine latency:** Median retrieval time was `263.13 ms/claim` over ~190 sentences/doc (`1024`-dim float tuples in stdlib Python). Vectorized or cached dot products may be warranted before live editor-side `SP-02` wiring on larger documents.
 4. **Synthetic perturbation scope:** `numeric_conflict` pairs were constructed by deterministic quantity perturbation and `entailed_paraphrase` pairs by local LLM paraphrase (9/10) + deterministic fallback (1/10); real-world subtle contradictions (entity swaps, negation, scope shifts) are untested here.
 5. **Corpus-scale bound:** Streaming `vectors.jsonl` bounds vector memory to active documents, while `documents.jsonl` and `labels.jsonl` metadata maps remain O(sentences) in memory (`100k+`-sentence scale untested).
+
+---
+
+# SP-02 Vectorized Support Retrieval & Live RTX 3090 Benchmark (R313 / A798)
+
+- **Round / Assignment:** R313 / A798 (`SP-02-vectorized-support-retrieval-bench`)
+- **Date (UTC):** 2026-12-26
+- **Basis:** LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, **not a `G-07` gate verdict**).
+- **Inputs (read-only):**
+  - `/work/embed-write/output/distill-r313/` (`40` public open-license OOD-01 documents, `7,581` sentences, `BAAI/bge-m3` `1024`-dim vectors).
+  - `/work/embed-write/output/moves/mv136-r313/public.jsonl` (public open-license OOD-01 sentence texts; zero private corpus text, zero `test_half`).
+- **Output artifact (counts-only, `0o600`, zero raw text):**
+  - Path: `/work/embed-write/output/g07-support-retrieval-bench-r313/summary.json`
+  - SHA-256: `d5d221e97956fbe1c3cd8e5cb959508771f4ee711cba0dc5c01eaebbce88c5d1`
+
+## Exact Command & Compute Lease (D-069, D-081)
+
+```sh
+/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 5m -n "embed-write R313/A798 SP-02 GPU retrieval bench" -- \
+  env OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 \
+  /opt/venv/bin/python3 -m analysis.live_support_pilot bench-retrieval \
+    --out /work/embed-write/output/g07-support-retrieval-bench-r313
+```
+
+- **gq lease ID:** `ce89515e2c` (`gpu.3090:1`, `CUDA_VISIBLE_DEVICES=1`, `NVIDIA GeForce RTX 3090`)
+- **Thread cap (D-081):** `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`
+- **Unload outcome:** `n/a (direct PyTorch gpu.3090:1, no llama-swap model loaded)`
+- **Wall-clock duration:** `1m41s` (`$0.00` USD; note: `/opt/venv/bin/python3` used because `/work/embed-write/.venv/bin/python` omits `torch`)
+
+## Live RTX 3090 `BAAI/bge-m3` Embedding Fidelity (`local_files_only=True`)
+
+- **Model / precision:** `BAAI/bge-m3`, `bf16` autocast, CLS pooling + L2 normalization, `batch_size=32`, `local_files_only=True`, `HF_HUB_OFFLINE=1`
+- **Sample:** `40` deterministically sampled public OOD-01 claim sentences (`1` per document, `seed=42`, `1024`-dim)
+- **GPU timing & VRAM:** model load `7.0736 s`, inference `1.7147 s`, peak VRAM `2,256.34 MiB`
+- **Cosine fidelity vs cached `distill-r313/vectors.jsonl`:**
+  - Min: `0.999859` | p25: `0.999971` | Median: **`0.999977`** | p75: `0.999981` | p95: `0.999986` | Max: `0.999987` | Mean: `0.999971`
+  - Max absolute element diff: `0.00180179` (expected `bf16` batch-padding drift)
+
+## `SP-02` `retrieve_candidates`: Pure-Stdlib vs Lazy-NumPy Vectorized Benchmark (`BM-02`)
+
+- **Workload:** `40` public OOD-01 documents, `7,581` sentences, within-document `Level.SENTENCE` cosine retrieval (`top_k = 5`, `200` retrieved candidates across `40` sampled claims, same deterministic `seed=42` selection as `R313/A775`; `BM-02` BGE-M3 cosine only).
+- **Exact parity verification (`stdlib` vs `numpy`):**
+  - Top-k `(evidence_id, source, rank)` parity: **`100.0%`** (`0` mismatches / `40` claims)
+  - `max_score_diff`: **`5.551e-16`** (`<= 1e-12` bound satisfied)
+
+| Mode (`40` claims, `1` claim/call) | Median (ms) | p95 (ms) | Mean (ms) | Min (ms) | Max (ms) | Total (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pure-stdlib (`_use_numpy=False`) | 638.15 | 1,601.48 | 792.52 | 166.50 | 2,287.98 | 31,700.61 |
+| Lazy-NumPy (`_use_numpy=True`) | **25.71** | **110.77** | **36.59** | **6.26** | **144.46** | **1,463.65** |
+| **Speedup (`stdlib / numpy`)** | **24.82x** | **14.46x** | **21.66x** | — | — | **21.66x** |
+
+- **All-claims document batch (`numpy`, all `2,791` `SP-01` claims across `40` documents):**
+  - Median doc latency: `158.86 ms/doc` (p95 `297.00 ms/doc`, total `6,830.08 ms` for all `2,791` claims = **`2.45 ms/claim` mean**), demonstrating that amortizing evidence matrix construction across a document's claims reduces per-claim `SP-02` cost by >`100x` relative to `R313/A775`'s `263.13 ms/claim` pure-Python baseline.
+- **Invariant checks:** `I2` same-level `Level.SENTENCE` only (`CrossLevelError` preserved), `I6` `default_flags()["support"].enabled == False` with `0` emitted signals, `I8` zero aggregate score, `I9` zero top-level `numpy`/`torch` imports, `BM-02` BGE-M3 cosine only.
+
+## R313/A798 Residuals
+
+1. **Not a `G-07` gate verdict:** All numbers remain **LLM-built / public-OOD provisional** (`expert_count = 0`, `$0.00` USD). Gate `G-07` still requires expert-labeled corpus evaluation and `Recall@5`.
+2. **Tuple-to-array conversion dominates single-claim NumPy calls:** In 1-claim-per-call mode (`25.71 ms` median), most time is spent converting ~190 Python `tuple[float, ...]` vectors of dim `1024` into a `float64` NumPy array; passing all claims of a document in one `retrieve_candidates` call amortizes that conversion to `2.45 ms/claim` mean.
+3. **`100k+`-sentence corpus-scale bound:** `_retrieve_numpy` streams evidence in `2,048`-item chunks (`O(chunk * d + claims * k)` memory), but `100k+`-sentence scale remains untested end-to-end.

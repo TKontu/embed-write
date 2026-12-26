@@ -368,5 +368,96 @@ class TestEndToEndPilotSynthetic(unittest.TestCase):
             self.assertGreater(ent["parse_error_rate"], 0.0)
 
 
+class TestBenchRetrievalSynthetic(unittest.TestCase):
+    def test_bench_retrieval_parity_fidelity_and_atomic_counts_only(self):
+        from analysis.live_support_pilot import run_bench_retrieval
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl, _ = _write_synthetic_distill_fixture(
+                tmp_path, num_docs=10, dim=16
+            )
+            out_dir = tmp_path / "output" / "g07-bench-synth"
+
+            # Load cached vectors to return exact-match synthetic live embeddings
+            cached_by_nid: dict[str, list[float]] = {}
+            with (distill_dir / "vectors.jsonl").open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    row = json.loads(line)
+                    cached_by_nid[row["node_id"]] = row["vector"]
+
+            def _fake_embed(texts, node_ids):
+                vecs = [cached_by_nid[nid] for nid in node_ids]
+                return vecs, {
+                    "model_id": "BAAI/bge-m3",
+                    "device_name": "SYNTH-GPU",
+                    "precision": "bf16",
+                    "local_files_only": True,
+                    "batch_size": 32,
+                    "sample_count": len(texts),
+                    "vector_dim": 16,
+                    "load_s": 0.01,
+                    "infer_s": 0.02,
+                    "peak_vram_mb": 128.0,
+                }
+
+            summary = run_bench_retrieval(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_dir=out_dir,
+                max_claims=10,
+                top_k=5,
+                seed=42,
+                embed_fn=_fake_embed,
+            )
+
+            self.assertEqual(summary["schema"], "g07-support-retrieval-bench/1")
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["cost_usd"], 0.0)
+            self.assertFalse(summary["is_gate_verdict"])
+            self.assertFalse(default_flags()["support"].enabled)
+            self.assertTrue(summary["invariants"]["I2_same_level_sentence_only"])
+            self.assertTrue(summary["invariants"]["I6_zero_default_emitted_signals"])
+            self.assertTrue(summary["invariants"]["I8_axes_kept_separate"])
+            self.assertTrue(summary["invariants"]["BM02_bge_m3_cosine_retrieval_only"])
+
+            # Live embedding fidelity vs cached distill vectors
+            emb = summary["live_embedding"]
+            self.assertEqual(emb["sample_count"], 10)
+            self.assertTrue(emb["local_files_only"])
+            self.assertAlmostEqual(emb["cosine_fidelity"]["min"], 1.0, places=6)
+            self.assertAlmostEqual(emb["cosine_fidelity"]["median"], 1.0, places=6)
+
+            # SP-02 stdlib vs numpy parity and latency
+            bench = summary["retrieval_benchmark"]
+            self.assertEqual(bench["total_documents"], 10)
+            self.assertEqual(bench["total_sentences"], 60)
+            self.assertEqual(bench["benchmarked_claims"], 10)
+            self.assertEqual(bench["top_k"], 5)
+            self.assertEqual(bench["top_k_id_parity_rate"], 1.0)
+            self.assertEqual(bench["top_k_id_mismatches"], 0)
+            self.assertLessEqual(bench["max_score_diff"], 1e-12)
+            self.assertGreater(bench["speedup_median"], 0.0)
+            self.assertGreater(bench["speedup_total"], 0.0)
+            self.assertEqual(bench["i6_default_flag_emitted_signals"], 0)
+
+            # Counts-only atomic 0o600 summary.json with zero raw text
+            summary_path = out_dir / "summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_path).st_mode), 0o600)
+            self.assertEqual(len(summary["summary_sha256"]), 64)
+            serialized = summary_path.read_text(encoding="utf-8")
+            for snippet in ("ALPHA_0", "sensor array", "Doc000", "background context"):
+                self.assertNotIn(snippet, serialized)
+
+    def test_cli_parser_accepts_bench_retrieval(self):
+        from analysis.live_support_pilot import _build_parser
+
+        parser = _build_parser()
+        args = parser.parse_args(["bench-retrieval", "--out", "/tmp/bench-out"])
+        self.assertEqual(args.command, "bench-retrieval")
+        self.assertEqual(args.out, Path("/tmp/bench-out"))
+
+
 if __name__ == "__main__":
     unittest.main()

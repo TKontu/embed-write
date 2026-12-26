@@ -99,12 +99,14 @@ from analysis.support_signals import (
 )
 from generation.llm_client import LLMClient
 from generation.run_record import SamplingParams
-from service.vectors import Level, LevelVector
+from service.vectors import Level, LevelVector, cosine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/g07-support-pilot-r313")
+DEFAULT_BENCH_OUT_DIR = Path("/work/embed-write/output/g07-support-retrieval-bench-r313")
+DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_TIMEOUT_S = 60.0
 
@@ -1231,6 +1233,356 @@ def run_full_pilot(
     return summary
 
 
+def _embed_bge_m3_cuda(
+    texts: Sequence[str],
+    node_ids: Sequence[str],
+    *,
+    model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    precision: str = "bf16",
+    batch_size: int = 32,
+    max_length: int = 512,
+) -> tuple[list[list[float]], dict[str, Any]]:
+    """Lazy-import GPU BGE-M3 CLS+L2 sentence embedding (offline, local_files_only=True)."""
+    del node_ids
+    if precision not in ("bf16", "fp32"):
+        raise ValueError(f"unsupported precision {precision!r}; expected 'bf16' or 'fp32'")
+
+    import contextlib  # noqa: PLC0415
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    import torch  # noqa: PLC0415
+    import torch.nn.functional as F  # noqa: PLC0415
+    from transformers import AutoModel, AutoTokenizer  # noqa: PLC0415
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU is required for _embed_bge_m3_cuda")
+
+    device = torch.device("cuda")
+    device_name = torch.cuda.get_device_name(device)
+    torch.cuda.empty_cache()
+    torch.cuda.reset_peak_memory_stats(device)
+
+    t0 = time.perf_counter()
+    tokenizer = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+    model = AutoModel.from_pretrained(model_id, local_files_only=True)
+    model = model.to(device)
+    model.eval()
+    load_s = time.perf_counter() - t0
+
+    use_bf16 = precision == "bf16"
+    vectors: list[list[float]] = []
+    t_infer = time.perf_counter()
+    with torch.inference_mode():
+        for start in range(0, len(texts), batch_size):
+            batch_texts = list(texts[start : start + batch_size])
+            encoded = tokenizer(
+                batch_texts,
+                padding=True,
+                truncation=True,
+                max_length=max_length,
+                return_tensors="pt",
+            )
+            encoded = {k: v.to(device, non_blocking=True) for k, v in encoded.items()}
+            cast_ctx = (
+                torch.autocast("cuda", dtype=torch.bfloat16)
+                if use_bf16
+                else contextlib.nullcontext()
+            )
+            with cast_ctx:
+                outputs = model(**encoded)
+            cls_emb = outputs.last_hidden_state[:, 0].float()
+            norm_emb = F.normalize(cls_emb, p=2, dim=-1)
+            vectors.extend(norm_emb.cpu().tolist())
+
+    torch.cuda.synchronize(device)
+    infer_s = time.perf_counter() - t_infer
+    peak_vram_mb = round(
+        float(torch.cuda.max_memory_allocated(device)) / (1024.0**2), 2
+    )
+
+    del model, tokenizer
+    torch.cuda.empty_cache()
+
+    dim = len(vectors[0]) if vectors else 0
+    return vectors, {
+        "model_id": model_id,
+        "device_name": device_name,
+        "precision": precision,
+        "local_files_only": True,
+        "batch_size": batch_size,
+        "sample_count": len(texts),
+        "vector_dim": dim,
+        "load_s": round(load_s, 4),
+        "infer_s": round(infer_s, 4),
+        "peak_vram_mb": peak_vram_mb,
+    }
+
+
+def run_bench_retrieval(
+    *,
+    distill_dir: Path | str = DEFAULT_DISTILL_DIR,
+    public_jsonl: Path | str | None = None,
+    out_dir: Path | str = DEFAULT_BENCH_OUT_DIR,
+    model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    precision: str = "bf16",
+    batch_size: int = 32,
+    max_claims: int = 40,
+    top_k: int = 5,
+    claim_moves: frozenset[str] = DEFAULT_PILOT_CLAIM_MOVES,
+    seed: int = 42,
+    embed_fn: Callable[[Sequence[str], Sequence[str]], tuple[list[list[float]], dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Benchmark live BGE-M3 GPU embedding fidelity + SP-02 stdlib vs numpy retrieval."""
+    resolved_distill = validate_distill_dir(distill_dir)
+    resolved_out = validate_safe_out_dir(out_dir)
+    pub_path = Path(public_jsonl) if public_jsonl is not None else None
+    meta = _load_distill_metadata(resolved_distill, pub_path)
+
+    # 1. SP-01 claim selection per document (same deterministic sampling as run_retrieve)
+    doc_claims: dict[str, list[str]] = {}
+    total_claims_selected = 0
+    for doc_id in sorted(meta.doc_to_nodes):
+        node_ids = meta.doc_to_nodes[doc_id]
+        labelled = [
+            LabelledSentence(
+                node_id=nid,
+                level="sentence",
+                move=meta.node_to_label[nid],
+                confidence=1.0,
+            )
+            for nid in node_ids
+            if nid in meta.node_to_label
+        ]
+        claims = select_claims(labelled, claim_moves=claim_moves, min_confidence=0.0)
+        total_claims_selected += len(claims)
+        if claims:
+            doc_claims[doc_id] = [c.node_id for c in claims]
+
+    rng = random.Random(seed)
+    sampled_claim_by_doc: dict[str, str] = {}
+    for doc_id in sorted(doc_claims):
+        if len(sampled_claim_by_doc) >= max_claims:
+            break
+        candidates_for_doc = list(doc_claims[doc_id])
+        qty_claims = [
+            nid for nid in candidates_for_doc if extract_quantities(meta.node_to_text[nid])
+        ]
+        if qty_claims:
+            chosen = qty_claims[rng.randrange(len(qty_claims))]
+        else:
+            chosen = candidates_for_doc[rng.randrange(len(candidates_for_doc))]
+        sampled_claim_by_doc[doc_id] = chosen
+
+    # 2. Stream vectors.jsonl per document and benchmark SP-02 stdlib vs numpy
+    target_docs = set(sampled_claim_by_doc.keys())
+    expected_counts = {doc_id: len(meta.doc_to_nodes[doc_id]) for doc_id in target_docs}
+    doc_vectors: dict[str, dict[str, LevelVector]] = {}
+    cached_claim_vectors: dict[str, LevelVector] = {}
+    vector_dim: int | None = None
+
+    stdlib_latencies_ms: list[float] = []
+    numpy_latencies_ms: list[float] = []
+    numpy_doc_batch_latencies_ms: list[float] = []
+    numpy_doc_batch_claims_total = 0
+    total_candidates = 0
+    top_k_id_mismatches = 0
+    max_score_diff = 0.0
+    total_default_emitted = 0
+    computed_at = _utc_now_iso()
+    flags_default = default_flags()
+
+    def _bench_doc(doc_id: str, vecs: dict[str, LevelVector]) -> None:
+        nonlocal total_candidates, top_k_id_mismatches, max_score_diff
+        nonlocal total_default_emitted, numpy_doc_batch_claims_total
+        claim_nid = sampled_claim_by_doc[doc_id]
+        claim_vec = vecs[claim_nid]
+        cached_claim_vectors[claim_nid] = claim_vec
+        evidence_items = [
+            EvidenceItem(node_id=nid, vector=vec, source="document")
+            for nid, vec in vecs.items()
+        ]
+
+        t0 = time.perf_counter()
+        res_std = retrieve_candidates(
+            {claim_nid: claim_vec}, evidence_items, k=top_k, _use_numpy=False
+        )
+        stdlib_latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+
+        t1 = time.perf_counter()
+        res_np = retrieve_candidates(
+            {claim_nid: claim_vec}, evidence_items, k=top_k, _use_numpy=True
+        )
+        numpy_latencies_ms.append((time.perf_counter() - t1) * 1000.0)
+
+        cands_std = res_std.get(claim_nid, [])
+        cands_np = res_np.get(claim_nid, [])
+        total_candidates += len(cands_np)
+        if [(c.evidence_id, c.source, c.rank) for c in cands_std] != [
+            (c.evidence_id, c.source, c.rank) for c in cands_np
+        ]:
+            top_k_id_mismatches += 1
+        for sc, vc in zip(cands_std, cands_np):
+            diff = abs(sc.score - vc.score)
+            if diff > max_score_diff:
+                max_score_diff = diff
+
+        # Batch benchmark across all SP-01 claims in the document (numpy vectorized)
+        doc_claim_vecs = {
+            nid: vecs[nid] for nid in doc_claims.get(doc_id, ()) if nid in vecs
+        }
+        if doc_claim_vecs:
+            t2 = time.perf_counter()
+            retrieve_candidates(doc_claim_vecs, evidence_items, k=top_k, _use_numpy=True)
+            numpy_doc_batch_latencies_ms.append((time.perf_counter() - t2) * 1000.0)
+            numpy_doc_batch_claims_total += len(doc_claim_vecs)
+
+        # Verify I6 default-OFF gating on retrieved links
+        links = to_support_links(res_np)
+        evidence_ids = tuple(nid for nid in vecs if nid != claim_nid)
+        smap = SupportMap(
+            level="sentence",
+            claim_ids=(claim_nid,),
+            evidence_ids=evidence_ids,
+            links=tuple(links),
+        )
+        total_default_emitted += len(
+            emit_support_signals(smap, computed_at=computed_at, flags=flags_default)
+        )
+
+    with (resolved_distill / "vectors.jsonl").open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            nid = row["node_id"]
+            did = meta.node_to_doc.get(nid)
+            if did not in target_docs:
+                continue
+            raw_vec = row["vector"]
+            if vector_dim is None:
+                vector_dim = len(raw_vec)
+            bucket = doc_vectors.setdefault(did, {})
+            bucket[nid] = LevelVector(Level.SENTENCE, tuple(raw_vec))
+            if len(bucket) == expected_counts[did]:
+                _bench_doc(did, doc_vectors.pop(did))
+
+    for did in sorted(list(doc_vectors.keys())):
+        if sampled_claim_by_doc[did] in doc_vectors[did]:
+            _bench_doc(did, doc_vectors.pop(did))
+
+    # 3. Live-embed the sampled claim sentences on RTX 3090 BAAI/bge-m3 and verify fidelity
+    ordered_claim_nids = [
+        sampled_claim_by_doc[doc_id]
+        for doc_id in sorted(sampled_claim_by_doc)
+        if sampled_claim_by_doc[doc_id] in cached_claim_vectors
+    ]
+    ordered_claim_texts = [meta.node_to_text[nid] for nid in ordered_claim_nids]
+
+    if embed_fn is not None:
+        live_raw_vecs, embed_meta = embed_fn(ordered_claim_texts, ordered_claim_nids)
+    else:
+        live_raw_vecs, embed_meta = _embed_bge_m3_cuda(
+            ordered_claim_texts,
+            ordered_claim_nids,
+            model_id=model_id,
+            precision=precision,
+            batch_size=batch_size,
+        )
+
+    if len(live_raw_vecs) != len(ordered_claim_nids):
+        raise ValueError(
+            f"embed_fn returned {len(live_raw_vecs)} vectors for {len(ordered_claim_nids)} claims"
+        )
+
+    fidelity_cosines: list[float] = []
+    fidelity_max_abs_diff = 0.0
+    for nid, live_raw in zip(ordered_claim_nids, live_raw_vecs):
+        live_lv = LevelVector(Level.SENTENCE, tuple(live_raw))
+        cached_lv = cached_claim_vectors[nid]
+        fidelity_cosines.append(min(1.0, max(-1.0, cosine(live_lv, cached_lv))))
+        for a, b in zip(live_lv.values, cached_lv.values):
+            d = abs(a - b)
+            if d > fidelity_max_abs_diff:
+                fidelity_max_abs_diff = d
+
+    stdlib_dist = summarize_distribution(stdlib_latencies_ms)
+    numpy_dist = summarize_distribution(numpy_latencies_ms)
+    stdlib_total_ms = math.fsum(stdlib_latencies_ms)
+    numpy_total_ms = math.fsum(numpy_latencies_ms)
+    batch_total_ms = math.fsum(numpy_doc_batch_latencies_ms)
+    benchmarked_claims = len(stdlib_latencies_ms)
+
+    def _safe_ratio(num: float, den: float) -> float:
+        return round(num / den, 4) if den > 0.0 else 0.0
+
+    summary: dict[str, Any] = {
+        "schema": "g07-support-retrieval-bench/1",
+        "computed_at": computed_at,
+        "basis": BASIS_LABEL,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "is_gate_verdict": False,
+        "invariants": {
+            "I2_same_level_sentence_only": True,
+            "I6_default_flags_support_enabled": default_flags()["support"].enabled,
+            "I6_zero_default_emitted_signals": total_default_emitted == 0,
+            "I8_axes_kept_separate": True,
+            "BM02_bge_m3_cosine_retrieval_only": True,
+        },
+        "live_embedding": {
+            **embed_meta,
+            "cosine_fidelity": summarize_distribution(fidelity_cosines),
+            "max_abs_element_diff": round(fidelity_max_abs_diff, 8),
+        },
+        "retrieval_benchmark": {
+            "level": "sentence",
+            "retrieval_method": "sp-02-bge-m3-cosine",
+            "vector_dim": vector_dim or 0,
+            "total_documents": len(meta.doc_to_nodes),
+            "total_sentences": len(meta.node_to_doc),
+            "total_claims_selected": total_claims_selected,
+            "benchmarked_claims": benchmarked_claims,
+            "top_k": top_k,
+            "total_candidates": total_candidates,
+            "top_k_id_mismatches": top_k_id_mismatches,
+            "top_k_id_parity_rate": (
+                round((benchmarked_claims - top_k_id_mismatches) / benchmarked_claims, 6)
+                if benchmarked_claims
+                else 1.0
+            ),
+            "max_score_diff": max_score_diff,
+            "stdlib_latency_ms": stdlib_dist,
+            "stdlib_total_ms": round(stdlib_total_ms, 4),
+            "numpy_latency_ms": numpy_dist,
+            "numpy_total_ms": round(numpy_total_ms, 4),
+            "speedup_median": _safe_ratio(stdlib_dist["median"], numpy_dist["median"]),
+            "speedup_p95": _safe_ratio(stdlib_dist["p95"], numpy_dist["p95"]),
+            "speedup_total": _safe_ratio(stdlib_total_ms, numpy_total_ms),
+            "numpy_all_claims_batch": {
+                "documents": len(numpy_doc_batch_latencies_ms),
+                "total_claims": numpy_doc_batch_claims_total,
+                "doc_latency_ms": summarize_distribution(numpy_doc_batch_latencies_ms),
+                "total_ms": round(batch_total_ms, 4),
+                "per_claim_mean_ms": (
+                    round(batch_total_ms / numpy_doc_batch_claims_total, 6)
+                    if numpy_doc_batch_claims_total
+                    else 0.0
+                ),
+            },
+            "i6_default_flag_emitted_signals": total_default_emitted,
+        },
+    }
+
+    summary_path = resolved_out / "summary.json"
+    digest = write_json_atomic(summary_path, summary)
+    summary["summary_sha256"] = digest
+    return summary
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m analysis.live_support_pilot",
@@ -1238,15 +1590,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    for name in ("retrieve", "run-llm", "run"):
+    for name in ("retrieve", "run-llm", "run", "bench-retrieval"):
         p = sub.add_parser(name)
         p.add_argument("--distill-dir", type=Path, default=DEFAULT_DISTILL_DIR)
         p.add_argument("--public-jsonl", type=Path, default=None)
-        p.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
+        p.add_argument(
+            "--out",
+            type=Path,
+            default=DEFAULT_BENCH_OUT_DIR if name == "bench-retrieval" else DEFAULT_OUT_DIR,
+        )
         p.add_argument("--seed", type=int, default=42)
-        if name in ("retrieve", "run"):
+        if name in ("retrieve", "run", "bench-retrieval"):
             p.add_argument("--max-claims", type=int, default=40)
             p.add_argument("--top-k", type=int, default=5)
+        if name == "bench-retrieval":
+            p.add_argument("--model-id", type=str, default=DEFAULT_BGE_M3_MODEL_ID)
+            p.add_argument("--precision", type=str, default="bf16", choices=("bf16", "fp32"))
+            p.add_argument("--batch-size", type=int, default=32)
         if name in ("run-llm", "run"):
             p.add_argument("--model", type=str, required=True)
             p.add_argument("--base-url", type=str, default=DEFAULT_GATEWAY_URL)
@@ -1300,6 +1660,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             pairs_per_condition=args.pairs_per_condition,
             seed=args.seed,
             timeout_s=args.timeout_s,
+        )
+        print(json.dumps(res, sort_keys=True, indent=2))
+        return 0
+
+    if args.command == "bench-retrieval":
+        res = run_bench_retrieval(
+            distill_dir=args.distill_dir,
+            public_jsonl=args.public_jsonl,
+            out_dir=args.out,
+            model_id=args.model_id,
+            precision=args.precision,
+            batch_size=args.batch_size,
+            max_claims=args.max_claims,
+            top_k=args.top_k,
+            seed=args.seed,
         )
         print(json.dumps(res, sort_keys=True, indent=2))
         return 0
