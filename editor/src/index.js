@@ -222,3 +222,5 @@ export { provenanceMarksPlugin, toggleProvenanceMarks, areProvenanceMarksOn, pro
 export { editLogHookKey, EDIT_LOG_ACTIONS, editLogHookPlugin, assertProvenanceChangesLogged } from './edit-log.js';
 // IA-04: unwired by design until AP-01 / app shell connects onSelectionChange to the propose-rewrite action and signal inspector.
 export { selectionHookKey, selectionSnapshot, selectionHookPlugin } from './selection.js';
+// AP-05 / CE-03 / LY-08: unwired by design until AP-01 / demo wiring mounts the read-only debug panel.
+export { validateDebugPanel, renderDebugPanel, mountCollapsibleDebugPanel } from './debug-panel.js';
