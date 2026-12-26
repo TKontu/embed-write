@@ -2474,3 +2474,581 @@ for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'flu
     await fixture.cleanup();
   }
 });
+
+/**
+ * Create a temporary synthetic 3-mark ONNX fixture matching `load_mark_onnx_heads` contract
+ * (2 MLP candidate heads + 1 logreg baseline head, binary absent/present, 16-dim for hash-stub).
+ * Uses `tau_present: 0.01` so multiple marks deterministically fire on the same sentence.
+ * @param {string} tmpDir
+ */
+async function createSyntheticMarksFixture(tmpDir) {
+  const script = `
+import json, sys
+from pathlib import Path
+import numpy as np
+from analysis.calibration import TemperatureScaling
+from analysis.classifier_head import LogisticRegression, MLP
+from analysis.onnx_export import export_onnx
+
+tmp_dir = Path(sys.argv[1])
+dim = 16
+
+def export_mark(path: Path, *, model_type: str, dir_idx: int, temperature: float):
+    rng = np.random.default_rng(200 + dir_idx)
+    pos = np.zeros(dim, dtype=np.float64)
+    pos[dir_idx % dim] = 1.0
+    neg = -pos
+    rows, vectors = [], {}
+    idx = 0
+    for label, center in (("absent", neg), ("present", pos)):
+        for _ in range(8):
+            nid = f"m{idx}"
+            idx += 1
+            vec = center + rng.normal(0.0, 0.05, size=dim)
+            vec = vec / np.linalg.norm(vec)
+            rows.append((nid, "doc0", label, "llm_consensus"))
+            vectors[nid] = vec.tolist()
+    if model_type == "mlp":
+        model = MLP(hidden=8, epochs=30, learning_rate=0.2, l2=1e-3, seed=0)
+    else:
+        model = LogisticRegression(epochs=30, learning_rate=0.5, l2=1e-3, seed=0)
+    model.fit(rows, vectors)
+    export_onnx(model, path, calibrator=TemperatureScaling(temperature))
+    return path
+
+quant_onnx = export_mark(tmp_dir / "quantified.onnx", model_type="mlp", dir_idx=0, temperature=1.15)
+hedged_onnx = export_mark(tmp_dir / "hedged.onnx", model_type="mlp", dir_idx=1, temperature=1.05)
+cites_onnx = export_mark(tmp_dir / "cites_source.onnx", model_type="logreg", dir_idx=2, temperature=0.90)
+
+summary = {
+    "schema": "ds03-live-mark-distill-run/1",
+    "marks": {
+        "quantified": {
+            "active_source": "candidate",
+            "adopted": True,
+            "onnx_path": str(quant_onnx),
+            "calibration": {"onnx_path": str(quant_onnx), "temperature": 1.15},
+            "threshold_tuning": {"tau_present": 0.01},
+        },
+        "hedged": {
+            "active_source": "candidate",
+            "adopted": True,
+            "onnx_path": str(hedged_onnx),
+            "calibration": {"onnx_path": str(hedged_onnx), "temperature": 1.05},
+            "threshold_tuning": {"tau_present": 0.01},
+        },
+        "cites_source": {
+            "active_source": "baseline",
+            "adopted": False,
+            "baseline_onnx_path": str(cites_onnx),
+            "calibration": {"onnx_path": str(cites_onnx), "temperature": 0.90},
+            "threshold_tuning": {"tau_present": 0.01},
+        },
+    },
+}
+summary_path = tmp_dir / "distill_marks_summary.json"
+summary_path.write_text(json.dumps(summary), encoding="utf-8")
+print(json.dumps({"summaryPath": str(summary_path)}), flush=True)
+`;
+  const out = await new Promise((resolveOut, rejectOut) => {
+    const proc = spawn(PYTHON_BIN, ['-u', '-c', script, tmpDir], {
+      cwd: REPO_DIR,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (c) => { stdout += c.toString('utf8'); });
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.once('exit', (code) => {
+      if (code !== 0) {
+        rejectOut(new Error(`failed to create synthetic marks fixture (${code}): ${stderr}`));
+        return;
+      }
+      try {
+        resolveOut(JSON.parse(stdout.trim()));
+      } catch (err) {
+        rejectOut(err);
+      }
+    });
+  });
+  return out.summaryPath;
+}
+
+test('normalizeAnalysisSignals and buildDescriptiveObservations handle multi-mark signals on one node_id without collision', () => {
+  const doc = fakeDoc([
+    { type: 'heading', id: 'sec1', text: 'Results' },
+    {
+      type: 'paragraph',
+      id: 'sec1::p0',
+      text: 'Thermal drift likely stayed below 1.5 mV across four cycles (Smith et al., 2024).',
+    },
+  ]);
+
+  const rawBatch = {
+    results: [
+      {
+        id: 'sec1::p0',
+        result: {
+          node_id: 'sec1::p0',
+          signals: [
+            {
+              node_id: 'sec1::p0',
+              level: 'sentence',
+              kind: 'mark',
+              value: {
+                mark: 'quantified',
+                present: true,
+                prob: 0.9123,
+                threshold: 0.5,
+                model_kind: 'mlp',
+                active_source: 'candidate',
+              },
+              confidence: 0.9123,
+              method_ref: 'ds03-live-marks-onnx-r313',
+              layer: 'provisional',
+              computed_at: '2026-12-26T00:00:00Z',
+            },
+            {
+              node_id: 'sec1::p0',
+              level: 'sentence',
+              kind: 'mark',
+              value: {
+                mark: 'hedged',
+                present: true,
+                prob: 0.784,
+                threshold: 0.45,
+                model_kind: 'mlp',
+                active_source: 'candidate',
+              },
+              confidence: 0.784,
+              method_ref: 'ds03-live-marks-onnx-r313',
+              layer: 'provisional',
+              computed_at: '2026-12-26T00:00:00Z',
+            },
+            {
+              node_id: 'sec1::p0',
+              level: 'sentence',
+              kind: 'mark',
+              value: {
+                mark: 'cites_source',
+                present: true,
+                prob: 0.861,
+                threshold: 0.55,
+                model_kind: 'logreg',
+                active_source: 'baseline',
+              },
+              confidence: 0.861,
+              method_ref: 'ds03-live-marks-onnx-r313',
+              layer: 'provisional',
+              computed_at: '2026-12-26T00:00:00Z',
+            },
+            // Absent mark must be dropped
+            {
+              node_id: 'sec1::p0',
+              level: 'sentence',
+              kind: 'mark',
+              value: {
+                mark: 'states_own_conclusion',
+                present: false,
+                prob: 0.12,
+                threshold: 0.5,
+                model_kind: 'logreg',
+                active_source: 'baseline',
+              },
+              confidence: 0.12,
+              method_ref: 'ds03-live-marks-onnx-r313',
+              layer: 'provisional',
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const normalized = normalizeAnalysisSignals(rawBatch);
+  assert.equal(normalized.length, 3, 'normalizeAnalysisSignals must keep all 3 present marks and drop present:false');
+
+  const forward = buildDescriptiveObservations(normalized, doc);
+  const reverse = buildDescriptiveObservations([...normalized].reverse(), doc);
+
+  assert.equal(forward.length, 3, 'all 3 distinct marks on sec1::p0 must survive without collision');
+  assert.deepEqual(reverse, forward, 'multi-mark ordering on the same node_id must be deterministic');
+
+  const [citesObs, hedgedObs, quantObs] = forward;
+  assert.equal(citesObs.id, 'sec1::p0:mark:cites_source');
+  assert.equal(citesObs.kind, 'mark');
+  assert.equal(citesObs.observation, 'cites_source');
+  assert.equal(citesObs.label, 'Cites source');
+  assert.equal(citesObs.meta, 'Mark: Cites source · p=0.86 (threshold 0.55) · logreg/baseline');
+  assert.equal(citesObs.sectionLabel, 'Results');
+  assert.equal(citesObs.confidence, 0.861);
+  assert.equal(citesObs.methodRef, 'ds03-live-marks-onnx-r313');
+  assert.equal(citesObs.layer, 'provisional');
+
+  assert.equal(hedgedObs.id, 'sec1::p0:mark:hedged');
+  assert.equal(hedgedObs.label, 'Hedged');
+  assert.equal(hedgedObs.meta, 'Mark: Hedged · p=0.78 (threshold 0.45) · mlp/candidate');
+  assert.equal(hedgedObs.confidence, 0.784);
+  assert.equal(hedgedObs.methodRef, 'ds03-live-marks-onnx-r313');
+  assert.equal(hedgedObs.layer, 'provisional');
+
+  assert.equal(quantObs.id, 'sec1::p0:mark:quantified');
+  assert.equal(quantObs.label, 'Quantified');
+  assert.equal(quantObs.meta, 'Mark: Quantified · p=0.91 (threshold 0.50) · mlp/candidate');
+  assert.equal(quantObs.confidence, 0.9123);
+  assert.equal(quantObs.methodRef, 'ds03-live-marks-onnx-r313');
+  assert.equal(quantObs.layer, 'provisional');
+
+  // Duplicate (node_id, mark) deduplicates cleanly
+  const deduped = buildDescriptiveObservations([...normalized, normalized[0]], doc);
+  assert.equal(deduped.length, 3);
+
+  const blob = JSON.stringify({ normalized, forward }).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('normalizeAnalysisSignals and buildDescriptiveObservations enforce I8/D-197 fail-closed sanitization on mark signals', () => {
+  const doc = fakeDoc([
+    { type: 'paragraph', id: 'p-1', text: 'Apparatus operated within nominal thermal limits.' },
+  ]);
+
+  const rawSignals = [
+    // Forbidden I8 mark name -> rejected fail-closed
+    {
+      node_id: 'p-1',
+      level: 'sentence',
+      kind: 'mark',
+      value: {
+        mark: 'quality_score_flag',
+        present: true,
+        prob: 0.9,
+        threshold: 0.5,
+      },
+      confidence: 0.9,
+      method_ref: 'ds03-live-marks-onnx-r313',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    // Forbidden D-197 prescriptive mark name -> rejected fail-closed
+    {
+      node_id: 'p-1',
+      level: 'sentence',
+      kind: 'mark',
+      value: {
+        mark: 'cuttable_filler_rewrite',
+        present: true,
+        prob: 0.85,
+        threshold: 0.5,
+      },
+      confidence: 0.85,
+      method_ref: 'ds03-live-marks-onnx-r313',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    // Missing mark name -> rejected fail-closed
+    {
+      node_id: 'p-1',
+      level: 'sentence',
+      kind: 'mark',
+      value: {
+        present: true,
+        prob: 0.8,
+      },
+      confidence: 0.8,
+      method_ref: 'ds03-live-marks-onnx-r313',
+      layer: /** @type {const} */ ('provisional'),
+    },
+    // Valid mark with forbidden auxiliary metadata -> valid mark kept, forbidden fields stripped
+    {
+      node_id: 'p-1',
+      level: 'sentence',
+      kind: 'mark',
+      value: {
+        mark: 'hedged',
+        present: true,
+        prob: 0.76,
+        threshold: 0.4,
+        observation: 'trim_coherence_score',
+        model_kind: 'quality_mlp',
+        active_source: 'fluff_candidate',
+        reasons: ['Delete this filler sentence to improve quality score'],
+        message: 'Rewrite for coherence',
+        quality_score: 0.99,
+      },
+      confidence: 0.76,
+      method_ref: 'ds03-live-marks-onnx-r313',
+      layer: /** @type {const} */ ('provisional'),
+    },
+  ];
+
+  const normalized = normalizeAnalysisSignals({ node_id: 'p-1', signals: rawSignals });
+  assert.equal(normalized.length, 1, 'normalizeAnalysisSignals must reject forbidden/missing mark names fail-closed');
+  assert.equal(/** @type {any} */ (normalized[0].value).mark, 'hedged');
+
+  // Also test buildDescriptiveObservations directly (bypassing normalizeAnalysisSignals)
+  const items = buildDescriptiveObservations(rawSignals, doc);
+  assert.equal(items.length, 1, 'buildDescriptiveObservations must reject forbidden/missing mark names fail-closed');
+  assert.equal(items[0].id, 'p-1:mark:hedged');
+  assert.equal(items[0].observation, 'hedged');
+  assert.equal(items[0].label, 'Hedged');
+  assert.equal(items[0].meta, 'Mark: Hedged · p=0.76 (threshold 0.40)');
+  assert.deepEqual(items[0].reasons, []);
+
+  const blob = JSON.stringify(items).toLowerCase();
+  for (const banned of [
+    'quality', 'score', 'coherence', 'correct',
+    'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite',
+  ]) {
+    assert.ok(!blob.includes(banned), `I8/D-197 violation: found ${banned} in ${blob}`);
+  }
+});
+
+test('demo DOM: #descriptive-signals-panel renders mark XSS payloads safely via textContent', async () => {
+  const script = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const xssMark = '<img src=x onerror="window.__markXss=1">';
+const xssModel = '<script>window.__markXss=2</script>';
+const xssSource = '<img src=x onerror="window.__markXss=3">';
+const xssReason = '<script>window.__markXss=4</script>';
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') {
+    return json({
+      results: [
+        {
+          id: 'doc-node-0',
+          result: {
+            node_id: 'doc-node-0',
+            signals: [
+              {
+                node_id: 'doc-node-0',
+                level: 'sentence',
+                kind: 'mark',
+                value: {
+                  mark: xssMark,
+                  present: true,
+                  prob: 0.88,
+                  threshold: 0.5,
+                  model_kind: xssModel,
+                  active_source: xssSource,
+                  reasons: [xssReason + ' mark detail'],
+                },
+                confidence: 0.88,
+                method_ref: 'ds03-live-marks-onnx-r313',
+                layer: 'provisional',
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=marks-xss');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc, '#descriptive-signals-panel must exist');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must show for mark signals');
+assert.equal(desc.querySelectorAll('script, img').length, 0, 'XSS elements must never be injected');
+const text = desc.textContent ?? '';
+assert.ok(text.includes('<img src=x onerror="window. markXss=1">'), 'XSS mark payload must render as inert text');
+assert.ok(text.includes(xssModel), 'XSS model_kind payload must render as inert text');
+assert.ok(text.includes(xssSource), 'XSS active_source payload must render as inert text');
+assert.ok(text.includes(xssReason), 'XSS reason payload must render as inert text');
+`;
+  const result = await new Promise((done) => {
+    const proc = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: resolve(REPO_DIR, 'editor'),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    proc.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(result.code, 0, `jsdom mark XSS test failed:\n${result.stderr}`);
+});
+
+test('real Python live_analysis_server --enable-marks <-> Node server.js E2E loopback (G-04, DS-03, I4, I6, I8, D-197)', async () => {
+  const BANNED_I8 = ['quality', 'score', 'coherence', 'correct'];
+  const BANNED_D197 = ['filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite'];
+
+  const doc = fakeDoc([
+    { type: 'heading', id: 'sec1', text: 'Measurements' },
+    {
+      type: 'paragraph',
+      id: 'sec1::p0',
+      text: 'Interferometer drift likely remained below 2.4 mV across twelve cycles (Keller et al., 2023).',
+    },
+  ]);
+  const items = await extractBatchItems(doc);
+
+  const fixture = await createTinyOnnxFixture();
+  const marksSummaryPath = await createSyntheticMarksFixture(fixture.tmpDir);
+
+  try {
+    // (a) Default-OFF (--enable-marks omitted): zero mark signals emitted/rendered (I6), move gated off (I6)
+    const pyOff = await startLiveAnalysisCli(fixture.onnxPath);
+    let nodeOff = null;
+    try {
+      nodeOff = await startDemoServerCli(pyOff.url);
+      const batchRes = await fetch(new URL('api/analysis/batch', nodeOff.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+      const offPayload = await batchRes.json();
+      const offSignals = normalizeAnalysisSignals(offPayload);
+      assert.equal(offSignals.filter((s) => s.kind === 'mark').length, 0, 'default-OFF must emit zero mark signals (I6)');
+      assert.equal(offSignals.filter((s) => s.kind === 'move').length, 0, 'G-01 move must stay gated off (I6)');
+      const offDesc = buildDescriptiveObservations(offSignals, doc);
+      assert.equal(offDesc.filter((d) => d.kind === 'mark').length, 0, 'default-OFF must render zero mark observations (I6)');
+    } finally {
+      if (nodeOff) await nodeOff.close();
+      await pyOff.close();
+    }
+
+    // (b) Opt-in (--enable-marks --marks-summary-json): live mark signals flow end-to-end
+    const pyOn = await startLiveAnalysisCli(fixture.onnxPath, [
+      '--enable-marks',
+      '--marks-summary-json',
+      marksSummaryPath,
+    ]);
+    let nodeOn = null;
+    /** @type {any} */
+    let onPayload = null;
+    try {
+      nodeOn = await startDemoServerCli(pyOn.url);
+      const batchRes = await fetch(new URL('api/analysis/batch', nodeOn.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(items),
+      });
+      assert.equal(batchRes.status, 200);
+      onPayload = await batchRes.json();
+    } finally {
+      if (nodeOn) await nodeOn.close();
+      await pyOn.close();
+    }
+
+    const signals = normalizeAnalysisSignals(onPayload);
+    const markSignals = signals.filter((s) => s.kind === 'mark');
+    assert.ok(markSignals.length >= 2, `expected multiple live mark signals under --enable-marks, got ${markSignals.length}`);
+    assert.equal(signals.filter((s) => s.kind === 'move').length, 0, 'G-01 move must stay gated off under I6');
+
+    const descriptives = buildDescriptiveObservations(signals, doc);
+    const markDescriptives = descriptives.filter((d) => d.kind === 'mark');
+    assert.equal(
+      markDescriptives.length,
+      markSignals.length,
+      'every distinct (node_id, mark) emitted by Python must survive without collision',
+    );
+
+    const p0Marks = markDescriptives.filter((d) => d.nodeId === 'sec1::p0');
+    assert.ok(p0Marks.length >= 2, `expected multiple marks on sec1::p0 without collapsing, got ${p0Marks.length}`);
+    for (const obs of markDescriptives) {
+      assert.equal(obs.layer, 'provisional');
+      assert.equal(obs.methodRef, 'ds03-live-marks-onnx-r313');
+      assert.ok(obs.confidence >= 0 && obs.confidence <= 1);
+      assert.match(obs.id, /^[^:]+(?:::[^:]+)?:mark:[a-z0-9_]+$/);
+      assert.match(obs.meta, /^Mark: .+ · p=\d\.\d{2} \(threshold 0\.01\) · (?:mlp\/candidate|logreg\/baseline)$/);
+    }
+
+    const uiBlob = JSON.stringify({ onPayload, signals, descriptives }).toLowerCase();
+    for (const banned of [...BANNED_I8, ...BANNED_D197]) {
+      assert.ok(!uiBlob.includes(banned), `I8/D-197 violation in marks E2E: found ${banned}`);
+    }
+
+    const domScript = `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setupDom } from './test/dom.js';
+
+const batchPayload = JSON.parse(process.env.E2E_MARKS_PAYLOAD);
+const expectedMarkCount = Number(process.env.E2E_MARKS_COUNT);
+const demoDir = join(process.cwd(), 'demo');
+const dataDir = join(process.cwd(), '..', 'examples', 'demo');
+const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+const bodyHtml = /<body>([\\s\\S]*)<\\/body>/.exec(html)[1].replace(/<script[\\s\\S]*?<\\/script>/g, '');
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+setupDom();
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = bodyHtml;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch') return json(batchPayload);
+  if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
+  if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
+  if (u === '/api/samples') return json({ samples: ['synthetic-sample-1.md'] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
+  if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
+  return json({ error: 'not found' }, 404);
+};
+
+const { demoState } = await import('./demo/app.js?case=marks-e2e');
+for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+await new Promise((r) => setTimeout(r, 80));
+
+const desc = document.getElementById('descriptive-signals-panel');
+assert.ok(desc, '#descriptive-signals-panel must exist');
+assert.equal(desc.hidden, false, '#descriptive-signals-panel must be visible');
+assert.equal(desc.querySelectorAll('script, img').length, 0);
+assert.equal(desc.querySelectorAll('.descriptive-signal-card').length, expectedMarkCount);
+
+const text = desc.textContent ?? '';
+assert.match(text, /Mark: /);
+assert.match(text, /threshold 0\\.01/);
+const lower = text.toLowerCase();
+for (const banned of ['quality', 'score', 'coherence', 'correct', 'filler', 'fluff', 'cuttable', 'trim', 'keep', 'delete', 'remove', 'rewrite']) {
+  assert.ok(!lower.includes(banned), 'I8/D-197 violation in rendered DOM: ' + banned);
+}
+`;
+    const domResult = await new Promise((done) => {
+      const proc = spawn(process.execPath, ['--input-type=module', '-e', domScript], {
+        cwd: resolve(REPO_DIR, 'editor'),
+        env: {
+          ...process.env,
+          E2E_MARKS_PAYLOAD: JSON.stringify(onPayload),
+          E2E_MARKS_COUNT: String(markDescriptives.length),
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stderr = '';
+      proc.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      proc.on('exit', (code) => done({ code, stderr }));
+    });
+    assert.equal(domResult.code, 0, `jsdom marks E2E rendering failed:\n${domResult.stderr}`);
+  } finally {
+    await fixture.cleanup();
+  }
+});
