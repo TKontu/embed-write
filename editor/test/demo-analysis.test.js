@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { startServer, validateAnalysisUrl } from '../demo/server.js';
 import {
   buildDescriptiveObservations,
@@ -3508,4 +3509,254 @@ assert.equal(descText, 'Source fact: thermal soak lasted 45 minutes.');
     proc.on('exit', (code) => done({ code, stderr }));
   });
   assert.equal(result.code, 0, `jsdom D-199 paired context & dual highlight test failed:\n${result.stderr}`);
+});
+
+test('real service.live_analysis_server serve (hash-stub + onnx-mlp + D-192) <-> Node server loopback E2E emits canonical stw.signal/v2 with I6/I8/D-197/XSS checks', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'stw-live-e2e-'));
+  const onnxPath = join(workDir, 'tiny.onnx');
+  const pacingPath = join(workDir, 'pacing_envelope.json');
+  const factsPath = join(workDir, 'source_facts.json');
+
+  // 1. Generate CI-safe synthetic ONNX model, pacing envelope, and source facts in workDir.
+  const prepScript = `
+import json, sys
+from pathlib import Path
+import numpy as np
+from analysis.classifier_head import LogisticRegression
+from analysis.fluff_pacing import SectionProfile, fit_pacing_envelope
+from analysis.onnx_export import export_onnx
+from service.live_analysis_server import SYNTHETIC_D192_SOURCE_FACTS
+
+onnx_path, pacing_path, facts_path = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+dim = 16
+rng = np.random.default_rng(7)
+labels = ["provide_background_or_context", "report_finding_or_observation", "state_limitation_or_caveat"]
+rows, vectors = [], {}
+idx_counter = 0
+for idx, label in enumerate(labels):
+    center = np.zeros(dim, dtype=np.float64)
+    center[idx] = 1.0
+    for _ in range(6):
+        nid = f"n{idx_counter}"
+        idx_counter += 1
+        vec = center + rng.normal(0.0, 0.05, size=dim)
+        vec = vec / np.linalg.norm(vec)
+        rows.append((nid, "doc0", label, "llm_consensus"))
+        vectors[nid] = vec.tolist()
+model = LogisticRegression(epochs=40, learning_rate=0.5, l2=1e-3, seed=0)
+model.fit(rows, vectors)
+export_onnx(model, onnx_path)
+
+env = fit_pacing_envelope([
+    SectionProfile(
+        doc_id=f"d{i}",
+        section_id=f"sec_{stype}",
+        section_type=stype,
+        word_count=100 + i * 20,
+        sentence_count=10 + i,
+        role_counts={},
+    )
+    for stype in ("introduction", "methods", "results", "other")
+    for i in range(10)
+])
+pacing_path.write_text(json.dumps(env.to_dict()), encoding="utf-8")
+facts_path.write_text(json.dumps({"facts": list(SYNTHETIC_D192_SOURCE_FACTS)}), encoding="utf-8")
+`;
+  const prepRes = await new Promise((done) => {
+    const p = spawn(PYTHON_BIN, ['-c', prepScript, onnxPath, pacingPath, factsPath], {
+      cwd: REPO_DIR,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    p.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    p.on('exit', (code) => done({ code, stderr }));
+  });
+  assert.equal(prepRes.code, 0, `prep synthetic fixtures failed:\n${prepRes.stderr}`);
+
+  // 2. Spawn real service.live_analysis_server serve (CI-safe hash-stub + onnx-mlp + all D-192 flags).
+  const pyProc = spawn(
+    PYTHON_BIN,
+    [
+      '-u',
+      '-m',
+      'service.live_analysis_server',
+      'serve',
+      '--onnx-model',
+      onnxPath,
+      '--fast-classifier',
+      'onnx-mlp',
+      '--embedder',
+      'hash-stub',
+      '--device',
+      'cpu',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '0',
+      '--enable-contextual-density',
+      '--enable-cross-section-consistency',
+      '--enable-section-pacing',
+      '--pacing-envelope-json',
+      pacingPath,
+      '--enable-source-coverage',
+      '--source-facts-json',
+      factsPath,
+    ],
+    { cwd: REPO_DIR, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+
+  let pyStderr = '';
+  pyProc.stderr.on('data', (c) => { pyStderr += c.toString('utf8'); });
+  const ready = await new Promise((resolveReady, rejectReady) => {
+    let buf = '';
+    const timer = setTimeout(() => {
+      pyProc.kill('SIGTERM');
+      rejectReady(new Error(`timed out waiting for live_analysis_server serve: ${pyStderr}`));
+    }, 15000);
+    pyProc.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const nl = buf.indexOf('\n');
+      if (nl >= 0) {
+        clearTimeout(timer);
+        try {
+          resolveReady(JSON.parse(buf.slice(0, nl)));
+        } catch (err) {
+          rejectReady(err);
+        }
+      }
+    });
+    pyProc.once('exit', (code) => {
+      clearTimeout(timer);
+      rejectReady(new Error(`live_analysis_server exited early (${code}): ${pyStderr}`));
+    });
+  });
+
+  const demo = await startServer({ dir: DEMO_DIR, port: 0, analysisUrl: ready.url });
+  try {
+    assert.equal(ready.embedder, 'hash-stub');
+    assert.equal(ready.fast_classifier, 'onnx-mlp');
+    assert.ok(!ready.enabled_kinds.includes('move'), 'I6: move must be gated OFF by default');
+
+    const rep = 'Steady-state calibration drift remained below two millivolts across all four thermal cycles.';
+    const doc = fakeDoc([
+      { type: 'heading', id: 'h-intro', text: 'Introduction' },
+      { type: 'paragraph', id: 'p-1', text: rep },
+      { type: 'paragraph', id: 'p-2', text: 'In this section, we will discuss the general approach in general terms.' },
+      { type: 'paragraph', id: 'p-3', text: 'Optical interferometers recorded axial displacement at ten kilohertz without aliasing.' },
+      { type: 'heading', id: 'h-methods', text: 'Methods' },
+      { type: 'paragraph', id: 'p-4', text: 'The cooling manifold pressure drop measured 18.5 kPa during steady-state operation.' },
+      { type: 'paragraph', id: 'p-5', text: 'Acoustic damping pads isolated floor vibrations below forty hertz during acquisition.' },
+      { type: 'heading', id: 'h-results', text: 'Results' },
+      { type: 'paragraph', id: 'p-6', text: 'The cooling manifold pressure drop measured 31.2 kPa during steady-state operation.' },
+      { type: 'paragraph', id: 'p-7', text: rep },
+      { type: 'paragraph', id: 'p-8', text: '<img src=x onerror=1> Post-run inspection confirmed zero delamination along ceramic seams.' },
+    ]);
+
+    const items = await extractBatchItems(doc);
+    assert.equal(items.find((it) => it.node_id === 'p-4')?.section_heading, 'Methods');
+    assert.equal(items.find((it) => it.node_id === 'p-6')?.section_heading, 'Results');
+
+    const batchRes = await fetch(new URL('api/analysis/batch', demo.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(items),
+    });
+    assert.equal(batchRes.status, 200);
+    const payload = await batchRes.json();
+
+    const rawSignals = payload.results.flatMap((entry) => entry?.result?.signals ?? []);
+    assert.ok(rawSignals.length > 0, 'expected live signals from /v1/batch');
+
+    // I6: 0 move signals emitted
+    assert.equal(rawSignals.filter((s) => s.kind === 'move').length, 0, 'I6: 0 move signals emitted');
+
+    // Canonical stw.signal/v2 fields on all v2 kinds
+    const v2Kinds = new Set([
+      'redundancy',
+      'contextual_density',
+      'cross_section_consistency',
+      'section_pacing',
+      'source_coverage',
+    ]);
+    const emittedV2Kinds = new Set();
+    for (const sig of rawSignals) {
+      if (v2Kinds.has(sig.kind)) {
+        emittedV2Kinds.add(sig.kind);
+        assert.equal(sig.schema, 'stw.signal/v2', `expected stw.signal/v2 schema on ${sig.kind}`);
+      }
+    }
+    for (const expectedKind of v2Kinds) {
+      assert.ok(emittedV2Kinds.has(expectedKind), `expected live server to emit ${expectedKind}`);
+    }
+
+    // cross_section_consistency carries value.pair.{anchor_a, anchor_b} with context_text, highlight_span & section_heading
+    const cscSigs = rawSignals.filter((s) => s.kind === 'cross_section_consistency');
+    assert.ok(cscSigs.length >= 2, 'expected symmetric cross_section_consistency pair');
+    for (const sig of cscSigs) {
+      const pair = sig.value?.pair;
+      assert.ok(pair?.anchor_a && pair?.anchor_b, 'expected value.pair.{anchor_a, anchor_b}');
+      assert.ok(typeof pair.anchor_a.context_text === 'string' && pair.anchor_a.context_text.length > 0);
+      assert.ok(typeof pair.anchor_b.context_text === 'string' && pair.anchor_b.context_text.length > 0);
+      assert.equal(pair.anchor_a.highlight_span?.length, 2);
+      assert.equal(pair.anchor_b.highlight_span?.length, 2);
+      const headings = new Set([pair.anchor_a.section_heading, pair.anchor_b.section_heading]);
+      assert.ok(headings.has('Methods') && headings.has('Results'), `expected Methods/Results headings, got ${[...headings]}`);
+    }
+
+    // source_coverage carries non-empty fact_text
+    const scSigs = rawSignals.filter((s) => s.kind === 'source_coverage');
+    assert.ok(scSigs.length >= 1, 'expected source_coverage signals');
+    for (const sig of scSigs) {
+      const factText = sig.value?.evidence?.fact_text || sig.value?.fact_text || '';
+      assert.ok(factText.length > 0, 'expected non-empty fact_text on source_coverage');
+    }
+
+    // live-analysis.js consumes the real server payload cleanly with 0 I8/D-197 violations
+    const normalized = normalizeAnalysisSignals(payload);
+    assert.equal(normalized.filter((s) => s.kind === 'move').length, 0);
+
+    const paired = buildPairedObservations(normalized, doc);
+    assert.ok(paired.some((p) => p.kind === 'redundancy'), 'paired observations must include redundancy');
+    assert.ok(paired.some((p) => p.kind === 'cross_section_consistency'), 'paired observations must include cross_section_consistency');
+    const cscPair = paired.find((p) => p.kind === 'cross_section_consistency');
+    assert.ok(cscPair);
+    assert.ok(cscPair.segmentA.contextText && cscPair.segmentB.contextText);
+    assert.equal(cscPair.segmentA.highlightSpan?.length, 2);
+    assert.equal(cscPair.segmentB.highlightSpan?.length, 2);
+    assert.deepEqual(
+      new Set([cscPair.segmentA.sectionLabel, cscPair.segmentB.sectionLabel]),
+      new Set(['Methods', 'Results']),
+    );
+
+    const descriptive = buildDescriptiveObservations(normalized, doc);
+    assert.ok(descriptive.some((d) => d.kind === 'contextual_density'), 'descriptive must include contextual_density');
+    assert.ok(descriptive.some((d) => d.kind === 'section_pacing'), 'descriptive must include section_pacing');
+    const scDesc = descriptive.filter((d) => d.kind === 'source_coverage');
+    assert.ok(scDesc.length >= 1, 'descriptive must include source_coverage');
+    for (const item of scDesc) {
+      assert.ok(item.factText && item.factText.length > 0, 'descriptive source_coverage must preserve factText');
+    }
+
+    // 0 I8/D-197 forbidden words across labels, observations, meta, and reasons
+    const bannedTerms = [
+      'quality', 'score', 'coherence', 'bloat', 'verbose', 'wordy', 'fluff',
+      'filler', 'cuttable', 'must_fix', 'should_cut', 'delete', 'remove', 'rewrite',
+    ];
+    const checkStrings = [
+      ...paired.flatMap((p) => [p.kind, p.observation, p.label, p.meta]),
+      ...descriptive.flatMap((d) => [d.kind, d.observation, d.label, d.meta, ...(d.reasons ?? [])]),
+    ].join(' ').toLowerCase();
+    for (const term of bannedTerms) {
+      assert.ok(!checkStrings.includes(term), `I8/D-197 violation: found ${term} in rendered metadata`);
+    }
+  } finally {
+    await demo.close();
+    await new Promise((done) => {
+      if (pyProc.exitCode !== null) return done(undefined);
+      pyProc.once('exit', () => done(undefined));
+      pyProc.kill('SIGTERM');
+      setTimeout(() => { if (pyProc.exitCode === null) pyProc.kill('SIGKILL'); }, 2000);
+    });
+    await rm(workDir, { recursive: true, force: true });
+  }
 });
