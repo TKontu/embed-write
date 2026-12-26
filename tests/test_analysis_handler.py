@@ -434,5 +434,158 @@ class FailClosedValidationTest(unittest.TestCase):
             handler.on_dirty([DirtyNode(node_id="s1", text="x")])
 
 
+class MetadataAndTriageCutoffSyncTest(unittest.TestCase):
+    def test_preserves_section_heading_level_section_id_and_hash_metadata(self):
+        seen_nodes: list[DirtyNode] = []
+        seen_contexts: list[dict] = []
+        slow_done = threading.Event()
+
+        def capture_classify(nodes: tuple[DirtyNode, ...], embeddings: object) -> list[Signal]:
+            del embeddings
+            seen_nodes.extend(nodes)
+            return [_sig(n.node_id, "move", value="claim", confidence=0.5) for n in nodes]
+
+        def capture_slow(text: str, ctx: dict) -> list[Signal]:
+            del text
+            seen_contexts.append(dict(ctx))
+            slow_done.set()
+            return []
+
+        from service.contract import node_hash
+
+        text = "The turbine blade temperature stayed below 850 K during the soak."
+        item_hash = node_hash(text)
+        handler = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=capture_classify,
+            slow_review_fn=capture_slow,
+        )
+        try:
+            nodes, edited = handler._parse_batch_items(
+                [
+                    {
+                        "id": "p1",
+                        "text": text,
+                        "hash": item_hash,
+                        "level": "paragraph",
+                        "section_id": "sec-methods",
+                        "section_heading": "Experimental Methods",
+                    }
+                ]
+            )
+            self.assertEqual(len(nodes), 1)
+            self.assertEqual(nodes[0].level, "paragraph")
+            self.assertEqual(nodes[0].section_id, "sec-methods")
+            self.assertEqual(nodes[0].content_hash, item_hash)
+            self.assertEqual(len(edited), 1)
+            self.assertEqual(edited[0].section_id, "sec-methods")
+            self.assertEqual(edited[0].context.get("section_heading"), "Experimental Methods")
+
+            handler(
+                [
+                    {
+                        "id": "p1",
+                        "text": text,
+                        "hash": item_hash,
+                        "level": "paragraph",
+                        "section_id": "sec-methods",
+                        "section_heading": "Experimental Methods",
+                    }
+                ]
+            )
+            self.assertTrue(slow_done.wait(timeout=3.0))
+            self.assertEqual(seen_nodes[0].level, "paragraph")
+            self.assertEqual(seen_nodes[0].section_id, "sec-methods")
+            self.assertTrue(
+                any(ctx.get("section_heading") == "Experimental Methods" for ctx in seen_contexts)
+            )
+
+            with self.assertRaises(AnalysisHandlerError):
+                handler([{"id": "p2", "text": "abc", "section_heading": 123}])
+        finally:
+            handler.shutdown(wait=True)
+
+    def test_triage_cutoff_syncs_with_role_accept_tau_or_preserves_default(self):
+        from service.analysis_handler import DEFAULT_TRIAGE_CUTOFF
+
+        # 1. Default preserved when neither triage_cutoff nor role_accept_tau is supplied.
+        h_default = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=lambda t, c: [],
+        )
+        try:
+            self.assertAlmostEqual(h_default.triage_cutoff, DEFAULT_TRIAGE_CUTOFF, places=6)
+            assert h_default.triage is not None
+            self.assertAlmostEqual(h_default.triage._cutoff, DEFAULT_TRIAGE_CUTOFF, places=6)
+        finally:
+            h_default.shutdown(wait=True)
+
+        # 2. Explicit role_accept_tau syncs triage_cutoff.
+        h_tau = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=lambda t, c: [],
+            role_accept_tau=0.8871,
+        )
+        try:
+            self.assertAlmostEqual(h_tau.triage_cutoff, 0.8871, places=6)
+            assert h_tau.triage is not None
+            self.assertAlmostEqual(h_tau.triage._cutoff, 0.8871, places=6)
+        finally:
+            h_tau.shutdown(wait=True)
+
+        # 3. classify_fn.role_accept_tau is picked up automatically when triage_cutoff is omitted.
+        def _clf_with_tau(nodes: tuple[DirtyNode, ...], embeddings: object) -> list[Signal]:
+            return _fake_classify(nodes, embeddings)
+
+        _clf_with_tau.role_accept_tau = 0.8654  # type: ignore[attr-defined]
+        h_auto = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_clf_with_tau,
+            slow_review_fn=lambda t, c: [],
+        )
+        try:
+            self.assertAlmostEqual(h_auto.triage_cutoff, 0.8654, places=6)
+            assert h_auto.triage is not None
+            self.assertAlmostEqual(h_auto.triage._cutoff, 0.8654, places=6)
+        finally:
+            h_auto.shutdown(wait=True)
+
+        # 4. Explicit triage_cutoff takes precedence over role_accept_tau.
+        h_override = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_clf_with_tau,
+            slow_review_fn=lambda t, c: [],
+            role_accept_tau=0.8871,
+            triage_cutoff=0.61,
+        )
+        try:
+            self.assertAlmostEqual(h_override.triage_cutoff, 0.61, places=6)
+        finally:
+            h_override.shutdown(wait=True)
+
+        # 5. create_analysis_service propagates role_accept_tau.
+        svc, h_svc = create_analysis_service(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=lambda t, c: [],
+            role_accept_tau=0.8871,
+        )
+        try:
+            self.assertAlmostEqual(h_svc.triage_cutoff, 0.8871, places=6)
+        finally:
+            svc.stop()
+            h_svc.shutdown(wait=True)
+
+        # 6. Invalid role_accept_tau fails closed.
+        with self.assertRaises(AnalysisHandlerError):
+            TwoLayerAnalysisHandler(
+                embed_fn=_fake_embed,
+                classify_fn=_fake_classify,
+                role_accept_tau=1.5,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

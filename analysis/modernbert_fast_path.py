@@ -799,6 +799,7 @@ def _build_live_window_chunk(
     prefix: Sequence[int],
     sep_id: int,
     max_live_tokens: int,
+    dirty_node_ids: set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Pack whole paragraphs centered around ``dirty_para_indices`` within ``max_live_tokens``."""
     n_paras = len(encoded_paras)
@@ -833,29 +834,32 @@ def _build_live_window_chunk(
             selected.add(p_idx)
             used_tokens += c
 
-    # 3. Expand outward alternating left and right around [anchor_lo, anchor_hi].
+    # 3. Expand outward contiguously alternating left and right around [anchor_lo, anchor_hi].
+    # Stop expanding a side as soon as its immediate adjacent paragraph exceeds the budget so
+    # we never skip an adjacent paragraph to pull in a smaller non-adjacent one further out.
     left = anchor_lo - 1
     right = anchor_hi + 1
-    while left >= 0 or right < n_paras:
-        progressed = False
-        if left >= 0:
+    can_left = left >= 0
+    can_right = right < n_paras
+    while can_left or can_right:
+        if can_left:
             c = _cost_to_add(left)
             if used_tokens + c <= max_live_tokens:
                 selected.add(left)
                 used_tokens += c
-                progressed = True
-            left -= 1
-        if right < n_paras:
+                left -= 1
+                can_left = left >= 0
+            else:
+                can_left = False
+        if can_right:
             c = _cost_to_add(right)
             if used_tokens + c <= max_live_tokens:
                 selected.add(right)
                 used_tokens += c
-                progressed = True
-            right += 1
-        if not progressed and (left < 0 or para_costs[left] >= max_live_tokens) and (
-            right >= n_paras or para_costs[right] >= max_live_tokens
-        ):
-            break
+                right += 1
+                can_right = right < n_paras
+            else:
+                can_right = False
 
     # Build the single live window chunk in reading order.
     input_ids = list(prefix)
@@ -877,20 +881,84 @@ def _build_live_window_chunk(
                 node_indices.append(node_idx)
     else:
         # Fallback when even a single dirty paragraph exceeds max_live_tokens:
-        # clip sentences of the primary dirty paragraph to stay <= max_live_tokens.
+        # center a contiguous sentence window around the dirty sentence(s) in the
+        # primary dirty paragraph rather than always starting from sentence 0.
         primary = dirty_set[0] if dirty_set else 0
-        for node_idx, _, ids in encoded_paras[primary]:
+        primary_entries = encoded_paras[primary]
+        n_sents = len(primary_entries)
+        dirty_ids_set = dirty_node_ids or set()
+        dirty_sent_indices = [
+            s_i for s_i, (_, node, _) in enumerate(primary_entries) if node.node_id in dirty_ids_set
+        ]
+        if dirty_sent_indices:
+            s_lo = min(dirty_sent_indices)
+            s_hi = max(dirty_sent_indices)
+        else:
+            s_lo = 0
+            s_hi = 0
+
+        sent_costs = [len(ids) + 1 for _, _, ids in primary_entries]
+        selected_sents: set[int] = set()
+        sent_used = len(prefix)
+
+        for s_i in dirty_sent_indices:
+            if sent_used + sent_costs[s_i] <= max_live_tokens:
+                selected_sents.add(s_i)
+                sent_used += sent_costs[s_i]
+
+        for s_i in range(s_lo, s_hi + 1):
+            if s_i in selected_sents:
+                continue
+            if sent_used + sent_costs[s_i] <= max_live_tokens:
+                selected_sents.add(s_i)
+                sent_used += sent_costs[s_i]
+
+        s_left = s_lo - 1
+        s_right = s_hi + 1
+        can_s_left = s_left >= 0
+        can_s_right = s_right < n_sents
+        while can_s_left or can_s_right:
+            if can_s_left:
+                if sent_used + sent_costs[s_left] <= max_live_tokens:
+                    selected_sents.add(s_left)
+                    sent_used += sent_costs[s_left]
+                    s_left -= 1
+                    can_s_left = s_left >= 0
+                else:
+                    can_s_left = False
+            if can_s_right:
+                if sent_used + sent_costs[s_right] <= max_live_tokens:
+                    selected_sents.add(s_right)
+                    sent_used += sent_costs[s_right]
+                    s_right += 1
+                    can_s_right = s_right < n_sents
+                else:
+                    can_s_right = False
+
+        if selected_sents:
+            for s_i in sorted(selected_sents):
+                node_idx, _, ids = primary_entries[s_i]
+                start = len(input_ids)
+                input_ids.extend(ids)
+                end = len(input_ids)
+                input_ids.append(sep_id)
+                span_starts.append(start)
+                span_ends.append(end)
+                node_indices.append(node_idx)
+        elif primary_entries:
+            # Even the primary dirty sentence itself exceeds the remaining token budget:
+            # clip it so it is still scored within max_live_tokens.
+            node_idx, _, ids = primary_entries[s_lo]
             remaining = max_live_tokens - len(input_ids) - 1
-            if remaining <= 0:
-                break
-            clipped = ids[:remaining]
-            start = len(input_ids)
-            input_ids.extend(clipped)
-            end = len(input_ids)
-            input_ids.append(sep_id)
-            span_starts.append(start)
-            span_ends.append(end)
-            node_indices.append(node_idx)
+            if remaining > 0:
+                clipped = ids[:remaining]
+                start = len(input_ids)
+                input_ids.extend(clipped)
+                end = len(input_ids)
+                input_ids.append(sep_id)
+                span_starts.append(start)
+                span_ends.append(end)
+                node_indices.append(node_idx)
 
     return {
         "input_ids": input_ids,
@@ -898,6 +966,12 @@ def _build_live_window_chunk(
         "span_ends": span_ends,
         "node_indices": node_indices,
     }
+
+
+@dataclass(frozen=True)
+class _CachedSection:
+    predictions: dict[str, BundlePrediction]
+    is_full: bool
 
 
 @dataclass(frozen=True)
@@ -951,7 +1025,7 @@ class ModernBertFastPathScorer:
             self._backend = _TorchLegacyBundleBackend(self.metadata, device=device, precision=precision)
 
         self._lock = lock if lock is not None else threading.Lock()
-        self._section_cache: OrderedDict[tuple[str, str], dict[str, BundlePrediction]] = OrderedDict()
+        self._section_cache: OrderedDict[tuple[str, str], _CachedSection] = OrderedDict()
         self._section_snapshots: OrderedDict[tuple[str, str], _SectionSnapshot] = OrderedDict()
         self._token_cache: OrderedDict[str, list[int]] = OrderedDict()
         self._max_token_cache_entries = 16_384
@@ -1076,12 +1150,15 @@ class ModernBertFastPathScorer:
         snap_key: tuple[str, str],
         nodes: Sequence[SectionNode],
         preds: dict[str, BundlePrediction],
+        *,
+        is_full: bool,
     ) -> None:
+        entry = _CachedSection(predictions=preds, is_full=is_full)
         if cache_key in self._section_cache:
             self._section_cache.move_to_end(cache_key)
-            self._section_cache[cache_key] = preds
+            self._section_cache[cache_key] = entry
         else:
-            self._section_cache[cache_key] = preds
+            self._section_cache[cache_key] = entry
             while len(self._section_cache) > self.max_sections:
                 self._section_cache.popitem(last=False)
                 self._evictions += 1
@@ -1118,10 +1195,10 @@ class ModernBertFastPathScorer:
 
         with self._lock:
             cached = self._section_cache.get(cache_key)
-            if cached is not None:
+            if cached is not None and (live or cached.is_full):
                 self._section_cache.move_to_end(cache_key)
                 self._hits += 1
-                return dict(cached)
+                return dict(cached.predictions)
 
             self._misses += 1
             prev_snap = self._section_snapshots.get(snap_key)
@@ -1171,6 +1248,7 @@ class ModernBertFastPathScorer:
                         prefix=prefix,
                         sep_id=self._backend.sep_token_id,
                         max_live_tokens=self.max_live_tokens,
+                        dirty_node_ids=dirty_ids,
                     )
                 ]
                 self._windowed_calls += 1
@@ -1204,7 +1282,13 @@ class ModernBertFastPathScorer:
                 chunk_preds = self._calibrate_span_outputs(chunk_node_ids, role_logits, mark_logits)
                 merged_preds.update(chunk_preds)
 
-            self._store_in_cache(cache_key, snap_key, node_tuple, merged_preds)
+            self._store_in_cache(
+                cache_key,
+                snap_key,
+                node_tuple,
+                merged_preds,
+                is_full=not use_live_window,
+            )
             return dict(merged_preds)
 
     def make_classify_fn(

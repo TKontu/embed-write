@@ -402,6 +402,123 @@ class TestParagraphLiveTokenWindowing(unittest.TestCase):
             self.assertEqual(preds_v2["s_0"], preds_v1["s_0"])
             self.assertEqual(preds_v2["s_4"], preds_v1["s_4"])
 
+    def test_live_windowed_cache_does_not_shadow_full_section_refresh(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mb_isfull_") as tmp_dir:
+            mdir = _write_hf_model_dir(Path(tmp_dir) / "hf")
+            backend = _FakeModernBertBackend()
+            scorer = ModernBertFastPathScorer(
+                mdir,
+                backend=backend,
+                max_live_tokens=45,
+                max_section_tokens=512,
+                warmup_passes=0,
+            )
+            nodes = [
+                SectionNode(
+                    f"s_{p}",
+                    " ".join(f"p{p}w{k}" for k in range(12)) + ".",
+                    paragraph_id=f"p{p}",
+                )
+                for p in range(5)
+            ]
+
+            # 1. Windowed live=True pass caches partial entry (is_full=False).
+            live_preds = scorer.score_section(
+                "sec-long", nodes, section_heading="Results", dirty_node_ids={"s_2"}, live=True
+            )
+            self.assertEqual(len(backend.forward_calls), 1)
+            self.assertLess(len(live_preds), 5)
+
+            # 2. Subsequent live=True pass may hit the windowed entry.
+            live_preds_2 = scorer.score_section(
+                "sec-long", nodes, section_heading="Results", dirty_node_ids={"s_2"}, live=True
+            )
+            self.assertEqual(len(backend.forward_calls), 1)
+            self.assertEqual(live_preds_2.keys(), live_preds.keys())
+
+            # 3. Full-section live=False pass MUST miss the windowed cache and score all 5 spans.
+            full_preds = scorer.score_section(
+                "sec-long", nodes, section_heading="Results", live=False
+            )
+            self.assertEqual(len(backend.forward_calls), 2)
+            self.assertEqual(set(full_preds.keys()), {f"s_{p}" for p in range(5)})
+
+            # 4. Subsequent live=False and live=True passes both hit the is_full=True cache.
+            full_preds_2 = scorer.score_section(
+                "sec-long", nodes, section_heading="Results", live=False
+            )
+            live_after_full = scorer.score_section(
+                "sec-long", nodes, section_heading="Results", dirty_node_ids={"s_2"}, live=True
+            )
+            self.assertEqual(len(backend.forward_calls), 2)
+            self.assertEqual(set(full_preds_2.keys()), {f"s_{p}" for p in range(5)})
+            self.assertEqual(set(live_after_full.keys()), {f"s_{p}" for p in range(5)})
+
+    def test_oversized_single_dirty_paragraph_centers_fallback_on_dirty_sentence(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mb_oversize_") as tmp_dir:
+            mdir = _write_hf_model_dir(Path(tmp_dir) / "hf")
+            backend = _FakeModernBertBackend()
+            scorer = ModernBertFastPathScorer(
+                mdir,
+                backend=backend,
+                max_live_tokens=32,
+                max_section_tokens=512,
+                warmup_passes=0,
+            )
+            # Single paragraph with 6 sentences (~10 tokens each -> ~66 tokens > max_live_tokens=32).
+            nodes = [
+                SectionNode(
+                    f"s_{i}",
+                    " ".join(f"s{i}w{k}" for k in range(9)) + ".",
+                    paragraph_id="p0",
+                )
+                for i in range(6)
+            ]
+            preds = scorer.score_section(
+                "sec-big-para",
+                nodes,
+                section_heading="Discussion",
+                dirty_node_ids={"s_4"},
+                live=True,
+            )
+            self.assertEqual(len(backend.forward_calls), 1)
+            self.assertLessEqual(backend.forward_calls[0]["n_tokens"], 32)
+            self.assertIn("s_4", preds)
+            self.assertNotIn("s_0", preds)
+
+    def test_outward_paragraph_expansion_stays_contiguous(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mb_contig_") as tmp_dir:
+            mdir = _write_hf_model_dir(Path(tmp_dir) / "hf")
+            backend = _FakeModernBertBackend()
+            scorer = ModernBertFastPathScorer(
+                mdir,
+                backend=backend,
+                max_live_tokens=36,
+                max_section_tokens=512,
+                warmup_passes=0,
+            )
+            # p0 and p4 are tiny (4 words), p1 and p3 are huge (30 words), p2 is dirty (6 words).
+            # Budget 36 fits prefix (~5) + p2 (~7) + p0 (~6) + p4 (~6) if non-contiguous,
+            # but neither p1 (~31) nor p3 (~31) fits, so contiguous expansion must include ONLY p2.
+            sizes = [4, 30, 6, 30, 4]
+            nodes = [
+                SectionNode(
+                    f"s_{p}",
+                    " ".join(f"p{p}w{k}" for k in range(sz)) + ".",
+                    paragraph_id=f"p{p}",
+                )
+                for p, sz in enumerate(sizes)
+            ]
+            preds = scorer.score_section(
+                "sec-contig",
+                nodes,
+                section_heading="Methods",
+                dirty_node_ids={"s_2"},
+                live=True,
+            )
+            self.assertEqual(len(backend.forward_calls), 1)
+            self.assertEqual(set(preds.keys()), {"s_2"})
+
 
 class TestThreadSafetyAndFastPathIntegration(unittest.TestCase):
     def test_concurrent_scoring_serialized_by_lock(self) -> None:

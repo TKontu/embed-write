@@ -187,7 +187,8 @@ class TwoLayerAnalysisHandler:
         visibility: VisibilityPolicy | None = None,
         results_dir: Path | str = DEFAULT_RESULTS_DIR,
         show_cautious: bool = False,
-        triage_cutoff: float = DEFAULT_TRIAGE_CUTOFF,
+        triage_cutoff: float | None = None,
+        role_accept_tau: float | None = None,
         session_id: str = "analysis-service",
         max_workers: int = 2,
         max_pending: int = 8,
@@ -213,7 +214,16 @@ class TwoLayerAnalysisHandler:
 
         _validate_bool(enforce_gates, "enforce_gates")
         _validate_bool(show_cautious, "show_cautious")
-        _validate_cutoff(triage_cutoff)
+        if role_accept_tau is not None:
+            _validate_cutoff(role_accept_tau)
+        if triage_cutoff is not None:
+            resolved_triage_cutoff = _validate_cutoff(triage_cutoff)
+        elif role_accept_tau is not None:
+            resolved_triage_cutoff = _validate_cutoff(role_accept_tau)
+        elif getattr(classify_fn, "role_accept_tau", None) is not None:
+            resolved_triage_cutoff = _validate_cutoff(getattr(classify_fn, "role_accept_tau"))
+        else:
+            resolved_triage_cutoff = DEFAULT_TRIAGE_CUTOFF
         _validate_nonempty_str(session_id, "session_id")
         _validate_nonempty_str(default_level, "default_level")
         _validate_nonempty_str(latency_operation, "latency_operation")
@@ -255,6 +265,7 @@ class TwoLayerAnalysisHandler:
         self._lock = threading.Lock()
         self._closed = False
         self._default_level = default_level
+        self._triage_cutoff = resolved_triage_cutoff
         self._latency_tracker = latency_tracker
         self._latency_operation = latency_operation
         self._flags = resolved_flags
@@ -276,7 +287,7 @@ class TwoLayerAnalysisHandler:
             self._triage: TriageSession | None = TriageSession(
                 self._slow_path,
                 session_id=session_id,
-                cutoff=float(triage_cutoff),
+                cutoff=self._triage_cutoff,
             )
         else:
             self._slow_path = None
@@ -319,6 +330,10 @@ class TwoLayerAnalysisHandler:
     @property
     def triage(self) -> TriageSession | None:
         return self._triage
+
+    @property
+    def triage_cutoff(self) -> float:
+        return self._triage_cutoff
 
     def on_dirty(
         self,
@@ -397,6 +412,7 @@ class TwoLayerAnalysisHandler:
 
         nodes: list[DirtyNode] = []
         section_nodes: dict[str, list[DirtyNode]] = {}
+        section_headings: dict[str, str] = {}
         for idx, item in enumerate(items):
             if not isinstance(item, Mapping):
                 raise AnalysisHandlerError(f"items[{idx}] must be a mapping")
@@ -435,6 +451,12 @@ class TwoLayerAnalysisHandler:
                     f"items[{idx}] section_id must be a non-empty string, got {raw_section!r}"
                 )
 
+            raw_heading = item.get("section_heading")
+            if raw_heading is not None and not isinstance(raw_heading, str):
+                raise AnalysisHandlerError(
+                    f"items[{idx}] section_heading must be a string, got {raw_heading!r}"
+                )
+
             node = DirtyNode(
                 node_id=node_id,
                 text=text,
@@ -445,12 +467,20 @@ class TwoLayerAnalysisHandler:
             nodes.append(node)
             if section_id is not None:
                 section_nodes.setdefault(section_id, []).append(node)
+                if raw_heading is not None:
+                    prev_heading = section_headings.get(section_id)
+                    if prev_heading is None or (not prev_heading.strip() and raw_heading.strip()):
+                        section_headings[section_id] = raw_heading
 
         edited_sections = [
             EditedSection(
                 section_id=sec_id,
                 text=" ".join(n.text for n in sec_list),
-                context={},
+                context=(
+                    {"section_heading": section_headings[sec_id]}
+                    if sec_id in section_headings
+                    else {}
+                ),
                 edited=True,
                 sentence_hashes={n.node_id: n.resolved_hash() for n in sec_list},
             )
@@ -497,7 +527,8 @@ def create_analysis_service(
     visibility: VisibilityPolicy | None = None,
     results_dir: Path | str = DEFAULT_RESULTS_DIR,
     show_cautious: bool = False,
-    triage_cutoff: float = DEFAULT_TRIAGE_CUTOFF,
+    triage_cutoff: float | None = None,
+    role_accept_tau: float | None = None,
     session_id: str = "analysis-service",
     max_workers: int = 2,
     max_pending: int = 8,
@@ -531,6 +562,7 @@ def create_analysis_service(
         results_dir=results_dir,
         show_cautious=show_cautious,
         triage_cutoff=triage_cutoff,
+        role_accept_tau=role_accept_tau,
         session_id=session_id,
         max_workers=max_workers,
         max_pending=max_pending,
