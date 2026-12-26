@@ -3,13 +3,14 @@
 import { createEditor } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
-import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
-import { buildDescriptiveObservations, buildPairedObservations, createLiveAnalysisClient } from './live-analysis.js';
+import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
+import { buildDescriptiveObservations, buildLiveBlockMoves, buildPairedObservations, createLiveAnalysisClient } from './live-analysis.js';
+import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
 import { blockEvidence, moveSequence, mountComparison, transitionStats } from '../src/comparison.js';
 import { Plugin, PluginKey, Selection } from '@milkdown/prose/state';
-import { DecorationSet } from '@milkdown/prose/view';
+import { Decoration, DecorationSet } from '@milkdown/prose/view';
 import { keymap } from '@milkdown/prose/keymap';
 import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
@@ -306,6 +307,111 @@ const liveAnalysisKey = new PluginKey('demoLiveAnalysis');
 let liveAnalysisEnabled = false;
 /** @type {ReturnType<typeof createLiveAnalysisClient> | null} */
 let liveAnalysisClient = null;
+/** @type {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} */
+let liveSignals = [];
+/** @type {ReturnType<typeof buildLiveBlockMoves>} */
+let liveBlockMoves = [];
+/** True while the currently loaded document is in placement-report mode (DE-07). */
+let placementActive = false;
+
+/**
+ * Base paragraph/non-paragraph move entries before expert corrections.
+ * In static mode (or placement mode, or before live moves arrive), returns `sidecarMoves` unchanged (I6).
+ */
+function effectiveBaseMoves() {
+  if (!liveAnalysisEnabled || placementActive || liveBlockMoves.length === 0) return sidecarMoves;
+  const liveBlocks = new Set(liveBlockMoves.map((e) => e.block));
+  const keptSidecar = sidecarMoves.filter((e) => !(isBlockMove(e) && liveBlocks.has(e.block)));
+  return [...keptSidecar, ...liveBlockMoves];
+}
+
+/**
+ * IN-05 / DS-02: merge live/static moves with expert corrections so expert corrections outrank
+ * both `provisional` and `confirmed` live signals while preserving `confirmed` on uncorrected live moves.
+ */
+function computeEffectiveMoves() {
+  const base = effectiveBaseMoves();
+  const applied = applyCorrections(base, corrections);
+  if (!liveAnalysisEnabled || placementActive || liveBlockMoves.length === 0) return applied;
+  return applied.map((entry, idx) => {
+    if (entry.layer === 'expert correction') return entry;
+    const origLayer = base[idx]?.layer;
+    return origLayer === 'confirmed' || origLayer === 'provisional'
+      ? { ...entry, layer: origLayer }
+      : entry;
+  });
+}
+
+/**
+ * Entries passed to `moveOverlayPlugin`: in static mode, identical to `moves`; when live moves are
+ * active, excludes live-covered blocks so `liveAnalysisPlugin` renders them with exact live
+ * confidence, layer (`provisional` / `confirmed` / `expert correction`), and method_ref.
+ */
+function staticOverlayMoves() {
+  if (!liveAnalysisEnabled || placementActive || liveBlockMoves.length === 0) return moves;
+  const liveBlocks = new Set(liveBlockMoves.map((e) => e.block));
+  return moves.filter((e) => !(isBlockMove(e) && liveBlocks.has(e.block)));
+}
+
+/**
+ * Build non-mutating ProseMirror decorations for non-move live signals plus live+corrected block moves.
+ * @param {import('prosemirror-model').Node} doc
+ * @returns {{ nonMove: DecorationSet, withMoves: DecorationSet }}
+ */
+function buildLiveDecorations(doc) {
+  const nonMoveSignals = liveSignals
+    .filter((s) => s.kind !== 'move')
+    .map((s) => ({
+      ...s,
+      overlay: OVERLAYS.includes(s.kind) ? s.kind : DEFAULT_OVERLAY,
+      level: GRANULARITIES.includes(s.level) ? s.level : DEFAULT_GRANULARITY,
+    }));
+  const nonMove = signalDecorations(doc, nonMoveSignals);
+  if (placementActive || liveBlockMoves.length === 0) return { nonMove, withMoves: nonMove };
+
+  const liveBlocks = new Set(liveBlockMoves.map((e) => e.block));
+  const resolvedLive = moves.filter((e) => isBlockMove(e) && liveBlocks.has(e.block));
+  if (resolvedLive.length === 0) return { nonMove, withMoves: nonMove };
+
+  /** @type {Array<{ node: import('prosemirror-model').Node, offset: number }>} */
+  const top = [];
+  doc.forEach((node, offset) => top.push({ node, offset }));
+
+  /** @type {Decoration[]} */
+  const moveDecos = [];
+  for (const entry of resolvedLive) {
+    const idx = entry.block;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= top.length) continue;
+    const { node, offset } = top[idx];
+    const id = node.attrs?.id;
+    if (typeof id !== 'string' || !id) continue;
+    const e = /** @type {any} */ (entry);
+    const confidence = typeof e.confidence === 'number' && Number.isFinite(e.confidence) ? e.confidence : 1;
+    const strength = confidence < DEFAULT_WEAK_BELOW ? 'weak' : 'strong';
+    const layer = typeof e.layer === 'string' && e.layer ? e.layer : 'provisional';
+    const layerClass = layer === 'confirmed' ? 'confirmed' : 'provisional';
+    /** @type {Record<string, string>} */
+    const attrs = {
+      class: `signal signal-${layerClass} signal-${strength} move move-${entry.move}`,
+      'data-signal-kind': entry.move,
+      'data-move': entry.move,
+      'data-signal-layer': layer,
+      'data-signal-confidence': String(confidence),
+      'data-signal-strength': strength,
+      'data-signal-overlay': 'moves',
+      'data-signal-level': 'paragraph',
+    };
+    if (typeof e.method_ref === 'string' && e.method_ref) {
+      attrs['data-signal-method-ref'] = e.method_ref;
+    }
+    if (layer === 'expert correction' && typeof e.previous === 'string' && e.previous) {
+      attrs['data-signal-previous'] = e.previous;
+    }
+    moveDecos.push(Decoration.node(offset, offset + node.nodeSize, attrs));
+  }
+  const withMoves = moveDecos.length > 0 ? nonMove.add(doc, moveDecos) : nonMove;
+  return { nonMove, withMoves };
+}
 
 /**
  * LY-01: render normalized live signals as non-mutating ProseMirror decorations (no doc steps, I8-clean).
@@ -314,22 +420,25 @@ function liveAnalysisPlugin() {
   return new Plugin({
     key: liveAnalysisKey,
     state: {
-      init: () => DecorationSet.empty,
+      init: () => ({ nonMove: DecorationSet.empty, withMoves: DecorationSet.empty }),
       apply: (tr, prev) => {
-        const nextSignals = tr.getMeta(liveAnalysisKey);
-        if (Array.isArray(nextSignals)) {
-          const adapted = nextSignals.map((s) => ({
-            ...s,
-            overlay: OVERLAYS.includes(s.kind) ? s.kind : DEFAULT_OVERLAY,
-            level: GRANULARITIES.includes(s.level) ? s.level : DEFAULT_GRANULARITY,
-          }));
-          return signalDecorations(tr.doc, adapted);
+        if (tr.getMeta(liveAnalysisKey) !== undefined || tr.getMeta('demo:corrected')) {
+          return buildLiveDecorations(tr.doc);
         }
-        return tr.docChanged ? prev.map(tr.mapping, tr.doc) : prev;
+        return tr.docChanged
+          ? { nonMove: prev.nonMove.map(tr.mapping, tr.doc), withMoves: prev.withMoves.map(tr.mapping, tr.doc) }
+          : prev;
       },
     },
     props: {
-      decorations: (editorState) => liveAnalysisKey.getState(editorState) ?? DecorationSet.empty,
+      decorations: (editorState) => {
+        const s = liveAnalysisKey.getState(editorState);
+        if (!s) return DecorationSet.empty;
+        const showMoves = isMoveOverlayOn(editorState)
+          && selectedMoveGranularity(editorState) === 'paragraph'
+          && selectedMoveOverlaySelection(editorState) === 'moves';
+        return showMoves ? s.withMoves : s.nonMove;
+      },
     },
   });
 }
@@ -492,14 +601,24 @@ function applyLiveSignals(signals) {
   const editor = state.editor;
   if (!editor || !editor.parsed) return;
   if (!liveAnalysisKey.getState(editor.view.state)) return;
-  editor.view.dispatch(editor.view.state.tr.setMeta(liveAnalysisKey, signals));
-  const pairs = buildPairedObservations(signals, editor.view.state.doc);
+  liveSignals = Array.isArray(signals) ? signals : [];
+  if (liveAnalysisEnabled && !placementActive) {
+    liveBlockMoves = buildLiveBlockMoves(liveSignals, editor.view.state.doc);
+    moves = computeEffectiveMoves();
+  }
+  editor.view.dispatch(editor.view.state.tr.setMeta(liveAnalysisKey, liveSignals));
+  if (liveAnalysisEnabled && !placementActive) {
+    mountComparisonStrip();
+    mountIssues(editor);
+    inspector?.update(editor.view);
+  }
+  const pairs = buildPairedObservations(liveSignals, editor.view.state.doc);
   renderPairedSignalsPanel(pairs, editor);
-  const descriptive = buildDescriptiveObservations(signals, editor.view.state.doc);
+  const descriptive = buildDescriptiveObservations(liveSignals, editor.view.state.doc);
   renderDescriptiveSignalsPanel(descriptive, editor);
-  if (signals.length > 0) {
-    const kinds = [...new Set(signals.map((s) => s.kind))].sort().join(', ');
-    setStatus(`Live analysis: ${signals.length} signal${signals.length === 1 ? '' : 's'} (${kinds})`);
+  if (liveSignals.length > 0) {
+    const kinds = [...new Set(liveSignals.map((s) => s.kind))].sort().join(', ');
+    setStatus(`Live analysis: ${liveSignals.length} signal${liveSignals.length === 1 ? '' : 's'} (${kinds})`);
   }
 }
 
@@ -527,6 +646,9 @@ async function probeLiveAnalysis() {
 async function load(name) {
   const token = ++loadToken;
   liveAnalysisClient?.cancel();
+  liveSignals = [];
+  liveBlockMoves = [];
+  placementActive = false;
   renderPairedSignalsPanel([], null);
   renderDescriptiveSignalsPanel([], null);
   // ED-05: the old document's pending edit goes to the old file (or nowhere), never the new one.
@@ -616,7 +738,7 @@ async function load(name) {
     ? [`Block ids could not be read (${idFile.blocked}); a save will not change the stored ones. Reload to try again.`] : [])];
   ui.warning.textContent = warnings.join(' — ');
   ui.warning.hidden = warnings.length === 0;
-  const plugin = moveOverlayPlugin(() => moves, () => genre, {
+  const plugin = moveOverlayPlugin(() => staticOverlayMoves(), () => genre, {
     initiallyOn: overlayOn,
     initialGranularity: granularity,
     initialOverlay: overlayName,
@@ -640,6 +762,7 @@ async function load(name) {
   const markers = inferred && editor.parsed && !placement ? sectionMarkers(markdown, inferred) : null;
   mountSectionControls(name, markers);
   const shown = placement && editor.parsed ? resolvePlacement(markdown, placement, editor.view.state.doc) : null;
+  placementActive = Boolean(shown);
   // DE-17: the placement page takes its background and text from the palette; other pages keep the system's.
   document.body.classList.toggle('placement-page', Boolean(shown));
   mountPlacement(editor, placement, shown);
@@ -1161,7 +1284,7 @@ async function correctLabel(/** @type {any} */ view, /** @type {Element} */ el, 
   if (!sample) return;
   try {
     const block = view.state.doc.resolve(view.posAtDOM(el, 0)).index(0);
-    const next = addCorrection(corrections, sidecarMoves, block, label);
+    const next = addCorrection(corrections, effectiveBaseMoves(), block, label);
     const res = await pageRequest(`/api/corrections/${encodeURIComponent(sample)}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -1170,11 +1293,14 @@ async function correctLabel(/** @type {any} */ view, /** @type {Element} */ el, 
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
     if (state.sample !== sample || state.editor?.view !== view) return;
     corrections = next;
-    moves = applyCorrections(sidecarMoves, corrections);
+    moves = computeEffectiveMoves();
     view.dispatch(view.state.tr.setMeta('demo:corrected', true));
     inspector?.update(view);
     // OV-01/OV-03: the minimap and the open-issues list follow the corrected labels.
-    if (state.editor) mountIssues(state.editor);
+    if (state.editor && !placementActive) {
+      mountComparisonStrip();
+      mountIssues(state.editor);
+    }
     setStatus(`Saved expert correction for block ${block}: ${label}`);
   } catch (err) {
     setStatus(`Correction failed: ${err instanceof Error ? err.message : String(err)}`, true);
