@@ -128,3 +128,40 @@ test('OV-07: each shipped sample draws the same segments and issues as its parag
     assert.deepEqual(readOverview(moves, blockCount), readOverview(paragraphs, blockCount), 'sample ' + n);
   }
 });
+
+test('OV-03 live: refreshOverview forwards supportFlags and registerFlags to openIssues and renders clickable buttons', () => {
+  const { minimapMount, issuesMount } = mounts();
+  const calls = [];
+  const allMoves = genre.moves.map((m, block) => ({ block, move: m.id }));
+  const issues = refreshOverview({
+    minimapMount,
+    issuesMount,
+    moves: allMoves,
+    blockCount: genre.moves.length,
+    genre,
+    supportFlags: [
+      { block: 0, candidates: [] },
+      { block: 1, candidates: [{ block: 2, score: 0.9 }] },
+    ],
+    registerFlags: [
+      { block: 2, feature: 'passive voice' },
+    ],
+    onNavigate: (b) => calls.push(b),
+  });
+  assert.deepEqual(issues, [
+    { kind: 'unsupported-claim', block: 0, text: 'Unsupported claim' },
+    { kind: 'off-register', block: 2, text: 'Off-register passage: passive voice' },
+  ]);
+  const items = [...issuesMount.querySelectorAll('ul.issues > li')];
+  assert.deepEqual(items.map((li) => ({
+    kind: li.dataset.kind,
+    block: li.querySelector('button')?.dataset.block,
+    text: li.querySelector('button')?.textContent,
+  })), [
+    { kind: 'unsupported-claim', block: '0', text: 'Unsupported claim' },
+    { kind: 'off-register', block: '2', text: 'Off-register passage: passive voice' },
+  ]);
+  items[0].querySelector('button').click();
+  items[1].querySelector('button').click();
+  assert.deepEqual(calls, [0, 2]);
+});
