@@ -49,6 +49,10 @@ PAGE = 'd192-consistency-r313-v2'
 TEMPLATE = rp.TEMPLATE
 TEMPLATE_SHA = 'dae68dc7dc986552f6c8f5cdad56a16198ca6e09e1a2a2549241a475fce1544a'  # shared doc-review template (D-080)
 TEMPLATE_COPY = 'doc-review-template.html'
+DIFF_PAGE = 'd192-consistency-r313-v3'
+DIFF_TEMPLATE = Path('/work/reviewserver/templates/diff-review/index.html')
+DIFF_TEMPLATE_SHA = '0ea821cb0a0bd7060090f0d6db094acf1483c5497b0291ddadb5080fdd4e49c7'  # shared diff-review template (D-080, D-199)
+_DIFF_DATA_START = '<script type="application/json" id="review-data">'
 OUTPUT = Path('/work/embed-write/output')
 NLI_MODEL_ID = 'MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli'
 NLI_SCORES_FILE = 'nli_scores.json'
@@ -123,11 +127,38 @@ SUBTITLE = (
 QUESTION = 'Real cross-section conflict?'
 NO_HEADING = 'Section without a heading'
 
+DIFF_TITLE = 'Cross-section consistency review (D-199)'
+DIFF_SUBTITLE = (
+    'Paired cross-section passages from 40 public OOD-01 documents '
+    '(no test_half; LLM-built provisional; expert_count = 0; $0.00 USD). '
+    'Use Side by side (b) to compare both full surrounding segments with the flagged sentences.'
+)
+DIFF_LABELS = {'old': 'Earlier section', 'new': 'Later section'}
+DIFF_DECISION_TO_CHOICE = {
+    'accept': 'real_conflict',
+    'revise': 'ambiguous_or_context',
+    'reject': 'false_alarm',
+}
+DIFF_OPTION_HINTS = {
+    'Accept': 'Real cross-section conflict: the two passages make incompatible numerical, temporal, or factual claims.',
+    'Reject': 'False alarm: compatible statements or distinct referents; no cross-section conflict.',
+    'Revise': (
+        'Ambiguous or context-dependent: apparent tension depends on scope, subset, or unstated assumptions; '
+        'add a note if helpful.'
+    ),
+}
+DIFF_CHANGE_HINTS = {
+    'accept': DIFF_OPTION_HINTS['Accept'],
+    'reject': DIFF_OPTION_HINTS['Reject'],
+    'revise': DIFF_OPTION_HINTS['Revise'],
+}
+
 _TELLING = re.compile(
     r'mv134|mv136|table-public|test_half',
     re.IGNORECASE,
 )
 _RAW_SECTION_KEY = re.compile(r'(?:\.md#[A-Za-z0-9_-]+|#[0-9a-fA-F]{6,}\b|\bsec-\d+\b)')
+_PRIVATE_PATH = re.compile(r'(?:/work/|/home/|/Users/)')
 _BANNED_I8 = re.compile(
     r'\b(?:quality|score|scores|scored|scoring|correct|correctly|correctness|coherence|coherent)\b',
     re.IGNORECASE,
@@ -135,6 +166,10 @@ _BANNED_I8 = re.compile(
 _BANNED_D197 = re.compile(
     r'\b(?:filler|fluff|cuttable|trim|trimmed|trimming|keep|keeping|delete|deleted|deleting|'
     r'remove|removed|removing|rewrite|rewriting|rewritten)\b',
+    re.IGNORECASE,
+)
+_BANNED_DIFF_DIRECTIVE = re.compile(
+    r'\b(?:error|errors|fix|fixes|fixed|fixing|wrong)\b',
     re.IGNORECASE,
 )
 
@@ -1205,6 +1240,382 @@ def read_answers(out: str | Path, answers: str | Path, page: str = PAGE) -> dict
     }
 
 
+def _diff_template(path: Path) -> bytes:
+    path = Path(path)
+    if not path.is_file() or _sha(path.read_bytes()) != DIFF_TEMPLATE_SHA:
+        raise Refusal('refused: the diff-review template is missing or not the pinned one')
+    return path.read_bytes()
+
+
+def _segment_context(paragraphs: list[str], para_idx: int, sentence: str) -> str:
+    """Return the full surrounding paragraph; if the paragraph is a single sentence identical
+    to the flagged sentence, include adjacent paragraph(s) from the same section for context."""
+    para = paragraphs[para_idx]
+    if para.strip() == sentence.strip() and len(paragraphs) > 1:
+        parts: list[str] = []
+        if para_idx > 0:
+            parts.append(paragraphs[para_idx - 1])
+        parts.append(para)
+        if para_idx + 1 < len(paragraphs):
+            parts.append(paragraphs[para_idx + 1])
+        return ' '.join(p for p in parts if p)
+    return para
+
+
+def build_diff_review_data(
+    chosen: list[dict],
+    sections_by_key: dict[str, dict],
+    *,
+    page: str = DIFF_PAGE,
+) -> dict:
+    """Build a ``diff-review/1`` JSON payload (D-199, D-080, D-197) pairing each frozen
+    cross-section item side by side with its full surrounding earlier and later segments."""
+    blocks: list[dict] = []
+    changes: list[dict] = []
+    doc_order: list[str] = []
+    doc_seen: set[str] = set()
+
+    for idx, item in enumerate(chosen, 1):
+        if item['doc'] not in doc_seen:
+            doc_seen.add(item['doc'])
+            doc_order.append(item['doc'])
+
+        cid = f'pair_{idx:02d}'
+        pair_tag = f'#{idx:02d}'
+        kind_label = KIND_LABELS.get(item['kind'], item['kind'])
+
+        sec_a = sections_by_key[f'{item["doc"]}::{item["section_a"]}']
+        sec_b = sections_by_key[f'{item["doc"]}::{item["section_b"]}']
+        seg_a = _segment_context(sec_a['paragraphs'], int(item['para_idx_a']), item['text_a'])
+        seg_b = _segment_context(sec_b['paragraphs'], int(item['para_idx_b']), item['text_b'])
+
+        if item['kind'] == 'factual_contradiction':
+            detail = f'DeBERTa-NLI contradiction probability: {item["contradiction_prob"]:.3f}.'
+        elif item['kind'] == 'date_conflict':
+            detail = f'Date discrepancy: "{item["mention_a_text"]}" vs "{item["mention_b_text"]}".'
+        else:
+            detail = f'Quantity discrepancy: "{item["mention_a_text"]}" vs "{item["mention_b_text"]}".'
+
+        blocks.append({
+            'id': f'h{idx:02d}',
+            'type': 'h2',
+            'text': f'Pair {pair_tag} — {kind_label} ({item["heading_a"]} ↔ {item["heading_b"]})',
+        })
+        blocks.append({
+            'id': f'p{idx:02d}',
+            'type': 'p',
+            'ops': [
+                ['-', seg_a, cid],
+                ['+', seg_b, cid],
+            ],
+        })
+        changes.append({
+            'id': cid,
+            'title': f'Pair {pair_tag} — {kind_label}',
+            'why': (
+                f'{kind_label}. {detail} '
+                f'Earlier ({item["heading_a"]}): “{item["text_a"]}” | '
+                f'Later ({item["heading_b"]}): “{item["text_b"]}”'
+            ),
+            'source': f'{item["heading_a"]} ↔ {item["heading_b"]}',
+            'hints': dict(DIFF_CHANGE_HINTS),
+        })
+
+    by_kind = Counter(x['kind'] for x in chosen)
+    kind_summary = ', '.join(f'{k}: {v}' for k, v in sorted(by_kind.items()))
+    return {
+        'schema': 'diff-review/1',
+        'id': page,
+        'title': DIFF_TITLE,
+        'subtitle': DIFF_SUBTITLE,
+        'meta': {
+            'Source': f'Public OOD-01 ({len(doc_order)} docs, no test_half)',
+            'Status': 'LLM-built provisional · expert_count = 0 · $0.00 USD',
+            'Pairs': f'{len(chosen)} cross-section items ({kind_summary})',
+        },
+        'labels': dict(DIFF_LABELS),
+        'option_hints': dict(DIFF_OPTION_HINTS),
+        'blocks': blocks,
+        'changes': changes,
+    }
+
+
+def render_diff_review(data: dict, template_bytes: bytes) -> tuple[str, str, str]:
+    """Inject ``diff-review/1`` JSON into the pinned diff-review template without altering
+    any template HTML, CSS, or JS (D-080)."""
+    template_sha = _sha(template_bytes)
+    if template_sha != DIFF_TEMPLATE_SHA:
+        raise Refusal('refused: the diff-review template is missing or not the pinned one')
+    html = template_bytes.decode('utf-8')
+    try:
+        start = html.index(_DIFF_DATA_START) + len(_DIFF_DATA_START)
+        end = html.index('</script>', start)
+    except ValueError:
+        raise Refusal('refused: diff-review template is missing review-data script block') from None
+    payload = json.dumps(data, ensure_ascii=False, indent=1).replace('</', '<\\/')
+    rendered = html[:start] + '\n' + payload + '\n' + html[end:]
+    page_sha = _sha(payload.encode('utf-8'))
+    return rendered, page_sha, template_sha
+
+
+def diff_give_aways(html: str, *, forbidden_docs: set[str] | None = None) -> list[str]:
+    """Verify a ``diff-review/1`` page has valid structure, full-segment paired ops,
+    strictly non-directive wording (D-197/I8), and zero leaked IDs or private paths."""
+    m = rp._DATA_SCRIPT.search(html.encode('utf-8'))
+    if not m:
+        return ['missing review-data JSON block']
+    data = json.loads(m.group(2))
+    found: list[str] = []
+    say = lambda ok, what: ok or found.append(what)
+
+    say(data.get('schema') == 'diff-review/1', 'unexpected schema')
+    say(
+        set(data) == {
+            'schema', 'id', 'title', 'subtitle', 'meta', 'labels',
+            'option_hints', 'blocks', 'changes',
+        },
+        'unexpected top-level fields',
+    )
+    blocks = data.get('blocks') or []
+    changes = data.get('changes') or []
+    h2_blocks = [b for b in blocks if b.get('type') == 'h2']
+    p_blocks = [b for b in blocks if b.get('type') == 'p']
+    say(len(h2_blocks) == len(p_blocks) == len(changes) and len(changes) > 0, 'unbalanced pair blocks or changes')
+    say([b.get('id') for b in h2_blocks] == [f'h{i:02d}' for i in range(1, len(h2_blocks) + 1)], 'non-sequential h2 ids')
+    say([b.get('id') for b in p_blocks] == [f'p{i:02d}' for i in range(1, len(p_blocks) + 1)], 'non-sequential p ids')
+    say([c.get('id') for c in changes] == [f'pair_{i:02d}' for i in range(1, len(changes) + 1)], 'non-sequential change ids')
+
+    why_chrome: list[str] = []
+    heading_chrome: list[str] = []
+    for idx, (hb, pb, ch) in enumerate(zip(h2_blocks, p_blocks, changes), 1):
+        cid = f'pair_{idx:02d}'
+        ops = pb.get('ops') or []
+        old_segs = [op[1] for op in ops if len(op) >= 3 and op[0] == '-' and op[2] == cid]
+        new_segs = [op[1] for op in ops if len(op) >= 3 and op[0] == '+' and op[2] == cid]
+        say(bool(old_segs) and bool(new_segs), f'missing paired old/new ops on {cid}')
+        # Strip quoted paper text and section headings before checking directive words
+        why_stripped = str(ch.get('why', ''))
+        why_stripped = re.sub(r'“[^”]*”', '', why_stripped)
+        src = str(ch.get('source', ''))
+        for part in src.split(' ↔ '):
+            if part:
+                why_stripped = why_stripped.replace(part, '')
+        why_chrome.append(why_stripped)
+        h_text = str(hb.get('text', ''))
+        for part in src.split(' ↔ '):
+            if part:
+                h_text = h_text.replace(part, '')
+        heading_chrome.append(h_text)
+
+    chrome_copy = [
+        str(data.get('id', '')),
+        str(data.get('title', '')),
+        str(data.get('subtitle', '')),
+        *(f'{k}: {v}' for k, v in (data.get('meta') or {}).items()),
+        *(f'{k}: {v}' for k, v in (data.get('labels') or {}).items()),
+        *(f'{k}: {v}' for k, v in (data.get('option_hints') or {}).items()),
+        *heading_chrome,
+        *(str(c.get('title', '')) for c in changes),
+        *why_chrome,
+        *(str(v) for c in changes for v in (c.get('hints') or {}).values()),
+    ]
+    chrome_all = [
+        *chrome_copy,
+        *(str(b.get('text', '')) for b in h2_blocks),
+        *(str(c.get('source', '')) for c in changes),
+        *(str(c.get('why', '')) for c in changes),
+    ]
+    for text in chrome_all:
+        for hit in _TELLING.finditer(text):
+            if hit.group().lower() == 'test_half' and 'no test_half' in text.lower():
+                continue
+            found.append(f'telling token {hit.group()!r}')
+        if _PRIVATE_PATH.search(text):
+            found.append('private path leaked into page chrome')
+            break
+    for text in chrome_copy:
+        for hit in _BANNED_I8.finditer(text):
+            found.append(f'banned I8 word {hit.group()!r}')
+        for hit in _BANNED_D197.finditer(text):
+            found.append(f'banned D-197 word {hit.group()!r}')
+        for hit in _BANNED_DIFF_DIRECTIVE.finditer(text):
+            found.append(f'banned directive word {hit.group()!r}')
+    for text in (*(str(b.get('text', '')) for b in h2_blocks), *(str(c.get('source', '')) for c in changes)):
+        if _RAW_SECTION_KEY.search(text):
+            found.append('raw section key leaked into heading or source')
+            break
+    if forbidden_docs:
+        checked = '\n'.join(chrome_all)
+        for doc_id in sorted(forbidden_docs):
+            if doc_id and doc_id in checked:
+                found.append('document id leaked into page chrome or heading')
+                break
+    return found
+
+
+def build_diff_review_page(
+    out: str | Path,
+    root: str | Path,
+    *,
+    page: str = DIFF_PAGE,
+    key_out: str | Path | None = None,
+    template_path: str | Path | None = None,
+) -> dict:
+    """Build the ``diff-review/1`` v3 side-by-side consistency review page from an existing
+    ``freeze.json`` + ``nli_scores.json`` (zero GPU, read-only on ``out``)."""
+    rp._page_name(page)
+    out_p = Path(out).resolve()
+    root_p = Path(root).resolve()
+    key_out_p = Path(key_out).resolve() if key_out is not None else out_p
+    _root(out_p, 'freeze directory')
+    _root(root_p, 'review root')
+    _root(key_out_p, 'key directory')
+    if key_out_p.is_relative_to(root_p):
+        raise Refusal('refused: the key directory lies inside the review root')
+
+    freeze_path = out_p / 'freeze.json'
+    if not freeze_path.is_file():
+        raise Refusal('refused: no freeze.json; freeze first')
+    freeze_raw = freeze_path.read_bytes()
+    try:
+        record = json.loads(freeze_raw)
+    except ValueError:
+        raise Refusal('refused: freeze.json is not JSON') from None
+    _, scored_raw = _load_scores(out_p)
+    if record.get('nli_scores_sha256') != _sha(scored_raw):
+        raise Refusal('refused: freeze.json nli_scores_sha256 does not match nli_scores.json')
+    if record.get('inputs_sha256') != dict(INPUTS):
+        raise Refusal('refused: freeze.json inputs_sha256 does not match pinned inputs')
+
+    tpl_bytes = _diff_template(Path(template_path) if template_path is not None else DIFF_TEMPLATE)
+    data = build_diff_review_data(record['chosen'], record['sections'], page=page)
+    html, page_sha, template_sha = render_diff_review(data, tpl_bytes)
+    forbidden_docs = {x['doc'] for x in record['chosen']}
+    found = diff_give_aways(html, forbidden_docs=forbidden_docs)
+    if found:
+        raise Refusal(f'refused: diff-review page gives away private or disallowed metadata: {"; ".join(found)}')
+
+    code = rp.code_commit()
+    key = {
+        'schema': 'diff-review/1',
+        'page': page,
+        'page_sha256': page_sha,
+        'template_sha256': template_sha,
+        'freeze_sha256': _sha(freeze_raw),
+        'nli_scores_sha256': record['nli_scores_sha256'],
+        'code': code,
+        'items': {
+            f'pair_{idx:02d}': {
+                k: x[k]
+                for k in ('pair_id', 'doc', 'kind', 'section_a', 'section_b', 'node_id_a', 'node_id_b', 'signal_rank')
+            }
+            for idx, x in enumerate(record['chosen'], 1)
+        },
+        'decision_map': dict(DIFF_DECISION_TO_CHOICE),
+    }
+    key_out_p.mkdir(parents=True, exist_ok=True)
+    (key_out_p / f'key-{page}-{page_sha[:12]}.json').write_text(
+        json.dumps(key, ensure_ascii=False, indent=1) + '\n', encoding='utf-8'
+    )
+    root_p.mkdir(parents=True, exist_ok=True)
+    (root_p / 'index.html').write_text(html, encoding='utf-8')
+
+    return {
+        'row': 'D-199',
+        'page': page,
+        'flags': len(key['items']),
+        'blocks': len(data['blocks']),
+        'changes': len(data['changes']),
+        'documents': len(forbidden_docs),
+        'by_kind': dict(sorted(Counter(x['kind'] for x in record['chosen']).items())),
+        'freeze_sha256': _sha(freeze_raw),
+        'nli_scores_sha256': record['nli_scores_sha256'],
+        'template_sha256': template_sha,
+        'page_sha256': page_sha,
+        'html_sha256': _sha(html.encode('utf-8')),
+        'code_commit': code['commit'],
+    }
+
+
+def read_diff_answers(key_dir: str | Path, answers: str | Path, page: str = DIFF_PAGE) -> dict:
+    """Read ``diff-review-answers/1`` (direct export or wrapped ``answers.json``) and return
+    counts-only precision tallies with zero private text."""
+    rp._page_name(page)
+    keys = [json.loads(k.read_text(encoding='utf-8')) for k in sorted(Path(key_dir).glob(f'key-{page}-*.json'))]
+    if not keys:
+        raise Refusal(f'refused: no key file found for {page}')
+    key = keys[-1]
+
+    ans_path = Path(answers)
+    raw_saved = json.loads(ans_path.read_text(encoding='utf-8')) if ans_path.exists() else {}
+    if not isinstance(raw_saved, dict):
+        raise Refusal('answers: not in the expected shape')
+    if raw_saved.get('schema') == 'diff-review-answers/1':
+        answer = raw_saved
+    else:
+        answer = raw_saved.get(page) or {}
+    if not isinstance(answer, dict):
+        raise Refusal('answers: not in the expected shape')
+
+    if answer:
+        if answer.get('schema') != 'diff-review-answers/1' or not isinstance(answer.get('answers'), dict):
+            raise Refusal('answers: not in the expected shape')
+        doc_id = str(answer.get('doc_id') or '')
+        if doc_id not in (page, f'{page}:{key["page_sha256"]}'):
+            raise Refusal('answers: saved for a different page')
+        raw_entries = answer['answers']
+    else:
+        raw_entries = {}
+
+    decision_map = key.get('decision_map') or DIFF_DECISION_TO_CHOICE
+    valid_items = set(key['items'])
+    given: dict[str, str] = {ident: 'unanswered' for ident in valid_items}
+    dec_counts = {'accept': 0, 'reject': 0, 'revise': 0, 'open': 0}
+    notes_count = 0
+
+    for ident, entry in raw_entries.items():
+        if ident not in valid_items:
+            raise Refusal('answers: unknown item')
+        if not isinstance(entry, dict):
+            raise Refusal('answers: malformed item')
+        dec = entry.get('decision')
+        note = entry.get('note')
+        if not isinstance(note, (str, type(None))):
+            raise Refusal('answers: malformed item')
+        if (note or '').strip():
+            notes_count += 1
+        if dec is None or dec == '':
+            continue
+        if not isinstance(dec, str) or dec not in decision_map:
+            raise Refusal('answers: unknown decision')
+        given[ident] = decision_map[dec]
+        dec_counts[dec] += 1
+
+    dec_counts['open'] = len(valid_items) - (dec_counts['accept'] + dec_counts['reject'] + dec_counts['revise'])
+    counts = _tally(given.values())
+    answered = sum(counts[c] for c in CHOICES)
+    by_kind: dict[str, dict[str, int]] = {}
+    for kind in sorted({meta['kind'] for meta in key['items'].values()}):
+        idents = [ident for ident, meta in key['items'].items() if meta['kind'] == kind]
+        by_kind[kind] = _tally(given[i] for i in idents)
+
+    return {
+        'row': 'D-199',
+        'page': page,
+        'flags': len(key['items']),
+        'answered': answered,
+        'complete': answered == len(key['items']),
+        'counts': counts,
+        'decision_counts': dec_counts,
+        'strict_precision': (counts['real_conflict'] / answered) if answered else None,
+        'broad_precision': (
+            (counts['real_conflict'] + counts['ambiguous_or_context']) / answered
+        ) if answered else None,
+        'by_kind': by_kind,
+        'notes': notes_count,
+    }
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -1214,12 +1625,16 @@ def main(argv=None) -> int:
         ('verify-freeze', None),
         ('build', '--root'),
         ('read-answers', '--answers'),
+        ('build-diff', '--root'),
+        ('read-diff-answers', '--answers'),
     ):
         s = sub.add_parser(name)
         s.add_argument('--out', required=True)
         if other:
             s.add_argument(other, required=True)
-            s.add_argument('--page', default=PAGE)
+            s.add_argument('--page', default=DIFF_PAGE if 'diff' in name else PAGE)
+        if name == 'build-diff':
+            s.add_argument('--key-out', default=None)
     a = p.parse_args(argv)
     try:
         got = (
@@ -1227,7 +1642,9 @@ def main(argv=None) -> int:
             freeze(a.out) if a.cmd == 'freeze' else
             verify_freeze(a.out) if a.cmd == 'verify-freeze' else
             build(a.out, a.root, a.page) if a.cmd == 'build' else
-            read_answers(a.out, a.answers, a.page)
+            read_answers(a.out, a.answers, a.page) if a.cmd == 'read-answers' else
+            build_diff_review_page(a.out, a.root, page=a.page, key_out=a.key_out) if a.cmd == 'build-diff' else
+            read_diff_answers(a.out, a.answers, a.page)
         )
     except Refusal as exc:
         p.exit(2, f'consistency page refused: {exc}\n')
