@@ -126,3 +126,54 @@
 ### Residual #1 Closure
 
 Residual #1 (`18/40` quantity and `20/40` date false positives on identical multi-mention sentences) is **closed**: 1-to-1 multiset reconciliation cancels identical/compatible values per cross-section sentence pair before comparing residual unmatched mentions, reducing both identical-sentence control FP rates to `0 / 40` while preserving `40 / 40` (`1.0000`) recall on quantity and date perturbations and reducing the unperturbed baseline rule-only firing rate from `20.0%` (`8/40`) to `12.5%` (`5/40`). Residuals #2 (lexical prefilter without dense embeddings) and #3 (synthetic perturbations, `expert_count = 0`) remain open.
+
+---
+
+## R313/A803 Comparison — Dense `BAAI/bge-m3` vs Lexical Jaccard Prefilter (2026-12-26)
+
+> **Basis & Provenance:** **LLM-built / public-OOD synthetic-perturbation provisional (`expert_count = 0`, `$0.00` USD, not a gate verdict).** Run strictly offline (`local_files_only=True`, zero paid APIs, zero private corpus/annotations/`test_half`/edit-log access) on the exact same public OOD-01 dataset and seed (`192201`) with `--prefilter dense` (`BAAI/bge-m3` `bf16` CLS + L2-normalized `1024`-dim embeddings freed before loading `DeBERTa-v3-large` NLI `fp16`).
+
+### Run Identity, Runtime & Artifact Provenance
+
+- **Round / Assignment:** `R313 / A803` (`D-192-consistency-dense-prefilter-pilot`, `D-192` P2 / `LY-01`)
+- **Pinned Base SHA:** `3efecbdef4c584d080249fc9cb99c0e5a42c2f65`
+- **GPU & Lease:** `NVIDIA GeForce RTX 3090` (`gq` lease `9a09b94ee7`, claim `gpu.3090:1`, estimate `12m`, wall `2m14s`, script `total_s = 123.2910 s`)
+- **BGE-M3 Embedder (`BAAI/bge-m3`, `bf16`, `cls_l2_norm`, `1024`-dim, `batch_size=32`):**
+  - Unique sentences embedded: `602`
+  - Model load time: `18.3546 s` · Embed time: `7.4642 s` · Peak VRAM: `2440.49 MB` (~`2.38 GB` / `24 GB`)
+  - Model/tokenizer freed (`gc.collect()` + `torch.cuda.empty_cache()`) before loading DeBERTa-NLI
+- **DeBERTa-NLI (`MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli`, `fp16`, `batch_size=32`):**
+  - Model load time: `8.3289 s` · NLI directed pairs evaluated: `926` across `73` batches · Peak VRAM: `1872.79 MB` (~`1.83 GB` / `24 GB`)
+  - Overall peak CUDA VRAM: **`2440.49 MB`** (~`2.38 GB` / `24 GB`, well under 24 GB)
+- **Counts-Only Output Artifact (gitignored, `0o600`, zero raw prose):**
+  - Path: `/work/embed-write/output/d192-consistency-pilot-r313-dense/summary.json`
+  - SHA-256: `c05bfc9f9b030a012233551faf3351201ea38ced94909abb0f61a4b2cb42659a`
+
+### Lexical (`A793`) vs Dense `BAAI/bge-m3` (`A803`) Across Similarity Threshold Sweep (`0.55`–`0.75`)
+
+Unperturbed baseline (`n = 40` public OOD-01 excerpts) and Condition 4 (`40` negated vs `40` non-contradicting cross-section controls; positive cosine similarity median `0.949795`, min `0.773041`; control cosine similarity median `0.496083`, p90 `0.596773`, max `0.759286`):
+
+| Prefilter / Threshold | Baseline Pairs to NLI | Baseline Factual Conflicts (Docs / Rate) | Cond 4 Pos Pass Rate | Cond 4 Ctrl Pass Rate | Cond 4 E2E AUROC | Cond 4 E2E Recall @ `0.70` | Cond 4 E2E F1 @ `0.70` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Lexical Jaccard `>= 0.25` (`A793`) | `12` | `0` (`0 / 40`, `0.0000`) | n/a (direct NLI) | n/a (direct NLI) | `0.975625` | `0.9500` (`38/40`) | `0.938272` (`FP=3`) |
+| Dense BGE-M3 `>= 0.55` (`A803`) | `383` (`31.9x`) | `43` (`22 / 40`, `0.5500`) | `1.0000` (`40/40`) | `0.3000` (`12/40`) | `0.995625` | `0.9500` (`38/40`) | `0.962025` (`FP=1`) |
+| Dense BGE-M3 `>= 0.60` (`A803`, default) | `161` (`13.4x`) | `17` (`15 / 40`, `0.3750`) | `1.0000` (`40/40`) | `0.1000` (`4/40`) | `1.000000` | `0.9500` (`38/40`) | `0.974359` (`FP=0`) |
+| Dense BGE-M3 `>= 0.65` (`A803`) | `54` (`4.5x`) | `2` (`2 / 40`, `0.0500`) | `1.0000` (`40/40`) | `0.0500` (`2/40`) | `1.000000` | `0.9500` (`38/40`) | `0.974359` (`FP=0`) |
+| Dense BGE-M3 `>= 0.70` (`A803`) | `22` (`1.8x`) | `1` (`1 / 40`, `0.0250`) | `1.0000` (`40/40`) | `0.0250` (`1/40`) | `1.000000` | `0.9500` (`38/40`) | `0.974359` (`FP=0`) |
+| Dense BGE-M3 `>= 0.75` (`A803`) | `8` (`0.7x`) | `0` (`0 / 40`, `0.0000`) | `1.0000` (`40/40`) | `0.0250` (`1/40`) | `1.000000` | `0.9500` (`38/40`) | `0.974359` (`FP=0`) |
+
+- **Conditions 1 (rule-only), 2 (`quantity_perturbed`), 3 (`date_perturbed`), and 4 (unfiltered NLI):** Identical to `A793` (`quantity` recall `40/40 = 1.0000` with `0/40` control FP; `date` recall `40/40 = 1.0000` with `0/40` control FP; rule-only baseline firing `5/40 = 0.1250`, `63` conflicts; unfiltered NLI AUROC `0.975625`, F1@0.70 `0.938272`).
+- **Threshold tradeoff observation (provisional):** At `0.60`, dense BGE-M3 passes `161` baseline pairs (`13.4x` lexical `12`) and eliminates all `3` Condition 4 control FPs (`F1@0.70` `0.938272 -> 0.974359`, E2E AUROC `1.000000`), but raises unperturbed baseline NLI firing to `15 / 40` (`37.5%`). Raising the dense cosine prefilter threshold to `0.65`–`0.70` retains `4.5x`–`1.8x` more baseline pairs than lexical (`54`–`22` vs `12`), keeps Condition 4 E2E recall `0.9500` / precision `1.0000` / F1 `0.974359`, and holds baseline NLI firing at `5.0%`–`2.5%` (`2/40`–`1/40`).
+
+### Invariants Verified (`R313/A803`)
+
+- **I2 (same-level only):** Verified (`lint_levels.py` clean; sentence-level comparisons only).
+- **I6 (unwired & default-OFF):** Verified (`i6_default_off_verified = true`, `signal_gates` 0 violations; `analysis/signals.py` untouched).
+- **I8 (no aggregate score / counts-only):** Verified (`i8_clean = true`, `lint_no_aggregate.py` clean, `0o600` counts-only `summary.json`, zero raw prose).
+- **I9 (offline & zero top-level ML imports):** Verified (`i9_offline_local_only = true`, AST check confirms zero top-level `numpy`/`torch`/`transformers` imports; `local_files_only=True`; `$0.00` USD).
+- **D-197 (non-directive labels):** Verified (`d197_violations = 0`).
+- **D-198 (symmetric pair structure):** Verified (`d198_violations = 0`).
+
+### Residual #2 Closure
+
+Residual #2 (lexical Jaccard prefilter passing only `12` baseline pairs without dense embeddings) is **closed** for provisional public-OOD evaluation: `analysis/live_consistency_pilot.py` now supports `--prefilter dense` (`BAAI/bge-m3`, `bf16`, `local_files_only=True`) with a `0.55`–`0.75` similarity threshold sweep while keeping `--prefilter lexical` 100% backward compatible. Residual #3 (synthetic perturbations, `expert_count = 0`; expert-judged calibration of the dense prefilter threshold `0.65`–`0.70` and NLI contradiction threshold) remains open.
