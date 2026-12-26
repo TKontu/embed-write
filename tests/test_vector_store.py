@@ -332,6 +332,150 @@ class VectorStoreTests(unittest.TestCase):
         with self.VectorStore(self.path) as reopened:
             self.assertIsNone(reopened.get(self.key))
 
+    def test_get_many_preserves_order_omits_missing_and_validates_corruption(self):
+        import service.vector_store as module
+        k1 = replace(self.key, content_hash='h1')
+        k2 = replace(self.key, content_hash='h2')
+        k3 = replace(self.key, content_hash='h3')
+        k_missing = replace(self.key, content_hash='missing')
+        v1 = LevelVector(Level.SENTENCE, (1.0, 2.0))
+        v2 = LevelVector(Level.SENTENCE, (3.0, 4.0))
+        v3 = LevelVector(Level.SENTENCE, (5.0, 6.0))
+        with self.VectorStore(self.path) as store:
+            store.put(k1, v1)
+            store.put(k2, v2)
+            store.put(k3, v3)
+            self.assertEqual(store.get_many([]), {})
+            found = store.get_many([k3, k_missing, k1, k3, k2])
+            self.assertEqual(list(found.keys()), [k3, k1, k2])
+            self.assertEqual(found, {k3: v3, k1: v1, k2: v2})
+            with self.assertRaises(TypeError):
+                store.get_many(['not-a-key'])
+            # Inject corruption into k2 and verify CA-04 CorruptEntryError
+            with store._env.begin(write=True) as txn:
+                txn.put(k2.encode(), b'corrupt-no-newline')
+            with self.assertRaises(module.CorruptEntryError) as caught:
+                store.get_many([k1, k2, k3])
+            self.assertIn(k2.content_hash, str(caught.exception))
+
+    def test_put_many_single_transaction_and_round_trip(self):
+        items = [
+            (replace(self.key, content_hash=f'h{i}'),
+             LevelVector(Level.SENTENCE, (float(i), float(-i))))
+            for i in range(10)
+        ]
+        with self.VectorStore(self.path) as store:
+            before = store._env.info()['last_txnid']
+            res = store.put_many(items)
+            after = store._env.info()['last_txnid']
+            self.assertEqual(after - before, 1)
+            self.assertEqual(res, (10, 0))
+            self.assertEqual((res.inserted, res.skipped), (10, 0))
+            self.assertEqual(len(store), 10)
+            self.assertEqual(store.size_bytes(), sum(self.entry_size(k) for k, _ in items))
+            fetched = store.get_many([k for k, _ in items])
+            self.assertEqual(fetched, dict(items))
+            # Re-putting identical items is a no-op with 0 inserted, 10 skipped, no txn bump.
+            before_noop = store._env.info()['last_txnid']
+            res2 = store.put_many(items)
+            self.assertEqual(res2, (0, 10))
+            self.assertEqual(store._env.info()['last_txnid'], before_noop)
+
+    def test_put_many_atomic_rollback_on_validation_append_only_and_capacity(self):
+        import service.vector_store as module
+        k1 = replace(self.key, content_hash='k1')
+        k2 = replace(self.key, content_hash='k2')
+        k3 = replace(self.key, content_hash='k3')
+        v1 = LevelVector(Level.SENTENCE, (1.0, 2.0))
+        v2 = LevelVector(Level.SENTENCE, (3.0, 4.0))
+        v_conflict = LevelVector(Level.SENTENCE, (9.0, 9.0))
+
+        # 1. Validation failure (non-finite float) rolls back entire batch.
+        with self.VectorStore(self.path) as store:
+            bad_vec = LevelVector(Level.SENTENCE, (1.0, 2.0))
+            object.__setattr__(bad_vec, 'values', (1.0, float('nan')))
+            with self.assertRaises(ValueError):
+                store.put_many([(k1, v1), (k2, bad_vec)])
+            self.assertEqual((len(store), store.size_bytes()), (0, 0))
+            self.assertIsNone(store.get(k1))
+
+        # 2. AppendOnlyError against existing store entry rolls back entire batch.
+        with self.VectorStore(self.path) as store:
+            store.put(k1, v1)
+            with self.assertRaises(module.AppendOnlyError):
+                store.put_many([(k2, v2), (k1, v_conflict), (k3, v2)])
+            self.assertEqual(len(store), 1)
+            self.assertEqual(store.get(k1), v1)
+            self.assertIsNone(store.get(k2))
+            self.assertIsNone(store.get(k3))
+
+        # 3. AppendOnlyError on intra-batch conflicting duplicate rolls back entire batch.
+        with self.VectorStore(self.path) as store:
+            with self.assertRaises(module.AppendOnlyError):
+                store.put_many([(k2, v2), (k3, v1), (k2, v_conflict)])
+            self.assertEqual(len(store), 1)
+            self.assertIsNone(store.get(k2))
+            self.assertIsNone(store.get(k3))
+
+        # 4. CapacityError rolls back entire batch (including any evictions in that txn).
+        size = self.entry_size(k1)
+        with tempfile.TemporaryDirectory() as cap_dir:
+            with self.VectorStore(cap_dir, max_bytes=size) as store:
+                store.put(k1, v1)
+                oversized = replace(self.key, content_hash='big', dims=100)
+                with self.assertRaises(module.CapacityError):
+                    store.put_many([
+                        (k2, v2),
+                        (oversized, LevelVector(Level.SENTENCE, (1.0,) * 100)),
+                    ])
+                self.assertEqual((len(store), store.size_bytes()), (1, size))
+                self.assertEqual(store.get(k1), v1)
+                self.assertIsNone(store.get(k2))
+
+    def test_put_many_skip_existing_preserves_first_and_counts_accurately(self):
+        k1 = replace(self.key, content_hash='k1')
+        k2 = replace(self.key, content_hash='k2')
+        k3 = replace(self.key, content_hash='k3')
+        v1 = LevelVector(Level.SENTENCE, (1.0, 2.0))
+        v2 = LevelVector(Level.SENTENCE, (3.0, 4.0))
+        v3 = LevelVector(Level.SENTENCE, (5.0, 6.0))
+        v_drift = LevelVector(Level.SENTENCE, (1.001, 2.001))
+        with self.VectorStore(self.path) as store:
+            store.put(k1, v1)
+            res = store.put_many(
+                [(k1, v_drift), (k2, v2), (k2, v_drift), (k3, v3)],
+                skip_existing=True,
+            )
+            self.assertEqual(res, (2, 2))
+            self.assertEqual(store.get(k1), v1)
+            self.assertEqual(store.get(k2), v2)
+            self.assertEqual(store.get(k3), v3)
+            self.assertEqual(len(store), 3)
+            self.assertEqual(
+                store.size_bytes(),
+                self.entry_size(k1) + self.entry_size(k2) + self.entry_size(k3),
+            )
+
+    def test_put_many_fifo_eviction_and_chunk_size_validation(self):
+        k1 = replace(self.key, content_hash='k1')
+        k2 = replace(self.key, content_hash='k2')
+        k3 = replace(self.key, content_hash='k3')
+        k4 = replace(self.key, content_hash='k4')
+        v = self.vector
+        size = self.entry_size(k1)
+        with self.capped_store(2 * size) as store:
+            res = store.put_many([(k1, v), (k2, v), (k3, v), (k4, v)], chunk_size=2)
+            self.assertEqual(res, (4, 0))
+            self.assertEqual((len(store), store.size_bytes()), (2, 2 * size))
+            self.assertIsNone(store.get(k1))
+            self.assertIsNone(store.get(k2))
+            self.assertEqual(store.get(k3), v)
+            self.assertEqual(store.get(k4), v)
+            for bad_chunk in (0, -1, True, False, 1.5, '2'):
+                with self.subTest(chunk_size=bad_chunk):
+                    with self.assertRaises(ValueError):
+                        store.put_many([(k1, v)], chunk_size=bad_chunk)
+
 
 if __name__ == '__main__':
     unittest.main()
