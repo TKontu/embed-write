@@ -1830,13 +1830,13 @@ def run_g02_3arm_pilot(
             f"I6 violation: expected 0 default-enabled signals, got {default_enabled_signals}"
         )
 
-    owned_embedder: BgeM3DenseEmbedder | None = None
+    owned_embedders: list[BgeM3DenseEmbedder] = []
     if embed is not None:
         embed_fn = embed
     else:
         built = build_dedup_embedder(dedup_embedder, level=Level.BLOCK)
         if isinstance(built, BgeM3DenseEmbedder):
-            owned_embedder = built
+            owned_embedders.append(built)
         embed_fn = built
 
     arm_a = _ArmAccumulator("plain")
@@ -2170,7 +2170,27 @@ def run_g02_3arm_pilot(
                 if ablation_register_profiles is not None
                 else dataset.train_register_profiles
             )
-            block_emb = ablation_block_embed if ablation_block_embed is not None else embed_fn
+            owned_ablation_bge: BgeM3DenseEmbedder | None = None
+
+            def _get_ablation_bge() -> BgeM3DenseEmbedder:
+                nonlocal owned_ablation_bge
+                if owned_ablation_bge is None:
+                    owned_ablation_bge = BgeM3DenseEmbedder(level=Level.BLOCK)
+                    owned_embedders.append(owned_ablation_bge)
+                return owned_ablation_bge
+
+            if ablation_block_embed is not None:
+                block_emb: Callable[[list[str]], list[LevelVector]] = ablation_block_embed
+            elif isinstance(embed_fn, BgeM3DenseEmbedder):
+                block_emb = embed_fn
+            elif ablation_register_profiles is None:
+                ablation_bge = _get_ablation_bge()
+                block_emb = lambda texts, _b=ablation_bge: _b.embed_with_level(
+                    texts, level=Level.BLOCK
+                )
+            else:
+                block_emb = embed_fn
+
             if ablation_move_predictor is not None:
                 move_pred = ablation_move_predictor
             else:
@@ -2180,15 +2200,16 @@ def run_g02_3arm_pilot(
                     else DEFAULT_DISTILL_DIR / DEFAULT_ONNX_NAME
                 )
                 if isinstance(block_emb, BgeM3DenseEmbedder):
-                    sent_emb: Callable[[Sequence[str]], list[LevelVector]] = (
-                        lambda texts, _b=block_emb: _b.embed_with_level(
-                            texts, level=Level.SENTENCE
-                        )
-                    )
+                    bge_for_sent = block_emb
+                elif isinstance(embed_fn, BgeM3DenseEmbedder):
+                    bge_for_sent = embed_fn
                 else:
-                    owned_ablation_bge = BgeM3DenseEmbedder(level=Level.SENTENCE)
-                    sent_emb = owned_ablation_bge.embed_with_level
-                    owned_embedder = owned_embedder or owned_ablation_bge
+                    bge_for_sent = _get_ablation_bge()
+                sent_emb: Callable[[Sequence[str]], list[LevelVector]] = (
+                    lambda texts, _b=bge_for_sent: _b.embed_with_level(
+                        texts, level=Level.SENTENCE
+                    )
+                )
                 move_pred = _build_onnx_sentence_move_predictor(
                     resolved_onnx, sentence_embed=sent_emb
                 )
@@ -2201,8 +2222,8 @@ def run_g02_3arm_pilot(
                 results_dir=results_dir,
             )
     finally:
-        if owned_embedder is not None:
-            owned_embedder.close()
+        for emb in owned_embedders:
+            emb.close()
 
     total_wall_s = round(time.perf_counter() - t_wall_start, 4)
     arm_a_dict = arm_a.to_summary_dict(include_rerank=False)

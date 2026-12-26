@@ -11,6 +11,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from analysis.register_profile import StyleSample, build_genre_profile
 from generation.live_g02_3arm_pilot import (
@@ -541,6 +542,100 @@ class TestLiveG02ThreeArmPilot(unittest.TestCase):
         summary_str = json.dumps(summary)
         self.assertNotIn("Candidate aligned rewrite", summary_str)
         self.assertNotIn("Candidate drifted rewrite", summary_str)
+
+    def test_provisional_critic_ablation_default_hashed_wiring_and_close(self) -> None:
+        dataset = build_synthetic_3arm_dataset(count=2, pca_dims=6, seed=42)
+        profile_dim = len(dataset.cases[0].vector)
+        counter = {"n": 0}
+
+        def fake_transport(req):
+            counter["n"] += 1
+            tag = "aligned" if counter["n"] % 2 == 0 else "drifted"
+            text = f"Candidate {tag} rewrite {counter['n']}. Preserves 0.14 mV and 4 cycles."
+            return _FakeHTTPResponse(
+                json.dumps({"choices": [{"message": {"content": text}}]}).encode("utf-8")
+            )
+
+        created_embedders: list[_StubBgeM3] = []
+
+        class _StubBgeM3:
+            def __init__(self, *, level: Level = Level.BLOCK, **kwargs) -> None:
+                self.init_level = level
+                self.calls: list[tuple[Level, int]] = []
+                self.close_count = 0
+                created_embedders.append(self)
+
+            def embed_with_level(self, texts, *, level: Level) -> list[LevelVector]:
+                self.calls.append((level, len(texts)))
+                out: list[LevelVector] = []
+                for t in texts:
+                    vec = [0.0] * profile_dim
+                    if "aligned" in t:
+                        vec[0] = 1.0
+                    else:
+                        vec[1] = 1.0
+                    out.append(LevelVector(level, tuple(vec)))
+                return out
+
+            def __call__(self, texts: list[str]) -> list[LevelVector]:
+                return self.embed_with_level(texts, level=self.init_level)
+
+            def close(self) -> None:
+                self.close_count += 1
+
+        sentence_levels_seen: list[Level] = []
+
+        def fake_build_onnx_predictor(onnx_path, *, sentence_embed):
+            def _predict(candidate_text: str, intended_move: str) -> MovePrediction:
+                vecs = sentence_embed([candidate_text])
+                self.assertEqual(len(vecs), 1)
+                sentence_levels_seen.append(vecs[0].level)
+                self.assertIs(vecs[0].level, Level.SENTENCE)
+                return MovePrediction(
+                    move=intended_move if "aligned" in candidate_text else "other",
+                    confidence=0.9 if "aligned" in candidate_text else 0.5,
+                    layer=LAYER_PROVISIONAL,
+                    source="onnx:stub",
+                )
+
+            return _predict
+
+        client = LocalGatewayLLMClient(
+            "http://127.0.0.1:9292/v1",
+            "gemma-26b-gguf",
+            transport=fake_transport,
+        )
+        with (
+            mock.patch("generation.live_g02_3arm_pilot.BgeM3DenseEmbedder", _StubBgeM3),
+            mock.patch(
+                "generation.live_g02_3arm_pilot._build_onnx_sentence_move_predictor",
+                side_effect=fake_build_onnx_predictor,
+            ),
+        ):
+            res = run_g02_3arm_pilot(
+                dataset=dataset,
+                client=client,
+                base_sampling=SamplingParams(seed=42, temperature=0.3, top_p=0.9, max_tokens=128),
+                n_candidates=2,
+                exemplar_limit=3,
+                max_per_document=1,
+                cutoff=0.99,
+                dedup_embedder="hashed",
+                provisional_critic_ablation=True,
+                onnx_path=Path("/tmp/fake-onnx-stub.onnx"),
+            )
+
+        self.assertEqual(len(created_embedders), 1)
+        stub = created_embedders[0]
+        self.assertEqual(stub.close_count, 1)
+        levels_called = {lvl for lvl, _ in stub.calls}
+        self.assertIn(Level.BLOCK, levels_called)
+        self.assertIn(Level.SENTENCE, levels_called)
+        self.assertTrue(sentence_levels_seen)
+        self.assertTrue(all(lvl is Level.SENTENCE for lvl in sentence_levels_seen))
+        ablation = res["summary"]["provisional_critic_ablation"]
+        self.assertEqual(ablation["vf01_move_preserved"]["evaluated_candidates"], 4)
+        self.assertEqual(ablation["vf04_register_fit"]["evaluated_candidates"], 4)
 
 
 if __name__ == "__main__":
