@@ -3514,5 +3514,138 @@ class ModernBertLiveServerWiringTest(unittest.TestCase):
                 )
 
 
+class LiveDebugEndpointTest(unittest.TestCase):
+    """AP-05 / CE-03 / LY-08: live read-only GET /v1/debug wiring on build_live_analysis_service."""
+
+    @staticmethod
+    def _get_debug(host: str, port: int) -> tuple[int, dict]:
+        conn = http.client.HTTPConnection(host, port, timeout=10.0)
+        try:
+            conn.request("GET", "/v1/debug")
+            resp = conn.getresponse()
+            raw = resp.read()
+            return resp.status, json.loads(raw.decode("utf-8"))
+        finally:
+            conn.close()
+
+    def test_live_debug_endpoint_reports_caches_latency_disagreement_and_ce03_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                fast_classifier="onnx-mlp",
+                embedder="hash-stub",
+                device="cpu",
+                host="127.0.0.1",
+                port=0,
+            )
+            try:
+                with service:
+                    host, port = service.address
+
+                    # Before any batch: endpoint is live, read-only, with embed_cache and CE-03 gates
+                    status0, snap0 = self._get_debug(host, port)
+                    self.assertEqual(status0, 200)
+                    self.assertIn("caches", snap0)
+                    self.assertIn("latency", snap0)
+                    self.assertIn("disagreement", snap0)
+                    self.assertIn("gates", snap0)
+                    cache_names0 = [c["name"] for c in snap0["caches"]]
+                    self.assertIn("embed_cache", cache_names0)
+                    embed0 = next(c for c in snap0["caches"] if c["name"] == "embed_cache")
+                    self.assertEqual(embed0["lookups"], 0)
+                    self.assertEqual(snap0["latency"], [])
+
+                    # Verify CE-03 gates reflect real repo state (G-03/G-04 passed, move gated OFF under I6)
+                    gates_by_id = {g["gate"]: g for g in snap0["gates"]["gates"]}
+                    self.assertTrue(gates_by_id["G-03"]["passed"])
+                    self.assertTrue(gates_by_id["G-04"]["passed"])
+                    flags_by_name = {f["name"]: f for f in snap0["gates"]["flags"]}
+                    self.assertFalse(flags_by_name["move"]["enabled"])
+                    self.assertTrue(flags_by_name["move"]["compliant"])
+                    self.assertEqual(snap0["gates"]["violations"], [])
+
+                    # Run two identical batches so embed_cache records misses then hits, and latency records samples
+                    items = [
+                        {"id": nid, "text": text, "hash": node_hash(text)}
+                        for nid, text in SYNTHETIC_BENCH_ITEMS[:4]
+                    ]
+                    st1, _ = _post_batch(host, port, items)
+                    self.assertEqual(st1, 200)
+                    st2, _ = _post_batch(host, port, items)
+                    self.assertEqual(st2, 200)
+
+                    status1, snap1 = self._get_debug(host, port)
+                    self.assertEqual(status1, 200)
+                    embed1 = next(c for c in snap1["caches"] if c["name"] == "embed_cache")
+                    self.assertGreater(embed1["misses"], 0)
+                    self.assertGreater(embed1["hits"], 0)
+                    self.assertEqual(embed1["lookups"], embed1["hits"] + embed1["misses"])
+
+                    latency_by_op = {entry["operation"]: entry for entry in snap1["latency"]}
+                    self.assertIn("batch_total", latency_by_op)
+                    self.assertEqual(latency_by_op["batch_total"]["count"], 2)
+                    self.assertGreaterEqual(latency_by_op["batch_total"]["p50_ms"], 0.0)
+                    self.assertIn("analysis_on_dirty", latency_by_op)
+                    self.assertEqual(latency_by_op["analysis_on_dirty"]["count"], 2)
+
+                    # Read-only: POST to /v1/debug returns 405
+                    conn = http.client.HTTPConnection(host, port, timeout=10.0)
+                    try:
+                        conn.request("POST", "/v1/debug", body=b"{}", headers={"Content-Type": "application/json"})
+                        resp = conn.getresponse()
+                        resp.read()
+                        self.assertEqual(resp.status, 405)
+                    finally:
+                        conn.close()
+            finally:
+                handler.shutdown()
+
+    def test_live_debug_endpoint_includes_section_cache_when_modernbert_scorer_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scorer, _ = ModernBertLiveServerWiringTest()._make_fake_scorer(
+                Path(tmp),
+                role_by_prefix={},
+                positive_marks_by_prefix={},
+            )
+            service, handler = build_live_analysis_service(
+                onnx_path=None,
+                fast_classifier="modernbert-hf",
+                fast_scorer=scorer,
+                embedder="hash-stub",
+                device="cpu",
+                host="127.0.0.1",
+                port=0,
+            )
+            try:
+                with service:
+                    host, port = service.address
+                    status, snap = self._get_debug(host, port)
+                    self.assertEqual(status, 200)
+                    cache_names = {c["name"] for c in snap["caches"]}
+                    self.assertIn("embed_cache", cache_names)
+                    self.assertIn("section_cache", cache_names)
+            finally:
+                handler.shutdown()
+
+    def test_import_live_analysis_server_does_not_load_torch_or_transformers(self):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys, service.live_analysis_server; "
+                    "assert 'torch' not in sys.modules, 'torch imported'; "
+                    "assert 'transformers' not in sys.modules, 'transformers imported'"
+                ),
+            ],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"I9 import check failed: {proc.stderr}")
+
+
 if __name__ == "__main__":
     unittest.main()

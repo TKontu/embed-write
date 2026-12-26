@@ -6,6 +6,7 @@ import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMo
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
   buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals } from './live-analysis.js';
+import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
@@ -82,6 +83,7 @@ const ui = {
   legendMount: byId('legend-panel'),
   pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
   descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
+  debugPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('debug-panel-host')),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
   bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
@@ -757,6 +759,65 @@ function renderDescriptiveSignalsPanel(items, editor) {
   mount.hidden = false;
 }
 
+/** AP-05 / CE-03 / LY-08: opt-in read-only collapsible local debug panel state. */
+const EMPTY_DEBUG_PAYLOAD = Object.freeze({
+  caches: [],
+  latency: [],
+  disagreement: [],
+  gates: {
+    passed_count: 0,
+    total_gates: 0,
+    results_dir_present: false,
+    note: 'Waiting for local analysis debug snapshot.',
+    violations: [],
+    gates: [],
+    flags: [],
+  },
+});
+/** @type {ReturnType<typeof mountCollapsibleDebugPanel> | null} */
+let liveDebugPanel = null;
+let debugFetchToken = 0;
+
+/**
+ * Fetch the read-only local debug snapshot from `/api/analysis/debug` and update the panel.
+ * Ignores stale or failed fetches cleanly without disrupting editing (I5/I6/I9).
+ */
+async function refreshLiveDebugPanel() {
+  if (!liveAnalysisEnabled || !liveDebugPanel) return;
+  const reqToken = ++debugFetchToken;
+  try {
+    const res = await pageRequest('/api/analysis/debug');
+    if (!res.ok || reqToken !== debugFetchToken || !liveDebugPanel) return;
+    const payload = await res.json();
+    if (reqToken !== debugFetchToken || !liveDebugPanel) return;
+    liveDebugPanel.update(payload);
+  } catch {
+    // Read-only telemetry: never break editing when debug snapshot is unavailable.
+  }
+}
+
+/**
+ * Mount the read-only collapsible debug panel inside `#debug-panel-host` when live analysis is active.
+ */
+function initLiveDebugPanel() {
+  const host = ui.debugPanelHost;
+  if (!host || liveDebugPanel) return;
+  host.hidden = false;
+  liveDebugPanel = mountCollapsibleDebugPanel(host, EMPTY_DEBUG_PAYLOAD, {
+    document,
+    initialOpen: false,
+  });
+  const toggleBtn = host.querySelector('.debug-panel-toggle');
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      if (liveDebugPanel?.isOpen()) {
+        void refreshLiveDebugPanel();
+      }
+    });
+  }
+  void refreshLiveDebugPanel();
+}
+
 /** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
 function applyLiveSignals(signals) {
   const editor = state.editor;
@@ -783,6 +844,9 @@ function applyLiveSignals(signals) {
     const kinds = [...new Set(liveSignals.map((s) => s.kind))].sort().join(', ');
     setStatus(`Live analysis: ${liveSignals.length} signal${liveSignals.length === 1 ? '' : 's'} (${kinds})`);
   }
+  if (liveAnalysisEnabled && liveDebugPanel) {
+    void refreshLiveDebugPanel();
+  }
 }
 
 /** LY-01: probe /api/analysis/status silently on startup so existing demos/tests stay unchanged when absent or disabled. */
@@ -794,6 +858,7 @@ async function probeLiveAnalysis() {
     const data = await res.json();
     if (data && data.enabled === true) {
       liveAnalysisEnabled = true;
+      initLiveDebugPanel();
       liveAnalysisClient = createLiveAnalysisClient({
         fetchImpl: pageRequest,
         onSignals: (signals) => applyLiveSignals(signals),

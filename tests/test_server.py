@@ -183,6 +183,62 @@ class AnalysisServiceTest(unittest.TestCase):
         finally:
             s.close()
 
+    def test_debug_endpoint_unconfigured_returns_404(self):
+        with AnalysisService(echo_handler, contract=False) as svc:
+            status, body = _call(svc, "GET", "/v1/debug")
+            self.assertEqual(status, 404)
+            self.assertEqual(body, {"error": "debug endpoint not configured"})
+
+    def test_debug_endpoint_configured_returns_200_json(self):
+        calls = 0
+
+        def debug_fn():
+            nonlocal calls
+            calls += 1
+            return {"caches": [], "latency": [], "disagreement": [], "calls": calls}
+
+        with AnalysisService(echo_handler, contract=False, debug_handler=debug_fn) as svc:
+            status, body = _call(svc, "GET", "/v1/debug")
+            self.assertEqual(status, 200)
+            self.assertEqual(body["calls"], 1)
+            status2, body2 = _call(svc, "GET", "/v1/debug")
+            self.assertEqual(status2, 200)
+            self.assertEqual(body2["calls"], 2)
+
+    def test_debug_endpoint_rejects_nan_and_hides_exception_details(self):
+        def nan_debug():
+            return {"bad": float("nan")}
+
+        with AnalysisService(echo_handler, contract=False, debug_handler=nan_debug) as svc:
+            status, body = _call(svc, "GET", "/v1/debug")
+            self.assertEqual(status, 500)
+            self.assertIn("error", body)
+            self.assertNotIn("Traceback", body["error"])
+
+        def failing_debug():
+            raise RuntimeError("SECRET_TOKEN_12345 in /private/path")
+
+        with AnalysisService(echo_handler, contract=False, debug_handler=failing_debug) as svc:
+            status, body = _call(svc, "GET", "/v1/debug")
+            self.assertEqual(status, 500)
+            self.assertIn("error", body)
+            self.assertNotIn("SECRET_TOKEN_12345", body["error"])
+            self.assertNotIn("Traceback", body["error"])
+            # Server remains healthy after debug handler exception
+            self.assertEqual(_call(svc, "GET", "/v1/health"), (200, {"status": "ok"}))
+
+    def test_debug_endpoint_read_only_methods_return_405(self):
+        with AnalysisService(echo_handler, contract=False, debug_handler=lambda: {"ok": True}) as svc:
+            for method, payload in (("POST", b"{}"), ("PUT", b"{}"), ("DELETE", None)):
+                with self.subTest(method=method):
+                    status, body = _call(svc, method, "/v1/debug", payload)
+                    self.assertEqual(status, 405)
+                    self.assertIn("error", body)
+
+    def test_debug_handler_must_be_callable_or_none(self):
+        with self.assertRaises(TypeError):
+            AnalysisService(echo_handler, contract=False, debug_handler="not-callable")  # type: ignore[arg-type]
+
 
 class OversizeBodyChecks:
     """LP-15: the 413 reaches a client that is still sending; shared by both servers' tests.

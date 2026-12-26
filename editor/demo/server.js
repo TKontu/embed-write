@@ -736,6 +736,69 @@ function proxyAnalysisBatch(analysisUrl, body, timeoutMs) {
 }
 
 /**
+ * Proxy a read-only GET /v1/debug request to `${analysisUrl}/v1/debug` over loopback HTTP using Node built-ins only.
+ * @param {string} analysisUrl
+ * @param {number} timeoutMs
+ * @returns {Promise<{ status: number, body: string }>}
+ */
+function proxyAnalysisDebug(analysisUrl, timeoutMs) {
+  return new Promise((resolveProxy, rejectProxy) => {
+    const target = new URL('/v1/debug', analysisUrl);
+    const hostname = target.hostname.startsWith('[') && target.hostname.endsWith(']')
+      ? target.hostname.slice(1, -1)
+      : target.hostname;
+    const port = target.port ? Number(target.port) : 80;
+    let settled = false;
+    /** @param {Error} err */
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      rejectProxy(err);
+    };
+    const req = httpRequest(
+      {
+        hostname,
+        port,
+        path: '/v1/debug',
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        /** @type {Buffer[]} */
+        const chunks = [];
+        let size = 0;
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size > MAX_BODY) {
+            req.destroy();
+            fail(new Error('upstream analysis debug response too large'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          resolveProxy({
+            status: res.statusCode ?? 502,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', fail);
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`analysis debug service timed out after ${timeoutMs} ms`));
+    });
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+/**
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
  * @param {{ dir: string, correctionsDir: string, sectionCorrectionsDir: string, genreFallback?: string | null, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections?: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, analysisTimeoutMs: number, importMap: { imports: Record<string, string> } }} ctx
@@ -769,6 +832,21 @@ async function handle(req, res, ctx) {
   if (pathname === '/api/analysis/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl }));
+  }
+  if (pathname === '/api/analysis/debug') {
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    if (!ctx.analysisUrl) {
+      return sendError(res, 503, 'live analysis service is not configured (--analysis-url)');
+    }
+    try {
+      const upstream = await proxyAnalysisDebug(ctx.analysisUrl, ctx.analysisTimeoutMs);
+      if (upstream.status === 200) {
+        return send(res, 200, MIME['.json'], upstream.body);
+      }
+      return sendError(res, 502, `analysis debug service returned HTTP ${upstream.status}`);
+    } catch (err) {
+      return sendError(res, 502, `analysis debug service unreachable: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   if (pathname === '/api/analysis/batch') {
     if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
