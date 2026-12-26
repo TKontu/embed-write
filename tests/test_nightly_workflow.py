@@ -15,8 +15,8 @@ INSTALL = "python3 -m pip install -r requirements.txt"
 UNIT_TESTS = "python3 -m unittest discover -s tests"
 COMMANDS = [
     "npm ci && npm test",
-    "npm ci && npm test",
     INSTALL,
+    "npm ci && npm test",
     UNIT_TESTS,
     "python3 scripts/lint_no_aggregate.py",
     "python3 scripts/check_flags.py",
@@ -104,6 +104,17 @@ class NightlyWorkflowTest(unittest.TestCase):
         self.assertGreaterEqual(tests, 0, "no unit-test step")
         self.assertGreaterEqual(install, 0, "no step installs requirements.txt")
         self.assertLess(install, tests)
+
+    def test_pins_are_installed_before_the_editor_tests(self):
+        install = index_of_run(self.steps, INSTALL)
+        editor = [
+            i for i, step in enumerate(self.steps)
+            if step.get("working-directory") == "editor"
+            and step.get("run") == "npm ci && npm test"
+        ]
+        self.assertGreaterEqual(install, 0, "no step installs requirements.txt")
+        self.assertEqual(len(editor), 1, "expected exactly one editor tests step")
+        self.assertLess(install, editor[0])
 
     def test_python_is_one_the_pins_support_and_set_before_the_install(self):
         setups = [i for i, s in enumerate(self.steps)

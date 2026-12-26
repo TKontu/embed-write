@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -20,7 +21,83 @@ import {
 const REPO_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const DEMO_DIR = resolve(REPO_DIR, 'examples', 'demo');
 const SERVER_JS = resolve(REPO_DIR, 'editor', 'demo', 'server.js');
-const PYTHON_BIN = '/work/embed-write/.venv/bin/python';
+const SHARED_VENV_PYTHON = '/work/embed-write/.venv/bin/python';
+
+/**
+ * Resolve a Python executable portably across local worktrees and CI runners (LP-16).
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   repoDir?: string,
+ *   sharedPythonBin?: string,
+ *   exists?: (path: string) => boolean,
+ * }} [options]
+ * @returns {string}
+ */
+function resolvePythonBin({
+  env = process.env,
+  repoDir = REPO_DIR,
+  sharedPythonBin = SHARED_VENV_PYTHON,
+  exists = existsSync,
+} = {}) {
+  const fromEnv = typeof env?.PYTHON_BIN === 'string' ? env.PYTHON_BIN.trim() : '';
+  if (fromEnv) return fromEnv;
+  const localVenv = resolve(repoDir, '.venv', 'bin', 'python');
+  if (exists(localVenv)) return localVenv;
+  if (sharedPythonBin && exists(sharedPythonBin)) return sharedPythonBin;
+  return 'python3';
+}
+
+const PYTHON_BIN = resolvePythonBin();
+
+test('resolvePythonBin prefers PYTHON_BIN env, then repo .venv, then shared venv, then python3', () => {
+  const fakeRepo = '/tmp/fake-repo';
+  const localVenv = resolve(fakeRepo, '.venv', 'bin', 'python');
+  const sharedVenv = '/work/embed-write/.venv/bin/python';
+
+  // 1. PYTHON_BIN env override wins when set (trimmed)
+  assert.equal(
+    resolvePythonBin({
+      env: { PYTHON_BIN: '  /custom/bin/python3.12  ' },
+      repoDir: fakeRepo,
+      sharedPythonBin: sharedVenv,
+      exists: () => true,
+    }),
+    '/custom/bin/python3.12',
+  );
+
+  // 2. Repo-local .venv/bin/python is preferred when present (even if PYTHON_BIN is blank)
+  assert.equal(
+    resolvePythonBin({
+      env: { PYTHON_BIN: '   ' },
+      repoDir: fakeRepo,
+      sharedPythonBin: sharedVenv,
+      exists: (p) => p === localVenv || p === sharedVenv,
+    }),
+    localVenv,
+  );
+
+  // 3. Shared worktree venv fallback is used when repo-local is absent
+  assert.equal(
+    resolvePythonBin({
+      env: {},
+      repoDir: fakeRepo,
+      sharedPythonBin: sharedVenv,
+      exists: (p) => p === sharedVenv,
+    }),
+    sharedVenv,
+  );
+
+  // 4. Falls back to 'python3' when neither local nor shared venv exists
+  assert.equal(
+    resolvePythonBin({
+      env: {},
+      repoDir: fakeRepo,
+      sharedPythonBin: sharedVenv,
+      exists: () => false,
+    }),
+    'python3',
+  );
+});
 
 /**
  * Minimal ProseMirror-like doc fixture matching node.descendants / isTextblock / attrs.id / textContent.
