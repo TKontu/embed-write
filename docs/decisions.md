@@ -2969,3 +2969,15 @@ Mark-Dropped: states_a_limitation
   3. **Promote to pure Apache-2.0 if it clears quality & schedule:** If `gpt-oss-120b` + `qwen3.8-27b-hq` passes validity, clears `role κ >= 0.55` (and matches or improves over `gemma-26b`), **and** its full public-set runtime fits comfortably inside the **`2026-12-28`** deadline (leaving time for `ModernBERT-large` training, calibration, held-out eval, and HF packaging), run `gpt-oss-120b` on the full public training set, train the `ModernBERT-large` 9-head checkpoint on **`gpt-oss-120b` + `qwen3.8-27b-hq`** consensus, and package under **pure `apache-2.0`**.
   4. **Instant fallback to guarantee `2026-12-28`:** If `gpt-oss-120b` is too slow for the deadline or fails validity/agreement, immediately train & package `ModernBERT-large` from `A814`'s already-saved `gemma-26b` + `qwen3.8-27b-hq` labels (bundled with Gemma `NOTICE`/Terms per `D-201`).
 - **Overturn:** the operator only.
+
+## D-205 — `embed-write-demo` showcase must use non-reflowing color overlays in text and labels in the side margin (2026-12-26, operator ruling via loop-manager; amends D-203)
+
+- **Operator's words:** "The demo renders O.K. But the lables should not be in text. The overlay should use color and labels on the side, so the text itself doesnt re-arrange."
+- **Decided:**
+  1. **Zero text reflow (no inline labels in prose):** Remove all inline role/mark chips, badges, or expandable strips from inside the running prose in `scripts/build_showcase.py` (`output/showcase/`). Toggling overlay modes or scrolling into/out of the active reading band must **never** change line wrapping, line height, or vertical positions of the prose text (`0 px` layout shift in sentence `offsetTop`/bounding boxes across *Clean text*, *Scroll overlay*, and *Show all* modes).
+  2. **Color overlay in text + side-margin labels:**
+     - **In the text:** Render only non-reflowing color overlays on sentences (e.g. subtle role-tinted highlight / background / underline that smoothly transitions in as sentences enter the active scroll band, or across the whole document in *Show all* mode).
+     - **In the side margin:** Display each active sentence's **rhetorical role** (above `tau`, or quiet below-cutoff indicator) and **objective discourse marks** in a dedicated side-margin rail aligned vertically beside the sentence (fading/sliding in smoothly on scroll, keeping non-overlapping placement in the margin without touching the prose flow).
+  3. **Keep `D-203` & `D-197` invariants + add zero-reflow verification:** Strictly open-license public sample text (zero private data), objective non-directive labels (`D-197`, `I8`), role/mark filter chips, Chromium-verified at desktop & mobile (`1440x900`, `390x844`) with an automated **zero-reflow check** confirming prose layout does not move when overlays activate, then surface to loop-manager for browser check and republish to `embed-write-demo`.
+  4. **Scheduling (`D-200`/`D-202`):** Pure CPU/static lane (`$0`, zero GPU); never delays the P0 `D-201`/`D-204` RTX 3090 public HF release pipeline.
+- **Overturn:** the operator only.
