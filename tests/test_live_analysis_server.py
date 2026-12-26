@@ -3449,6 +3449,70 @@ class ModernBertLiveServerWiringTest(unittest.TestCase):
             self.assertNotIn("Helium mass spectrometry", raw_json)
             self.assertNotIn("Sapphire observation viewports", raw_json)
 
+    def test_run_benchmark_shares_request_state_section_headings_and_predictions(self):
+        """PR #1926 nit: bench and serve must share one threading.local request_state."""
+        import service.live_analysis_server as live_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            scorer, _ = self._make_fake_scorer(
+                tmp_dir,
+                role_by_prefix={
+                    "In this section": "other",
+                    "cooling manifold pressure": "report_finding_or_observation",
+                },
+                positive_marks_by_prefix={
+                    "cooling manifold pressure": ("quantified", "states_own_conclusion"),
+                },
+            )
+            out_path = tmp_dir / "bench_shared_state.json"
+            observed_headings: list[tuple[str, str]] = []
+            orig_post = live_mod._post_loopback_batch
+
+            def post_with_headings(host, port, items):
+                enriched = [
+                    {
+                        **it,
+                        "section_heading": f"Heading {str(it['id']).split('::', 1)[0]}",
+                    }
+                    for it in items
+                ]
+                status, payload = orig_post(host, port, enriched)
+                for entry in payload.get("results", []):
+                    for sig in entry.get("result", {}).get("signals", []):
+                        if sig.get("kind") == "cross_section_consistency":
+                            pair = sig.get("value", {}).get("pair", {})
+                            ha = pair.get("anchor_a", {}).get("section_heading", "")
+                            hb = pair.get("anchor_b", {}).get("section_heading", "")
+                            observed_headings.append((ha, hb))
+                return status, payload
+
+            with mock.patch.object(live_mod, "_post_loopback_batch", side_effect=post_with_headings):
+                summary = run_benchmark(
+                    onnx_path=None,
+                    fast_classifier="modernbert-hf",
+                    fast_scorer=scorer,
+                    out_path=out_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    warmup=0,
+                    repeats=1,
+                    enable_cross_section_consistency=True,
+                    enable_marks=True,
+                )
+
+            self.assertEqual(summary["http_status"], 200)
+            self.assertGreater(len(observed_headings), 0)
+            for head_a, head_b in observed_headings:
+                self.assertTrue(
+                    head_a.startswith("Heading "),
+                    f"expected shared request_state section_heading on anchor_a, got {head_a!r}",
+                )
+                self.assertTrue(
+                    head_b.startswith("Heading "),
+                    f"expected shared request_state section_heading on anchor_b, got {head_b!r}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

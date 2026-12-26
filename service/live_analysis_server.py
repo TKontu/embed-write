@@ -2518,6 +2518,7 @@ def build_live_analysis_service(
     fast_scorer: ModernBertFastPathScorer | None = None,
     embed_cache_max_entries: int = DEFAULT_EMBED_CACHE_MAX_ENTRIES,
     gpu_lock: threading.Lock | None = None,
+    request_state: threading.local | None = None,
     embedder: str = "bge-m3",
     device: str = "cuda",
     host: str = "127.0.0.1",
@@ -2670,7 +2671,7 @@ def build_live_analysis_service(
             )
 
     shared_gpu_lock = gpu_lock if gpu_lock is not None else threading.Lock()
-    request_state = threading.local()
+    request_state = request_state if request_state is not None else threading.local()
 
     active_scorer: ModernBertFastPathScorer | None = None
     modernbert_marks_fn = None
@@ -3785,6 +3786,7 @@ def run_benchmark(
         operating_point=operating_point,
         fast_scorer=active_scorer,
         gpu_lock=shared_gpu_lock,
+        request_state=request_state,
         embedder=embedder,
         device=device,
         host="127.0.0.1",
