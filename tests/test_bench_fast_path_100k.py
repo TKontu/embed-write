@@ -936,5 +936,166 @@ class TestDistilledOnnxAndRedundancyStack(unittest.TestCase):
             self.assertIn('RD-01', written)
 
 
+class TestModernBertHfStack(unittest.TestCase):
+    def test_cli_parser_supports_modernbert_hf_options(self) -> None:
+        parser = build_parser()
+        ns = parser.parse_args([
+            'bench',
+            '--device', 'cuda',
+            '--embedder', 'bge-m3',
+            '--classifier', 'modernbert-hf',
+            '--hf-model-dir', '/tmp/hf-model',
+            '--max-live-tokens', '1024',
+            '--operating-point', 'balanced_10pct',
+            '--out', '/tmp/mb_hf.json',
+        ])
+        self.assertEqual(ns.classifier, 'modernbert-hf')
+        self.assertEqual(ns.hf_model_dir, '/tmp/hf-model')
+        self.assertEqual(ns.max_live_tokens, 1024)
+        self.assertEqual(ns.operating_point, 'balanced_10pct')
+
+        ns_parity = parser.parse_args([
+            'parity-check',
+            '--hf-model-dir', '/tmp/hf-model',
+            '--sections-jsonl', '/tmp/sections.jsonl',
+            '--n-sections', '60',
+            '--out', '/tmp/parity.json',
+        ])
+        self.assertEqual(ns_parity.hf_model_dir, '/tmp/hf-model')
+        self.assertEqual(ns_parity.n_sections, 60)
+
+    def test_measure_fast_path_with_modernbert_scorer_and_cached_embedder(self) -> None:
+        from analysis.modernbert_fast_path import CachedEmbedder, ModernBertFastPathScorer
+        from tests.test_modernbert_fast_path import _FakeModernBertBackend, _write_hf_model_dir
+
+        base_embedder = _FakeSentenceEmbedder(dims=16)
+        cached_embedder = CachedEmbedder(base_embedder, model_id='bge-m3-fake', max_entries=16_384)
+        backend = _FakeModernBertBackend()
+
+        with tempfile.TemporaryDirectory(prefix='ir04_mb_hf_') as tmp_dir:
+            tmp = Path(tmp_dir)
+            hf_dir = _write_hf_model_dir(tmp / 'hf')
+            scorer = ModernBertFastPathScorer(
+                hf_dir,
+                backend=backend,
+                max_live_tokens=1024,
+                warmup_passes=2,
+            )
+            result = measure_fast_path_latency(
+                target_words=1_200,
+                embedder=cached_embedder,
+                classifier=None,
+                modernbert_scorer=scorer,
+                lmdb_dir=tmp / 'vectors.lmdb',
+                warmup_edits=2,
+                timed_edits=5,
+                seed=20261215,
+                model_id='BAAI/bge-m3',
+                model_version='test-rev',
+                vram_mb_fn=lambda: 3100.5,
+            )
+
+        self.assertIn('modernbert_dirty_ms', result)
+        self.assertIn('modernbert_cache_hit_ms', result)
+        self.assertIn('modernbert_cache_stats', result)
+        self.assertIn('embed_cache_stats', result)
+        self.assertGreaterEqual(result['modernbert_cache_stats']['hits'], 5)
+        self.assertGreaterEqual(result['embed_cache_stats']['misses'], 7)
+        self.assertEqual(len(result['samples']), 5)
+        for sample in result['samples']:
+            self.assertIn('modernbert_dirty_ms', sample)
+            self.assertIn('cache_hit_ms', sample)
+            self.assertEqual(sample['emitted_count'], 1)
+            self.assertEqual(sample['visible_count'], 1)
+        for flag in default_flags().values():
+            self.assertFalse(flag.enabled)
+
+    def test_render_modernbert_hf_section_dynamic_fields(self) -> None:
+        from experiments.bench_fast_path_100k import render_modernbert_hf_section
+
+        bench_payload = {
+            'schema_version': 4,
+            'stack': 'bge-m3+modernbert-hf',
+            'device': 'cuda',
+            'lease_id': 'lease-mb-01',
+            'warmup_edits': 5,
+            'timed_edits': 30,
+            'seed': 20261215,
+            'passes_100ms_target': True,
+            'under_100ms_p50': True,
+            'under_100ms_p95': True,
+            'hardware': {
+                'platform': 'Linux-test-x86_64',
+                'python': '3.12.3',
+                'torch': '2.15.0+cu132',
+                'gpu_name': 'Test RTX 3090',
+                'precision': 'bfloat16',
+                'openblas_num_threads': '4',
+                'omp_num_threads': '4',
+                'mkl_num_threads': '4',
+            },
+            'model': {
+                'embedder': 'BAAI/bge-m3',
+                'embedder_pooling': 'cls',
+                'dims': 1024,
+                'max_length': 512,
+                'classifier': 'modernbert-hf',
+                'model_version': 'hf:strict_5pct:d191=1:abcdef0123456789',
+                'operating_point': 'strict_5pct',
+                'role_accept_tau': 0.8871,
+                'max_live_tokens': 1024,
+                'd191_overrides': {'states_own_conclusion': 0.5},
+            },
+            'model_load_seconds': {'embedder': 3.2, 'classifier': 2.1, 'total': 5.3},
+            'document': {
+                'target_words': 100000,
+                'word_count': 100013,
+                'section_count': 131,
+                'block_count': 656,
+                'sentence_count': 4302,
+                'lmdb_entries_before': 4302,
+                'lmdb_entries_after': 4337,
+                'lmdb_size_bytes_after': 36239972,
+            },
+            'latency': {
+                'segment_ms': {'p50_ms': 4.9, 'p95_ms': 6.5, 'min_ms': 3.5, 'mean_ms': 5.0, 'max_ms': 7.0},
+                'embed_ms': {'p50_ms': 19.5, 'p95_ms': 22.0, 'min_ms': 18.0, 'mean_ms': 19.8, 'max_ms': 24.0},
+                'embed_lmdb_ms': {'p50_ms': 19.5, 'p95_ms': 22.0, 'min_ms': 18.0, 'mean_ms': 19.8, 'max_ms': 24.0},
+                'classify_reconcile_ms': {'p50_ms': 21.0, 'p95_ms': 28.0, 'min_ms': 18.0, 'mean_ms': 22.0, 'max_ms': 30.0},
+                'total_ms': {'p50_ms': 45.4, 'p95_ms': 56.5, 'min_ms': 40.0, 'mean_ms': 46.8, 'max_ms': 61.0},
+            },
+            'modernbert_dirty_ms': {'p50_ms': 20.5, 'p95_ms': 27.5, 'min_ms': 17.5, 'mean_ms': 21.5, 'max_ms': 29.5},
+            'modernbert_cache_hit_ms': {'p50_ms': 0.03, 'p95_ms': 0.05, 'min_ms': 0.02, 'mean_ms': 0.03, 'max_ms': 0.08},
+            'modernbert_cache_stats': {'hits': 35, 'misses': 35, 'size': 35, 'max_sections': 512},
+            'embed_cache_stats': {'hits': 150, 'misses': 35, 'embed_calls': 35, 'size': 185, 'max_entries': 16384},
+            'resources': {'peak_rss_mb': 3800.0, 'peak_vram_mb': 3120.5},
+        }
+        parity_payload = {
+            'lease_id': 'lease-mb-01',
+            'n_sections': 60,
+            'n_sentences': 1567,
+            'bf16_role_parity': 1.0,
+            'bf16_mark_parity': 1.0,
+            'bf16_max_role_prob_diff': 0.0,
+            'bf16_max_mark_prob_diff': 0.0,
+            'bf16_vs_fp32_top1_role_parity': 0.9981,
+            'passes_parity_gates': True,
+        }
+        md = render_modernbert_hf_section(
+            bench_payload,
+            parity_data=parity_payload,
+            json_sha256='mb_sha_999',
+        )
+        self.assertIn('lease-mb-01', md)
+        self.assertIn('mb_sha_999', md)
+        self.assertIn('3120.50', md)
+        self.assertIn('45.40', md)
+        self.assertIn('56.50', md)
+        self.assertIn('100.00%', md)
+        self.assertIn('99.81%', md)
+        self.assertIn('expert_count = 0', md)
+        self.assertIn('$0.00', md)
+
+
 if __name__ == '__main__':
     unittest.main()

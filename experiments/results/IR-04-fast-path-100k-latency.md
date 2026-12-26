@@ -162,9 +162,62 @@
 | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 4,302 | 131 | 1,024 | 9 | `0.85` / `50` | 50 | 341.90 | 367.05 | 321.55 | 343.06 | 374.18 |
 
+## ModernBERT-large HF GPU Fast-Path & Two-Tier LRU Cache (`D-206` Wave 1 `R313/A830`)
+
+- **Basis & Provenance:** `LLM-built / public-OOD & synthetic scale provisional`, `expert_count = 0`, `$0.00` USD cloud spend. Synthetic 100,013-word technical report (`seed=20261215`, zero private corpus text) plus 60 open-license public OOD sections (`45` arXiv + `15` Project Gutenberg, matched to `table-public.jsonl`). Default signal flags remain OFF per invariant I6; `ModernBertFastPathScorer` and `CachedEmbedder` are unwired in product code by design (wired in Wave 2 `R313/A833`).
+
+### Environment, Models & Co-Resident Resource Usage
+
+| Field | Value |
+| --- | --- |
+| Lease ID (`gq`) | `036b2b6e96` |
+| Raw Bench JSON SHA-256 | `cf9f967aa42bce6c9ba4711159e91200681e848b19e27bdcc624cc70e572cb23` |
+| Device / Precision | `NVIDIA GeForce RTX 3090` / `bfloat16` (`ModernBERT-large` `bf16` weights + `BGE-M3` `bf16 autocast`) |
+| Platform | `Linux-7.0.0-48-generic-x86_64-with-glibc2.39` |
+| Python / PyTorch | `3.12.3` / `2.15.0+cu132` |
+| Thread caps (`D-081` BLAS/OMP/MKL) | `4` / `4` / `4` |
+| Warmup / Timed edits | `5` / `30` |
+| Embedder | `BAAI/bge-m3` (`CachedEmbedder`, `max_entries=16384`, hits=`0`, misses=`35` across 35 distinct mutated sentences) |
+| Fast classifier | `ModernBertFastPathScorer` (`model_version=hf:strict_5pct:d191=1:308dd93d6b7733ea`, `operating_point=strict_5pct`, `role_accept_tau=0.8871`, `max_live_tokens=1024`, `D-191` override `states_own_conclusion=0.50`) |
+| Model load time (embedder / classifier / total) | `7.04 s` / `0.79 s` / `7.83 s` |
+| Co-resident Peak PyTorch VRAM (MB) | `2978.24` (target `<= 4,200 MB` — **PASS**) |
+| Peak RSS (MB) | `3343.01` |
+| Document / LMDB scale | `100,013` words, `4,302` sentences, `131` sections |
+
+### 100k-Word Keystroke Stage Breakdown (`NVIDIA GeForce RTX 3090`, `bf16` + SDPA, `max_live_tokens=1024`)
+
+| Stage | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1. Segment + IR-02 dirty set (`SegmentationCache` + `dirty_set`) | 7.09 | 9.51 | 4.70 | 7.20 | 10.96 |
+| 2. Embed + LMDB persist (`BAAI/bge-m3` via `CachedEmbedder` + `VectorStore.put`) | 27.68 | 34.93 | 24.66 | 29.08 | 49.88 |
+| 3. Classify + Reconcile + Filter (`ModernBertFastPathScorer` dirty-section `bf16` + `LayerReconciler`) | 39.75 | 50.21 | 35.11 | 41.26 | 66.18 |
+| **Total (keystroke -> updated fast-layer signal)** | 74.42 | 92.23 | 66.99 | 77.54 | 99.45 |
+
+### Dirty-Section vs Cache-Hit Latency (`ModernBertFastPathScorer`)
+
+| Operation | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) | Target |
+| --- | ---: | ---: | ---: | ---: | ---: | :---: |
+| Dirty-section `ModernBERT-large` `bf16` (`L <= 1024`) | 39.56 | 50.01 | 34.91 | 41.06 | 65.94 | `<= 25 ms` p50 / `<= 35 ms` p95 (over; see Residuals) |
+| Unchanged-section LRU cache hit (`max_sections=512`) | 0.0934 | 0.1208 | 0.0773 | 0.0975 | 0.1740 | `<= 0.2 ms` (**PASS**) |
+| Warm 1-paragraph edit E2E (total) | 74.42 | 92.23 | 66.99 | 77.54 | 99.45 | **PASS (< 100 ms)** / **PASS (< 100 ms)** |
+
+### 60-Section Public OOD Parity Verification (`60` Sections, `1,773` Sentences)
+
+| Check | Observed | Target | Verdict |
+| --- | ---: | :---: | :---: |
+| Role parity vs `AutoModel.predict()` (`bf16` matching dtype) | `100.00%` (`1,773/1,773`) | `100.00%` | **PASS** |
+| Mark parity vs `AutoModel.predict()` (`bf16` matching dtype, 8 marks) | `100.00%` (`14,184/14,184`) | `100.00%` | **PASS** |
+| Max prob abs diff (`role` / `mark`) | `0.00e+00` / `0.00e+00` | `<= 1e-5` | **PASS** |
+| `D-191` `states_own_conclusion >= 0.50` floor | `0.50` (floored from `0.475`) | `>= 0.50` | **PASS** |
+| `bf16` vs `fp32` top-1 role parity | `99.32%` (`1,761/1,773`) | `>= 99.50%` | **MISS** (-0.18%; see Residuals) |
+
+- Parity lease ID: `62de505fc3` (`gpu.3090:1`, `cpu:4`, `OPENBLAS/OMP/MKL=4`), raw parity JSON SHA-256: `2c1541d2bc5a30ea772ce44aba827d8451f29f42ad02fbbdf78ad47811b4c95c`.
+
 ## Residuals & Open Items
 
-- All three benchmark sections use synthetic 100,000-word technical-report prose (zero private corpus documents or stored labels) and are **not** gate verdicts; default signal flags remain off per invariant I6.
+- **`ModernBertFastPathScorer` dirty-section latency vs stretch target (`R313/A830`):** Eager uncompiled PyTorch `bf16` + SDPA on RTX 3090 with `max_live_tokens=1024` achieved `39.56 ms` p50 / `50.01 ms` p95 (`17/35` edits triggered paragraph-aligned live windowing; cold per-section sentence tokenization on 35 distinct sections), which exceeds the `<= 25 ms` p50 / `<= 35 ms` p95 classifier stretch target while still passing the `< 100 ms` E2E fast-path budget (`74.42 ms` p50 / `92.23 ms` p95 / `99.45 ms` max), unchanged-section cache hit (`0.0934 ms` p50 / `0.1208 ms` p95 `<= 0.2 ms`), and co-resident VRAM (`2,978.24 MB <= 4,200 MB`). Optional bucketed `torch.compile` (`--compile-modernbert`) or `max_live_tokens=512` remains available in Wave 2 (`R313/A833`) if tighter classifier p95 is desired.
+- **`bf16` vs `fp32` top-1 role parity (`R313/A830`):** On the 60 matched public OOD sections (`1,773` `segment_sentences`-split sentences), `ModernBertFastPathScorer` achieved `100.00%` exact role and mark parity (`max_prob_abs_diff = 0.00e+00`) against `AutoModel.from_pretrained(...).predict()` at matching `bf16` dtype, and `99.32%` (`1,761/1,773`, `-0.18%` / `3` sentences shy of `99.50%`) top-1 role agreement against `fp32` (`99.09%` under pure `bf16` weights in lease `baa609f0a0`). All `bf16`/`fp32` flips occur on near-tie sentences below `role_accept_tau = 0.8871`.
+- All four benchmark sections use synthetic 100,000-word technical-report prose (zero private corpus documents or stored labels) and are **not** gate verdicts (`expert_count = 0`, `$0.00` USD); default signal flags remain off per invariant I6.
 - The distilled ONNX head (`r313-mlp-candidate.onnx`) is an LLM-built provisional candidate (`expert_count=0`, `$0.00` USD) exercised strictly for fast-path latency and resource sizing; quality gating remains subject to `G-04`.
 - Initial LMDB store pre-population and the `RD-01` 4,302-sentence scale pass use deterministic `Level.SENTENCE` unit vectors of identical dimension (`dims`) to establish realistic 100,000-word LMDB, `SegmentationCache`, `Hierarchy`, `LayerReconciler`, and 9-block `RD-01` matrix scale; every warmup and timed keystroke edit runs the real encoder, LMDB `put`, classifier (`LinearMoveClassifier` in baseline; `mv135p-r313` `ModernBERT-large` serve bundle in the bundle stack; `r313-mlp-candidate.onnx` via CPU `OnnxClassifier` in the distilled stack), reconciler, and visibility filter.
 - `RD-01` full-document 4,302-sentence scan (`341.90 ms` p50 / `367.05 ms` p95 on 4 CPU threads) is well suited to debounced/idle background recompute rather than synchronous keystroke execution; incremental per-edit redundancy delta remains an open optimization if synchronous `RD-01` is ever desired.

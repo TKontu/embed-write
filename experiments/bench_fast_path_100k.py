@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 import contextlib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -105,6 +105,9 @@ DEFAULT_BGE_M3_MODEL_DIR = (
 )
 DEFAULT_MV135P_BUNDLE_DIR = Path('/work/embed-write/output/moves/mv135p-r313/bundle')
 DEFAULT_DISTILLED_ONNX_PATH = Path('/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx')
+DEFAULT_HF_MODEL_DIR = Path('/work/embed-write/output/hf-rhetorical-moves-v1')
+DEFAULT_PUBLIC_OOD_SECTIONS_JSONL = Path('/work/embed-write/output/public-ood-eval/sections.jsonl')
+DEFAULT_PUBLIC_OOD_TABLE_JSONL = Path('/work/embed-write/output/moves/mv134-r313/table-public.jsonl')
 _REDUNDANCY_BLOCK_SIZE = 512
 _BASELINE_BUNDLE_P50_MS = 59.91
 _BASELINE_BUNDLE_P95_MS = 68.00
@@ -519,6 +522,7 @@ def measure_fast_path_latency(
     embedder: Any,
     classifier: LinearMoveClassifier | None = None,
     classify_fn: Callable[[tuple[DirtyNode, ...], dict[str, LevelVector]], Sequence[Signal]] | None = None,
+    modernbert_scorer: Any | None = None,
     lmdb_dir: str | Path,
     warmup_edits: int = 5,
     timed_edits: int = 30,
@@ -538,13 +542,23 @@ def measure_fast_path_latency(
     _check_positive_int(target_words, 'target_words')
     _check_non_negative_int(warmup_edits, 'warmup_edits')
     _check_positive_int(timed_edits, 'timed_edits')
-    if classifier is None and classify_fn is None:
-        raise ValueError('either classifier or classify_fn must be provided')
+    if classifier is None and classify_fn is None and modernbert_scorer is None:
+        raise ValueError('either classifier, classify_fn, or modernbert_scorer must be provided')
     if classify_fn is not None and not callable(classify_fn):
         raise TypeError('classify_fn must be callable')
 
+    from analysis.modernbert_fast_path import CachedEmbedder, SectionNode
+
+    active_embedder = embedder
+    cached_embedder: CachedEmbedder | None = None
+    if isinstance(embedder, CachedEmbedder):
+        cached_embedder = embedder
+    elif modernbert_scorer is not None:
+        cached_embedder = CachedEmbedder(embedder, model_id=model_id, max_entries=16_384)
+        active_embedder = cached_embedder
+
     doc = build_synthetic_document(target_words=target_words, seed=seed)
-    dims = _check_positive_int(embedder.dims, 'embedder.dims')
+    dims = _check_positive_int(active_embedder.dims, 'embedder.dims')
     if classifier is not None and classifier.dims != dims:
         raise ValueError(f'classifier dims {classifier.dims} != embedder dims {dims}')
 
@@ -557,12 +571,27 @@ def measure_fast_path_latency(
         key_version=SEGMENTER_ID,
     )
     block_sentences_by_id: dict[str, list[str]] = {}
+    section_nodes_by_id: dict[str, list[SectionNode]] = {}
+    sent_idx_in_section: dict[str, int] = {}
     sent_by_id = {s.sentence_id: s for s in doc.sentences}
     for blk in doc.blocks:
         seg_cache.get(blk.text)
         block_sentences_by_id[blk.block_id] = [
             sent_by_id[sid].text for sid in blk.sentence_ids
         ]
+        sec_list = section_nodes_by_id.setdefault(blk.section_id, [])
+        for sid in blk.sentence_ids:
+            s_obj = sent_by_id[sid]
+            sent_idx_in_section[sid] = len(sec_list)
+            sec_list.append(
+                SectionNode(
+                    node_id=s_obj.sentence_id,
+                    text=s_obj.text,
+                    content_hash=s_obj.content_hash,
+                    paragraph_id=s_obj.block_id,
+                    level=Level.SENTENCE.value,
+                )
+            )
 
     # Pre-populate LMDB VectorStore & LayerReconciler for the entire document.
     reconciler = LayerReconciler()
@@ -618,6 +647,7 @@ def measure_fast_path_latency(
         bench_visibility = VisibilityPolicy.from_rates({'move': 0.05}, gate_passed=True)
 
         embed_timing_box: list[float] = [0.0]
+        modernbert_timing_box: list[float] = [0.0]
 
         def _embed_fn(nodes: tuple[DirtyNode, ...]) -> dict[str, LevelVector]:
             if sync_fn is not None:
@@ -625,7 +655,12 @@ def measure_fast_path_latency(
             t0 = time.perf_counter()
             out: dict[str, LevelVector] = {}
             for node in nodes:
-                vec = _require_sentence_vector(embedder.embed_sentence(node.text))
+                if cached_embedder is not None:
+                    vec = _require_sentence_vector(
+                        cached_embedder.embed_sentence(node.text, content_hash=node.resolved_hash())
+                    )
+                else:
+                    vec = _require_sentence_vector(active_embedder.embed_sentence(node.text))
                 key = VectorKey(
                     model_id=model_id,
                     model_version=model_version,
@@ -641,7 +676,29 @@ def measure_fast_path_latency(
             embed_timing_box[0] = (t1 - t0) * 1000.0
             return out
 
-        if classify_fn is not None:
+        if modernbert_scorer is not None:
+            def _section_provider(sec_id: str) -> tuple[str, Sequence[SectionNode]]:
+                return f'Section {sec_id}', section_nodes_by_id.get(sec_id, ())
+
+            base_mb_classify_fn = modernbert_scorer.make_classify_fn(
+                section_provider=_section_provider,
+                method_ref=f'modernbert-hf:{modernbert_scorer.model_version}',
+                live=True,
+            )
+
+            def resolved_classify_fn(
+                nodes: tuple[DirtyNode, ...],
+                embeddings: dict[str, LevelVector],
+            ) -> Sequence[Signal]:
+                if sync_fn is not None:
+                    sync_fn()
+                t_mb_0 = time.perf_counter()
+                sigs = base_mb_classify_fn(nodes, embeddings)
+                if sync_fn is not None:
+                    sync_fn()
+                modernbert_timing_box[0] = (time.perf_counter() - t_mb_0) * 1000.0
+                return sigs
+        elif classify_fn is not None:
             resolved_classify_fn = classify_fn
         else:
             assert classifier is not None
@@ -678,8 +735,17 @@ def measure_fast_path_latency(
             new_hash = node_hash(new_text)
             blk_sents[target.index_in_block] = new_text
             new_block_text = ' '.join(blk_sents)
+            sec_nodes = section_nodes_by_id[target.section_id]
+            sec_nodes[sent_idx_in_section[target.sentence_id]] = SectionNode(
+                node_id=target.sentence_id,
+                text=new_text,
+                content_hash=new_hash,
+                paragraph_id=target.block_id,
+                level=Level.SENTENCE.value,
+            )
 
             embed_timing_box[0] = 0.0
+            modernbert_timing_box[0] = 0.0
             if sync_fn is not None:
                 sync_fn()
             t_total_0 = time.perf_counter()
@@ -708,6 +774,17 @@ def measure_fast_path_latency(
                     f'{len(fp_res.emitted)} emitted / {len(fp_res.visible)} visible'
                 )
 
+            cache_hit_ms: float | None = None
+            if modernbert_scorer is not None:
+                t_hit_0 = time.perf_counter()
+                _ = modernbert_scorer.score_section(
+                    target.section_id,
+                    sec_nodes,
+                    section_heading=f'Section {target.section_id}',
+                    live=True,
+                )
+                cache_hit_ms = (time.perf_counter() - t_hit_0) * 1000.0
+
             segment_ms = (t_seg_end - t_total_0) * 1000.0
             embed_ms = embed_timing_box[0]
             total_ms = (t_total_1 - t_total_0) * 1000.0
@@ -716,7 +793,7 @@ def measure_fast_path_latency(
             total_ms = segment_ms + embed_ms + classify_reconcile_ms
 
             if step >= warmup_edits:
-                samples.append({
+                sample_row: dict[str, Any] = {
                     'edit_step': step - warmup_edits,
                     'sentence_index': sent_idx,
                     'sentence_id': target.sentence_id,
@@ -731,7 +808,11 @@ def measure_fast_path_latency(
                     'dirty_sentences': len(dirty[Level.SENTENCE]),
                     'dirty_blocks': len(dirty[Level.BLOCK]),
                     'dirty_sections': len(dirty[Level.SECTION]),
-                })
+                }
+                if modernbert_scorer is not None:
+                    sample_row['modernbert_dirty_ms'] = modernbert_timing_box[0]
+                    sample_row['cache_hit_ms'] = cache_hit_ms
+                samples.append(sample_row)
 
         lmdb_entries_after = len(store)
         lmdb_size_bytes_after = store.size_bytes()
@@ -781,6 +862,12 @@ def measure_fast_path_latency(
         },
         'samples': samples,
     }
+    if modernbert_scorer is not None:
+        result['modernbert_dirty_ms'] = _summarize_ms([s['modernbert_dirty_ms'] for s in samples])
+        result['modernbert_cache_hit_ms'] = _summarize_ms([s['cache_hit_ms'] for s in samples])
+        result['modernbert_cache_stats'] = asdict(modernbert_scorer.cache_stats())
+    if cached_embedder is not None:
+        result['embed_cache_stats'] = asdict(cached_embedder.stats())
     if redundancy_units is not None:
         result['redundancy_100k'] = measure_redundancy_scale(
             redundancy_units,
@@ -1580,6 +1667,380 @@ def render_report(
     return '\n'.join(lines)
 
 
+def _select_strided_public_ood_sections(
+    sections_jsonl: Path,
+    *,
+    n_sections: int = 60,
+    table_jsonl: Path | None = DEFAULT_PUBLIC_OOD_TABLE_JSONL,
+) -> list[dict[str, Any]]:
+    """Deterministically select ``n_sections`` public OOD sections (3:1 arXiv/Gutenberg).
+
+    When ``table_jsonl`` is present, intersects with the 259 matched public OOD sections
+    so the 60-section slice matches the ``R313/A828`` benchmark exactly.
+    """
+    allowed_keys: set[tuple[str, str]] | None = None
+    if table_jsonl is not None and table_jsonl.is_file():
+        allowed_keys = set()
+        with table_jsonl.open('r', encoding='utf-8') as tfh:
+            for line in tfh:
+                line = line.strip()
+                if not line:
+                    continue
+                trow = json.loads(line)
+                dk = trow.get('doc') or trow.get('doc_id')
+                sk = trow.get('section') or trow.get('section_id')
+                if dk and sk:
+                    allowed_keys.add((str(dk), str(sk)))
+
+    arxiv_rows: list[dict[str, Any]] = []
+    gutenberg_rows: list[dict[str, Any]] = []
+    other_rows: list[dict[str, Any]] = []
+    with sections_jsonl.open('r', encoding='utf-8') as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            if not row.get('paragraphs'):
+                continue
+            if allowed_keys is not None and (str(row.get('doc', '')), str(row.get('section', ''))) not in allowed_keys:
+                continue
+            doc_id = str(row.get('doc', ''))
+            if doc_id.startswith('arxiv'):
+                arxiv_rows.append(row)
+            elif doc_id.startswith('gutenberg'):
+                gutenberg_rows.append(row)
+            else:
+                other_rows.append(row)
+
+    def _stride(rows: list[dict[str, Any]], k: int) -> list[dict[str, Any]]:
+        if k <= 0 or not rows:
+            return []
+        if len(rows) <= k:
+            return list(rows)
+        return [rows[int(round(i * (len(rows) - 1) / (k - 1)))] for i in range(k)]
+
+    if arxiv_rows and gutenberg_rows:
+        n_gutenberg = min(len(gutenberg_rows), max(1, n_sections // 4))
+        n_arxiv = min(len(arxiv_rows), n_sections - n_gutenberg)
+        return _stride(arxiv_rows, n_arxiv) + _stride(gutenberg_rows, n_gutenberg)
+    return _stride(arxiv_rows + gutenberg_rows + other_rows, n_sections)
+
+
+def run_public_ood_parity_check(
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    *,
+    sections_jsonl: str | Path = DEFAULT_PUBLIC_OOD_SECTIONS_JSONL,
+    n_sections: int = 60,
+    device: str = 'cuda',
+    operating_point: str = 'strict_5pct',
+) -> dict[str, Any]:
+    """Verify 100.0% role/mark parity against ``AutoModel.from_pretrained(...).predict()``
+    at matching dtype (``max_prob_abs_diff <= 1e-5``) and ``bf16`` vs ``fp32``
+    ``top1_role_parity >= 0.995`` on ``n_sections`` public OOD sections.
+    """
+    os.environ['HF_HUB_OFFLINE'] = '1'
+    os.environ['TRANSFORMERS_OFFLINE'] = '1'
+    os.environ['USE_HUB_KERNELS'] = 'NO'
+
+    import torch
+    from transformers import AutoModel, AutoTokenizer
+
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer, SectionNode
+
+    hf_dir = Path(hf_model_dir).expanduser().resolve()
+    sec_path = Path(sections_jsonl).expanduser().resolve()
+    if not hf_dir.is_dir():
+        raise FileNotFoundError(f'HF model dir not found: {hf_dir}')
+    if not sec_path.is_file():
+        raise FileNotFoundError(f'public OOD sections.jsonl not found: {sec_path}')
+
+    selected = _select_strided_public_ood_sections(sec_path, n_sections=n_sections)
+    if not selected:
+        raise ValueError(f'no non-empty sections found in {sec_path}')
+
+    # Verify D-191 default floor on a metadata load (no extra weights needed)
+    from analysis.modernbert_fast_path import load_modernbert_metadata
+
+    d191_meta = load_modernbert_metadata(
+        hf_dir, operating_point=operating_point, apply_d191_overrides=True
+    )
+    d191_soc_floor_ok = d191_meta.mark_thresholds.get('states_own_conclusion', 0.0) >= 0.50
+
+    # Scorer under test (bf16, apply_d191_overrides=False for exact parity with AutoModel.predict)
+    scorer_bf16 = ModernBertFastPathScorer(
+        hf_dir,
+        device=device,
+        precision='bf16' if device == 'cuda' else 'fp32',
+        operating_point=operating_point,
+        apply_d191_overrides=False,
+        warmup_passes=2,
+    )
+
+    tok = AutoTokenizer.from_pretrained(
+        str(hf_dir),
+        local_files_only=True,
+        trust_remote_code=True,
+    )
+    ref_bf16 = AutoModel.from_pretrained(
+        str(hf_dir),
+        trust_remote_code=True,
+        local_files_only=True,
+        attn_implementation='sdpa',
+    ).to(device=device, dtype=(torch.bfloat16 if device == 'cuda' else torch.float32)).eval()
+
+    total_sents = 0
+    bf16_role_matches = 0
+    bf16_accepted_matches = 0
+    bf16_mark_total = 0
+    bf16_mark_matches = 0
+    max_role_prob_diff = 0.0
+    max_mark_prob_diff = 0.0
+
+    # Prepare section inputs (identical sentences/paragraphs for scorer and reference)
+    prepared: list[tuple[str, str, list[list[str]], list[SectionNode]]] = []
+    for s_idx, row in enumerate(selected):
+        sec_id = f"{row.get('doc', 'doc')}::{row.get('section', f'sec-{s_idx}')}"
+        heading = str(row.get('heading') or '')
+        paras_sents: list[list[str]] = []
+        sec_nodes: list[SectionNode] = []
+        sent_counter = 0
+        for p_i, para in enumerate(row.get('paragraphs') or []):
+            p_text = str(para.get('text') or '').strip() if isinstance(para, dict) else str(para).strip()
+            if not p_text:
+                continue
+            sents = [s.strip() for s in segment_sentences(p_text) if s.strip()]
+            if not sents:
+                continue
+            paras_sents.append(sents)
+            for s_text in sents:
+                sec_nodes.append(
+                    SectionNode(
+                        node_id=f's_{sent_counter}',
+                        text=s_text,
+                        paragraph_id=f'p_{p_i}',
+                    )
+                )
+                sent_counter += 1
+        if paras_sents:
+            prepared.append((sec_id, heading, paras_sents, sec_nodes))
+
+    bf16_scorer_labels: list[str] = []
+    bf16_cast_ctx = (
+        torch.autocast('cuda', dtype=torch.bfloat16)
+        if device == 'cuda'
+        else contextlib.nullcontext()
+    )
+    for sec_id, heading, paras_sents, sec_nodes in prepared:
+        scorer_preds = scorer_bf16.score_section(
+            sec_id, sec_nodes, section_heading=heading, live=False
+        )
+        with bf16_cast_ctx:
+            ref_preds = ref_bf16.predict(
+                paras_sents,
+                tokenizer=tok,
+                heading=heading or None,
+                operating_point=operating_point,
+            )
+        if len(scorer_preds) != len(ref_preds):
+            raise RuntimeError(
+                f'span count mismatch in {sec_id}: scorer={len(scorer_preds)} vs ref={len(ref_preds)}'
+            )
+        for node, ref_item in zip(sec_nodes, ref_preds, strict=True):
+            sp = scorer_preds[node.node_id]
+            total_sents += 1
+            bf16_scorer_labels.append(sp.role_label)
+            if sp.role_label == ref_item['role']['label']:
+                bf16_role_matches += 1
+            if sp.role_accepted == ref_item['role']['accepted']:
+                bf16_accepted_matches += 1
+            for cls, p_val in sp.role_probs.items():
+                ref_p = float(ref_item['role']['probabilities'][cls])
+                diff = abs(round(p_val, 6) - ref_p)
+                if diff > max_role_prob_diff:
+                    max_role_prob_diff = diff
+            for m_name, m_dict in sp.marks.items():
+                bf16_mark_total += 1
+                ref_m = ref_item['marks'][m_name]
+                if bool(m_dict['positive']) == bool(ref_m['active']):
+                    bf16_mark_matches += 1
+                m_diff = abs(round(float(m_dict['p']), 6) - float(ref_m['probability']))
+                if m_diff > max_mark_prob_diff:
+                    max_mark_prob_diff = m_diff
+
+    del ref_bf16
+    if device == 'cuda':
+        torch.cuda.empty_cache()
+
+    # Now compare bf16 scorer top-1 role predictions against fp32 AutoModel.predict
+    ref_fp32 = AutoModel.from_pretrained(
+        str(hf_dir),
+        trust_remote_code=True,
+        local_files_only=True,
+        attn_implementation='sdpa',
+    ).to(device=device, dtype=torch.float32).eval()
+
+    fp32_matches = 0
+    cursor = 0
+    for sec_id, heading, paras_sents, sec_nodes in prepared:
+        ref_preds_fp32 = ref_fp32.predict(
+            paras_sents,
+            tokenizer=tok,
+            heading=heading or None,
+            operating_point=operating_point,
+        )
+        for ref_item in ref_preds_fp32:
+            if bf16_scorer_labels[cursor] == ref_item['role']['label']:
+                fp32_matches += 1
+            cursor += 1
+    del ref_fp32
+    if device == 'cuda':
+        torch.cuda.empty_cache()
+
+    role_parity = bf16_role_matches / max(1, total_sents)
+    accepted_parity = bf16_accepted_matches / max(1, total_sents)
+    mark_parity = bf16_mark_matches / max(1, bf16_mark_total)
+    bf16_vs_fp32_parity = fp32_matches / max(1, total_sents)
+
+    passes = bool(
+        role_parity == 1.0
+        and accepted_parity == 1.0
+        and mark_parity == 1.0
+        and max_role_prob_diff <= 1e-5
+        and max_mark_prob_diff <= 1e-5
+        and bf16_vs_fp32_parity >= 0.995
+        and d191_soc_floor_ok
+    )
+    return {
+        'schema': 'd206-modernbert-fast-path-parity/1',
+        'basis': 'LLM-built / public-OOD provisional',
+        'expert_count': 0,
+        'usd_cost': 0.0,
+        'lease_id': os.environ.get('GQ_LEASE_ID') or os.environ.get('GQ_LEASE'),
+        'hf_model_dir': str(hf_dir),
+        'operating_point': operating_point,
+        'n_sections': len(prepared),
+        'n_sentences': total_sents,
+        'bf16_role_parity': round(role_parity, 6),
+        'bf16_role_accepted_parity': round(accepted_parity, 6),
+        'bf16_mark_parity': round(mark_parity, 6),
+        'bf16_max_role_prob_diff': float(max_role_prob_diff),
+        'bf16_max_mark_prob_diff': float(max_mark_prob_diff),
+        'bf16_vs_fp32_top1_role_parity': round(bf16_vs_fp32_parity, 6),
+        'd191_soc_floor_ok': d191_soc_floor_ok,
+        'passes_parity_gates': passes,
+    }
+
+
+def render_modernbert_hf_section(
+    bench_data: dict[str, Any],
+    *,
+    parity_data: dict[str, Any] | None = None,
+    json_sha256: str | None = None,
+    parity_json_sha256: str | None = None,
+) -> str:
+    """Render the ModernBERT-large HF GPU fast-path + two-tier LRU cache section for IR-04."""
+    hw = bench_data.get('hardware', {})
+    model_info = bench_data.get('model', {})
+    load_s = bench_data.get('model_load_seconds', {})
+    doc = bench_data.get('document', {})
+    res = bench_data.get('resources', {})
+    latency = bench_data['latency']
+    tot = latency['total_ms']
+    mb_dirty = bench_data.get('modernbert_dirty_ms', {})
+    mb_hit = bench_data.get('modernbert_cache_hit_ms', {})
+    mb_cache = bench_data.get('modernbert_cache_stats', {})
+    emb_cache = bench_data.get('embed_cache_stats', {})
+
+    device_label = hw.get('gpu_name') or bench_data.get('device') or 'cuda'
+    precision = hw.get('precision', 'n/a')
+    p50_ok = 'PASS (< 100 ms)' if bench_data.get('under_100ms_p50') else 'OVER (>= 100 ms)'
+    p95_ok = 'PASS (< 100 ms)' if bench_data.get('under_100ms_p95') else 'OVER (>= 100 ms)'
+
+    lines: list[str] = [
+        '## ModernBERT-large HF GPU Fast-Path & Two-Tier LRU Cache (`D-206` Wave 1 `R313/A830`)',
+        '',
+        '- **Basis & Provenance:** `LLM-built / public-OOD & synthetic scale provisional`, `expert_count = 0`, `$0.00` USD cloud spend. Synthetic 100,013-word technical report (`seed=20261215`, zero private corpus text) plus 60 open-license public OOD sections (`45` arXiv + `15` Project Gutenberg). Default signal flags remain OFF per invariant I6; `ModernBertFastPathScorer` and `CachedEmbedder` are unwired in product code by design (wired in Wave 2 `R313/A833`).',
+        '',
+        '### Environment, Models & Co-Resident Resource Usage',
+        '',
+        '| Field | Value |',
+        '| --- | --- |',
+        f"| Lease ID (`gq`) | `{bench_data.get('lease_id') or 'n/a'}` |",
+        f"| Raw Bench JSON SHA-256 | `{json_sha256 or 'n/a'}` |",
+        f"| Device / Precision | `{device_label}` / `{precision}` |",
+        f"| Platform | `{hw.get('platform', 'n/a')}` |",
+        f"| Python / PyTorch | `{hw.get('python', 'n/a')}` / `{hw.get('torch', 'n/a')}` |",
+        f"| Thread caps (`D-081` BLAS/OMP/MKL) | `{hw.get('openblas_num_threads')}` / `{hw.get('omp_num_threads')}` / `{hw.get('mkl_num_threads')}` |",
+        f"| Warmup / Timed edits | `{bench_data.get('warmup_edits')}` / `{bench_data.get('timed_edits')}` |",
+        f"| Embedder | `{model_info.get('embedder', DEFAULT_BGE_M3_MODEL_ID)}` (`CachedEmbedder`, `max_entries={emb_cache.get('max_entries', 16384)}`, hits=`{emb_cache.get('hits', 'n/a')}`, misses=`{emb_cache.get('misses', 'n/a')}`) |",
+        f"| Fast classifier | `ModernBertFastPathScorer` (`model_version={model_info.get('model_version', 'n/a')}`, `operating_point={model_info.get('operating_point', 'strict_5pct')}`, `role_accept_tau={_fmt(model_info.get('role_accept_tau'), 4)}`, `max_live_tokens={model_info.get('max_live_tokens', 1024)}`) |",
+        f"| Model load time (embedder / classifier / total) | `{_fmt(load_s.get('embedder'))} s` / `{_fmt(load_s.get('classifier'))} s` / `{_fmt(load_s.get('total'))} s` |",
+        f"| Co-resident Peak PyTorch VRAM (MB) | `{_fmt(res.get('peak_vram_mb'))}` (target `<= 4,200 MB`) |",
+        f"| Peak RSS (MB) | `{_fmt(res.get('peak_rss_mb'))}` |",
+        f"| Document / LMDB scale | `{_fmt_int(doc.get('word_count'))}` words, `{_fmt_int(doc.get('sentence_count'))}` sentences, `{_fmt_int(doc.get('section_count'))}` sections |",
+        '',
+        f'### 100k-Word Keystroke Stage Breakdown (`{device_label}`, `bf16` + SDPA, `max_live_tokens={model_info.get("max_live_tokens", 1024)}`)',
+        '',
+    ]
+    lines.extend(
+        _render_stage_table(
+            latency,
+            embed_label=f"2. Embed + LMDB persist (`{model_info.get('embedder', DEFAULT_BGE_M3_MODEL_ID)}` via `CachedEmbedder` + `VectorStore.put`)",
+            classify_label='3. Classify + Reconcile + Filter (`ModernBertFastPathScorer` dirty-section `bf16` + `LayerReconciler`)',
+        )
+    )
+    lines.extend([
+        '',
+        '### Dirty-Section vs Cache-Hit Latency (`ModernBertFastPathScorer`)',
+        '',
+        '| Operation | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) | Target |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | :---: |',
+        f"| Dirty-section `ModernBERT-large` `bf16` (`L <= {model_info.get('max_live_tokens', 1024)}`) | {_fmt(mb_dirty.get('p50_ms'))} | {_fmt(mb_dirty.get('p95_ms'))} | {_fmt(mb_dirty.get('min_ms'))} | {_fmt(mb_dirty.get('mean_ms'))} | {_fmt(mb_dirty.get('max_ms'))} | `<= 25 ms` p50 / `<= 35 ms` p95 |",
+        f"| Unchanged-section LRU cache hit (`max_sections={mb_cache.get('max_sections', 512)}`) | {_fmt(mb_hit.get('p50_ms'), 4)} | {_fmt(mb_hit.get('p95_ms'), 4)} | {_fmt(mb_hit.get('min_ms'), 4)} | {_fmt(mb_hit.get('mean_ms'), 4)} | {_fmt(mb_hit.get('max_ms'), 4)} | `<= 0.2 ms` |",
+        f"| Warm 1-paragraph edit E2E (total) | {_fmt(tot['p50_ms'])} | {_fmt(tot['p95_ms'])} | {_fmt(tot['min_ms'])} | {_fmt(tot['mean_ms'])} | {_fmt(tot['max_ms'])} | {p50_ok} / {p95_ok} |",
+        '',
+    ])
+
+    if parity_data is not None:
+        role_pct = float(parity_data.get('bf16_role_parity', 0.0)) * 100.0
+        mark_pct = float(parity_data.get('bf16_mark_parity', 0.0)) * 100.0
+        fp32_pct = float(parity_data.get('bf16_vs_fp32_top1_role_parity', 0.0)) * 100.0
+        lines.extend([
+            f"### 60-Section Public OOD Parity Verification (`{parity_data.get('n_sections', 60)}` Sections, `{_fmt_int(parity_data.get('n_sentences'))}` Sentences)",
+            '',
+            '| Check | Observed | Target | Verdict |',
+            '| --- | ---: | :---: | :---: |',
+            f"| Role parity vs `AutoModel.predict()` (`bf16` matching dtype) | `{role_pct:.2f}%` | `100.00%` | {'PASS' if role_pct == 100.0 else 'FAIL'} |",
+            f"| Mark parity vs `AutoModel.predict()` (`bf16` matching dtype, 8 marks) | `{mark_pct:.2f}%` | `100.00%` | {'PASS' if mark_pct == 100.0 else 'FAIL'} |",
+            f"| Max prob abs diff (`role` / `mark`) | `{parity_data.get('bf16_max_role_prob_diff', 0.0):.2e}` / `{parity_data.get('bf16_max_mark_prob_diff', 0.0):.2e}` | `<= 1e-5` | {'PASS' if max(float(parity_data.get('bf16_max_role_prob_diff', 1.0)), float(parity_data.get('bf16_max_mark_prob_diff', 1.0))) <= 1e-5 else 'FAIL'} |",
+            f"| `bf16` vs `fp32` top-1 role parity | `{fp32_pct:.2f}%` | `>= 99.50%` | {'PASS' if fp32_pct >= 99.5 else 'FAIL'} |",
+            '',
+        ])
+        if parity_json_sha256:
+            lines.append(f'- Parity lease ID: `{parity_data.get("lease_id") or "n/a"}`, raw parity JSON SHA-256: `{parity_json_sha256}`.')
+            lines.append('')
+
+    return '\n'.join(lines)
+
+
+def _cmd_parity_check(args: argparse.Namespace) -> int:
+    out_path = Path(args.out)
+    ensure_untracked_output_path(out_path)
+    result = run_public_ood_parity_check(
+        args.hf_model_dir,
+        sections_jsonl=args.sections_jsonl,
+        n_sections=args.n_sections,
+        device=args.device,
+        operating_point=args.operating_point,
+    )
+    if args.lease_id:
+        result['lease_id'] = args.lease_id
+    _atomic_write_json(out_path, result)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if result['passes_parity_gates'] else 1
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
     out_path = Path(args.out)
     ensure_untracked_output_path(out_path)
@@ -1625,10 +2086,38 @@ def _cmd_bench(args: argparse.Namespace) -> int:
 
     classifier_obj: LinearMoveClassifier | None = None
     classify_fn = None
+    modernbert_scorer: Any | None = None
     classifier_load_seconds = 0.0
     classifier_meta: dict[str, Any] = {}
 
-    if classifier_kind == 'bundle':
+    if classifier_kind == 'modernbert-hf':
+        from analysis.modernbert_fast_path import ModernBertFastPathScorer
+
+        hf_dir = Path(args.hf_model_dir) if args.hf_model_dir else DEFAULT_HF_MODEL_DIR
+        if not hf_dir.is_dir():
+            raise FileNotFoundError(f'HF model directory not found: {hf_dir}')
+        modernbert_scorer = ModernBertFastPathScorer(
+            hf_dir,
+            device=args.device,
+            precision=precision,
+            operating_point=args.operating_point,
+            apply_d191_overrides=True,
+            max_live_tokens=args.max_live_tokens,
+            warmup_passes=2,
+        )
+        classifier_load_seconds = modernbert_scorer.model_load_seconds
+        classifier_meta = {
+            'classifier': 'modernbert-hf',
+            'classifier_head': f'modernbert-hf:{modernbert_scorer.model_version}',
+            'hf_model_dir': str(modernbert_scorer.metadata.model_dir),
+            'model_version': modernbert_scorer.model_version,
+            'operating_point': modernbert_scorer.operating_point,
+            'role_temperature': modernbert_scorer.metadata.temperatures['role'],
+            'role_accept_tau': modernbert_scorer.role_accept_tau,
+            'max_live_tokens': modernbert_scorer.max_live_tokens,
+            'd191_overrides': dict(modernbert_scorer.metadata.applied_overrides),
+        }
+    elif classifier_kind == 'bundle':
         bundle_dir = Path(args.bundle_dir) if args.bundle_dir else DEFAULT_MV135P_BUNDLE_DIR
         if not bundle_dir.is_dir():
             raise FileNotFoundError(f'bundle directory not found: {bundle_dir}')
@@ -1692,6 +2181,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
             embedder=embedder,
             classifier=classifier_obj,
             classify_fn=classify_fn,
+            modernbert_scorer=modernbert_scorer,
             lmdb_dir=Path(tmp_dir) / 'vectors.lmdb',
             warmup_edits=args.warmup,
             timed_edits=args.edits,
@@ -1710,7 +2200,9 @@ def _cmd_bench(args: argparse.Namespace) -> int:
 
     embedder_load_seconds = getattr(embedder, 'model_load_seconds', 0.0)
     is_prod_stack = embedder_kind == 'bge-m3' and classifier_kind == 'bundle'
-    if classifier_kind == 'onnx' or args.with_redundancy:
+    if classifier_kind == 'modernbert-hf':
+        schema_version = 4
+    elif classifier_kind == 'onnx' or args.with_redundancy:
         schema_version = 3
     elif is_prod_stack:
         schema_version = 2
@@ -1803,8 +2295,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument('--device', choices=('cuda', 'cpu'), required=True)
     p_bench.add_argument('--embedder', choices=('modernbert', 'bge-m3'), default='modernbert')
     p_bench.add_argument('--model-dir', default=None)
-    p_bench.add_argument('--classifier', choices=('linear', 'bundle', 'onnx'), default='linear')
+    p_bench.add_argument('--classifier', choices=('linear', 'bundle', 'onnx', 'modernbert-hf'), default='linear')
     p_bench.add_argument('--bundle-dir', default=None)
+    p_bench.add_argument('--hf-model-dir', default=str(DEFAULT_HF_MODEL_DIR))
+    p_bench.add_argument('--max-live-tokens', type=int, default=1024)
+    p_bench.add_argument('--operating-point', choices=('strict_5pct', 'balanced_10pct'), default='strict_5pct')
     p_bench.add_argument('--onnx-path', default=str(DEFAULT_DISTILLED_ONNX_PATH))
     p_bench.add_argument('--onnx-threads', type=int, default=1)
     p_bench.add_argument('--precision', choices=('bf16', 'fp32'), default=None)
@@ -1847,6 +2342,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_dist.add_argument('--out', default=None)
     p_dist.add_argument('--lease-id', default=None)
     p_dist.set_defaults(func=_cmd_render_section)
+
+    p_parity = sub.add_parser(
+        'parity-check',
+        help='Run 60-section public OOD parity check against AutoModel.from_pretrained(...).predict().',
+    )
+    p_parity.add_argument('--hf-model-dir', default=str(DEFAULT_HF_MODEL_DIR))
+    p_parity.add_argument('--sections-jsonl', default=str(DEFAULT_PUBLIC_OOD_SECTIONS_JSONL))
+    p_parity.add_argument('--n-sections', type=int, default=60)
+    p_parity.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
+    p_parity.add_argument('--operating-point', choices=('strict_5pct', 'balanced_10pct'), default='strict_5pct')
+    p_parity.add_argument('--lease-id', default=None)
+    p_parity.add_argument('--out', required=True)
+    p_parity.set_defaults(func=_cmd_parity_check)
 
     return parser
 
