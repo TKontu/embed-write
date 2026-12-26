@@ -82,14 +82,20 @@ __all__ = [
     "DEFAULT_PUBLIC_JSONL",
     "DEFAULT_SEED",
     "PILOT_BASIS",
+    "PROMPT_MODES",
+    "PROMPT_MODE_BASELINE",
+    "PROMPT_MODE_CALIBRATED",
     "GrammarPilotItem",
     "build_grammar_pilot_set",
+    "build_grammar_prompt",
+    "compare_pilot_summaries",
     "make_llm_grammar_corrector",
     "run_grammar_pilot",
     "validate_gateway_url",
     "validate_public_input_path",
     "validate_readonly_distill_dir",
     "validate_safe_out_dir",
+    "validate_safe_out_path",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -171,6 +177,11 @@ _SV_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 _CONSONANT_START_RE = re.compile(r"^[bcdfgjklmnpqrstvwxz]")
 _VOWEL_START_RE = re.compile(r"^[aeio]")
 
+PROMPT_MODE_BASELINE = "baseline"
+PROMPT_MODE_CALIBRATED = "calibrated"
+PROMPT_MODES: tuple[str, ...] = (PROMPT_MODE_BASELINE, PROMPT_MODE_CALIBRATED)
+_MAX_JSON_SCAN_CANDIDATES = 16
+
 _PROMPT_PREFIX = (
     "You are a conservative English copy-editor. Fix ONLY clear grammatical, "
     "subject-verb agreement, indefinite article (a/an), duplicated-word, or "
@@ -180,6 +191,54 @@ _PROMPT_PREFIX = (
     'Reply with ONLY a valid JSON object of the form {"corrected": "<sentence>"}.\n\n'
     "Sentence:\n"
 )
+
+_CALIBRATED_PROMPT_PREFIX = (
+    "You are a strict minimal-edit English grammar checker.\n"
+    "Check the sentence below for clear mechanical grammar errors in these four areas:\n"
+    "1. Indefinite article agreement: use 'a' before a consonant sound (e.g., 'a model', "
+    "'a method') and 'an' before a vowel sound (e.g., 'an observer', 'an empirical'). "
+    "Check every 'a' and 'an' carefully.\n"
+    "2. Subject-verb / auxiliary agreement: singular subjects take 'is/was/has' and "
+    "plural subjects take 'are/were/have' (e.g., 'it are' -> 'it is', 'method are a' -> "
+    "'method is a', 'result were a' -> 'result was a', 'there are a' -> 'there is a', "
+    "'they is' -> 'they are', 'this have' -> 'this has').\n"
+    "3. Duplicated consecutive words (e.g., 'the the' -> 'the', 'of of' -> 'of').\n"
+    "4. Missing terminal punctuation at the end of the sentence (add '.').\n\n"
+    "Strict preservation rules:\n"
+    "- Fix ONLY clear grammatical errors like the four above. Do NOT rephrase style, "
+    "word choice, commas, hyphens, or academic phrasing.\n"
+    "- If the sentence is already grammatically sound, return it VERBATIM unchanged.\n"
+    "- Preserve all numbers, units, percentages, proper nouns, links, citation keys, "
+    "and technical terms verbatim.\n"
+    "- Output ONLY a single strict JSON object on one line with no markdown fences, "
+    "preamble, or commentary: "
+    '{"corrected": "<sentence>"}\n\n'
+    "Sentence:\n"
+)
+
+_JSON_RETRY_PROMPT_PREFIX = (
+    "Your previous reply was not valid JSON. Output ONLY a single strict JSON object "
+    'of the exact form {"corrected": "<sentence>"} with no markdown fences, no '
+    "commentary, and no extra keys. Fix only clear mechanical grammar defects "
+    "(indefinite article a/an agreement, subject-verb agreement, duplicated consecutive "
+    "words, or missing terminal punctuation); otherwise return the sentence verbatim.\n\n"
+    "Sentence:\n"
+)
+
+
+def build_grammar_prompt(
+    sentence: str,
+    *,
+    prompt_mode: str = PROMPT_MODE_BASELINE,
+) -> str:
+    """Build the grammar-check prompt for the requested prompt_mode."""
+    if prompt_mode == PROMPT_MODE_BASELINE:
+        return _PROMPT_PREFIX + sentence
+    if prompt_mode == PROMPT_MODE_CALIBRATED:
+        return _CALIBRATED_PROMPT_PREFIX + sentence
+    raise ValueError(
+        f"unsupported prompt_mode {prompt_mode!r}; expected one of {PROMPT_MODES}"
+    )
 
 
 @dataclass(frozen=True)
@@ -290,6 +349,22 @@ def validate_safe_out_dir(
             raise ValueError(
                 f"refused: output path {out_dir} targets read-only directory {ro_resolved}"
             )
+    return resolved
+
+
+def validate_safe_out_path(
+    out_path: Path | str,
+    *,
+    readonly_dirs: Sequence[Path | str] = (DEFAULT_DISTILL_DIR,),
+) -> Path:
+    """Validate an explicit output JSON file path against private/tracked/read-only guards."""
+    resolved = Path(out_path).resolve(strict=False)
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"refused output file path {out_path}: contains forbidden private token {bad_tok!r}"
+        )
+    validate_safe_out_dir(resolved.parent, readonly_dirs=readonly_dirs)
     return resolved
 
 
@@ -705,9 +780,24 @@ def build_grammar_pilot_set(
     return tuple(items), meta
 
 
+def _extract_corrected_from_obj(parsed: object) -> str | None:
+    if not isinstance(parsed, dict):
+        return None
+    if set(parsed.keys()) != {"corrected"}:
+        return None
+    corrected = parsed.get("corrected")
+    if not isinstance(corrected, str) or not corrected.strip():
+        return None
+    return corrected.strip()
+
+
 def _parse_corrected_json(raw_reply: str) -> str | None:
-    """Parse ``{"corrected": "..."}`` from an LLM reply; return None on parse error."""
+    """Strictly parse ``{"corrected": "..."}`` from an LLM reply; return None on parse error."""
     text = raw_reply.strip()
+    if not text:
+        return None
+
+    # Strip a single outer markdown code fence if present.
     if text.startswith("```"):
         lines = text.splitlines()
         if len(lines) >= 3 and lines[-1].strip().startswith("```"):
@@ -716,31 +806,55 @@ def _parse_corrected_json(raw_reply: str) -> str | None:
     try:
         parsed = json.loads(text)
     except ValueError:
-        start = text.find("{")
-        end = text.rfind("}")
-        if start == -1 or end == -1 or end <= start:
-            return None
-        try:
-            parsed = json.loads(text[start : end + 1])
-        except ValueError:
-            return None
+        parsed = None
+    extracted = _extract_corrected_from_obj(parsed)
+    if extracted is not None:
+        return extracted
 
-    if not isinstance(parsed, dict):
-        return None
-    corrected = parsed.get("corrected")
-    if not isinstance(corrected, str) or not corrected.strip():
-        return None
-    return corrected.strip()
+    # Bounded strict scan for a single {"corrected": "..."} JSON object.
+    decoder = json.JSONDecoder()
+    pos = 0
+    attempts = 0
+    while attempts < _MAX_JSON_SCAN_CANDIDATES:
+        idx = text.find("{", pos)
+        if idx == -1:
+            break
+        attempts += 1
+        try:
+            obj, end_idx = decoder.raw_decode(text, idx)
+        except ValueError:
+            pos = idx + 1
+            continue
+        extracted = _extract_corrected_from_obj(obj)
+        if extracted is not None:
+            return extracted
+        pos = max(idx + 1, end_idx)
+    return None
 
 
 def make_llm_grammar_corrector(
     *,
     gateway_url: str,
     model: str,
+    prompt_mode: str = PROMPT_MODE_BASELINE,
+    max_json_retries: int | None = None,
     timeout_s: float = 120.0,
     transport: Callable[[urllib.request.Request], Any] | None = None,
 ) -> tuple[Callable[[str], str], dict[str, Any]]:
     """Build a local-only GE-04 LLMClient grammar corrector and mutable telemetry dict."""
+    if prompt_mode not in PROMPT_MODES:
+        raise ValueError(
+            f"unsupported prompt_mode {prompt_mode!r}; expected one of {PROMPT_MODES}"
+        )
+    if max_json_retries is None:
+        retries = 1 if prompt_mode == PROMPT_MODE_CALIBRATED else 0
+    else:
+        if isinstance(max_json_retries, bool) or not isinstance(max_json_retries, int):
+            raise ValueError("max_json_retries must be an int in {0, 1}")
+        if max_json_retries < 0 or max_json_retries > 1:
+            raise ValueError("max_json_retries must be bounded in {0, 1}")
+        retries = max_json_retries
+
     base = validate_gateway_url(gateway_url)
     if transport is not None:
         client = LLMClient(base, model, allow_remote=True, transport=transport)
@@ -763,11 +877,12 @@ def make_llm_grammar_corrector(
         "calls": 0,
         "parse_errors": 0,
         "transport_errors": 0,
+        "json_retries": 0,
+        "json_retry_recoveries": 0,
         "latencies_ms": [],
     }
 
-    def _corrector(sentence: str) -> str:
-        prompt = _PROMPT_PREFIX + sentence
+    def _call_once(prompt: str) -> tuple[str | None, bool]:
         stats["calls"] += 1
         t0 = time.perf_counter()
         try:
@@ -775,14 +890,34 @@ def make_llm_grammar_corrector(
         except Exception:
             stats["transport_errors"] += 1
             stats["latencies_ms"].append((time.perf_counter() - t0) * 1000.0)
-            return sentence
+            return None, True
         stats["latencies_ms"].append((time.perf_counter() - t0) * 1000.0)
+        return raw_reply, False
+
+    def _corrector(sentence: str) -> str:
+        prompt = build_grammar_prompt(sentence, prompt_mode=prompt_mode)
+        raw_reply, had_transport_error = _call_once(prompt)
+        if had_transport_error or raw_reply is None:
+            return sentence
 
         parsed = _parse_corrected_json(raw_reply)
-        if parsed is None:
-            stats["parse_errors"] += 1
-            return sentence
-        return parsed
+        if parsed is not None:
+            return parsed
+
+        if retries > 0:
+            stats["json_retries"] += 1
+            retry_reply, retry_transport_error = _call_once(
+                _JSON_RETRY_PROMPT_PREFIX + sentence
+            )
+            if retry_transport_error or retry_reply is None:
+                return sentence
+            retry_parsed = _parse_corrected_json(retry_reply)
+            if retry_parsed is not None:
+                stats["json_retry_recoveries"] += 1
+                return retry_parsed
+
+        stats["parse_errors"] += 1
+        return sentence
 
     return _corrector, stats
 
@@ -832,24 +967,174 @@ def _spans_overlap(
     return edit_start <= defect_end and defect_start <= edit_end
 
 
+def compare_pilot_summaries(
+    baseline: Mapping[str, Any],
+    calibrated: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compute paired baseline vs calibrated counts and deltas on identical dataset settings."""
+    b_ds = baseline.get("dataset", {})
+    c_ds = calibrated.get("dataset", {})
+    for key in ("seed", "num_docs", "total_items", "clean_items", "perturbed_items"):
+        if b_ds.get(key) != c_ds.get(key):
+            raise ValueError(
+                f"cannot compare summaries with mismatched dataset.{key}: "
+                f"{b_ds.get(key)!r} != {c_ds.get(key)!r}"
+            )
+
+    b_det = baseline["detection"]
+    c_det = calibrated["detection"]
+    b_vf03 = baseline["vf03_support_preservation"]
+    c_vf03 = calibrated["vf03_support_preservation"]
+    b_i6 = baseline["vf07_panel_i6_verification"]
+    c_i6 = calibrated["vf07_panel_i6_verification"]
+    b_rt = baseline["llm_runtime"]
+    c_rt = calibrated["llm_runtime"]
+
+    per_category: dict[str, dict[str, Any]] = {}
+    for cat in DEFECT_CATEGORIES:
+        bc = b_det["per_category"][cat]
+        cc = c_det["per_category"][cat]
+        per_category[cat] = {
+            "n": cc["n"],
+            "baseline_detected": bc["detected"],
+            "calibrated_detected": cc["detected"],
+            "baseline_recall": bc["recall"],
+            "calibrated_recall": cc["recall"],
+            "delta_recall": round(cc["recall"] - bc["recall"], 4),
+            "baseline_exact_restoration_rate": bc["exact_restoration_rate"],
+            "calibrated_exact_restoration_rate": cc["exact_restoration_rate"],
+            "delta_exact_restoration_rate": round(
+                cc["exact_restoration_rate"] - bc["exact_restoration_rate"], 4
+            ),
+            "baseline_span_overlap_rate": bc["span_overlap_rate"],
+            "calibrated_span_overlap_rate": cc["span_overlap_rate"],
+            "delta_span_overlap_rate": round(
+                cc["span_overlap_rate"] - bc["span_overlap_rate"], 4
+            ),
+        }
+
+    comparison: dict[str, Any] = {
+        "schema": "vf05-live-grammar-pilot-comparison/1",
+        "basis": PILOT_BASIS,
+        "dataset": {
+            "seed": c_ds["seed"],
+            "num_docs": c_ds["num_docs"],
+            "total_items": c_ds["total_items"],
+            "clean_items": c_ds["clean_items"],
+            "perturbed_items": c_ds["perturbed_items"],
+        },
+        "baseline_prompt_mode": baseline.get("prompt_mode", PROMPT_MODE_BASELINE),
+        "calibrated_prompt_mode": calibrated.get("prompt_mode", PROMPT_MODE_CALIBRATED),
+        "baseline_model": baseline.get("model"),
+        "calibrated_model": calibrated.get("model"),
+        "detection": {
+            "baseline": {
+                "tp": b_det["tp"],
+                "fp": b_det["fp"],
+                "tn": b_det["tn"],
+                "fn": b_det["fn"],
+                "precision": b_det["precision"],
+                "recall": b_det["recall"],
+                "f1": b_det["f1"],
+                "false_positive_rate": b_det["false_positive_rate"],
+                "exact_restoration_rate": b_det["exact_restoration_rate"],
+                "span_overlap_rate": b_det["span_overlap_rate"],
+            },
+            "calibrated": {
+                "tp": c_det["tp"],
+                "fp": c_det["fp"],
+                "tn": c_det["tn"],
+                "fn": c_det["fn"],
+                "precision": c_det["precision"],
+                "recall": c_det["recall"],
+                "f1": c_det["f1"],
+                "false_positive_rate": c_det["false_positive_rate"],
+                "exact_restoration_rate": c_det["exact_restoration_rate"],
+                "span_overlap_rate": c_det["span_overlap_rate"],
+            },
+        },
+        "deltas": {
+            "tp": c_det["tp"] - b_det["tp"],
+            "fp": c_det["fp"] - b_det["fp"],
+            "tn": c_det["tn"] - b_det["tn"],
+            "fn": c_det["fn"] - b_det["fn"],
+            "precision": round(c_det["precision"] - b_det["precision"], 4),
+            "recall": round(c_det["recall"] - b_det["recall"], 4),
+            "f1": round(c_det["f1"] - b_det["f1"], 4),
+            "false_positive_rate": round(
+                c_det["false_positive_rate"] - b_det["false_positive_rate"], 4
+            ),
+            "exact_restoration_rate": round(
+                c_det["exact_restoration_rate"] - b_det["exact_restoration_rate"], 4
+            ),
+            "span_overlap_rate": round(
+                c_det["span_overlap_rate"] - b_det["span_overlap_rate"], 4
+            ),
+            "parse_errors": c_rt["parse_errors"] - b_rt["parse_errors"],
+        },
+        "per_category": per_category,
+        "vf03_support_preservation": {
+            "baseline_rate_all": b_vf03["preservation_rate_all"],
+            "calibrated_rate_all": c_vf03["preservation_rate_all"],
+            "baseline_rate_with_support": b_vf03["preservation_rate_with_support"],
+            "calibrated_rate_with_support": c_vf03["preservation_rate_with_support"],
+        },
+        "i6_g02_default_off": {
+            "baseline": bool(b_i6["g02_gate_default_off"]),
+            "calibrated": bool(c_i6["g02_gate_default_off"]),
+        },
+        "llm_runtime": {
+            "baseline_parse_errors": b_rt["parse_errors"],
+            "calibrated_parse_errors": c_rt["parse_errors"],
+            "calibrated_json_retries": c_rt.get("json_retries", 0),
+            "calibrated_json_retry_recoveries": c_rt.get("json_retry_recoveries", 0),
+            "baseline_latency_ms_median": b_rt["latency_ms"]["median"],
+            "calibrated_latency_ms_median": c_rt["latency_ms"]["median"],
+            "baseline_latency_ms_p95": b_rt["latency_ms"]["p95"],
+            "calibrated_latency_ms_p95": c_rt["latency_ms"]["p95"],
+        },
+    }
+    _assert_no_i8_keys(comparison)
+    return comparison
+
+
 def run_grammar_pilot(
     *,
     distill_dir: Path | str = DEFAULT_DISTILL_DIR,
     public_jsonl: Path | str = DEFAULT_PUBLIC_JSONL,
     out_dir: Path | str = DEFAULT_OUT_DIR,
+    out_path: Path | str | None = None,
     model: str,
+    prompt_mode: str = PROMPT_MODE_BASELINE,
+    max_json_retries: int | None = None,
+    baseline_summary_path: Path | str | None = None,
     gateway_url: str | None = None,
     num_docs: int = DEFAULT_NUM_DOCS,
     seed: int = DEFAULT_SEED,
     results_dir: Path = DEFAULT_RESULTS_DIR,
     transport: Callable[[urllib.request.Request], Any] | None = None,
 ) -> dict[str, Any]:
-    """Run the full VF-05 / VF-03 / VF-06 / VF-07 / GE-04 live pilot and write summary.json."""
+    """Run the full VF-05 / VF-03 / VF-06 / VF-07 / GE-04 live pilot and write summary JSON."""
+    if prompt_mode not in PROMPT_MODES:
+        raise ValueError(
+            f"unsupported prompt_mode {prompt_mode!r}; expected one of {PROMPT_MODES}"
+        )
     resolved_distill = validate_readonly_distill_dir(distill_dir)
-    resolved_out = validate_safe_out_dir(out_dir, readonly_dirs=(resolved_distill,))
+    if out_path is not None:
+        summary_path = validate_safe_out_path(out_path, readonly_dirs=(resolved_distill,))
+    else:
+        resolved_out = validate_safe_out_dir(out_dir, readonly_dirs=(resolved_distill,))
+        summary_path = resolved_out / "summary.json"
     resolved_gateway = validate_gateway_url(
         gateway_url if gateway_url is not None else _resolve_default_gateway_url()
     )
+
+    baseline_summary: dict[str, Any] | None = None
+    if baseline_summary_path is not None:
+        resolved_baseline = validate_public_input_path(baseline_summary_path)
+        baseline_summary = json.loads(resolved_baseline.read_text(encoding="utf-8"))
+        if not isinstance(baseline_summary, dict):
+            raise ValueError(f"baseline summary must be a JSON object: {resolved_baseline}")
 
     items, set_meta = build_grammar_pilot_set(
         distill_dir=resolved_distill,
@@ -861,6 +1146,8 @@ def run_grammar_pilot(
     corrector_fn, runtime_stats = make_llm_grammar_corrector(
         gateway_url=resolved_gateway,
         model=model,
+        prompt_mode=prompt_mode,
+        max_json_retries=max_json_retries,
         transport=transport,
     )
 
@@ -1010,7 +1297,9 @@ def run_grammar_pilot(
     calls = runtime_stats["calls"]
     parse_errors = runtime_stats["parse_errors"]
     transport_errors = runtime_stats["transport_errors"]
-    error_rate = (parse_errors + transport_errors) / calls if calls else 0.0
+    json_retries = runtime_stats["json_retries"]
+    json_retry_recoveries = runtime_stats["json_retry_recoveries"]
+    error_rate = (parse_errors + transport_errors) / len(items) if items else 0.0
 
     summary: dict[str, Any] = {
         "schema": "vf05-live-grammar-pilot/1",
@@ -1020,6 +1309,7 @@ def run_grammar_pilot(
         "cost_usd": 0.0,
         "offline": True,
         "model": model,
+        "prompt_mode": prompt_mode,
         "gateway_host": urllib.parse.urlsplit(resolved_gateway).hostname,
         "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
         "dataset": set_meta,
@@ -1079,6 +1369,8 @@ def run_grammar_pilot(
             "calls": calls,
             "parse_errors": parse_errors,
             "transport_errors": transport_errors,
+            "json_retries": json_retries,
+            "json_retry_recoveries": json_retry_recoveries,
             "error_rate": round(error_rate, 4),
             "total_s": round(total_s, 4),
             "latency_ms": {
@@ -1090,7 +1382,11 @@ def run_grammar_pilot(
         },
     }
 
-    summary_path = resolved_out / "summary.json"
+    if baseline_summary is not None:
+        summary["baseline_comparison"] = compare_pilot_summaries(
+            baseline_summary, summary
+        )
+
     summary_sha256 = _write_json_atomic(summary_path, summary)
     summary["summary_sha256"] = summary_sha256
     return summary
@@ -1113,10 +1409,41 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_run.add_argument("--distill-dir", type=Path, default=DEFAULT_DISTILL_DIR)
     p_run.add_argument("--public-jsonl", type=Path, default=DEFAULT_PUBLIC_JSONL)
     p_run.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    p_run.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional explicit output JSON path (overrides --out-dir/summary.json).",
+    )
     p_run.add_argument("--model", required=True, help="Local llama-swap model id ($GQ_MODEL)")
+    p_run.add_argument(
+        "--prompt-mode",
+        choices=PROMPT_MODES,
+        default=PROMPT_MODE_BASELINE,
+        help="Prompt calibration mode (default: baseline).",
+    )
+    p_run.add_argument(
+        "--baseline-summary",
+        type=Path,
+        default=None,
+        help="Optional existing baseline summary.json to embed paired comparison.",
+    )
+    p_run.add_argument(
+        "--compare-modes",
+        action="store_true",
+        help="Run both baseline and calibrated modes on the exact same set and output paired comparison.",
+    )
     p_run.add_argument("--gateway-url", default=None, help="Local loopback/RFC1918 /v1 URL")
     p_run.add_argument("--num-docs", type=int, default=DEFAULT_NUM_DOCS)
     p_run.add_argument("--seed", type=int, default=DEFAULT_SEED)
+
+    p_cmp = sub.add_parser(
+        "compare",
+        help="Compare saved baseline and calibrated summary JSON files.",
+    )
+    p_cmp.add_argument("--baseline", type=Path, required=True)
+    p_cmp.add_argument("--calibrated", type=Path, required=True)
+    p_cmp.add_argument("--out", type=Path, default=None)
 
     args = parser.parse_args(argv)
 
@@ -1140,29 +1467,95 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"set_manifest_sha256": digest, "dataset": meta}, indent=2))
         return 0
 
+    if args.command == "compare":
+        base_path = validate_public_input_path(args.baseline)
+        cal_path = validate_public_input_path(args.calibrated)
+        base_data = json.loads(base_path.read_text(encoding="utf-8"))
+        cal_data = json.loads(cal_path.read_text(encoding="utf-8"))
+        comparison = compare_pilot_summaries(base_data, cal_data)
+        out_payload: dict[str, Any] = {"comparison": comparison}
+        if args.out is not None:
+            safe_out = validate_safe_out_path(args.out)
+            out_payload["comparison_path"] = str(safe_out)
+            out_payload["comparison_sha256"] = _write_json_atomic(safe_out, comparison)
+        print(json.dumps(out_payload, indent=2))
+        return 0
+
     if args.command == "run":
+        if args.compare_modes:
+            resolved_out = validate_safe_out_dir(
+                args.out_dir, readonly_dirs=(args.distill_dir,)
+            )
+            base_path = resolved_out / "baseline_summary.json"
+            cal_path = (
+                validate_safe_out_path(args.out, readonly_dirs=(args.distill_dir,))
+                if args.out is not None
+                else resolved_out / "calibrated_summary.json"
+            )
+            base_summary = run_grammar_pilot(
+                distill_dir=args.distill_dir,
+                public_jsonl=args.public_jsonl,
+                out_path=base_path,
+                model=args.model,
+                prompt_mode=PROMPT_MODE_BASELINE,
+                gateway_url=args.gateway_url,
+                num_docs=args.num_docs,
+                seed=args.seed,
+            )
+            cal_summary = run_grammar_pilot(
+                distill_dir=args.distill_dir,
+                public_jsonl=args.public_jsonl,
+                out_path=cal_path,
+                model=args.model,
+                prompt_mode=PROMPT_MODE_CALIBRATED,
+                baseline_summary_path=base_path,
+                gateway_url=args.gateway_url,
+                num_docs=args.num_docs,
+                seed=args.seed,
+            )
+            print(
+                json.dumps(
+                    {
+                        "baseline_summary_path": str(base_path),
+                        "baseline_summary_sha256": base_summary["summary_sha256"],
+                        "calibrated_summary_path": str(cal_path),
+                        "calibrated_summary_sha256": cal_summary["summary_sha256"],
+                        "baseline_comparison": cal_summary["baseline_comparison"],
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+
+        resolved_summary_path = (
+            validate_safe_out_path(args.out, readonly_dirs=(args.distill_dir,))
+            if args.out is not None
+            else Path(args.out_dir).resolve() / "summary.json"
+        )
         summary = run_grammar_pilot(
             distill_dir=args.distill_dir,
             public_jsonl=args.public_jsonl,
             out_dir=args.out_dir,
+            out_path=args.out,
             model=args.model,
+            prompt_mode=args.prompt_mode,
+            baseline_summary_path=args.baseline_summary,
             gateway_url=args.gateway_url,
             num_docs=args.num_docs,
             seed=args.seed,
         )
-        print(
-            json.dumps(
-                {
-                    "summary_path": str(Path(args.out_dir).resolve() / "summary.json"),
-                    "summary_sha256": summary["summary_sha256"],
-                    "detection": summary["detection"],
-                    "vf03_support_preservation": summary["vf03_support_preservation"],
-                    "vf07_panel_i6_verification": summary["vf07_panel_i6_verification"],
-                    "llm_runtime": summary["llm_runtime"],
-                },
-                indent=2,
-            )
-        )
+        out_print: dict[str, Any] = {
+            "summary_path": str(resolved_summary_path),
+            "summary_sha256": summary["summary_sha256"],
+            "prompt_mode": summary["prompt_mode"],
+            "detection": summary["detection"],
+            "vf03_support_preservation": summary["vf03_support_preservation"],
+            "vf07_panel_i6_verification": summary["vf07_panel_i6_verification"],
+            "llm_runtime": summary["llm_runtime"],
+        }
+        if "baseline_comparison" in summary:
+            out_print["baseline_comparison"] = summary["baseline_comparison"]
+        print(json.dumps(out_print, indent=2))
         return 0
 
     return 2

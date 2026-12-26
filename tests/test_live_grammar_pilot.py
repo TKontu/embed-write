@@ -303,5 +303,235 @@ class TestLiveGrammarPilotEndToEnd(unittest.TestCase):
             self.assertAlmostEqual(lat["error_rate"], 1.0)
 
 
+class TestCalibratedPromptModeAndRetry(unittest.TestCase):
+    def test_build_grammar_prompt_baseline_and_calibrated(self) -> None:
+        sent = "This method has an explicit bound of 4.5 kg."
+        baseline_p = pilot.build_grammar_prompt(sent, prompt_mode="baseline")
+        calibrated_p = pilot.build_grammar_prompt(sent, prompt_mode="calibrated")
+
+        self.assertIn(sent, baseline_p)
+        self.assertIn(sent, calibrated_p)
+        self.assertNotEqual(baseline_p, calibrated_p)
+        # Calibrated prompt must explicitly instruct verbatim return, a/an check,
+        # and strict JSON without markdown fences or commentary.
+        low = calibrated_p.lower()
+        self.assertIn("verbatim", low)
+        self.assertIn("article", low)
+        self.assertIn("consonant", low)
+        self.assertIn("vowel", low)
+        self.assertIn("markdown", low)
+        self.assertIn('{"corrected":', calibrated_p)
+
+        with self.assertRaises(ValueError):
+            pilot.build_grammar_prompt(sent, prompt_mode="unknown_mode")
+
+    def test_calibrated_mode_retries_once_and_recovers_malformed_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill_dir, public_jsonl = _make_fake_public_fixture(root, num_docs=4)
+            out_path = root / "output" / "vf05-calibrated" / "calibrated_summary.json"
+
+            items, _ = pilot.build_grammar_pilot_set(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                num_docs=4,
+                seed=313780,
+            )
+            lookup = {it.input_text: it for it in items}
+            seen_per_sentence: dict[str, int] = {}
+
+            def flaky_then_valid_transport(req: object) -> _FakeHTTPResponse:
+                body = json.loads(req.data.decode("utf-8"))  # type: ignore[attr-defined]
+                prompt = body["messages"][0]["content"]
+                sent = prompt.split("Sentence:\n", 1)[1].strip()
+                attempt = seen_per_sentence.get(sent, 0) + 1
+                seen_per_sentence[sent] = attempt
+                item = lookup[sent]
+                if attempt == 1 and item.item_id == "perturbed_000":
+                    content = "Sure! Here is the fix: not valid json"
+                elif attempt == 1 and item.item_id == "clean_000":
+                    # Wrapped in prose + markdown fence should still parse without retry
+                    content = (
+                        "Here is the JSON:\n```json\n"
+                        + json.dumps({"corrected": sent})
+                        + "\n```"
+                    )
+                else:
+                    target = (
+                        item.reference_clean_text
+                        if item.condition == pilot.COND_PERTURBED
+                        else sent
+                    )
+                    content = json.dumps({"corrected": target})
+                payload = {"choices": [{"message": {"content": content}}]}
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+
+            summary = pilot.run_grammar_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_path=out_path,
+                model="gemma-26b-gguf",
+                gateway_url="http://127.0.0.1:9292/v1",
+                num_docs=4,
+                seed=313780,
+                prompt_mode="calibrated",
+                transport=flaky_then_valid_transport,
+            )
+
+            self.assertEqual(summary["prompt_mode"], "calibrated")
+            lat = summary["llm_runtime"]
+            # 8 items + 1 retry on perturbed_000 = 9 calls, 0 final parse errors.
+            self.assertEqual(lat["calls"], 9)
+            self.assertEqual(lat["json_retries"], 1)
+            self.assertEqual(lat["json_retry_recoveries"], 1)
+            self.assertEqual(lat["parse_errors"], 0)
+            self.assertEqual(lat["transport_errors"], 0)
+
+            # All 4 perturbed items detected & restored, 0 clean FP.
+            det = summary["detection"]
+            self.assertEqual(det["tp"], 4)
+            self.assertEqual(det["fp"], 0)
+            self.assertEqual(det["tn"], 4)
+            self.assertEqual(det["fn"], 0)
+            self.assertAlmostEqual(det["f1"], 1.0)
+
+            # Explicit --out path written atomically with 0o600 and zero raw text.
+            self.assertTrue(out_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(out_path).st_mode), 0o600)
+            raw_summary = out_path.read_text(encoding="utf-8")
+            for it in items:
+                self.assertNotIn(it.reference_clean_text, raw_summary)
+                self.assertNotIn(it.input_text, raw_summary)
+
+    def test_calibrated_retry_is_bounded_to_single_attempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill_dir, public_jsonl = _make_fake_public_fixture(root, num_docs=4)
+            out_dir = root / "output" / "vf05-calibrated-fail"
+
+            def always_bad_transport(req: object) -> _FakeHTTPResponse:
+                payload = {"choices": [{"message": {"content": "still not json"}}]}
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+
+            summary = pilot.run_grammar_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_dir=out_dir,
+                model="gemma-26b-gguf",
+                gateway_url="http://127.0.0.1:9292/v1",
+                num_docs=4,
+                seed=313780,
+                prompt_mode="calibrated",
+                transport=always_bad_transport,
+            )
+            lat = summary["llm_runtime"]
+            # 8 items * (1 initial + 1 bounded retry) = 16 calls, 8 final parse errors.
+            self.assertEqual(lat["calls"], 16)
+            self.assertEqual(lat["json_retries"], 8)
+            self.assertEqual(lat["json_retry_recoveries"], 0)
+            self.assertEqual(lat["parse_errors"], 8)
+            self.assertEqual(lat["transport_errors"], 0)
+
+    def test_out_path_guard_rejects_tracked_repo_and_private_paths(self) -> None:
+        with self.assertRaises(ValueError):
+            pilot.validate_safe_out_path(
+                pilot.REPO_ROOT / "service" / "calibrated_summary.json"
+            )
+        with self.assertRaises(ValueError):
+            pilot.validate_safe_out_path(
+                Path("/tmp/output/private/calibrated_summary.json")
+            )
+
+    def test_compare_pilot_summaries_and_baseline_comparison_embed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill_dir, public_jsonl = _make_fake_public_fixture(root, num_docs=4)
+            base_out = root / "output" / "vf05-cmp" / "summary.json"
+            cal_out = root / "output" / "vf05-cmp" / "calibrated_summary.json"
+
+            items, _ = pilot.build_grammar_pilot_set(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                num_docs=4,
+                seed=313780,
+            )
+            lookup = {it.input_text: it for it in items}
+            first_clean = next(
+                it.input_text for it in items if it.condition == pilot.COND_CLEAN
+            )
+
+            def mode_aware_transport(req: object) -> _FakeHTTPResponse:
+                body = json.loads(req.data.decode("utf-8"))  # type: ignore[attr-defined]
+                prompt = body["messages"][0]["content"]
+                sent = prompt.split("Sentence:\n", 1)[1].strip()
+                item = lookup[sent]
+                is_calibrated = "strict minimal-edit" in prompt.lower()
+                if is_calibrated:
+                    corrected = (
+                        item.reference_clean_text
+                        if item.condition == pilot.COND_PERTURBED
+                        else sent
+                    )
+                else:
+                    if item.condition == pilot.COND_PERTURBED:
+                        corrected = (
+                            sent
+                            if item.defect_category == pilot.CAT_ARTICLE_A_AN
+                            else item.reference_clean_text
+                        )
+                    elif sent == first_clean:
+                        corrected = sent.replace("in run", "during run")
+                    else:
+                        corrected = sent
+                payload = {
+                    "choices": [
+                        {"message": {"content": json.dumps({"corrected": corrected})}}
+                    ]
+                }
+                return _FakeHTTPResponse(json.dumps(payload).encode("utf-8"))
+
+            base_summary = pilot.run_grammar_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_path=base_out,
+                model="gemma-26b-gguf",
+                gateway_url="http://127.0.0.1:9292/v1",
+                num_docs=4,
+                seed=313780,
+                prompt_mode="baseline",
+                transport=mode_aware_transport,
+            )
+            cal_summary = pilot.run_grammar_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_path=cal_out,
+                model="gemma-26b-gguf",
+                gateway_url="http://127.0.0.1:9292/v1",
+                num_docs=4,
+                seed=313780,
+                prompt_mode="calibrated",
+                baseline_summary_path=base_out,
+                transport=mode_aware_transport,
+            )
+
+            cmp_data = cal_summary["baseline_comparison"]
+            self.assertEqual(cmp_data["baseline_prompt_mode"], "baseline")
+            self.assertEqual(cmp_data["calibrated_prompt_mode"], "calibrated")
+            self.assertGreater(cmp_data["deltas"]["f1"], 0.0)
+            self.assertLess(cmp_data["deltas"]["false_positive_rate"], 0.0)
+            self.assertEqual(
+                cmp_data["per_category"]["article_a_an"]["baseline_recall"], 0.0
+            )
+            self.assertEqual(
+                cmp_data["per_category"]["article_a_an"]["calibrated_recall"], 1.0
+            )
+            self.assertTrue(cmp_data["i6_g02_default_off"]["baseline"])
+            self.assertTrue(cmp_data["i6_g02_default_off"]["calibrated"])
+
+            # Direct compare_pilot_summaries call matches embedded comparison.
+            direct_cmp = pilot.compare_pilot_summaries(base_summary, cal_summary)
+            self.assertEqual(direct_cmp, cmp_data)
+
+
 if __name__ == "__main__":
     unittest.main()
