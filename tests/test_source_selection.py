@@ -1,12 +1,16 @@
+import ast
 import math
+from pathlib import Path
 import unittest
 
+import service.source_selection as source_selection
 from service.source_items import Provenance, SourceItem
 from service.source_selection import (
     MoveRequest,
     MoveSelection,
     Selected,
     lexical_score,
+    make_embedding_scorer,
     select_sources,
 )
 
@@ -99,6 +103,116 @@ class LexicalScoreTest(unittest.TestCase):
         self.assertEqual(lexical_score("crack", it), 0.0)
         self.assertEqual(lexical_score("  ...  ", it), 0.0)
         self.assertEqual(lexical_score("", it), 0.0)
+
+
+class EmbeddingScorerTest(unittest.TestCase):
+    def test_zero_top_level_ml_or_numpy_imports(self):
+        src = Path(source_selection.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        forbidden = {"torch", "transformers", "numpy", "scipy", "sklearn"}
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    self.assertNotIn(top, forbidden)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top = node.module.split(".")[0]
+                self.assertNotIn(top, forbidden)
+
+    def test_cosine_similarity_and_zero_norm(self):
+        scorer = make_embedding_scorer(
+            {
+                "q_x": [1.0, 0.0],
+                "q_zero": [0.0, 0.0],
+            },
+            {
+                "same": [2.0, 0.0],
+                "orth": [0.0, 3.0],
+                "opp": [-1.0, 0.0],
+                "diag": [1.0, 1.0],
+                "zero": [0.0, 0.0],
+            },
+        )
+        self.assertAlmostEqual(scorer("q_x", item("same")), 1.0, places=7)
+        self.assertAlmostEqual(scorer("q_x", item("orth")), 0.0, places=7)
+        self.assertAlmostEqual(scorer("q_x", item("opp")), -1.0, places=7)
+        self.assertAlmostEqual(scorer("q_x", item("diag")), math.sqrt(0.5), places=7)
+        self.assertEqual(scorer("q_zero", item("same")), 0.0)
+        self.assertEqual(scorer("q_x", item("zero")), 0.0)
+        self.assertEqual(scorer("q_zero", item("zero")), 0.0)
+
+    def test_validation_errors(self):
+        # Empty vector
+        with self.assertRaises(ValueError):
+            make_embedding_scorer({"q": []}, {"a": [1.0]})
+        with self.assertRaises(ValueError):
+            make_embedding_scorer({"q": [1.0]}, {"a": []})
+        # Dim mismatch
+        with self.assertRaises(ValueError):
+            make_embedding_scorer({"q": [1.0, 0.0]}, {"a": [1.0]})
+        with self.assertRaises(ValueError):
+            make_embedding_scorer({"q1": [1.0, 0.0], "q2": [1.0]}, {"a": [1.0, 0.0]})
+        # Bool elements rejected
+        with self.assertRaises(ValueError):
+            make_embedding_scorer({"q": [True, 0.0]}, {"a": [1.0, 0.0]})
+        with self.assertRaises(ValueError):
+            make_embedding_scorer({"q": [1.0, 0.0]}, {"a": [1.0, False]})
+        # Non-finite values rejected
+        for bad in (math.nan, math.inf, -math.inf):
+            with self.assertRaises(ValueError):
+                make_embedding_scorer({"q": [bad, 0.0]}, {"a": [1.0, 0.0]})
+            with self.assertRaises(ValueError):
+                make_embedding_scorer({"q": [1.0, 0.0]}, {"a": [0.0, bad]})
+
+    def test_missing_query_or_item_raises_cleanly(self):
+        scorer = make_embedding_scorer({"q1": [1.0, 0.0]}, {"a": [1.0, 0.0]})
+        with self.assertRaises((KeyError, ValueError)):
+            scorer("missing_q", item("a"))
+        with self.assertRaises((KeyError, ValueError)):
+            scorer("q1", item("missing_item"))
+
+    def test_integrates_with_select_sources_single_pass_and_tie_breaking(self):
+        # Single-pass generator + deterministic tie-breaking + top-k=5
+        calls = []
+
+        def gen():
+            calls.append(1)
+            for idx in range(7):
+                yield item(f"i{idx}", f"text {idx}")
+
+        q_vecs = {"m1_q": [1.0, 0.0], "m2_q": [0.0, 1.0]}
+        # i0 and i1 tie at 1.0 for m1_q; i2..i5 have descending positive scores; i6 is negative
+        i_vecs = {
+            "i0": [1.0, 0.0],
+            "i1": [2.0, 0.0],
+            "i2": [0.9, 0.4],
+            "i3": [0.8, 0.6],
+            "i4": [0.6, 0.8],
+            "i5": [0.4, 0.9],
+            "i6": [-1.0, 0.0],
+        }
+        scorer = make_embedding_scorer(q_vecs, i_vecs)
+        g = gen()
+        rep = select_sources(
+            [MoveRequest("m1", "m1_q"), MoveRequest("m2", "m2_q")],
+            g,
+            scorer,
+            k=5,
+            min_score=0.0,
+        )
+        self.assertEqual(calls, [1])
+        self.assertEqual(list(g), [])
+        # For m1_q: i0 and i1 tie at 1.0 (i0 first), then i2, i3, i4 (top 5); i6 excluded (<0)
+        self.assertEqual(
+            [s.item_id for s in rep.moves[0].selected],
+            ["i0", "i1", "i2", "i3", "i4"],
+        )
+        # For m2_q: i5 highest, then i4, i3, i2, i0 (tie with i1 at 0.0, i0 first)
+        self.assertEqual(
+            [s.item_id for s in rep.moves[1].selected],
+            ["i5", "i4", "i3", "i2", "i0"],
+        )
+        self.assertEqual(rep.unused_ids, ("i6",))
 
 
 if __name__ == "__main__":

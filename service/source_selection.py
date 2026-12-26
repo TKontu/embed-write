@@ -20,7 +20,7 @@ from __future__ import annotations
 import heapq
 import math
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from service.source_items import SourceItem
@@ -118,3 +118,79 @@ def lexical_score(query: str, item: SourceItem) -> float:
         return 0.0
     c = set(_TOKEN.findall(item.content.lower()))
     return len(q & c) / len(q)
+
+
+def _validate_vector(name: str, key: str, raw: object, expected_dim: int | None) -> tuple[tuple[float, ...], float, int]:
+    if isinstance(raw, (str, bytes, bytearray)) or not isinstance(raw, Sequence):
+        raise ValueError(f"{name}[{key!r}] must be a numeric sequence, got {type(raw).__name__}")
+    if len(raw) == 0:
+        raise ValueError(f"{name}[{key!r}] must be non-empty")
+    if expected_dim is not None and len(raw) != expected_dim:
+        raise ValueError(
+            f"{name}[{key!r}] dimension {len(raw)} does not match expected {expected_dim}"
+        )
+    vals: list[float] = []
+    for idx, elem in enumerate(raw):
+        if isinstance(elem, bool) or not isinstance(elem, (int, float)):
+            raise ValueError(
+                f"{name}[{key!r}][{idx}] must be a finite int/float (not bool), got {type(elem).__name__}"
+            )
+        fval = float(elem)
+        if not math.isfinite(fval):
+            raise ValueError(f"{name}[{key!r}][{idx}] must be finite, got {elem!r}")
+        vals.append(fval)
+    vec = tuple(vals)
+    norm = math.sqrt(math.fsum(x * x for x in vec))
+    return vec, norm, len(vec)
+
+
+def make_embedding_scorer(
+    query_vectors: Mapping[str, Sequence[float]],
+    item_vectors: Mapping[str, Sequence[float]],
+) -> Callable[[str, SourceItem], float]:
+    """Build a pure-stdlib cosine-similarity scorer for ``select_sources`` (AD-02, I9).
+
+    Pre-validates all query and item vectors (non-empty, matching dimensions, finite
+    non-bool numbers) and precomputes L2 norms. Returns ``0.0`` when either vector has
+    zero norm, and raises ``KeyError`` if a query or item id is missing at scoring time.
+    """
+    if not isinstance(query_vectors, Mapping):
+        raise TypeError(f"query_vectors must be a Mapping, got {type(query_vectors).__name__}")
+    if not isinstance(item_vectors, Mapping):
+        raise TypeError(f"item_vectors must be a Mapping, got {type(item_vectors).__name__}")
+
+    expected_dim: int | None = None
+    validated_queries: dict[str, tuple[tuple[float, ...], float]] = {}
+    for q_key, raw_vec in query_vectors.items():
+        if not isinstance(q_key, str):
+            raise TypeError(f"query_vectors key must be str, got {type(q_key).__name__}")
+        vec, norm, expected_dim = _validate_vector("query_vectors", q_key, raw_vec, expected_dim)
+        validated_queries[q_key] = (vec, norm)
+
+    validated_items: dict[str, tuple[tuple[float, ...], float]] = {}
+    for i_key, raw_vec in item_vectors.items():
+        if not isinstance(i_key, str):
+            raise TypeError(f"item_vectors key must be str, got {type(i_key).__name__}")
+        vec, norm, expected_dim = _validate_vector("item_vectors", i_key, raw_vec, expected_dim)
+        validated_items[i_key] = (vec, norm)
+
+    def _score(query: str, item: SourceItem) -> float:
+        if not isinstance(item, SourceItem):
+            raise TypeError(f"item must be SourceItem, got {type(item).__name__}")
+        if query not in validated_queries:
+            raise KeyError(f"missing query vector for {query!r}")
+        if item.id not in validated_items:
+            raise KeyError(f"missing item vector for {item.id!r}")
+        q_vec, q_norm = validated_queries[query]
+        i_vec, i_norm = validated_items[item.id]
+        if q_norm == 0.0 or i_norm == 0.0:
+            return 0.0
+        dot = math.fsum(a * b for a, b in zip(q_vec, i_vec))
+        cos = dot / (q_norm * i_norm)
+        if cos > 1.0:
+            return 1.0
+        if cos < -1.0:
+            return -1.0
+        return float(cos)
+
+    return _score
