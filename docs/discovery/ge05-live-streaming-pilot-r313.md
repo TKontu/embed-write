@@ -87,7 +87,30 @@ On warm requests, `LLMClient.stream()` added only `~3.5–11.4 ms` total-complet
 
 ## Residuals & Known Limits
 
-1. **Follow-up GE-05 fix needed for `delta.content = null`:** `generation/llm_client.py` must be updated (along with `tests/test_llm_streaming.py`) to treat `delta.get("content") is None` as `""` so `LLMClient.stream()` works directly against `llama-swap` / OpenAI-compatible servers without a transport normalizer.
-2. **Byte-at-a-time read behavior (`GE-05`):** `LLMClient.stream()` calls `response.read(1)` in a loop to guarantee zero read-ahead past a data line; at `~455 chars/s` (~10–25 KB/s SSE wire traffic), warm overhead was small (`~11.4 ms` median), though higher-throughput local models or large responses should be re-measured.
+1. ~~**Follow-up GE-05 fix needed for `delta.content = null`:**~~ **Closed by R313/A791** (see Unadapted Live Verification below): `generation/llm_client.py` now treats `delta.get("content") is None` as `""`, `tests/test_llm_streaming.py` covers `content: None` alongside non-string rejections, and `generation/live_streaming_pilot.py` runs direct unadapted `LLMClient.stream()` without byte rewriting.
+2. **Byte-at-a-time read behavior (`GE-05`):** `LLMClient.stream()` calls `response.read(1)` in a loop to guarantee zero read-ahead past a data line; at `~455–492 chars/s` (~10–25 KB/s SSE wire traffic), warm overhead was small (`~11–30 ms` median), though higher-throughput local models or large responses should be re-measured.
 3. **In-flight socket cancellation limit (`GE-05`):** `LLMClient.stream()` checks `cancel.is_set()` before each byte read and yield; it cannot interrupt a blocking `response.read(1)` while waiting for the next server byte (e.g., during cold model load or long prompt prefill).
 4. **Provisional basis (`I6`, `I8`, `D-197`):** All metrics are LLM-built on public OOD-01 passages (`expert_count = 0`, `$0.00` USD) and do not constitute a `G-02` gate verdict.
+
+## Unadapted Live Verification After GE-05 Fix (R313/A791)
+
+- **Basis:** LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, **not a `G-02` gate verdict**).
+- **Date (UTC):** `2026-12-26`
+- **Lease & Unload (`D-069`, `D-089`, `D-196`):** `gq` lease `f4cbfcb589`, claim `llm=gemma-26b-gguf`, `$GQ_MODEL = gemma-26b-gguf`, unload output `unloaded: c0.gemma-26b-gguf`.
+- **Transport Mode:** Direct unadapted `LLMClient.stream()` (`transport_rewriting_enabled = false`); `20` raw chunk-0 `delta.content = null` SSE events observed across the 20 streamed requests and handled natively without error.
+- **Counts-only artifacts (gitignored, `0o600`):**
+  - `/work/embed-write/output/ge05-streaming-pilot-r313/unadapted/summary.json` (copied to `/work/embed-write/output/ge05-streaming-pilot-r313/summary_unadapted.json`)
+  - **SHA-256:** `13075df76f6a2a39e7ae262dd7fcaaea2644824af98889edbbcee4ea2503d4f1`
+
+| Check / Metric | Observed Value (`f4cbfcb589`, unadapted) |
+| --- | --- |
+| Full streaming (`15` passages) | `15 / 15` succeeded, `15 / 15` non-empty, `0` errors |
+| `ttft_ms` (min / median / p95 / max) | `54.29 / 73.19 / 2709.23 / 8827.24* ms` |
+| `total_ms` (min / median / p95 / max) | `153.35 / 252.17 / 3007.97 / 8978.67* ms` |
+| `chars_per_sec` (min / median / p95 / max) | `11.58* / 492.06 / 654.74 / 679.86` |
+| `chunks_per_sec` (min / median / p95 / max) | `2.34* / 94.05 / 106.52 / 109.11` |
+| `complete()` parity (`5` passages) | `5 / 5` succeeded, `5 / 5` non-empty parity, `5 / 5` exact text match |
+| Pre-set cancellation (`5` passages) | `5 / 5` verified (`0` HTTP requests, `0` chunks) |
+| Mid-stream cancellation (`5` passages, `k = 5`) | `5 / 5` triggered, `0` extra chunks, `5 / 5` responses closed; `cancel_to_stop_ms` median `1.6532 ms` (min `0.0798`, max `2.3500`) |
+
+\*Item 0 absorbed the `~8.8 s` `llama-swap` model cold-load into VRAM. Residual #1 is closed.
