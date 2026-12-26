@@ -526,7 +526,9 @@ class TestBuildShowcase(unittest.TestCase):
             forbidden_ids = (
                 "D-201",
                 "D-205",
+                "D-206",
                 "D-207",
+                "D-208",
                 "G-04",
                 "D-197",
                 "I8",
@@ -642,6 +644,171 @@ class TestBuildShowcase(unittest.TestCase):
                     "url": "https://arxiv.org/abs/2612.00001",
                 }
             )
+
+    def test_d208_legend_toggle_structure_and_non_directive_descriptions(self) -> None:
+        """D-208: collapsible Legend toggle in top bar, collapsed by default, zero reflow,
+        plain-English non-directive descriptions for all roles, confidence key, and 8 marks."""
+        from scripts import build_showcase as bs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fx = _make_d207_fixture(root)
+            out_dir = root / "out"
+            data = bs.build_showcase(
+                manifest_path=fx["manifest"],
+                predictions_json_path=fx["predictions_json"],
+                output_dir=out_dir,
+                doc_id=fx["doc_id"],
+                page_words_override=fx["page_words"],
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            html_no_scripts = re.sub(
+                r"<script\b[^>]*>.*?</script>", "", html_text, flags=re.DOTALL | re.IGNORECASE
+            )
+
+            # Top-bar Legend toggle button collapsed by default
+            self.assertIn('id="legend-toggle"', html_no_scripts)
+            self.assertIn('aria-controls="legend-panel"', html_no_scripts)
+            self.assertRegex(
+                html_no_scripts,
+                r'<button[^>]*id="legend-toggle"[^>]*aria-expanded="false"[^>]*>\s*Legend\s*</button>',
+            )
+            # Floating legend panel hidden by default (0 px PDF reflow)
+            self.assertRegex(html_no_scripts, r'<aside[^>]*id="legend-panel"[^>]*\bhidden\b')
+            self.assertIn("Rhetorical Roles", html_no_scripts)
+            self.assertIn("Discourse Marks", html_no_scripts)
+            # Legend CSS uses fixed positioning so opening/closing causes 0 px PDF reflow
+            self.assertRegex(html_text, r"#legend-panel\{[^}]*position:fixed")
+
+            # Every role and all 8 discourse marks have non-directive descriptions
+            self.assertEqual(len(data["roles"]), 9)
+            self.assertEqual(len(data["marks"]), 8)
+            expected_mark_labels = {
+                "hedged",
+                "cites source",
+                "quantified",
+                "evaluative",
+                "comparative",
+                "causal",
+                "signposting",
+                "own conclusion",
+            }
+            self.assertEqual({m["label"] for m in data["marks"]}, expected_mark_labels)
+            for item in list(data["roles"]) + list(data["marks"]):
+                desc = str(item["description"]).strip()
+                self.assertGreater(len(desc), 10)
+                lint_non_directive_label(desc)
+
+            # Legend-related static UI copy is non-directive and contains no internal IDs
+            ui_copy = bs.collect_ui_copy(data)
+            self.assertIn("Legend", ui_copy)
+            self.assertIn("Rhetorical Roles", ui_copy)
+            self.assertIn("Discourse Marks", ui_copy)
+            for s in ui_copy:
+                lint_non_directive_label(s)
+                for fid in ("D-201", "D-206", "D-207", "D-208", "G-04", "I8", "expert_count"):
+                    self.assertNotIn(fid, s)
+
+    def test_load_d206_calibration_and_per_mark_thresholds(self) -> None:
+        """D-208 / D-206: calibration.json loader reads T_role, tau_5pct, t_marks, mark_taus
+        and build_showcase_data applies per-mark thresholds cleanly."""
+        from scripts import build_showcase as bs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cal_path = root / "calibration.json"
+            cal_payload = {
+                "schema_version": "d206-calibration-v1",
+                "t_role": 0.8872477425740446,
+                "role_accept_tau": 0.8870816826820374,
+                "tau_5pct": {"feasible": True, "tau": 0.8870816826820374},
+                "t_marks": {k: 0.85 for k in bs.MARK_KEYS},
+                "mark_taus": {
+                    "hedged": 0.45,
+                    "cites_source": 0.425,
+                    "quantified": 0.40,
+                    "evaluative": 0.55,
+                    "comparative_or_contrastive": 0.425,
+                    "causal_or_explanatory": 0.50,
+                    "signposting_or_metadiscourse": 0.425,
+                    "states_own_conclusion": 0.475,
+                },
+            }
+            cal_path.write_text(json.dumps(cal_payload), encoding="utf-8")
+
+            loaded = bs.load_d206_calibration(cal_path)
+            self.assertAlmostEqual(loaded["role_temperature"], 0.887248, places=5)
+            self.assertAlmostEqual(loaded["role_tau"], 0.887082, places=5)
+            self.assertAlmostEqual(loaded["mark_thresholds"]["quantified"], 0.40, places=4)
+            self.assertAlmostEqual(loaded["mark_thresholds"]["evaluative"], 0.55, places=4)
+            self.assertAlmostEqual(loaded["mark_temperatures"]["hedged"], 0.85, places=4)
+
+            # Verify per-mark thresholds flow through build_showcase_data
+            fx = _make_d207_fixture(root)
+            preds = json.loads(fx["predictions_json"].read_text(encoding="utf-8"))
+            preds["calibration"]["role_tau"] = loaded["role_tau"]
+            preds["calibration"]["role_temperature"] = loaded["role_temperature"]
+            preds["calibration"]["mark_thresholds"] = loaded["mark_thresholds"]
+            preds["calibration"]["mark_temperatures"] = loaded["mark_temperatures"]
+            # Sentence 1 has evaluative=0.47 (< 0.55 strict, >= 0.45 demo);
+            # set quantified=0.42 on sentence 1 (>= 0.40 strict and >= min(0.45, 0.40) demo).
+            preds["predictions"][1]["all_marks"]["quantified"] = 0.42
+            fx["predictions_json"].write_text(json.dumps(preds), encoding="utf-8")
+
+            data = bs.build_showcase_data(
+                manifest_path=fx["manifest"],
+                predictions_json_path=fx["predictions_json"],
+                doc_id=fx["doc_id"],
+                page_words_override=fx["page_words"],
+            )
+            self.assertAlmostEqual(data["calibration"]["role_tau"], 0.887082, places=5)
+            self.assertAlmostEqual(data["calibration"]["mark_thresholds"]["quantified"], 0.40, places=4)
+            ann1 = data["annotations"][1]
+            strict_keys = {m["key"] for m in ann1["strict_marks"]}
+            demo_keys = {m["key"] for m in ann1["marks"]}
+            self.assertIn("quantified", strict_keys)
+            self.assertNotIn("evaluative", strict_keys)
+            self.assertIn("quantified", demo_keys)
+            self.assertIn("evaluative", demo_keys)
+            # Monotonicity: strict_marks is always a subset of demo marks
+            for ann in data["annotations"]:
+                self.assertTrue(
+                    {m["key"] for m in ann["strict_marks"]}.issubset({m["key"] for m in ann["marks"]})
+                )
+
+    def test_resolve_default_model_source_prefers_d206_checkpoint(self) -> None:
+        """D-208: prefer d206-public-modernbert-r313/best_model + calibration.json when present."""
+        from scripts import build_showcase as bs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt_dir = root / "d206" / "best_model"
+            ckpt_dir.mkdir(parents=True)
+            (ckpt_dir / "model.safetensors").write_bytes(b"stub")
+            (ckpt_dir / "architecture_config.json").write_text("{}", encoding="utf-8")
+            cal_path = root / "d206" / "calibration.json"
+            cal_path.write_text("{}", encoding="utf-8")
+            bundle_dir = root / "bundle"
+            bundle_dir.mkdir(parents=True)
+            (bundle_dir / "bundle_manifest.json").write_text("{}", encoding="utf-8")
+
+            kind, path = bs.resolve_default_model_source(
+                checkpoint_dir=ckpt_dir,
+                calibration_path=cal_path,
+                bundle_dir=bundle_dir,
+            )
+            self.assertEqual(kind, "d206_checkpoint")
+            self.assertEqual(path, ckpt_dir)
+
+            # Without checkpoint, falls back to bundle
+            (ckpt_dir / "model.safetensors").unlink()
+            kind2, path2 = bs.resolve_default_model_source(
+                checkpoint_dir=ckpt_dir,
+                calibration_path=cal_path,
+                bundle_dir=bundle_dir,
+            )
+            self.assertEqual(kind2, "bundle")
+            self.assertEqual(path2, bundle_dir)
 
 
 if __name__ == "__main__":
