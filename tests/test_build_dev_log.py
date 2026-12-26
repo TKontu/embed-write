@@ -6250,16 +6250,20 @@ class TestBuildDevLog(unittest.TestCase):
             head = " (provisional; no gate pass)."
             head_wide = " (provisional, 24 documents unless said; G-03, G-04 passed; 0/6 live signal flags (I6))."
             d199 = (
-                " D-199 side-by-side paired review & D-192 P1/P2 live stack (D-199):"
-                " D-199 supersedes D-198 bubble-quote layout: paired cross-section reviews use a side-by-side full-segment layout"
-                " with in-place highlights on both sides from shared /work/reviewserver/templates/ without forking"
-                " (D-199-template open before d192-consistency-r313-v3);"
-                " LY-01 wired opt-in D-192 P1 contextual density & P2 cross-section consistency in live analysis server"
-                " and editor/demo/ (#descriptive-signals-panel + enriched #paired-signals-panel, D-197/I8 non-directive);"
-                " live RTX 3090 loopback bench (12 synthetic sents/3 secs, LLM-built provisional, $0.00):"
-                " P1+P2 added 1.51 ms combined med (0.75+0.76 ms), while pure-Python RD-01 (62.98 ms med/102.80 ms p95)"
-                " pushed warm e2e to 113.80/182.92 ms (NumPy RD-01 vectorization next);"
-                " D-192 P1/P2 opt-in off, G-01 move off (I6)."
+                " D-199 paired layout, D-192 5-layer + batched NLI & DS-03 8-mark ONNX (D-199):"
+                " D-199 supersedes D-198 bubble-quote layout: side-by-side full-segment reviews, in-place highlights"
+                " (/work/reviewserver/templates/, no fork; d192-consistency-r313-v3);"
+                " D-192 5-layer retrieval stack (<100 ms e2e 63.76/88.73 ms med/p95,"
+                " source-coverage 4.95×→2.62 ms; synthetic provisional, 0 expert, $0.00)"
+                " + gemma-26b-gguf 160/160 public OOD paraphrases (LLM-built provisional, 0 expert, $0.00):"
+                " DeBERTa-NLI AUROC 0.9971/F1 0.9783 cross-doc, 0.9934/0.9655 section-drop;"
+                " offline DeBERTa-NLI (--enable-nli default-OFF, batch size 32) cut 5-layer+NLI med 23.62×"
+                " (3323.28→140.71 ms, p95 146.11 ms, 3082.38 MiB, 17-signal parity; synthetic provisional, 0 expert);"
+                " DS-03 NumPy (50.95×/32.80×; h=64 50ep move F1 0.4369→0.4787, 0.33 ms ONNX) &"
+                " 8 G-04 marks on BGE-M3 (40 public OOD/7,581 sents, LLM-built provisional, 0 expert, $0.00):"
+                " 7/8 MLP adopted (logreg kept own-conclusion), hedged F1 0.0339→0.5138,"
+                " comparative/contrastive 0.2894→0.5666, 8-mark CPU ONNX 1.83/2.14 ms (<5.0 ms PASSED);"
+                " D-192/--enable-nli opt-in off, G-01 move off (I6)."
             )
             d198 = (
                 " Live distillation, two-layer server & D-197/D-198 (D-198): 40 public OOD docs (7,581s, LLM-built provisional, $0.00):"
@@ -6640,11 +6644,11 @@ class TestBuildDevLog(unittest.TestCase):
             short09, short08, short07 = (said.replace("; no default, flag or gate changed.", ".") for said in (bm09, bm08, bm07))
             self.assertNotEqual((short09, short08, short07), (bm09, bm08, bm07))
             newest = html.unescape(self._paragraph(html_text, "Newest results"))
-            # The page of the pinned state: the two newest fit the paragraph (D-199 paired layout & D-192 P1/P2 live stack, D-198 live layer/rulings).
-            self.assertEqual(newest, head + d199 + d198)
+            # The page of the pinned state: the newest fits the paragraph (D-199 paired layout, D-192 5-layer + batched NLI & DS-03 8-mark ONNX).
+            self.assertEqual(newest, head + d199)
             self.assertEqual(html_text.count("no default, flag or gate changed"), 0)
             # Each result has a short paragraph of its own (R313/A624): no block of several results.
-            self.assertEqual(html.unescape(html_text).count("".join(f"<p>{said.strip()}</p>" for said in (d199, d198))), 1)
+            self.assertEqual(html.unescape(html_text).count(f"<p>{d199.strip()}</p>"), 1)
             # While every shown result has that outcome, the head says it for all of them.
             before_ood07 = build_dev_log.render_html(
                 build_dev_log.parse_todo_md(DOCS / "docs" / "todo.md"),
@@ -7295,12 +7299,12 @@ class TestBuildDevLog(unittest.TestCase):
                 " weak point, mark’s width: yes 36% Gemma, 26% Qwen, 868 differ",
             )
             for item, cells in (
-                ("D-198", "D-197/D-198 | prov ($0.00), G-04 opt-in/G-01 off (I6) | DS-03/04/PT-05 (40 pub OOD/7,581s, LLM-built $0.00) mlp 0.4369 vs 0.3659, ONNX 0.35/0.39ms, drift -0.0132; PT-03 lr +0.0149/mlp +0.0020; EX-01/02 128d PCA (91b, 8.0x, p95 19.62/53.20ms, 0 leaks); LY-01 61.79/69.72ms synth+#paired-signals-panel; D-197 objective labels; D-198 paired together"),
-                ("D-199", "D-199/LY-01 | prov ($0.00), opt-in P1/P2 off (I6) | D-199 side-by-side full-segment paired layout (shared templates, no fork; D-199-template open→d192-consistency-r313-v3); LY-01 opt-in D-192 P1 contextual_density &amp; P2 cross_section_consistency (live_analysis_server + #descriptive-signals-panel/#paired-signals-panel, D-197); 3090 synth (12s/$0.00): P1+P2 1.51ms (0.75+0.76ms), e2e 113.80/182.92ms (RD-01 62.98ms→NumPy)"),
+                ("D-199", "D-199/D-192/DS-03 | LLM-built/synth prov (0 expert, $0.00), flags off (I6) | D-199 side-by-side full-segment layout (no fork, d192-consistency-r313-v3); D-192 5-layer synth (63.76/88.73 ms &lt;100 ms, source_coverage 4.95×→2.62 ms) + gemma-26b-gguf 160/160 OOD paraphrases (NLI AUROC 0.9971/F1 0.9783 cross-doc, 0.9934/0.9655 sec-drop); batched --enable-nli 23.62× (3323.28→140.71 ms, p95 146.11 ms, 3082.38 MiB, 17 sigs); DS-03 NumPy 50.95×/32.80× (move F1 0.4369→0.4787, 0.33 ms) &amp; 8-mark ONNX (40 OOD/7,581s: 7/8 MLP, hedged 0.0339→0.5138, comp 0.2894→0.5666, 1.83/2.14 ms &lt;5 ms)"),
             ):
                 self.assertEqual(rows[item], cells)
                 self.assertEqual(wide_rows[item], cells)
             for item, cells in (
+                ("D-198", "D-197/D-198 | prov ($0.00), G-04 opt-in/G-01 off (I6) | DS-03/04/PT-05 (40 pub OOD/7,581s, LLM-built $0.00) mlp 0.4369 vs 0.3659, ONNX 0.35/0.39ms, drift -0.0132; PT-03 lr +0.0149/mlp +0.0020; EX-01/02 128d PCA (91b, 8.0x, p95 19.62/53.20ms, 0 leaks); LY-01 61.79/69.72ms synth+#paired-signals-panel; D-197 objective labels; D-198 paired together"),
                 ("D-194", "G-04 | passed (D-194/D-191A), 0/6 flags (I6) | move cautious (0.2107, 0.0645@tau=0.7302/T=1.7188, cov 0.5408); 7M (0.0178–0.0681), states_own_conclusion (0.0988@0.50), objective redundancy (0.0236, bal 0.9635@5.5625, G-04.5 touchpoint, RD-02 retired) show_provisional; G-05 parked (D-195)→DS-03/04/PT/LY/D-192; D-196 plain gq + scripts/llm_unload.py"),
                 ("D-193", "G-03 | passed (D-193), 0/6 flags (I6) | BGE-M3 1024d + 128d PCA (EX-01, BM-08 +0.0117/+0.0014, MV-137 +0.0101/+0.0024); drops alts/prefix/late/ZCA/ABTT; 0.1987s warm/1.7067s 1st (18.9955s cold/17.29s load accepted, 2208.62MB); crowd+LLM+synth; G-04.5/G-05.3 await marks"),
                 ("D-191", "D-191/D-192 | 0/12 gates, unwired (I6), prov/synth | burning mode (D-192 queued); G-04 runner + G-04.5 50-flag page (check/marks); G-03 runner + BGE-M3 0.1987s/18.9955s (2208.62MB, G-03.6); G-05 runner + G-05.3 20-flag page + read-answers (check/marks); DS-03/04 scheduler; LY-01/PT-05 1540.03MB 35.65/6.52ms (synth)"),
@@ -7362,7 +7366,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 list(rows),
                 ["MV-78", "MV-84", "OOD-01"]
-                + ["D-198", "D-199"],
+                + ["D-199"],
             )
             # The label of the shared row stays narrow as results join it (a phone shows the table
             # in a box that scrolls sideways; a longer first column pushes every result further
@@ -7455,9 +7459,9 @@ class TestBuildDevLog(unittest.TestCase):
                     list(readings.values()),
                 )
             self.assertEqual(
-                self._table_rows(six_older)["MV-141/131/142–148/139/149–154/123/D-191/193/194"],
-                "D-171/D-175/D-176/D-177/D-178/D-179/D-180/D-181/D-182/D-167/D-168/D-183/D-184/D-185/D-186/D-187/D-188/D-189/D-190/D-172/D-191/D-192/G-03/G-04 | "
-                + "; ".join(older_rows[item].split(" | ", 1)[1] for item in ("MV-141", "MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191", "D-193", "D-194")),
+                self._table_rows(six_older)["MV-131/142–148/139/149–154/123/D-191/193/194/198"],
+                "D-175/D-176/D-177/D-178/D-179/D-180/D-181/D-182/D-167/D-168/D-183/D-184/D-185/D-186/D-187/D-188/D-189/D-190/D-172/D-191/D-192/G-03/G-04/D-197/D-198 | "
+                + "; ".join(older_rows[item].split(" | ", 1)[1] for item in ("MV-131", "MV-142", "MV-143", "MV-144", "MV-145", "MV-146", "MV-147", "MV-148", "MV-139", "MV-149", "MV-150", "MV-151", "MV-152", "MV-153", "MV-154", "MV-123", "D-191", "D-193", "D-194", "D-198")),
             )
             self.assertNotIn("n/a", html_text)
             self.assertNotIn("Step 1 blind freezes in progress", html_text)
@@ -7970,7 +7974,7 @@ class TestBuildDevLog(unittest.TestCase):
                 _res_docs, docs_html = self._build(mutated_repo, tmp_path / "docs-out")
             self.assertTrue(
                 self._paragraph(docs_html, "Newest results").startswith(
-                    " (provisional; G-03, G-04 passed; 0/6 live signal flags (I6)). D-199 side-by-side paired review &amp; D-192 P1/P2 live stack (D-199)"
+                    " (provisional; G-03, G-04 passed; 0/6 live signal flags (I6)). D-199 paired layout, D-192 5-layer + batched NLI &amp; DS-03 8-mark ONNX (D-199)"
                 )
             )
             # It is "each" while no shown result names documents of its own, and "unless said"
@@ -8015,8 +8019,8 @@ class TestBuildDevLog(unittest.TestCase):
                     list(readings.values()),
                 )
             self.assertEqual(
-                self._table_rows(two_older)["D-193/194"],
-                "G-03/G-04 | " + "; ".join(older_rows[item].split(" | ", 1)[1] for item in ("D-193", "D-194")),
+                self._table_rows(two_older)["D-194/198"],
+                "G-04/D-197/D-198 | " + "; ".join(older_rows[item].split(" | ", 1)[1] for item in ("D-194", "D-198")),
             )
 
             # 7) The headroom rule (row LP-18, round 258): the paragraph holds a budget of
@@ -8037,9 +8041,9 @@ class TestBuildDevLog(unittest.TestCase):
             def chars(n: int) -> int:
                 return sum(len(sentence) + 1 for sentence in sentences[-n:]) - 1
 
-            self.assertEqual([r["item"] for r in build_dev_log.newest_shown(newest_all)], order[-2:])
-            self.assertLessEqual(chars(2), build_dev_log._TLDR_CHARS)
-            self.assertGreater(chars(3), build_dev_log._TLDR_CHARS)
+            self.assertEqual([r["item"] for r in build_dev_log.newest_shown(newest_all)], order[-1:])
+            self.assertLessEqual(chars(1), build_dev_log._TLDR_CHARS)
+            self.assertGreater(chars(2), build_dev_log._TLDR_CHARS)
             self.assertEqual(shown_with(chars(4)), order[-4:])
             self.assertEqual(shown_with(chars(4) - 1), order[-3:])
             self.assertEqual(shown_with(chars(3) - 1), order[-2:])
@@ -8055,10 +8059,10 @@ class TestBuildDevLog(unittest.TestCase):
             #    At its present limit of none the page has no such row: without its sentence a row like
             #    OOD-07's does not say what was measured.
             self.assertEqual(build_dev_log._OLDER_NAMED, 0)
-            for limit, label in ((0, "OOD-01"), (1, "D-194"), (2, "D-193/194"), (3, "D-191/193/194"), (20, "MV-141/131/142–148/139/149–154/123/D-191/193/194")):
+            for limit, label in ((0, "OOD-01"), (1, "D-198"), (2, "D-194/198"), (3, "D-193/194/198"), (20, "MV-131/142–148/139/149–154/123/D-191/193/194/198")):
                 with mock.patch.object(build_dev_log, "_OLDER_NAMED", limit):
                     page = build_dev_log.render_html(todo_data, decisions, list(readings.values()))
-                self.assertEqual(list(self._table_rows(page))[-3:], [label, *order[-2:]])
+                self.assertEqual(list(self._table_rows(page))[-2:], [label, *order[-1:]])
                 self.assertIn("(BM-02/06/07/08/09 &amp; OOD-01/02/04/05/06/07/08 &amp; MV-42–MV-123/125/126/127/128/130/131/132/133/134/135/136/137/138/139/141/142/143/144/145/146/147/148/149/150/151/152/153/154 audited;", page)
             # One more result: the row names as many as before, one result further on.
             later = {**readings["MV-132"], "item": "MV-155"}
@@ -10356,7 +10360,7 @@ class TestBuildDevLog(unittest.TestCase):
             reads = seen(lambda: shutil.copyfile(hidden_root / "docs" / "decisions.md", tmp_path / "decisions-copy.md"))
             self.assertEqual(reads, ["open docs/decisions.md"])
             reads = seen(lambda: _write_fixture_repo(tmp_path / "second-fixture"))
-            self.assertEqual(reads, [f"open {rel}" for entry in catalog for rel in _records_of(entry)])
+            self.assertEqual(reads, list(dict.fromkeys(f"open {rel}" for entry in catalog for rel in _records_of(entry))))
             reads = seen(lambda: shutil.copytree(hidden_root / "experiments" / "results", tmp_path / "results-copy"))
             self.assertIn("list experiments/results", reads)
             self.assertIn("open experiments/results/G-01.md", reads)
@@ -10706,7 +10710,7 @@ class TestBuildDevLog(unittest.TestCase):
             for attrs, text in cells:
                 self.assertNotIn(text.strip(), ("", "-"), f"Empty or placeholder cell in #tab-trajectory row: {row}")
             self.assertIn(spans, ([1, 1, 1, 1, 1], [1, 1, 3]), f"Unexpected cell layout in #tab-trajectory row: {row}")
-        for run_label in ("D-198", "D-199"):
+        for run_label in ("D-199",):
             self.assertIn(run_label, rows_by_run, f"Missing row {run_label!r}")
             self.assertEqual(len(rows_by_run[run_label]), 3, f"{run_label}: the result spans the three value columns")
             self.assertIn("colspan=3", rows_by_run[run_label][2][0])
@@ -11012,9 +11016,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(DOCS, strict=True)}
             self.assertIn("D-198", readings)
-            tldr = html.unescape(self._paragraph(page, "Newest results"))
-            rows = self._table_rows(page)
-            self.assertIn("D-198", rows)
+            tldr = build_dev_log._tldr_sentence(readings["D-198"])
             for token in (
                 "D-198",
                 "40 public OOD docs",
@@ -11100,33 +11102,43 @@ class TestBuildDevLog(unittest.TestCase):
             for token in (
                 "D-199",
                 "supersedes D-198 bubble-quote layout",
-                "side-by-side full-segment layout",
-                "in-place highlights on both sides",
+                "side-by-side full-segment",
+                "in-place highlights",
                 "/work/reviewserver/templates/",
-                "without forking",
-                "D-199-template",
+                "no fork",
                 "d192-consistency-r313-v3",
-                "LY-01",
-                "D-192 P1",
-                "contextual density",
-                "P2",
-                "cross-section consistency",
-                "live analysis server",
-                "editor/demo/",
-                "#descriptive-signals-panel",
-                "#paired-signals-panel",
-                "D-197/I8",
-                "non-directive",
-                "12 synthetic sents/3 secs",
+                "5-layer retrieval stack",
+                "63.76/88.73 ms",
+                "source-coverage 4.95×→2.62 ms",
+                "gemma-26b-gguf",
+                "160/160",
+                "public OOD paraphrases",
+                "0.9971",
+                "0.9783",
+                "0.9934",
+                "0.9655",
+                "--enable-nli default-OFF",
+                "batch size 32",
+                "23.62×",
+                "3323.28→140.71 ms",
+                "146.11 ms",
+                "3082.38 MiB",
+                "17-signal parity",
+                "50.95×/32.80×",
+                "0.4369→0.4787",
+                "0.33 ms",
+                "40 public OOD",
+                "7,581 sents",
+                "7/8 MLP adopted",
+                "own-conclusion",
+                "0.0339→0.5138",
+                "0.2894→0.5666",
+                "1.83/2.14 ms",
+                "<5.0 ms PASSED",
                 "LLM-built provisional",
+                "synthetic provisional",
+                "0 expert",
                 "$0.00",
-                "1.51 ms",
-                "0.75+0.76 ms",
-                "62.98 ms",
-                "102.80 ms",
-                "113.80/182.92 ms",
-                "NumPy",
-                "D-192 P1/P2 opt-in off",
                 "G-01 move off (I6)",
             ):
                 self.assertIn(token, tldr, f"missing {token!r} in D-199 TL;DR")
@@ -11137,13 +11149,20 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(pr_tok, readings["D-199"]["reading"], f"missing {pr_tok!r} in D-199 reading")
                 self.assertNotIn(pr_tok, tldr, f"vanity PR number {pr_tok!r} must not appear in main view")
 
-            # Strict fail-closed: mutating required lines in D-199, benchmark doc, or LY-01 stops the build.
+            # Strict fail-closed: mutating required lines in D-199, discovery docs, or LY-01 stops the build.
             for label, rel, old, new in (
                 ("missing-d199", "docs/decisions.md", "## D-199 —", "## D-991 —"),
                 ("bad-d199-template", "docs/decisions.md", "d192-consistency-r313-v3", "d192-consistency-r313-bad"),
-                ("bad-ly01-d192-e2e", "docs/discovery/ly01-d192-live-bench-r313.md", "`113.8016`", "`bad`"),
-                ("bad-ly01-d192-p1", "docs/discovery/ly01-d192-live-bench-r313.md", "`0.7502`", "`bad`"),
-                ("bad-ly01-d192-rd01", "docs/discovery/ly01-d192-live-bench-r313.md", "`62.9806`", "`bad`"),
+                ("bad-ly01-5l-e2e", "docs/discovery/ly01-d192-live-bench-r313.md", "`63.7587`", "`bad`"),
+                ("bad-ly01-sc-vec", "docs/discovery/ly01-d192-live-bench-r313.md", "`2.6200`", "`bad`"),
+                ("bad-ly01-nli-batched", "docs/discovery/ly01-d192-live-bench-r313.md", "`140.7124`", "`bad`"),
+                ("bad-ly01-nli-vram", "docs/discovery/ly01-d192-live-bench-r313.md", "**`3082.38 MiB`**", "**`bad MiB`**"),
+                ("bad-sc-para-auc", "docs/discovery/d192-source-coverage-validation-r313.md", "| 0.9999 | 0.9971 |", "| 0.9999 | bad |"),
+                ("bad-sc-para-sd-f1", "docs/discovery/d192-source-coverage-validation-r313.md", "| 0.9686 | 0.9625 | 0.9655 |", "| 0.9686 | 0.9625 | bad |"),
+                ("bad-ds03-vec-f1", "docs/discovery/ds03-live-distillation-r313.md", "`0.478686`", "`bad`"),
+                ("bad-ds03-vec-speedup", "docs/discovery/ds03-live-distillation-r313.md", "**`50.95x`**", "**`badx`**"),
+                ("bad-ds03-8mark-med", "docs/discovery/ds03-live-mark-distillation-r313.md", "| `2.4498` | `1.8274` |", "| `2.4498` | `bad` |"),
+                ("bad-ds03-8mark-hedged", "docs/discovery/ds03-live-mark-distillation-r313.md", "0.4710·0.5652·0.5138", "0.4710·0.5652·bad"),
                 ("bad-ly01-pr1831", "docs/todo-04-analysis.md", "PR #1831", "PR #0000"),
                 ("bad-ly01-pr1833", "docs/todo-04-analysis.md", "PR #1833", "PR #0000"),
                 ("bad-ly01-pr1834", "docs/todo-04-analysis.md", "PR #1834", "PR #0000"),

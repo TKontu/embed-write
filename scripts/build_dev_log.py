@@ -1124,12 +1124,17 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
     {
         "item": "D-199",
         "path": "docs/decisions.md",
-        "also": "docs/discovery/ly01-d192-live-bench-r313.md",
+        "also": (
+            "docs/discovery/ly01-d192-live-bench-r313.md "
+            "docs/discovery/d192-source-coverage-validation-r313.md "
+            "docs/discovery/ds03-live-distillation-r313.md "
+            "docs/discovery/ds03-live-mark-distillation-r313.md"
+        ),
         "kind": "d199_d192_live_stack",
-        "gate": "D-199/LY-01",
-        "lead": "D-199 side-by-side paired review & D-192 P1/P2 live stack",
-        "limit": "synthetic non-NLI bench, no expert labels, opt-in flags off, move gated off",
-        "scope": "D-199 side-by-side full-segment paired review ruling (supersedes D-198 bubble-quote layout; D-199-template open before d192-consistency-r313-v3) and opt-in D-192 P1/P2 live wiring, editor/demo/ panels, and RTX 3090 loopback benchmark",
+        "gate": "D-199/D-192/DS-03",
+        "lead": "D-199 paired layout, D-192 5-layer + batched NLI & DS-03 8-mark ONNX",
+        "limit": "LLM-built or synthetic provisional runs, no expert labels, opt-in flags off, move gated off",
+        "scope": "D-199 side-by-side paired review ruling, D-192 5-layer source_coverage + paraphrase validation & 23.62× batched GPU DeBERTa-NLI live wiring, and DS-03 NumPy vectorization + 8-mark CPU ONNX distillation",
     },
     {
         "item": "IR-03",
@@ -9789,36 +9794,131 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         rec.fig(r"(without forking)", within=d199_sec)
         rec.fig(r"(d192-consistency-r313-v3)", within=d199_sec)
 
-        bench_rel = entry["also"]
-        bench_path = repo_root / bench_rel
-        if not bench_path.is_file():
-            raise SystemExit(
-                f"dev-log: {bench_rel}: wanted the results record of {entry['item']}, found no such file. "
-                "The page claims to cover this record, so the build stops."
-            )
-        bench_rec = _Record(bench_rel, sanitize_text(bench_path.read_text(encoding="utf-8")))
+        also_rels = entry["also"].split()
+        if len(also_rels) != 4:
+            raise SystemExit(f"dev-log: {rel_path}: wanted 4 secondary records for {entry['item']}, got {len(also_rels)}.")
+        bench_rel, sc_rel, ds_rel, mark_rel = also_rels
+        recs: dict[str, _Record] = {}
+        for sec_rel in also_rels:
+            sec_path = repo_root / sec_rel
+            if not sec_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted the results record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            recs[sec_rel] = _Record(sec_rel, sanitize_text(sec_path.read_text(encoding="utf-8")))
 
         def _q(val: str, places: str) -> str:
             return str(Decimal(val).quantize(Decimal(places), rounding=ROUND_HALF_UP))
 
-        bench_rec.fig(r"(LLM-built / synthetic benchmark \(provisional\))")
-        bench_rec.fig(r"(\$0\.00` USD)")
-        bench_secs = bench_rec.fig(r"`SYNTHETIC_D192_BENCH_ITEMS`: (\d+) sections, \d+ sentences")
-        bench_sents = bench_rec.fig(r"`SYNTHETIC_D192_BENCH_ITEMS`: \d+ sections, (\d+) sentences")
-        e2e_med = _q(bench_rec.fig(r"\| Median \(p50\) \| `([0-9.]+)` \| `< 100\.0` \| Exceeds target"), "0.01")
-        e2e_p95 = _q(bench_rec.fig(r"\| p95 \| `([0-9.]+)` \| `< 100\.0` \| Exceeds target"), "0.01")
-        embed_med = _q(bench_rec.fig(r"\| `embed_ms` \(`BAAI/bge-m3`, RTX 3090 `bf16`\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
-        rd01_med = _q(bench_rec.fig(r"\| `redundancy_ms` \(`RD-01` pure-Python cosine\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
-        rd01_p95 = _q(bench_rec.fig(r"\| `redundancy_ms` \(`RD-01` pure-Python cosine\) \| `[0-9.]+` \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
-        p1_med = _q(bench_rec.fig(r"\| `contextual_density_ms` \(`D-192` P1 pure-CPU\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
-        p2_med = _q(bench_rec.fig(r"\| `cross_section_consistency_ms` \(`D-192` P2 pure-CPU\) \| `[0-9.]+` \| `([0-9.]+)` \|"), "0.01")
-        p12_comb = str((Decimal(p1_med) + Decimal(p2_med)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-        bench_rec.fig(r"~`([0-9.]+) ms` combined median")
-        bench_rec.fig(r"(vectorizing `RD-01` cosine computation with NumPy)")
-        bench_rec.fig(r"(`i8_clean=true`)")
-        bench_rec.fig(r"(`contextual_density_d197_clean=true`)")
-        bench_rec.fig(r"(`cross_section_consistency_d197_clean=true`)")
-        bench_rec.fig(r"(`move_gated_off_under_i6`: `true`)")
+        # 1. Live 5-layer retrieval stack (A761), vectorized source_coverage (A762), & batched NLI (A768).
+        bench_rec = recs[bench_rel]
+        sec_5l = bench_rec.fig(r"(## 5-Layer D-192 P1\+P2\+P3 Live RTX 3090 Benchmark \(R313/A761\)[\s\S]*?)(?=\n## |\Z)")
+        bench_rec.fig(r"(LLM-built / synthetic benchmark \(provisional\))", within=sec_5l)
+        bench_rec.fig(r"(`expert_count = 0`, `\$0\.00` USD)", within=sec_5l)
+        e2e_5l_med = _q(
+            bench_rec.fig(r"\| Median \(p50\) \| `([0-9.]+)` \| `< 100\.0` \| Under target \(`under_100ms_median=true`\)", within=sec_5l),
+            "0.01",
+        )
+        e2e_5l_p95 = _q(
+            bench_rec.fig(r"\| p95 \| `([0-9.]+)` \| `< 100\.0` \| Under target \(`under_100ms_p95=true`\)", within=sec_5l),
+            "0.01",
+        )
+        sec_sc_vec = bench_rec.fig(r"(## 5-Layer Vectorized source_coverage Re-Benchmark \(R313/A762\)[\s\S]*?)(?=\n## |\Z)")
+        sc_vec_med = _q(
+            bench_rec.fig(r"\| `source_coverage_ms` median \| `[0-9.]+` \| `([0-9.]+)` \| \*\*[0-9.]+× faster\*\*", within=sec_sc_vec),
+            "0.01",
+        )
+        sc_speedup = bench_rec.fig(
+            r"\| `source_coverage_ms` median \| `[0-9.]+` \| `[0-9.]+` \| \*\*([0-9.]+)× faster\*\*", within=sec_sc_vec
+        )
+
+        sec_nli_batch = bench_rec.fig(r"(## 5-Layer \+ Batched DeBERTa-NLI Confirmed Benchmark \(R313/A768\)[\s\S]*?)(?=\n## |\Z)")
+        bench_rec.fig(r"(LLM-built / synthetic benchmark \(provisional\))", within=sec_nli_batch)
+        bench_rec.fig(r"(`expert_count = 0`, `\$0\.00` USD)", within=sec_nli_batch)
+        nli_vram = bench_rec.fig(r"co-resident peak CUDA VRAM \*\*`([0-9.]+) MiB`\*\*", within=sec_nli_batch)
+        nli_bs = bench_rec.fig(r"`batch_size=(\d+)`", within=sec_nli_batch)
+        bench_rec.fig(r"(`score_batch`)", within=sec_nli_batch)
+        bench_rec.fig(r"(`--enable-nli`)", within=sec_nli_batch)
+        nli_row_re = (
+            r"\| \*\*Warm e2e HTTP `/v1/batch`\*\* \| \*\*`([0-9.]+)`\*\* \| \*\*`[0-9.]+`\*\* "
+            r"\| \*\*`([0-9.]+)`\*\* \| \*\*`([0-9.]+)`\*\* \| \*\*`[0-9.]+`\*\* \| \*\*`([0-9.]+)×`\*\* \|"
+        )
+        nli_old_med = _q(bench_rec.fig(nli_row_re, 1, within=sec_nli_batch), "0.01")
+        nli_new_med = _q(bench_rec.fig(nli_row_re, 2, within=sec_nli_batch), "0.01")
+        nli_new_p95 = _q(bench_rec.fig(nli_row_re, 3, within=sec_nli_batch), "0.01")
+        nli_speedup = bench_rec.fig(nli_row_re, 4, within=sec_nli_batch)
+        nli_sigs = bench_rec.fig(r"`total_signals_per_request=(\d+)`", within=sec_nli_batch)
+        bench_rec.fig(r"(`source_coverage_confirmed_layer=true`)", within=sec_nli_batch)
+        bench_rec.fig(r"(`move_gated_off_under_i6=true`)", within=sec_nli_batch)
+
+        # 2. Local gemma-26b-gguf non-verbatim source-coverage paraphrase validation (A764).
+        sc_rec = recs[sc_rel]
+        sec_para = sc_rec.fig(r"(## 8\. Paraphrased-Fact Validation Addendum \(R313/A764\)[\s\S]*)\Z")
+        sc_rec.fig(r"(Public-OOD LLM-paraphrased synthetic perturbation provisional)", within=sec_para)
+        sc_rec.fig(r"(`expert_count = 0`, `\$0\.00` USD)", within=sec_para)
+        sc_rec.fig(r"(`llm=gemma-26b-gguf`)", within=sec_para)
+        para_ok = sc_rec.fig(r"Non-exact paraphrases \(`exact_match == False`\) \| `(\d+) / (\d+)`", 1, within=sec_para)
+        para_tot = sc_rec.fig(r"Non-exact paraphrases \(`exact_match == False`\) \| `(\d+) / (\d+)`", 2, within=sec_para)
+        sec_pair_c = sc_rec.fig(r"(#### Pair C: `present_paraphrased` vs `omitted_cross_doc`[\s\S]*?)(?=\n#### |\Z)", within=sec_para)
+        pair_nli_re = r"\| `retrieval_plus_nli` \| [0-9.]+ \| ([0-9.]+) \| `strict_unaddressed` \(`< 0\.35`\) \| [0-9.]+ \| [0-9.]+ \| ([0-9.]+) \|"
+        para_cd_auc = sc_rec.fig(pair_nli_re, 1, within=sec_pair_c)
+        para_cd_f1 = sc_rec.fig(pair_nli_re, 2, within=sec_pair_c)
+        sec_pair_d = sc_rec.fig(r"(#### Pair D: `present_paraphrased` vs `omitted_section_drop`[\s\S]*?)(?=\n### |\Z)", within=sec_para)
+        para_sd_auc = sc_rec.fig(pair_nli_re, 1, within=sec_pair_d)
+        para_sd_f1 = sc_rec.fig(pair_nli_re, 2, within=sec_pair_d)
+
+        # 3. DS-03 NumPy vectorization & wider-MLP sweep (A766).
+        ds_rec = recs[ds_rel]
+        sec_vec = ds_rec.fig(r"(## Vectorized PT-02 Re-Benchmark & Wider-MLP Sweep \(R313/A766\)[\s\S]*)\Z")
+        ds_rec.fig(r"(LLM-built provisional)", within=sec_vec)
+        ds_rec.fig(r"(`expert_count = 0`, `\$0\.00` USD)", within=sec_vec)
+        lr_speedup = ds_rec.fig(r"\| `logreg` [^\n]* \| \*\*`([0-9.]+)x`\*\* \|", within=sec_vec)
+        mlp_row_re = r"\| `mlp` [^\n]* \| \*\*`([0-9.]+)x`\*\* \| `([0-9.]+)` \(exact\) \|"
+        mlp_speedup = ds_rec.fig(mlp_row_re, 1, within=sec_vec)
+        move_f1_old = _q(ds_rec.fig(mlp_row_re, 2, within=sec_vec), "0.0001")
+        move_f1_new = _q(
+            ds_rec.fig(r"\| `r313-vec-h64-mlp-candidate` \(`h=64`, `50` ep\) \| `([0-9.]+)` \|", within=sec_vec),
+            "0.0001",
+        )
+        move_onnx_med = _q(
+            ds_rec.fig(r"\| `r313-vec-h64-mlp-candidate` [^\n]* \| `([0-9.]+)` / `[0-9.]+` / `[0-9.]+` \| \*\*PASSED\*\* \|", within=sec_vec),
+            "0.01",
+        )
+
+        # 4. DS-03 8-mark CPU ONNX distillation & A769 MLP + threshold sweep (A767 + A769).
+        mark_rec = recs[mark_rel]
+        sec_a769 = mark_rec.fig(r"(# R313 / A769 — MLP \(`h=32`\) \+ Train-Calibrated Threshold Sweep[\s\S]*)\Z")
+        mark_rec.fig(r"(LLM-built provisional)", within=sec_a769)
+        mark_rec.fig(r"(`expert_count = 0`, `\$0\.00` USD)", within=sec_a769)
+        mark_docs = mark_rec.fig(r"Identical `(\d+)` public open-license OOD documents \(`([0-9,]+)` sentences", 1, within=sec_a769)
+        mark_sents = mark_rec.fig(r"Identical `(\d+)` public open-license OOD documents \(`([0-9,]+)` sentences", 2, within=sec_a769)
+        adopted_mlp = mark_rec.fig(
+            r"DS-03 adopted \*\*`(\d+) / 8`\*\* `MLP` heads and cleanly kept the `A767` `logreg` baseline for `states_own_conclusion`",
+            within=sec_a769,
+        )
+        mark_row_re = (
+            r"\| `%s` \| \*\*adopted\*\* [^\n]* \| `[0-9.]+` / `[0-9.]+·[0-9.]+·([0-9.]+)` \| "
+            r"`[0-9.]+` / `[0-9.]+·[0-9.]+·[0-9.]+` \| `[0-9.]+` \| `[0-9.]+` / `[0-9.]+·[0-9.]+·([0-9.]+)` \|"
+        )
+        hedged_old = mark_rec.fig(mark_row_re % "hedged", 1, within=sec_a769)
+        hedged_new = mark_rec.fig(mark_row_re % "hedged", 2, within=sec_a769)
+        comp_old = mark_rec.fig(mark_row_re % "comparative_or_contrastive", 1, within=sec_a769)
+        comp_new = mark_rec.fig(mark_row_re % "comparative_or_contrastive", 2, within=sec_a769)
+        comb_med = _q(
+            mark_rec.fig(
+                r"\| Median \(`combined_8mark_median_ms`\) \| `[0-9.]+` \| `([0-9.]+)` \| \*\*PASSED\*\* \(`under_5ms_median = true`\) \|",
+                within=sec_a769,
+            ),
+            "0.01",
+        )
+        comb_p95 = _q(
+            mark_rec.fig(
+                r"\| P95 \(`combined_8mark_p95_ms`\) \| `[0-9.]+` \| `([0-9.]+)` \| \*\*PASSED\*\* \(`under_5ms_p95 = true`\) \|",
+                within=sec_a769,
+            ),
+            "0.01",
+        )
 
         ly01_file, ly01_text = parse_row_text(repo_root, "LY-01")
         ly01_rec = _Record(ly01_file, ly01_text)
@@ -9838,39 +9938,51 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "status_label": "Audited",
             "reading": (
                 f"{entry['scope']} ({pr_1831}, {pr_1833}, {pr_1834}): "
-                f"D-199 supersedes D-198 bubble-quote layout for cross-section pairs—paired reviews must use a side-by-side full-segment layout "
-                f"with in-place highlights on both sides from shared /work/reviewserver/templates/ without forking "
-                f"(D-199-template open before rebuilding d192-consistency-r313-v3); "
-                f"LY-01 wired opt-in (I6 default-OFF) D-192 P1 contextual_density and P2 cross_section_consistency in service/live_analysis_server.py "
-                f"and editor/demo/ (#descriptive-signals-panel + enriched #paired-signals-panel, strictly objective non-directive per D-197/I8); "
-                f"live RTX 3090 loopback benchmark ({bench_sents} synthetic sentences/{bench_secs} sections, LLM-built provisional, $0.00): "
-                f"P1+P2 added {p12_comb} ms combined median ({p1_med} ms + {p2_med} ms), while pure-Python RD-01 ({rd01_med} ms median / {rd01_p95} ms p95; "
-                f"embed {embed_med} ms) pushed warm e2e to {e2e_med}/{e2e_p95} ms (NumPy RD-01 vectorization identified next; move gated off under I6)."
+                f"D-199 supersedes D-198 bubble-quote layout with side-by-side full-segment reviews & in-place highlights "
+                f"from /work/reviewserver/templates/ without forking (d192-consistency-r313-v3); "
+                f"D-192 5-layer retrieval stack (<100 ms warm e2e {e2e_5l_med}/{e2e_5l_p95} ms med/p95, "
+                f"source_coverage_ms vectorized {sc_speedup}× to {sc_vec_med} ms; synthetic provisional, expert_count=0, $0.00) "
+                f"+ local gemma-26b-gguf paraphrase validation ({para_ok}/{para_tot} public OOD paraphrases, LLM-built provisional, expert_count=0, $0.00): "
+                f"DeBERTa-NLI AUROC {para_cd_auc}/F1 {para_cd_f1} cross-doc & AUROC {para_sd_auc}/F1 {para_sd_f1} section-drop; "
+                f"shared offline DeBERTa-NLI (--enable-nli default-OFF, score_batch batch_size={nli_bs}) cut 5-layer+NLI median {nli_speedup}× "
+                f"({nli_old_med}→{nli_new_med} ms, p95 {nli_new_p95} ms, {nli_vram} MiB VRAM, {nli_sigs}-signal parity; synthetic provisional, expert_count=0); "
+                f"DS-03 NumPy ({lr_speedup}×/{mlp_speedup}×; h=64 50 ep move F1 {move_f1_old}→{move_f1_new}, {move_onnx_med} ms CPU ONNX) & "
+                f"8 G-04 marks on BGE-M3 ({mark_docs} public OOD docs/{mark_sents} sents, LLM-built provisional, expert_count=0, $0.00): "
+                f"{adopted_mlp}/8 MLP adopted (logreg kept for states_own_conclusion), hedged F1 {hedged_old}→{hedged_new}, "
+                f"comparative_or_contrastive {comp_old}→{comp_new}, combined 8-mark CPU ONNX {comb_med}/{comb_p95} ms med/p95 (<5.0 ms PASSED)."
             ),
-            "population": f"{bench_sents} synthetic sentences across {bench_secs} sections (loopback RTX 3090 bench)",
-            "basis": "LLM-built / synthetic benchmark (provisional, $0.00 USD, 0 expert labels) + D-199 operator ruling & merged LY-01 code",
+            "population": f"{mark_docs} public OOD docs ({mark_sents} sents) + 12 synthetic sents/3 secs (0 expert labels)",
+            "basis": "LLM-built / synthetic provisional (public OOD only, expert_count=0, $0.00 USD) + D-199 ruling",
             "source": rel_path,
-            "verdict": "prov ($0.00), opt-in P1/P2 off (I6) |",
+            "verdict": "LLM-built/synth prov (0 expert, $0.00), flags off (I6) |",
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": (
-                f"D-199 side-by-side full-segment paired layout (shared templates, no fork; D-199-template open→d192-consistency-r313-v3); "
-                f"LY-01 opt-in D-192 P1 contextual_density & P2 cross_section_consistency (live_analysis_server + #descriptive-signals-panel/#paired-signals-panel, D-197); "
-                f"3090 synth ({bench_sents}s/$0.00): P1+P2 {p12_comb}ms ({p1_med}+{p2_med}ms), e2e {e2e_med}/{e2e_p95}ms (RD-01 {rd01_med}ms→NumPy)"
+                f"D-199 side-by-side full-segment layout (no fork, d192-consistency-r313-v3); "
+                f"D-192 5-layer synth ({e2e_5l_med}/{e2e_5l_p95} ms <100 ms, source_coverage {sc_speedup}×→{sc_vec_med} ms) + "
+                f"gemma-26b-gguf {para_ok}/{para_tot} OOD paraphrases (NLI AUROC {para_cd_auc}/F1 {para_cd_f1} cross-doc, {para_sd_auc}/{para_sd_f1} sec-drop); "
+                f"batched --enable-nli {nli_speedup}× ({nli_old_med}→{nli_new_med} ms, p95 {nli_new_p95} ms, {nli_vram} MiB, {nli_sigs} sigs); "
+                f"DS-03 NumPy {lr_speedup}×/{mlp_speedup}× (move F1 {move_f1_old}→{move_f1_new}, {move_onnx_med} ms) & "
+                f"8-mark ONNX ({mark_docs} OOD/{mark_sents}s: {adopted_mlp}/8 MLP, hedged {hedged_old}→{hedged_new}, comp {comp_old}→{comp_new}, "
+                f"{comb_med}/{comb_p95} ms <5 ms)"
             ),
             "tldr": (
-                f"D-199 supersedes D-198 bubble-quote layout: paired cross-section reviews use a side-by-side full-segment layout "
-                f"with in-place highlights on both sides from shared /work/reviewserver/templates/ without forking "
-                f"(D-199-template open before d192-consistency-r313-v3); "
-                f"LY-01 wired opt-in D-192 P1 contextual density & P2 cross-section consistency in live analysis server "
-                f"and editor/demo/ (#descriptive-signals-panel + enriched #paired-signals-panel, D-197/I8 non-directive); "
-                f"live RTX 3090 loopback bench ({bench_sents} synthetic sents/{bench_secs} secs, LLM-built provisional, $0.00): "
-                f"P1+P2 added {p12_comb} ms combined med ({p1_med}+{p2_med} ms), while pure-Python RD-01 ({rd01_med} ms med/{rd01_p95} ms p95) "
-                f"pushed warm e2e to {e2e_med}/{e2e_p95} ms (NumPy RD-01 vectorization next)"
+                f"D-199 supersedes D-198 bubble-quote layout: side-by-side full-segment reviews, in-place highlights "
+                f"(/work/reviewserver/templates/, no fork; d192-consistency-r313-v3); "
+                f"D-192 5-layer retrieval stack (<100 ms e2e {e2e_5l_med}/{e2e_5l_p95} ms med/p95, "
+                f"source-coverage {sc_speedup}×→{sc_vec_med} ms; synthetic provisional, 0 expert, $0.00) "
+                f"+ gemma-26b-gguf {para_ok}/{para_tot} public OOD paraphrases (LLM-built provisional, 0 expert, $0.00): "
+                f"DeBERTa-NLI AUROC {para_cd_auc}/F1 {para_cd_f1} cross-doc, {para_sd_auc}/{para_sd_f1} section-drop; "
+                f"offline DeBERTa-NLI (--enable-nli default-OFF, batch size {nli_bs}) cut 5-layer+NLI med {nli_speedup}× "
+                f"({nli_old_med}→{nli_new_med} ms, p95 {nli_new_p95} ms, {nli_vram} MiB, {nli_sigs}-signal parity; synthetic provisional, 0 expert); "
+                f"DS-03 NumPy ({lr_speedup}×/{mlp_speedup}×; h=64 50ep move F1 {move_f1_old}→{move_f1_new}, {move_onnx_med} ms ONNX) & "
+                f"8 G-04 marks on BGE-M3 ({mark_docs} public OOD/{mark_sents} sents, LLM-built provisional, 0 expert, $0.00): "
+                f"{adopted_mlp}/8 MLP adopted (logreg kept own-conclusion), hedged F1 {hedged_old}→{hedged_new}, "
+                f"comparative/contrastive {comp_old}→{comp_new}, 8-mark CPU ONNX {comb_med}/{comb_p95} ms (<5.0 ms PASSED)"
             ),
             "docs": "",
             "docs_said": "tracked",
-            "outcome": "D-192 P1/P2 opt-in off, G-01 move off (I6)",
+            "outcome": "D-192/--enable-nli opt-in off, G-01 move off (I6)",
         }
 
     if kind == "mv126_topup_effect":
