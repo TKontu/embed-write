@@ -4,12 +4,13 @@
 
 const VALID_LAYERS = new Set(['provisional', 'confirmed']);
 const VALID_OVERLAYS = new Set(['moves', 'register', 'support', 'redundancy', 'topic']);
-const VALID_GRANULARITIES = new Set(['section', 'paragraph', 'sentence']);
+const VALID_GRANULARITIES = new Set(['document', 'section', 'paragraph', 'sentence']);
 const VALID_FITS = new Set(['out-of-place', 'off-register', 'unsupported']);
 // I8: banned quality/coherence/score vocabulary (matches analysis/signals.py BANNED_WORDS).
 const FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
-// D-197: banned judgmental/prescriptive vocabulary for objective signal labels.
-const FORBIDDEN_D197_RE = /filler|fluff|cuttable|trim|keep|delete|remove|rewrite/i;
+// D-197: banned judgmental/prescriptive vocabulary for objective signal labels
+// (word-boundary regex synced with Python analysis/signals.py _NON_DIRECTIVE_WORD_RE).
+const FORBIDDEN_D197_RE = /(?<![A-Za-z])(?:qualities|coherent|fillers?|fluffy?|cuttable|trims?|trimmed|trimming|keeps?|keeping|cuts?|cutting|deletes?|deleted|deleting|removes?|removed|removing|rewrites?|rewritten|rewriting|throat[_ -]clearing|empty[_ -]metadiscourse|bloat(?:ed)?|verbose|verbosity|wordy|shortens?|shortened|shortening|condenses?|condensed|condensing|eliminates?|eliminated|eliminating|must[_ -]fix|should[_ -](?:cut|trim|delete|remove|rewrite|shorten))(?![A-Za-z])/i;
 
 /**
  * Compute SHA-256 hex digest of UTF-8 text, matching `service.contract.node_hash`.
@@ -35,29 +36,37 @@ export async function computeNodeHash(text) {
 
 /**
  * Walk ProseMirror block nodes with non-empty `id` attrs, track current heading `section_id`
- * (or `'doc'` fallback), skip whitespace-only blocks, and return batch items with content hashes.
+ * (or `'doc'` fallback) and `section_heading` (or `''` before any heading), skip whitespace-only
+ * blocks, and return batch items with content hashes.
  * @param {import('prosemirror-model').Node} doc
- * @returns {Promise<Array<{ node_id: string, text: string, content_hash: string, level: 'paragraph', section_id: string }>>}
+ * @returns {Promise<Array<{ node_id: string, text: string, content_hash: string, level: 'paragraph', section_id: string, section_heading: string }>>}
  */
 export async function extractBatchItems(doc) {
   if (!doc || typeof doc.descendants !== 'function') return [];
-  /** @type {Array<{ node_id: string, text: string, section_id: string }>} */
+  /** @type {Array<{ node_id: string, text: string, section_id: string, section_heading: string }>} */
   const raw = [];
   /** @type {Set<string>} */
   const seen = new Set();
   let currentSectionId = 'doc';
+  let currentSectionHeading = '';
 
   doc.descendants((node) => {
     const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
-    if (node.type?.name === 'heading' && id) {
-      currentSectionId = id;
+    if (node.type?.name === 'heading') {
+      if (id) currentSectionId = id;
+      currentSectionHeading = typeof node.textContent === 'string' ? node.textContent.trim() : '';
     }
     if (node.isTextblock) {
       if (id && !seen.has(id)) {
         const text = typeof node.textContent === 'string' ? node.textContent : '';
         if (text.trim().length > 0) {
           seen.add(id);
-          raw.push({ node_id: id, text, section_id: currentSectionId });
+          raw.push({
+            node_id: id,
+            text,
+            section_id: currentSectionId,
+            section_heading: currentSectionHeading,
+          });
         }
       }
       return false;
@@ -74,6 +83,7 @@ export async function extractBatchItems(doc) {
       content_hash,
       level: /** @type {const} */ ('paragraph'),
       section_id: item.section_id,
+      section_heading: item.section_heading,
     });
   }
   return out;
@@ -164,7 +174,7 @@ export function normalizeAnalysisSignals(batchResponse) {
       }
 
       const level = typeof s.level === 'string' && s.level.trim() ? s.level.trim() : 'paragraph';
-      /** @type {{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', overlay?: string, fit?: string, computed_at?: string }} */
+      /** @type {{ node_id: string, level: string, kind: string, subkind?: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed', overlay?: string, fit?: string, computed_at?: string }} */
       const clean = {
         node_id: nodeId,
         level,
@@ -174,6 +184,10 @@ export function normalizeAnalysisSignals(batchResponse) {
         method_ref: s.method_ref.trim(),
         layer: /** @type {'provisional' | 'confirmed'} */ (s.layer),
       };
+      if (typeof s.subkind === 'string') {
+        const cleanSubkind = sanitizeObjectiveText(s.subkind);
+        if (cleanSubkind) clean.subkind = cleanSubkind;
+      }
       if (typeof s.overlay === 'string' && VALID_OVERLAYS.has(s.overlay.trim())) {
         clean.overlay = s.overlay.trim();
       }
@@ -446,31 +460,80 @@ function indexDocBlocks(doc) {
 }
 
 /**
- * Resolve a segment's full text and human-readable section label from signal payload or ProseMirror doc fallback.
+ * Validate a `[start, end]` or `{ start, end }` character span against `maxLen`.
+ * @param {unknown} raw
+ * @param {number} maxLen
+ * @returns {[number, number] | null}
+ */
+function normalizeSpan(raw, maxLen) {
+  let start;
+  let end;
+  if (Array.isArray(raw) && raw.length === 2) {
+    [start, end] = raw;
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = /** @type {Record<string, unknown>} */ (raw);
+    start = obj.start;
+    end = obj.end;
+  } else {
+    return null;
+  }
+  if (typeof start !== 'number' || typeof end !== 'number' || !Number.isInteger(start) || !Number.isInteger(end)) {
+    return null;
+  }
+  if (start < 0 || end <= start) return null;
+  if (maxLen > 0 && end > maxLen) return null;
+  return [start, end];
+}
+
+/**
+ * Resolve a segment from an `stw.signal/v2` `PairedAnchor` object or legacy fields.
  * @param {string} nodeId
  * @param {unknown} payloadText
  * @param {unknown} payloadSection
  * @param {Map<string, { text: string, sectionId: string, sectionTitle: string, order: number }>} blocks
  * @param {Map<string, string>} headings
+ * @param {{ contextText?: unknown, sentenceText?: unknown, sectionHeading?: unknown, highlightSpan?: unknown, mentionSpan?: unknown }} [anchor]
  */
-function resolveSegment(nodeId, payloadText, payloadSection, blocks, headings) {
+function resolveSegment(nodeId, payloadText, payloadSection, blocks, headings, anchor = {}) {
   const docBlock = blocks.get(nodeId);
+  const sentenceFromAnchor = typeof anchor.sentenceText === 'string' ? anchor.sentenceText.trim() : '';
   const textFromPayload = typeof payloadText === 'string' ? payloadText.trim() : '';
-  const text = textFromPayload || docBlock?.text || '';
+  const contextFromAnchor = typeof anchor.contextText === 'string' ? anchor.contextText.trim() : '';
+  const sentenceText = sentenceFromAnchor || textFromPayload;
+  const contextText = contextFromAnchor || docBlock?.text || sentenceText || '';
+  const text = sentenceText || contextText;
+
   const sectionFromPayload = typeof payloadSection === 'string' ? payloadSection.trim() : '';
+  const sectionHeading = typeof anchor.sectionHeading === 'string' ? anchor.sectionHeading.trim() : '';
   const sectionId = sectionFromPayload || docBlock?.sectionId || '';
   const sectionLabel =
-    (sectionId && headings.get(sectionId))
+    sectionHeading
+    || (sectionId && headings.get(sectionId))
     || (docBlock && (!sectionFromPayload || sectionFromPayload === docBlock.sectionId) ? docBlock.sectionTitle : '')
     || sectionId
     || 'Document';
-  return { nodeId, sectionId, sectionLabel, text };
+
+  const highlightSpan = normalizeSpan(anchor.highlightSpan, contextText.length);
+  const mentionSpan = normalizeSpan(anchor.mentionSpan, contextText.length);
+
+  return {
+    nodeId,
+    sectionId,
+    sectionLabel,
+    text,
+    contextText,
+    sentenceText,
+    highlightSpan,
+    mentionSpan,
+  };
 }
 
 /**
- * D-198 / D-197 / D-194 / I8: Extract unique, deterministically ordered paired observations
- * from normalized live signals so both paired segments can be rendered together without scrolling.
- * @param {Array<{ node_id: string, level: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
+ * D-198 / D-199 / D-197 / D-194 / I8: Extract unique, deterministically ordered paired observations
+ * from normalized live signals (supporting both `stw.signal/v2` `value.pair.{anchor_a, anchor_b}`
+ * and legacy `self_text`/`other_text`/`other_node_id` payloads) so both paired segments can be
+ * rendered side-by-side with full surrounding paragraph context.
+ * @param {Array<{ node_id: string, level: string, kind: string, subkind?: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
  * @param {import('prosemirror-model').Node | null} [doc]
  */
 export function buildPairedObservations(signals, doc = null) {
@@ -488,8 +551,8 @@ export function buildPairedObservations(signals, doc = null) {
    *   confidence: number,
    *   methodRef: string,
    *   layer: 'provisional' | 'confirmed',
-   *   segmentA: { nodeId: string, sectionId: string, sectionLabel: string, text: string },
-   *   segmentB: { nodeId: string, sectionId: string, sectionLabel: string, text: string },
+   *   segmentA: ReturnType<typeof resolveSegment>,
+   *   segmentB: ReturnType<typeof resolveSegment>,
    *   sortOrder: [number, number, string, string, string, string],
    * }>}
    */
@@ -499,30 +562,78 @@ export function buildPairedObservations(signals, doc = null) {
     if (!sig || typeof sig !== 'object') continue;
     if (!sig.value || typeof sig.value !== 'object' || Array.isArray(sig.value)) continue;
     const val = /** @type {Record<string, unknown>} */ (sig.value);
-    const rawOther = typeof val.other_node_id === 'string' && val.other_node_id.trim()
-      ? val.other_node_id.trim()
-      : (typeof val.paired_node_id === 'string' && val.paired_node_id.trim() ? val.paired_node_id.trim() : '');
-    const selfId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
-    if (!selfId || !rawOther || selfId === rawOther) continue;
+    const evidence = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
+      ? /** @type {Record<string, unknown>} */ (val.evidence)
+      : null;
 
     const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
     if (!kind || FORBIDDEN_I8_RE.test(kind) || FORBIDDEN_D197_RE.test(kind)) continue;
 
-    const selfSeg = resolveSegment(selfId, val.self_text, val.section_a, blocks, headings);
-    const otherSeg = resolveSegment(rawOther, val.other_text, val.section_b, blocks, headings);
+    /** @type {ReturnType<typeof resolveSegment>} */
+    let leftSeg;
+    /** @type {ReturnType<typeof resolveSegment>} */
+    let rightSeg;
+    let leftId = '';
+    let rightId = '';
 
-    const selfOrder = blocks.get(selfId)?.order ?? Number.POSITIVE_INFINITY;
-    const otherOrder = blocks.get(rawOther)?.order ?? Number.POSITIVE_INFINITY;
-    const swap = otherOrder < selfOrder || (otherOrder === selfOrder && rawOther < selfId);
-    const segmentA = swap ? otherSeg : selfSeg;
-    const segmentB = swap ? selfSeg : otherSeg;
+    const pairObj = val.pair && typeof val.pair === 'object' && !Array.isArray(val.pair)
+      ? /** @type {Record<string, unknown>} */ (val.pair)
+      : null;
+    const anchorA = pairObj?.anchor_a && typeof pairObj.anchor_a === 'object' && !Array.isArray(pairObj.anchor_a)
+      ? /** @type {Record<string, unknown>} */ (pairObj.anchor_a)
+      : null;
+    const anchorB = pairObj?.anchor_b && typeof pairObj.anchor_b === 'object' && !Array.isArray(pairObj.anchor_b)
+      ? /** @type {Record<string, unknown>} */ (pairObj.anchor_b)
+      : null;
 
-    const observation = sanitizeObservation(val.observation, kind, 'paired_passage');
+    if (anchorA && anchorB) {
+      leftId = typeof anchorA.node_id === 'string' ? anchorA.node_id.trim() : '';
+      rightId = typeof anchorB.node_id === 'string' ? anchorB.node_id.trim() : '';
+      if (!leftId || !rightId || leftId === rightId) continue;
+      leftSeg = resolveSegment(leftId, anchorA.sentence_text ?? anchorA.text, anchorA.section_id, blocks, headings, {
+        contextText: anchorA.context_text,
+        sentenceText: anchorA.sentence_text,
+        sectionHeading: anchorA.section_heading,
+        highlightSpan: anchorA.highlight_span,
+        mentionSpan: anchorA.mention_span,
+      });
+      rightSeg = resolveSegment(rightId, anchorB.sentence_text ?? anchorB.text, anchorB.section_id, blocks, headings, {
+        contextText: anchorB.context_text,
+        sentenceText: anchorB.sentence_text,
+        sectionHeading: anchorB.section_heading,
+        highlightSpan: anchorB.highlight_span,
+        mentionSpan: anchorB.mention_span,
+      });
+    } else {
+      const rawOther = typeof val.other_node_id === 'string' && val.other_node_id.trim()
+        ? val.other_node_id.trim()
+        : (typeof val.paired_node_id === 'string' && val.paired_node_id.trim() ? val.paired_node_id.trim() : '');
+      const selfId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+      if (!selfId || !rawOther || selfId === rawOther) continue;
+      leftId = selfId;
+      rightId = rawOther;
+      leftSeg = resolveSegment(selfId, val.self_text, val.section_a, blocks, headings);
+      rightSeg = resolveSegment(rawOther, val.other_text, val.section_b, blocks, headings);
+    }
+
+    const leftOrder = blocks.get(leftId)?.order ?? Number.POSITIVE_INFINITY;
+    const rightOrder = blocks.get(rightId)?.order ?? Number.POSITIVE_INFINITY;
+    const swap = rightOrder < leftOrder || (rightOrder === leftOrder && rightId < leftId);
+    const segmentA = swap ? rightSeg : leftSeg;
+    const segmentB = swap ? leftSeg : rightSeg;
+
+    const observation = sanitizeObservation(val.observation ?? sig.subkind, kind, 'paired_passage');
     const pairKey = `${segmentA.nodeId}\0${segmentB.nodeId}\0${kind}\0${observation}`;
     const existing = byPairKey.get(pairKey);
     if (existing) {
       if (!existing.segmentA.text && segmentA.text) existing.segmentA.text = segmentA.text;
       if (!existing.segmentB.text && segmentB.text) existing.segmentB.text = segmentB.text;
+      if (!existing.segmentA.contextText && segmentA.contextText) existing.segmentA.contextText = segmentA.contextText;
+      if (!existing.segmentB.contextText && segmentB.contextText) existing.segmentB.contextText = segmentB.contextText;
+      if (!existing.segmentA.highlightSpan && segmentA.highlightSpan) existing.segmentA.highlightSpan = segmentA.highlightSpan;
+      if (!existing.segmentB.highlightSpan && segmentB.highlightSpan) existing.segmentB.highlightSpan = segmentB.highlightSpan;
+      if (!existing.segmentA.mentionSpan && segmentA.mentionSpan) existing.segmentA.mentionSpan = segmentA.mentionSpan;
+      if (!existing.segmentB.mentionSpan && segmentB.mentionSpan) existing.segmentB.mentionSpan = segmentB.mentionSpan;
       if (!existing.segmentA.sectionId && segmentA.sectionId) {
         existing.segmentA.sectionId = segmentA.sectionId;
         existing.segmentA.sectionLabel = segmentA.sectionLabel;
@@ -535,29 +646,31 @@ export function buildPairedObservations(signals, doc = null) {
     }
 
     const label = formatObservationLabel(observation, 'Paired passage');
-    const similarity = typeof val.similarity === 'number' && Number.isFinite(val.similarity)
-      ? val.similarity
+    const rawSim = val.similarity ?? evidence?.similarity;
+    const similarity = typeof rawSim === 'number' && Number.isFinite(rawSim)
+      ? rawSim
       : null;
     const metaParts = [label];
     if (similarity !== null) {
       metaParts.push(`cosine ${similarity.toFixed(2)}`);
     }
-    const rawMentionA = swap ? val.mention_b : val.mention_a;
-    const rawMentionB = swap ? val.mention_a : val.mention_b;
+    const rawMentionA = swap ? (val.mention_b ?? evidence?.mention_b) : (val.mention_a ?? evidence?.mention_a);
+    const rawMentionB = swap ? (val.mention_a ?? evidence?.mention_a) : (val.mention_b ?? evidence?.mention_b);
     const mentionA = extractMentionText(rawMentionA);
     const mentionB = extractMentionText(rawMentionB);
     if (mentionA && mentionB) {
       metaParts.push(`${mentionA} vs ${mentionB}`);
     }
+    const rawContradiction = val.contradiction_prob ?? evidence?.contradiction_prob;
     if (
-      typeof val.contradiction_prob === 'number'
-      && Number.isFinite(val.contradiction_prob)
-      && val.contradiction_prob >= 0
-      && val.contradiction_prob <= 1
+      typeof rawContradiction === 'number'
+      && Number.isFinite(rawContradiction)
+      && rawContradiction >= 0
+      && rawContradiction <= 1
     ) {
-      metaParts.push(`p=${val.contradiction_prob.toFixed(2)}`);
+      metaParts.push(`p=${rawContradiction.toFixed(2)}`);
     }
-    const anchorSummary = formatSharedAnchors(val.shared_anchors);
+    const anchorSummary = formatSharedAnchors(val.shared_anchors ?? evidence?.shared_anchors);
     if (anchorSummary) {
       metaParts.push(anchorSummary);
     }
@@ -578,8 +691,8 @@ export function buildPairedObservations(signals, doc = null) {
       segmentA,
       segmentB,
       sortOrder: [
-        Math.min(selfOrder, otherOrder),
-        Math.max(selfOrder, otherOrder),
+        Math.min(leftOrder, rightOrder),
+        Math.max(leftOrder, rightOrder),
         segmentA.nodeId,
         segmentB.nodeId,
         kind,
@@ -664,14 +777,22 @@ function formatSectionPacingMeta(label, val, metric, direction) {
  * @returns {string}
  */
 function formatSourceCoverageMeta(label, val) {
-  const parts = [label];
-  const factId = sanitizeObjectiveText(val.fact_id);
-  const sourceId = sanitizeObjectiveText(val.source_id);
-  const heading = sanitizeObjectiveText(val.heading);
-  const bestSim = typeof val.best_similarity === 'number' && Number.isFinite(val.best_similarity)
-    ? val.best_similarity
+  const evidence = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
+    ? /** @type {Record<string, unknown>} */ (val.evidence)
     : null;
-  const bestMatchUnitId = sanitizeObjectiveText(val.best_match_unit_id);
+  const parts = [label];
+  const factId = sanitizeObjectiveText(val.fact_id ?? evidence?.fact_id);
+  const sourceId = sanitizeObjectiveText(val.source_id ?? evidence?.source_id);
+  const heading = sanitizeObjectiveText(val.heading ?? evidence?.heading);
+  const rawBestSim = val.best_similarity ?? evidence?.best_similarity;
+  const bestSim = typeof rawBestSim === 'number' && Number.isFinite(rawBestSim)
+    ? rawBestSim
+    : null;
+  const bestMatchUnitId = sanitizeObjectiveText(val.best_match_unit_id ?? evidence?.best_match_unit_id);
+  const rawBestEntail = val.best_entailment ?? evidence?.best_entailment;
+  const bestEntail = typeof rawBestEntail === 'number' && Number.isFinite(rawBestEntail)
+    ? rawBestEntail
+    : null;
 
   if (factId) parts.push(factId);
   if (sourceId) parts.push(`source ${sourceId}`);
@@ -684,6 +805,9 @@ function formatSourceCoverageMeta(label, val) {
     );
   } else if (bestMatchUnitId) {
     parts.push(`nearest ${bestMatchUnitId}`);
+  }
+  if (bestEntail !== null) {
+    parts.push(`entailment ${bestEntail.toFixed(2)}`);
   }
   return parts.join(' · ');
 }
@@ -763,9 +887,13 @@ export function buildDescriptiveObservations(signals, doc = null) {
     const val = /** @type {Record<string, unknown>} */ (sig.value);
 
     // Skip paired signals (handled by buildPairedObservations).
+    const pairObj = val.pair && typeof val.pair === 'object' && !Array.isArray(val.pair)
+      ? /** @type {Record<string, unknown>} */ (val.pair)
+      : null;
     if (
       (typeof val.other_node_id === 'string' && val.other_node_id.trim())
       || (typeof val.paired_node_id === 'string' && val.paired_node_id.trim())
+      || (pairObj && pairObj.anchor_a && pairObj.anchor_b)
     ) {
       continue;
     }
@@ -869,9 +997,24 @@ export function buildDescriptiveObservations(signals, doc = null) {
       }
     }
 
+    const evidence = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
+      ? /** @type {Record<string, unknown>} */ (val.evidence)
+      : null;
+    const rawFactText = kind === 'source_coverage'
+      ? (typeof evidence?.fact_text === 'string' && evidence.fact_text.trim()
+        ? evidence.fact_text.trim()
+        : (typeof val.fact_text === 'string' && val.fact_text.trim() ? val.fact_text.trim() : ''))
+      : '';
+    const rawBestEntailment = kind === 'source_coverage' ? (evidence?.best_entailment ?? val.best_entailment) : undefined;
+    const bestEntailment = typeof rawBestEntailment === 'number' && Number.isFinite(rawBestEntailment)
+      ? rawBestEntailment
+      : undefined;
+    const rawTopMatches = kind === 'source_coverage' ? (evidence?.top_matches ?? val.top_matches) : undefined;
+    const topMatches = Array.isArray(rawTopMatches) ? rawTopMatches : undefined;
+
     const seg = resolveSegment(
       nodeId,
-      val.text ?? val.self_text,
+      rawFactText || val.text || val.self_text,
       val.section_id ?? val.section ?? (sectionType || undefined),
       blocks,
       headings,
@@ -885,7 +1028,8 @@ export function buildDescriptiveObservations(signals, doc = null) {
           ? `${nodeId}:${kind}:${observation}:${factId}`
           : `${nodeId}:${kind}:${observation}`));
 
-    byKey.set(key, {
+    /** @type {any} */
+    const entry = {
       id,
       nodeId,
       kind,
@@ -898,9 +1042,13 @@ export function buildDescriptiveObservations(signals, doc = null) {
       layer: sig.layer,
       sectionId: seg.sectionId,
       sectionLabel: seg.sectionLabel,
-      text: seg.text,
+      text: rawFactText || seg.text,
       sortOrder: [order, nodeId, kind, observation, metric, direction, factId, markName],
-    });
+    };
+    if (rawFactText) entry.factText = rawFactText;
+    if (bestEntailment !== undefined) entry.bestEntailment = bestEntailment;
+    if (topMatches !== undefined) entry.topMatches = topMatches;
+    byKey.set(key, entry);
   }
 
   return [...byKey.values()]

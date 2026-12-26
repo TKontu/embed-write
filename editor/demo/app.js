@@ -309,6 +309,8 @@ function rememberRecent(name) {
 
 /** LY-01: opt-in live analysis bridge state; disabled unless /api/analysis/status reports enabled: true. */
 const liveAnalysisKey = new PluginKey('demoLiveAnalysis');
+/** D-199: transient, non-mutating dual-block ProseMirror highlight when inspecting a paired card. */
+const pairedHighlightKey = new PluginKey('demoPairedHighlight');
 let liveAnalysisEnabled = false;
 /** @type {ReturnType<typeof createLiveAnalysisClient> | null} */
 let liveAnalysisClient = null;
@@ -503,8 +505,129 @@ function scrollToPairedSegment(editor, nodeId) {
 }
 
 /**
- * LY-01 / D-198 / D-197: render both paired segments together inside `#paired-signals-panel`
- * so the writer never needs to scroll back and forth across sections to compare them.
+ * D-199: transient, non-mutating ProseMirror decoration plugin highlighting BOTH paired blocks
+ * in-place inside the editor (0 doc steps, 0 px layout reflow) while a paired card is hovered,
+ * focused, or clicked. Clears on blur/mouseleave or document switch.
+ */
+function pairedHighlightPlugin() {
+  return new Plugin({
+    key: pairedHighlightKey,
+    state: {
+      init: () => ({ pairId: /** @type {string | null} */ (null), decos: DecorationSet.empty }),
+      apply: (tr, prev) => {
+        const meta = tr.getMeta(pairedHighlightKey);
+        if (meta !== undefined) {
+          if (!meta || !Array.isArray(meta.nodeIds) || meta.nodeIds.length === 0) {
+            return { pairId: null, decos: DecorationSet.empty };
+          }
+          const wanted = new Set(meta.nodeIds.filter((/** @type {unknown} */ id) => typeof id === 'string' && id.trim()));
+          if (wanted.size === 0) return { pairId: null, decos: DecorationSet.empty };
+          const pairId = typeof meta.pairId === 'string' && meta.pairId ? meta.pairId : 'active';
+          /** @type {Decoration[]} */
+          const decos = [];
+          tr.doc.descendants((node, pos) => {
+            const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+            if (id && wanted.has(id)) {
+              decos.push(Decoration.node(pos, pos + node.nodeSize, {
+                class: 'paired-highlight-active',
+                'data-paired-highlight': pairId,
+              }));
+              return false;
+            }
+            return true;
+          });
+          return {
+            pairId,
+            decos: decos.length > 0 ? DecorationSet.create(tr.doc, decos) : DecorationSet.empty,
+          };
+        }
+        if (tr.docChanged) {
+          return { pairId: prev.pairId, decos: prev.decos.map(tr.mapping, tr.doc) };
+        }
+        return prev;
+      },
+    },
+    props: {
+      decorations: (editorState) => pairedHighlightKey.getState(editorState)?.decos ?? DecorationSet.empty,
+    },
+  });
+}
+
+/**
+ * Dispatch a transient, non-mutating paired highlight (0 document steps) or clear when `pair` is null.
+ * @param {typeof state.editor} editor
+ * @param {ReturnType<typeof buildPairedObservations>[number] | null} pair
+ */
+function setPairedHighlight(editor, pair) {
+  if (!editor || !editor.view) return;
+  const pluginState = pairedHighlightKey.getState(editor.view.state);
+  if (!pluginState) return;
+  if (!pair) {
+    if (pluginState.pairId === null) return;
+    editor.view.dispatch(editor.view.state.tr.setMeta(pairedHighlightKey, null));
+    return;
+  }
+  if (pluginState.pairId === pair.id) return;
+  editor.view.dispatch(editor.view.state.tr.setMeta(pairedHighlightKey, {
+    pairId: pair.id,
+    nodeIds: [pair.segmentA.nodeId, pair.segmentB.nodeId],
+  }));
+}
+
+/**
+ * Strictly XSS-safe `<mark>` renderer for a paired segment's surrounding paragraph context
+ * (`document.createTextNode` + `document.createElement('mark')` + `textContent`; ZERO `innerHTML`).
+ * @param {HTMLElement} container
+ * @param {ReturnType<typeof buildPairedObservations>[number]['segmentA']} seg
+ */
+function renderHighlightedParagraph(container, seg) {
+  const contextText = seg.contextText || seg.sentenceText || seg.text || '';
+  if (!contextText) {
+    container.textContent = '(passage text unavailable)';
+    return;
+  }
+  /** @type {[number, number] | null} */
+  let range = null;
+  if (
+    Array.isArray(seg.highlightSpan)
+    && seg.highlightSpan.length === 2
+    && seg.highlightSpan[0] >= 0
+    && seg.highlightSpan[1] > seg.highlightSpan[0]
+    && seg.highlightSpan[1] <= contextText.length
+  ) {
+    range = [seg.highlightSpan[0], seg.highlightSpan[1]];
+  } else if (
+    Array.isArray(seg.mentionSpan)
+    && seg.mentionSpan.length === 2
+    && seg.mentionSpan[0] >= 0
+    && seg.mentionSpan[1] > seg.mentionSpan[0]
+    && seg.mentionSpan[1] <= contextText.length
+  ) {
+    range = [seg.mentionSpan[0], seg.mentionSpan[1]];
+  } else if (seg.sentenceText && seg.sentenceText.length > 0 && seg.sentenceText.length <= contextText.length) {
+    const idx = contextText.indexOf(seg.sentenceText);
+    if (idx >= 0) range = [idx, idx + seg.sentenceText.length];
+  }
+
+  if (!range) {
+    container.textContent = contextText;
+    return;
+  }
+  const [start, end] = range;
+  const frag = document.createDocumentFragment();
+  if (start > 0) frag.append(document.createTextNode(contextText.slice(0, start)));
+  const mark = document.createElement('mark');
+  mark.className = 'paired-signal-mark';
+  mark.textContent = contextText.slice(start, end);
+  frag.append(mark);
+  if (end < contextText.length) frag.append(document.createTextNode(contextText.slice(end)));
+  container.replaceChildren(frag);
+}
+
+/**
+ * LY-01 / D-198 / D-199 / D-197: render both paired segments side-by-side inside `#paired-signals-panel`
+ * with full surrounding paragraph context and `<mark>` highlights so the writer never needs to scroll
+ * back and forth across sections to compare them.
  * Stays hidden whenever live analysis is off or zero paired observations exist.
  * @param {ReturnType<typeof buildPairedObservations>} pairs
  * @param {typeof state.editor} editor
@@ -513,6 +636,7 @@ function renderPairedSignalsPanel(pairs, editor) {
   const mount = ui.pairedSignals;
   if (!mount) return;
   if (!liveAnalysisEnabled || !editor || !pairs.length) {
+    setPairedHighlight(editor ?? state.editor, null);
     mount.replaceChildren();
     mount.hidden = true;
     return;
@@ -524,6 +648,18 @@ function renderPairedSignalsPanel(pairs, editor) {
     const card = document.createElement('article');
     card.className = 'paired-signal-card';
     card.dataset.pairId = pair.id;
+    card.tabIndex = 0;
+
+    card.addEventListener('mouseenter', () => setPairedHighlight(editor, pair));
+    card.addEventListener('focusin', () => setPairedHighlight(editor, pair));
+    card.addEventListener('click', () => setPairedHighlight(editor, pair));
+    card.addEventListener('mouseleave', () => {
+      if (!card.contains(document.activeElement)) setPairedHighlight(editor, null);
+    });
+    card.addEventListener('focusout', (event) => {
+      const next = /** @type {Node | null} */ (event.relatedTarget);
+      if (!next || !card.contains(next)) setPairedHighlight(editor, null);
+    });
 
     const meta = document.createElement('p');
     meta.className = 'paired-signal-meta';
@@ -535,16 +671,20 @@ function renderPairedSignalsPanel(pairs, editor) {
     for (const [tag, seg] of /** @type {const} */ ([['Passage A', pair.segmentA], ['Passage B', pair.segmentB]])) {
       const box = document.createElement('div');
       box.className = 'paired-signal-segment';
+      box.dataset.nodeId = seg.nodeId;
 
       const jump = document.createElement('button');
       jump.type = 'button';
       jump.className = 'paired-signal-jump';
       jump.textContent = `${tag} — ${seg.sectionLabel}`;
-      jump.addEventListener('click', () => scrollToPairedSegment(editor, seg.nodeId));
+      jump.addEventListener('click', () => {
+        setPairedHighlight(editor, pair);
+        scrollToPairedSegment(editor, seg.nodeId);
+      });
 
       const body = document.createElement('p');
       body.className = 'paired-signal-text';
-      body.textContent = seg.text || '(passage text unavailable)';
+      renderHighlightedParagraph(body, seg);
 
       box.append(jump, body);
       segs.append(box);
@@ -823,7 +963,7 @@ async function load(name) {
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
       ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
-      ...(liveAnalysisEnabled && editor.parsed ? [liveAnalysisPlugin()] : []),
+      ...(liveAnalysisEnabled && editor.parsed ? [liveAnalysisPlugin(), pairedHighlightPlugin()] : []),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(editor.parsed && order.marks.length ? [orderPlugin(order.marks)] : []),
       ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
