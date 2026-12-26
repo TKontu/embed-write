@@ -907,3 +907,134 @@ export function buildDescriptiveObservations(signals, doc = null) {
     ))
     .map(({ sortOrder: _sortOrder, ...entry }) => entry);
 }
+
+/**
+ * Extract a clean, objective move label from a live `move` signal's `value`, skipping
+ * cautious/abstained/null/empty values and enforcing I8 and D-197.
+ * @param {unknown} rawValue
+ * @returns {string}
+ */
+function extractLiveMoveLabel(rawValue) {
+  if (rawValue === null || rawValue === undefined) return '';
+  if (typeof rawValue === 'string') {
+    const clean = sanitizeObjectiveText(rawValue);
+    if (!clean || clean.toLowerCase() === 'abstained') return '';
+    return clean;
+  }
+  if (typeof rawValue === 'object' && !Array.isArray(rawValue)) {
+    const obj = /** @type {Record<string, unknown>} */ (rawValue);
+    if (obj.abstained === true || obj.cautious === true) return '';
+    if (typeof obj.status === 'string' && obj.status.trim().toLowerCase() === 'abstained') return '';
+    for (const key of ['move', 'role', 'label']) {
+      if (typeof obj[key] === 'string') {
+        const clean = sanitizeObjectiveText(obj[key]);
+        if (clean && clean.toLowerCase() !== 'abstained') return clean;
+      }
+    }
+  }
+  return '';
+}
+
+/**
+ * Map top-level ProseMirror blocks in `doc` by their `attrs.id` (`node_id` -> 0-based block index).
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @returns {Map<string, number>}
+ */
+function indexTopLevelBlockIds(doc) {
+  /** @type {Map<string, number>} */
+  const byId = new Map();
+  if (!doc) return byId;
+  if (typeof doc.forEach === 'function') {
+    let idx = 0;
+    doc.forEach((node) => {
+      const id = typeof node?.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      if (id && !byId.has(id)) byId.set(id, idx);
+      idx += 1;
+    });
+    return byId;
+  }
+  if (typeof doc.childCount === 'number' && typeof doc.child === 'function') {
+    for (let i = 0; i < doc.childCount; i += 1) {
+      const node = doc.child(i);
+      const id = typeof node?.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      if (id && !byId.has(id)) byId.set(id, i);
+    }
+  }
+  return byId;
+}
+
+/**
+ * OV-01 / OV-03 / IN-01 / I3 / I4 / I8 / D-197: Convert normalized live `move` signals into
+ * deterministic top-level block-move entries suitable for Overview (`refreshOverview`) and
+ * Inspector (`mountInspector`).
+ * Duplicate signals for the same block resolve deterministically: `confirmed` > `provisional`,
+ * then higher `confidence`, then lexicographical `move`.
+ * @param {Array<{ node_id: string, level?: string, kind: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @returns {Array<{ block: number, move: string, confidence: number, layer: 'provisional' | 'confirmed', method_ref: string, overlay: 'moves', level: 'paragraph' }>}
+ */
+export function buildLiveBlockMoves(signals, doc) {
+  if (!Array.isArray(signals) || signals.length === 0 || !doc) return [];
+  const blockById = indexTopLevelBlockIds(doc);
+  if (blockById.size === 0) return [];
+
+  /** @param {'provisional' | 'confirmed'} layer */
+  const layerRank = (layer) => (layer === 'confirmed' ? 2 : 1);
+
+  /** @type {Map<number, { block: number, move: string, confidence: number, layer: 'provisional' | 'confirmed', method_ref: string, overlay: 'moves', level: 'paragraph' }>} */
+  const byBlock = new Map();
+
+  for (const sig of signals) {
+    if (!sig || typeof sig !== 'object' || Array.isArray(sig)) continue;
+    const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
+    if (kind !== 'move') continue;
+
+    if (sig.level !== undefined && sig.level !== null) {
+      if (typeof sig.level !== 'string') continue;
+      const lvl = sig.level.trim();
+      if (lvl !== '' && lvl !== 'paragraph') continue;
+    }
+
+    const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    if (!nodeId) continue;
+    const block = blockById.get(nodeId);
+    if (block === undefined) continue;
+
+    if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
+      continue;
+    }
+    if (typeof sig.layer !== 'string' || !VALID_LAYERS.has(sig.layer)) continue;
+    const methodRef = typeof sig.method_ref === 'string' ? sig.method_ref.trim() : '';
+    if (!methodRef) continue;
+
+    const move = extractLiveMoveLabel(sig.value);
+    if (!move) continue;
+
+    /** @type {{ block: number, move: string, confidence: number, layer: 'provisional' | 'confirmed', method_ref: string, overlay: 'moves', level: 'paragraph' }} */
+    const candidate = {
+      block,
+      move,
+      confidence: sig.confidence,
+      layer: /** @type {'provisional' | 'confirmed'} */ (sig.layer),
+      method_ref: methodRef,
+      overlay: 'moves',
+      level: 'paragraph',
+    };
+
+    const existing = byBlock.get(block);
+    if (!existing) {
+      byBlock.set(block, candidate);
+      continue;
+    }
+    const rankDiff = layerRank(candidate.layer) - layerRank(existing.layer);
+    if (
+      rankDiff > 0
+      || (rankDiff === 0 && candidate.confidence > existing.confidence)
+      || (rankDiff === 0 && candidate.confidence === existing.confidence && candidate.move.localeCompare(existing.move) < 0)
+    ) {
+      byBlock.set(block, candidate);
+    }
+  }
+
+  return [...byBlock.values()].sort((a, b) => a.block - b.block);
+}
