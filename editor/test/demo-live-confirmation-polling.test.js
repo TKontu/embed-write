@@ -730,9 +730,30 @@ assert.equal(batchCalls, 0, 'live-disabled mode must make 0 /api/analysis/batch 
 
   // 2. Placement mode (even when /api/analysis/status reports enabled: true)
   await runChildScript(`${header}
+import { createHash } from 'node:crypto';
 setupDom({ url: 'http://127.0.0.1/?confirmPollMs=20&watch=0&autosave=0' });
 document.head.innerHTML = '<style id="legend-css"></style>';
 document.body.innerHTML = bodyHtml;
+const sampleText = readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8');
+const targetSentence = 'The provisional overlay labels each block.';
+const otherSentence = 'A team keeps a short weekly report.';
+const targetStart = sampleText.indexOf(targetSentence);
+const otherStart = sampleText.indexOf(otherSentence);
+const placementPayload = {
+  schema: 1,
+  row: 'DE-08',
+  list: 'N',
+  report_sha256: createHash('sha256').update(sampleText).digest('hex'),
+  wording: { label: 'machine suggestion', limits: 'Synthetic limits text.' },
+  items: [
+    {
+      list: 'N',
+      score: 0.42,
+      sentence: { paragraph: 3, start: targetStart, end: targetStart + targetSentence.length },
+      other: { paragraph: 1, start: otherStart, end: otherStart + otherSentence.length },
+    },
+  ],
+};
 let batchCalls = 0;
 globalThis.fetch = async (url) => {
   const u = String(url);
@@ -741,18 +762,19 @@ globalThis.fetch = async (url) => {
   if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
   if (u === '/api/genre') return json(JSON.parse(readFileSync(join(dataDir, 'genre.json'), 'utf8')));
   if (u === '/api/samples') return json({ mode: 'report', samples: ['synthetic-sample-1.md'] });
-  if (u === '/api/sample/synthetic-sample-1.md') return new Response(readFileSync(join(dataDir, 'synthetic-sample-1.md'), 'utf8'));
-  if (u === '/api/placement/synthetic-sample-1.md') return json({ schema_version: 1, items: [] });
+  if (u === '/api/sample/synthetic-sample-1.md') return new Response(sampleText);
+  if (u === '/api/placement/synthetic-sample-1.md') return json(placementPayload);
   if (u === '/api/corrections/synthetic-sample-1.md') return json([]);
   return json({ error: 'not found' }, 404);
 };
 const { demoState } = await import('./demo/app.js?case=i6-placement');
 for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+assert.equal(document.body.classList.contains('placement-page'), true, 'placement mode must be active');
 const view = demoState.editor.view;
 if (view.editable) {
   view.dispatch(view.state.tr.insertText('x', 1));
 }
-await new Promise((r) => setTimeout(r, 80));
+await new Promise((r) => setTimeout(r, 250));
 assert.equal(batchCalls, 0, 'placement mode must make 0 /api/analysis/batch calls');
 `);
 
