@@ -10,6 +10,7 @@ import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFla
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
+import { mountDocumentIoBar, RECENT_FILES_SCHEMA_VERSION, validateExternalChange, validateRecentFiles } from '../src/document-io-bar.js';
 import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
@@ -92,13 +93,26 @@ const ui = {
   debugPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('debug-panel-host')),
   settingsPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('settings-panel-host')),
   genreSelectorHost: /** @type {HTMLElement | null} */ (document.getElementById('genre-selector-host')),
+  documentIoBarHost: /** @type {HTMLElement | null} */ (document.getElementById('document-io-bar-host')),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
   bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
 };
 
-/** @type {{ editor: Awaited<ReturnType<typeof createEditor>> | null, sample: string | null, selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null }} */
-const state = { editor: null, sample: null, selectionSnapshot: null };
+/** @type {{
+ *   editor: Awaited<ReturnType<typeof createEditor>> | null,
+ *   sample: string | null,
+ *   selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null,
+ *   checkExternalChange: () => Promise<import('../src/document-io-bar.js').ExternalChangePayload | null>,
+ *   refreshRecentFiles: () => Promise<void>,
+ * }} */
+const state = {
+  editor: null,
+  sample: null,
+  selectionSnapshot: null,
+  checkExternalChange: () => checkExternalChange(),
+  refreshRecentFiles: () => refreshRecentFiles(),
+};
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
 export const demoState = state;
 /** BH-08 slice 1: the insert bar above the editor; served demo only, never on the static page (DE-11). */
@@ -315,6 +329,197 @@ function writeRecent(list) {
 /** @param {string} name  recorded after its load succeeds */
 function rememberRecent(name) {
   writeRecent([name, ...readRecent().filter((x) => x !== name)]);
+}
+
+/** AP-02: Stage-1 document I/O bar live wiring (recent files + non-mutating external-change notice). */
+const DOC_SHA256_RE = /^[0-9a-fA-F]{64}$/;
+/** @type {ReturnType<typeof mountDocumentIoBar> | null} */
+let documentIoBar = null;
+let recentFilesEnabled = false;
+/** @type {import('../src/document-io-bar.js').RecentFilesPayload} */
+let recentFilesState = { schema_version: RECENT_FILES_SCHEMA_VERSION, entries: [] };
+/** @type {import('../src/document-io-bar.js').ExternalChangePayload | null} */
+let externalChangeState = null;
+/** Per-editor server SHA-256 hex digest from GET/PUT /api/sample/<name>. @type {WeakMap<object, string>} */
+const docSha256s = new WeakMap();
+let recentFilesFetchToken = 0;
+let externalChangeCheckToken = 0;
+
+/** @param {unknown} raw @returns {string | null} */
+function parseSha256Hex(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const unquoted = trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed;
+  return DOC_SHA256_RE.test(unquoted) ? unquoted.toLowerCase() : null;
+}
+
+/**
+ * Extract a 64-char hex SHA-256 digest from a Response's headers or parsed JSON body.
+ * @param {Response | null | undefined} res
+ * @param {any} [body]
+ * @returns {string | null}
+ */
+function extractSampleSha256(res, body = null) {
+  return (
+    parseSha256Hex(body?.sha256)
+    ?? parseSha256Hex(res?.headers?.get?.('x-content-sha256'))
+    ?? parseSha256Hex(body?.version)
+    ?? parseSha256Hex(res?.headers?.get?.('etag'))
+  );
+}
+
+/** @param {string} filePath @returns {string} */
+function pathBasename(filePath) {
+  const normalized = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const idx = normalized.lastIndexOf('/');
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}
+
+/** Resolve the active path matching the current sample in `recentFilesState`. @returns {string | null} */
+function activeRecentPath() {
+  if (!state.sample) return null;
+  const match = recentFilesState.entries.find((e) => pathBasename(e.path) === state.sample);
+  return match ? match.path : state.sample;
+}
+
+/** Destroy and hide `#document-io-bar-host` (used on static/placement pages). */
+function destroyDocumentIoBar() {
+  documentIoBar?.destroy();
+  documentIoBar = null;
+  const host = ui.documentIoBarHost;
+  if (host) {
+    host.replaceChildren();
+    host.hidden = true;
+  }
+}
+
+/** Mount or update `#document-io-bar-host` in live demo mode; stays hidden/unmounted on static/placement pages. */
+function syncDocumentIoBar() {
+  const host = ui.documentIoBarHost;
+  if (!host || STATIC || placementActive) {
+    destroyDocumentIoBar();
+    return;
+  }
+  const barState = {
+    recentFiles: recentFilesState,
+    externalChange: externalChangeState,
+    activePath: activeRecentPath(),
+  };
+  if (!documentIoBar) {
+    documentIoBar = mountDocumentIoBar(host, {
+      state: barState,
+      document,
+      onOpen: (entry) => { void handleDocumentIoOpen(entry); },
+      onReload: () => { void handleDocumentIoReload(); },
+      onOverwrite: () => { void handleDocumentIoSaveAnyway(); },
+    });
+  } else {
+    documentIoBar.update(barState);
+  }
+  host.hidden = !(recentFilesEnabled || externalChangeState !== null);
+}
+
+/** @param {import('../src/document-io-bar.js').RecentFileEntry} entry */
+async function handleDocumentIoOpen(entry) {
+  const name = pathBasename(entry.path);
+  if (!name) return;
+  try {
+    await load(name);
+  } catch (err) {
+    setStatus(`Load failed: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+}
+
+/** AP-02: "Reload from disk" re-fetches GET /api/sample/<name>, updates sha256, clears banner, refreshes recents. */
+async function handleDocumentIoReload() {
+  const sample = state.sample;
+  if (!sample) return;
+  try {
+    await load(sample);
+  } catch (err) {
+    setStatus(`Reload failed: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+}
+
+/** AP-02: "Save anyway" performs an explicit force PUT without If-Match, updates sha256, clears banner, refreshes recents. */
+async function handleDocumentIoSaveAnyway() {
+  const editor = state.editor;
+  const sample = state.sample;
+  if (!editor || !sample) return;
+  await saveDoc(editor, sample, false, { force: true });
+}
+
+/**
+ * AP-02: Probe GET /api/recent-files on startup and after open/save.
+ * Treats 503/404 gracefully as disabled/empty with zero console errors (I6 opt-in).
+ */
+async function refreshRecentFiles() {
+  if (STATIC || placementActive) return;
+  const reqToken = ++recentFilesFetchToken;
+  try {
+    const res = await pageRequest('/api/recent-files');
+    if (reqToken !== recentFilesFetchToken || STATIC || placementActive) return;
+    if (res.status === 503 || res.status === 404) {
+      recentFilesEnabled = false;
+      recentFilesState = { schema_version: RECENT_FILES_SCHEMA_VERSION, entries: [] };
+      syncDocumentIoBar();
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json();
+    if (reqToken !== recentFilesFetchToken || STATIC || placementActive) return;
+    recentFilesState = validateRecentFiles(data);
+    recentFilesEnabled = true;
+    syncDocumentIoBar();
+  } catch {
+    // Absent endpoint or offline mock fetch: degrade cleanly with zero console errors.
+  }
+}
+
+/**
+ * AP-02: Check GET /api/external-change?name=<name>&sha256=<sha256> when a document and its
+ * server sha256 are known. Never overwrites disk; surfaces the banner on changed/missing.
+ * @returns {Promise<import('../src/document-io-bar.js').ExternalChangePayload | null>}
+ */
+async function checkExternalChange() {
+  const editor = state.editor;
+  const sample = state.sample;
+  if (STATIC || placementActive || saving || !editor || !sample) return null;
+  const expectedSha = docSha256s.get(editor);
+  if (!expectedSha) return null;
+  const reqToken = ++externalChangeCheckToken;
+  const gen = saveGen;
+  try {
+    const res = await pageRequest(
+      `/api/external-change?name=${encodeURIComponent(sample)}&sha256=${encodeURIComponent(expectedSha)}`,
+    );
+    if (
+      reqToken !== externalChangeCheckToken
+      || gen !== saveGen
+      || saving
+      || state.editor !== editor
+      || state.sample !== sample
+    ) return null;
+    if (!res.ok) return null;
+    const payload = validateExternalChange(await res.json());
+    if (
+      reqToken !== externalChangeCheckToken
+      || gen !== saveGen
+      || saving
+      || state.editor !== editor
+      || state.sample !== sample
+    ) return null;
+    if (payload.status === 'changed' || payload.status === 'missing') {
+      externalChangeState = payload;
+      syncDocumentIoBar();
+    } else if (externalChangeState !== null) {
+      externalChangeState = null;
+      syncDocumentIoBar();
+    }
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 /** LY-01: opt-in live analysis bridge state; disabled unless /api/analysis/status reports enabled: true. */
@@ -1431,6 +1636,9 @@ async function load(name) {
   suppressedPairKeys = new Set();
   suppressionLoadToken += 1;
   placementActive = false;
+  externalChangeState = null;
+  externalChangeCheckToken += 1;
+  syncDocumentIoBar();
   resetSelectionHookPanel();
   renderPairedSignalsPanel([], null);
   updateSuppressedPairsStatus();
@@ -1447,6 +1655,7 @@ async function load(name) {
   if (!sampleRes.ok) throw new Error(`cannot load ${name}: HTTP ${sampleRes.status}`);
   const markdown = await sampleRes.text();
   const version = sampleRes.headers.get('etag');
+  const sampleSha256 = extractSampleSha256(sampleRes, null);
   const idFile = await fetchSidecar(name);
   let sidecar = [];
   const movesRes = await pageRequest(`/api/moves/${encodeURIComponent(name)}`);
@@ -1612,7 +1821,14 @@ async function load(name) {
   }
   insertBar?.refresh();
   if (version) versions.set(editor, version);
+  if (sampleSha256) docSha256s.set(editor, sampleSha256);
   cleanText.set(editor, editor.getMarkdown());
+  if (!STATIC && !shown) {
+    syncDocumentIoBar();
+    void refreshRecentFiles();
+  } else {
+    destroyDocumentIoBar();
+  }
   if (token === loadToken) autosave = startAutosave(editor, name, editor.getMarkdown());
   updateSaveButton();
   ui.source.disabled = !editor.parsed;
@@ -2177,10 +2393,19 @@ async function put(url, type, body, ifMatch) {
   if (!res.ok) {
     const text = await res.text();
     let reason = text;
-    try { reason = JSON.parse(text).error ?? text; } catch { /* plain text */ }
-    throw Object.assign(new Error(`HTTP ${res.status}: ${reason}`), { status: res.status });
+    let errBody = null;
+    try {
+      errBody = JSON.parse(text);
+      reason = errBody?.error ?? text;
+    } catch { /* plain text */ }
+    throw Object.assign(new Error(`HTTP ${res.status}: ${reason}`), { status: res.status, body: errBody });
   }
-  return res.json();
+  const data = await res.json();
+  const headerSha = parseSha256Hex(res.headers.get('x-content-sha256'));
+  if (headerSha && data && typeof data === 'object' && !('sha256' in data)) {
+    data.sha256 = headerSha;
+  }
+  return data;
 }
 
 async function save() {
@@ -2193,18 +2418,24 @@ async function save() {
  * (snapshot throws) refuses text that does not round-trip. One save at a time: a manual Save while
  * one runs does nothing; an autosave waits for it. Never rejects; true when the text was written.
  * @param {NonNullable<typeof state.editor>} editor @param {string} sample @param {boolean} auto
+ * @param {{ force?: boolean }} [opts]
  */
-async function saveDoc(editor, sample, auto) {
+async function saveDoc(editor, sample, auto, opts = {}) {
+  const force = opts.force === true;
   if (STATIC) return false;
-  if (saving && !auto) return false;
+  if (saving && !auto && !force) return false;
   while (saving) await saving;
   if (state.editor !== editor) return false;
   if (editor.readOnly) { setStatus(`Not ${auto ? 'auto' : ''}saved: ${sample} is read-only`, true); return false; }
-  // AP-12: after a 409 no PUT is sent until the writer reloads or overwrites.
-  if (refused?.editor === editor && refused.clean) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload`, true); return false; }
-  if (refused?.editor === editor) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload or Overwrite`, true); return false; }
+  if (force) {
+    dropChoices();
+  } else {
+    // AP-12: after a 409 no PUT is sent until the writer reloads or overwrites.
+    if (refused?.editor === editor && refused.clean) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload`, true); return false; }
+    if (refused?.editor === editor) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload or Overwrite`, true); return false; }
+  }
   saveGen += 1;
-  const run = writeBoth(editor, sample, auto);
+  const run = writeBoth(editor, sample, auto, { force });
   saving = run.then(() => {});
   updateSaveButton();
   const written = await run;
@@ -2330,8 +2561,16 @@ function startWatch() {
   // Under Node (the jsdom tests) the timer must not keep the process alive; a browser timer is a number.
   const later = (fn, ms) => { const t = setTimeout(fn, ms); /** @type {any} */ (t)?.unref?.(); };
   if (watchDelay() > 0) later(tick, watchDelay());
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDisk(); });
-  globalThis.addEventListener('focus', () => { checkDisk(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      checkDisk();
+      void checkExternalChange();
+    }
+  });
+  globalThis.addEventListener('focus', () => {
+    checkDisk();
+    void checkExternalChange();
+  });
 }
 
 /** ED-05: pause before an autosave, from `?autosave=<ms>` (0 turns it off); default 1000 ms. */
@@ -2378,24 +2617,54 @@ function startAutosave(editor, sample, loaded) {
  * AP-07: one snapshot, two atomic writes, the text first. If the second fails or never happens, the
  * file holds the new text beside the older sidecar; the next open matches what it can by content
  * and place, and the next Save writes both. Never rejects; the written Markdown, or false.
- * AP-11: sends the document's version as If-Match; a 409 (changed on disk) writes nothing.
- * @param {NonNullable<typeof state.editor>} editor @param {string} sample
+ * AP-11 / AP-02: sends the document's version as If-Match (omitted when `opts.force` is true);
+ * a 409 (changed on disk) writes nothing and surfaces the external-change banner.
+ * @param {NonNullable<typeof state.editor>} editor @param {string} sample @param {boolean} [auto]
+ * @param {{ force?: boolean }} [opts]
  * @returns {Promise<string | false>}
  */
-async function writeBoth(editor, sample, auto = false) {
+async function writeBoth(editor, sample, auto = false, opts = {}) {
   const name = encodeURIComponent(sample);
   const blocked = sidecarBlocked;
+  const ifMatch = opts.force
+    ? undefined
+    : (versions.get(editor) ?? (docSha256s.get(editor) ? `"${docSha256s.get(editor)}"` : undefined));
   let saved;
   /** @type {import('../src/index.js').Snapshot} */
   let snap;
   try {
     snap = editor.snapshot();
-    saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown, versions.get(editor));
+    saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown, ifMatch);
     if (saved.version) versions.set(editor, saved.version);
+    const savedSha = extractSampleSha256(null, saved);
+    if (savedSha) docSha256s.set(editor, savedSha);
     cleanText.set(editor, snap.markdown);
+    externalChangeState = null;
+    syncDocumentIoBar();
+    void refreshRecentFiles();
   } catch (err) {
     setStatus(`${auto ? 'Autosave' : 'Save'} failed: ${err instanceof Error ? err.message : String(err)}`, true);
-    if (/** @type {any} */ (err)?.status === 409) offerChoices(editor, sample);
+    if (/** @type {any} */ (err)?.status === 409) {
+      const errBody = /** @type {any} */ (err)?.body;
+      if (errBody && (errBody.error === 'external_change' || errBody.code === 'external_change')) {
+        const expected = parseSha256Hex(errBody.expected_sha256) ?? docSha256s.get(editor);
+        if (expected) {
+          try {
+            const current = errBody.current_sha256 === null ? null : parseSha256Hex(errBody.current_sha256);
+            const status = current === null ? 'missing' : 'changed';
+            externalChangeState = validateExternalChange({
+              name: sample,
+              status,
+              expected_sha256: expected,
+              current_sha256: current,
+              mtime_ns: status === 'missing' ? null : (typeof errBody.mtime_ns === 'number' ? errBody.mtime_ns : null),
+            });
+            syncDocumentIoBar();
+          } catch { /* ignore invalid 409 metadata */ }
+        }
+      }
+      offerChoices(editor, sample);
+    }
     return false;
   }
   try {
@@ -2467,6 +2736,7 @@ async function init() {
     }
     if (!listing.samples.length) {
       setStatus('No .md samples in the demo folder', true);
+      void refreshRecentFiles();
       return;
     }
     sampleMoves = await loadSampleMoves(listing.samples);
