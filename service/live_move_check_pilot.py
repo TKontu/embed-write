@@ -62,11 +62,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from analysis.live_distill import (
-    DEFAULT_PUBLIC_JSONL,
-    FORBIDDEN_PATH_TOKENS,
-    load_public_sentences,
-)
 from analysis.signals import lint_non_directive_label
 from analysis.training_set import _held_out
 from generation.llm_client import LLMClient
@@ -89,11 +84,26 @@ from service.verify_panel import build_full_panel
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
+DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_ONNX_NAME = "r313-mlp-candidate.onnx"
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/vf01-move-check-pilot-r313")
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_TIMEOUT_S = 60.0
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
+VALID_FAST_CLASSIFIERS: tuple[str, ...] = ("onnx", "modernbert-hf")
+MODERNBERT_SCORES_SCHEMA = "vf01-modernbert-fast-scores/1"
 
 D161_ROLES: tuple[str, ...] = (
     "provide_background_or_context",
@@ -169,6 +179,32 @@ def validate_onnx_path(onnx_path: Path | str) -> Path:
         )
     if not resolved.is_file():
         raise ValueError(f"ONNX model file does not exist: {resolved}")
+    return resolved
+
+
+def validate_model_dir(model_dir: Path | str) -> Path:
+    """Validate local HF ModernBERT model directory (refuse forbidden private tokens)."""
+    resolved = Path(model_dir).resolve()
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"Refused model_dir {model_dir}: contains forbidden private token {bad_tok!r}"
+        )
+    if not resolved.is_dir():
+        raise ValueError(f"ModernBERT model directory does not exist: {resolved}")
+    return resolved
+
+
+def validate_modernbert_scores_path(scores_path: Path | str) -> Path:
+    """Validate pre-scored ModernBERT predictions JSON path."""
+    resolved = Path(scores_path).resolve()
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"Refused modernbert_scores {scores_path}: contains forbidden private token {bad_tok!r}"
+        )
+    if not resolved.is_file():
+        raise ValueError(f"ModernBERT scores file does not exist: {resolved}")
     return resolved
 
 
@@ -540,6 +576,8 @@ def _load_held_out_sentences(
         nid: inline_texts[nid] for nid in node_to_label if nid in inline_texts
     }
     if len(node_to_text) < len(node_to_label):
+        from analysis.live_distill import load_public_sentences
+
         effective_public = (
             public_jsonl if public_jsonl is not None else DEFAULT_PUBLIC_JSONL
         )
@@ -731,6 +769,265 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _detect_gq_lease_id(explicit: str | None = None) -> str | None:
+    if explicit is not None and explicit.strip():
+        return explicit.strip()
+    for env_key in ("GQ_LEASE_ID", "GPUQUEUE_LEASE_ID"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    return None
+
+
+def _default_modernbert_scorer_factory(
+    model_dir: Path,
+    *,
+    device: str = "cuda",
+    precision: str | None = None,
+    operating_point: str = "strict_5pct",
+) -> tuple[Callable[[str, str], tuple[str, float, bool]], dict[str, Any]]:
+    """Lazily load ModernBertFastPathScorer (bf16 SDPA on CUDA, local_files_only=True)."""
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer, SectionNode
+
+    scorer = ModernBertFastPathScorer(
+        model_dir,
+        device=device,
+        precision=precision,
+        operating_point=operating_point,
+        warmup_passes=2,
+    )
+
+    sync_fn: Callable[[], None] | None = None
+    get_peak_vram_mb: Callable[[], float] | None = None
+    if scorer.device == "cuda":
+        import torch
+
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+        sync_fn = torch.cuda.synchronize
+        get_peak_vram_mb = lambda: round(
+            float(torch.cuda.max_memory_allocated()) / (1024.0 * 1024.0), 2
+        )
+
+    def _score_one(node_id: str, text: str) -> tuple[str, float, bool]:
+        preds = scorer.score_section(
+            f"vf01:{node_id}",
+            [SectionNode(node_id=node_id, text=text)],
+            live=True,
+        )
+        pred = preds[node_id]
+        return pred.role_label, float(pred.role_confidence), bool(pred.role_accepted)
+
+    meta: dict[str, Any] = {
+        "device": scorer.device,
+        "precision": scorer.precision,
+        "operating_point": scorer.operating_point,
+        "model_version": scorer.model_version,
+        "model_load_seconds": scorer.model_load_seconds,
+        "peak_vram_mb": 0.0,
+        "sync_fn": sync_fn,
+        "get_peak_vram_mb": get_peak_vram_mb,
+    }
+    return _score_one, meta
+
+
+def score_modernbert(
+    *,
+    distill_dir: Path | str = DEFAULT_DISTILL_DIR,
+    model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    public_jsonl: Path | str | None = None,
+    out_dir: Path | str = DEFAULT_OUT_DIR / "modernbert",
+    n_same: int = 15,
+    n_cross: int = 15,
+    seed: int = 42,
+    held_out_seed: int = 0,
+    held_out_fraction: float = 0.2,
+    device: str = "cuda",
+    precision: str | None = None,
+    operating_point: str = "strict_5pct",
+    gq_lease_id: str | None = None,
+    scorer_factory: Callable[
+        [Path],
+        tuple[Callable[[str, str], tuple[str, float, bool]], Mapping[str, Any]],
+    ]
+    | None = None,
+) -> dict[str, Any]:
+    """Phase 1 (GPU): Score sampled public OOD-01 pairs with ModernBertFastPathScorer."""
+    resolved_distill = validate_distill_dir(distill_dir)
+    resolved_out = validate_safe_out_dir(out_dir)
+    resolved_model_dir = (
+        validate_model_dir(model_dir)
+        if scorer_factory is None
+        else Path(model_dir).resolve(strict=False)
+    )
+    pub_path = Path(public_jsonl) if public_jsonl is not None else None
+
+    records, total_docs, held_out_docs = _load_held_out_sentences(
+        resolved_distill,
+        public_jsonl=pub_path,
+        held_out_seed=held_out_seed,
+        held_out_fraction=held_out_fraction,
+    )
+    pairs = _select_stratified_pairs(
+        records, n_same=n_same, n_cross=n_cross, seed=seed
+    )
+
+    if scorer_factory is not None:
+        score_one, raw_meta = scorer_factory(resolved_model_dir)
+        meta = dict(raw_meta)
+    else:
+        score_one, meta = _default_modernbert_scorer_factory(
+            resolved_model_dir,
+            device=device,
+            precision=precision,
+            operating_point=operating_point,
+        )
+
+    sync_fn = meta.get("sync_fn")
+    get_peak_vram_mb = meta.get("get_peak_vram_mb")
+    model_version = str(meta.get("model_version", "modernbert-hf"))
+    source_tag = f"modernbert-hf:{model_version}"
+
+    predictions: list[dict[str, Any]] = []
+    latency_ms_list: list[float] = []
+
+    for pair in pairs:
+        if callable(sync_fn):
+            sync_fn()
+        t0 = time.perf_counter()
+        role_label, role_conf, role_accepted = score_one(
+            pair.candidate.node_id, pair.candidate.text
+        )
+        if callable(sync_fn):
+            sync_fn()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 6)
+        if role_label not in _D161_ROLE_SET:
+            raise ValueError(f"ModernBERT scorer returned unknown move label: {role_label!r}")
+        if not math.isfinite(role_conf) or not (0.0 <= role_conf <= 1.0):
+            raise ValueError(f"ModernBERT scorer returned invalid confidence: {role_conf!r}")
+        latency_ms_list.append(elapsed_ms)
+        predictions.append(
+            {
+                "pair_id": pair.pair_id,
+                "node_id": pair.candidate.node_id,
+                "intended_move": pair.original.label,
+                "expected_preserved": pair.expected_preserved,
+                "predicted_move": role_label,
+                "confidence": round(float(role_conf), 6),
+                "role_accepted": bool(role_accepted),
+                "latency_ms": elapsed_ms,
+                "source": source_tag,
+            }
+        )
+
+    peak_vram_mb = (
+        float(get_peak_vram_mb())
+        if callable(get_peak_vram_mb)
+        else float(meta.get("peak_vram_mb", 0.0))
+    )
+    resolved_lease = _detect_gq_lease_id(gq_lease_id)
+
+    payload: dict[str, Any] = {
+        "schema": MODERNBERT_SCORES_SCHEMA,
+        "computed_at": _utc_now_iso(),
+        "basis": BASIS_LABEL,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "is_gate_verdict": False,
+        "gq_lease_id": resolved_lease,
+        "config": {
+            "distill_dir": str(resolved_distill),
+            "model_dir": str(resolved_model_dir),
+            "device": str(meta.get("device", device)),
+            "precision": str(meta.get("precision", precision or "bf16")),
+            "operating_point": str(meta.get("operating_point", operating_point)),
+            "model_version": model_version,
+            "n_same": n_same,
+            "n_cross": n_cross,
+            "seed": seed,
+            "held_out_seed": held_out_seed,
+            "held_out_fraction": held_out_fraction,
+        },
+        "selection": {
+            "total_documents": total_docs,
+            "held_out_documents": held_out_docs,
+            "held_out_sentences": len(records),
+            "total_pairs": len(pairs),
+            "same_move_pairs": sum(1 for p in pairs if p.condition == "same_move"),
+            "cross_move_pairs": sum(1 for p in pairs if p.condition == "cross_move"),
+            "distinct_doc_pairs": sum(
+                1 for p in pairs if p.original.document_id != p.candidate.document_id
+            ),
+        },
+        "telemetry": {
+            "device": str(meta.get("device", device)),
+            "precision": str(meta.get("precision", precision or "bf16")),
+            "model_load_seconds": float(meta.get("model_load_seconds", 0.0)),
+            "peak_vram_mb": round(peak_vram_mb, 2),
+            "latency_ms": summarize_distribution(latency_ms_list),
+        },
+        "predictions": predictions,
+    }
+
+    scores_path = resolved_out / "modernbert_fast_scores.json"
+    scores_sha256 = write_json_atomic(scores_path, payload)
+    return {
+        **payload,
+        "output": {
+            "scores_path": str(scores_path),
+            "scores_sha256": scores_sha256,
+        },
+    }
+
+
+def _load_modernbert_scores(
+    scores_path: Path | str,
+) -> tuple[dict[str, tuple[MovePrediction, float]], dict[str, Any], str]:
+    """Load pre-scored ModernBERT predictions JSON and validate schema/fields."""
+    resolved = validate_modernbert_scores_path(scores_path)
+    raw_bytes = resolved.read_bytes()
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    payload = json.loads(raw_bytes.decode("utf-8"), parse_constant=_reject_json_constant)
+    if not isinstance(payload, dict) or payload.get("schema") != MODERNBERT_SCORES_SCHEMA:
+        raise ValueError(
+            f"Invalid ModernBERT scores schema in {resolved}: expected {MODERNBERT_SCORES_SCHEMA!r}"
+        )
+    raw_preds = payload.get("predictions")
+    if not isinstance(raw_preds, list) or not raw_preds:
+        raise ValueError(f"ModernBERT scores file {resolved} has empty predictions list")
+
+    by_node_id: dict[str, tuple[MovePrediction, float]] = {}
+    for row in raw_preds:
+        if not isinstance(row, dict):
+            raise ValueError("ModernBERT prediction entry must be a JSON object")
+        nid = row.get("node_id")
+        move = row.get("predicted_move")
+        conf = row.get("confidence")
+        lat_ms = row.get("latency_ms", 0.0)
+        source = str(row.get("source", "modernbert-hf"))
+        if not isinstance(nid, str) or not nid:
+            raise ValueError("ModernBERT prediction missing node_id")
+        if not isinstance(move, str) or move not in _D161_ROLE_SET:
+            raise ValueError(f"ModernBERT prediction has invalid move: {move!r}")
+        if isinstance(conf, bool) or not isinstance(conf, (int, float)) or not math.isfinite(float(conf)):
+            raise ValueError("ModernBERT prediction has invalid confidence")
+        conf_f = float(conf)
+        if not (0.0 <= conf_f <= 1.0):
+            raise ValueError("ModernBERT prediction confidence out of [0.0, 1.0]")
+        if isinstance(lat_ms, bool) or not isinstance(lat_ms, (int, float)) or not math.isfinite(float(lat_ms)):
+            raise ValueError("ModernBERT prediction has invalid latency_ms")
+        by_node_id[nid] = (
+            MovePrediction(
+                move=move,
+                confidence=conf_f,
+                layer=LAYER_PROVISIONAL,
+                source=source,
+            ),
+            float(lat_ms),
+        )
+    return by_node_id, payload, digest
+
+
 def run_pilot(
     *,
     distill_dir: Path | str = DEFAULT_DISTILL_DIR,
@@ -747,6 +1044,9 @@ def run_pilot(
     timeout_s: float = DEFAULT_TIMEOUT_S,
     api_key: str | None = None,
     results_dir: Path = REPO_ROOT / "experiments" / "results",
+    fast_classifier: str = "onnx",
+    modernbert_scores_path: Path | str | None = None,
+    gq_lease_id: str | None = None,
     fast_predictor_factory: Callable[
         [Path], Callable[[tuple[float, ...], str], MovePrediction]
     ]
@@ -754,6 +1054,15 @@ def run_pilot(
     transport: Callable[[urllib.request.Request], Any] | None = None,
 ) -> dict[str, Any]:
     """Run the VF-01 live public-OOD move-preservation pilot end-to-end."""
+    if fast_classifier not in VALID_FAST_CLASSIFIERS:
+        raise ValueError(
+            f"Unsupported fast_classifier {fast_classifier!r}; expected one of {VALID_FAST_CLASSIFIERS}"
+        )
+    if fast_classifier == "modernbert-hf" and modernbert_scores_path is None:
+        raise ValueError(
+            "--modernbert-scores is required when --fast-classifier is 'modernbert-hf'"
+        )
+
     resolved_distill = validate_distill_dir(distill_dir)
     resolved_onnx = validate_onnx_path(
         onnx_path if onnx_path is not None else resolved_distill / DEFAULT_ONNX_NAME
@@ -766,6 +1075,17 @@ def run_pilot(
         raise ValueError("model must be a non-empty string")
     model_id = model.strip()
 
+    mb_scores_by_node: dict[str, tuple[MovePrediction, float]] | None = None
+    mb_payload: dict[str, Any] | None = None
+    mb_scores_sha256: str | None = None
+    resolved_mb_scores: Path | None = None
+    if fast_classifier == "modernbert-hf":
+        assert modernbert_scores_path is not None
+        resolved_mb_scores = validate_modernbert_scores_path(modernbert_scores_path)
+        mb_scores_by_node, mb_payload, mb_scores_sha256 = _load_modernbert_scores(
+            resolved_mb_scores
+        )
+
     records, total_docs, held_out_docs = _load_held_out_sentences(
         resolved_distill,
         public_jsonl=pub_path,
@@ -776,6 +1096,13 @@ def run_pilot(
         records, n_same=n_same, n_cross=n_cross, seed=seed
     )
     target_ids = {p.candidate.node_id for p in pairs}
+    if mb_scores_by_node is not None:
+        missing_mb = target_ids - set(mb_scores_by_node)
+        if missing_mb:
+            raise ValueError(
+                f"ModernBERT scores file missing {len(missing_mb)} selected candidate node_ids"
+            )
+
     candidate_vectors = _stream_selected_vectors(resolved_distill, target_ids)
 
     factory = (
@@ -783,7 +1110,7 @@ def run_pilot(
         if fast_predictor_factory is not None
         else _default_fast_predictor_factory
     )
-    fast_predict = factory(resolved_onnx)
+    onnx_predict = factory(resolved_onnx)
     client = build_local_llm_client(
         base_url=validated_url,
         model=model_id,
@@ -804,6 +1131,7 @@ def run_pilot(
     i6_slow_calls = 0
 
     fast_ms_list: list[float] = []
+    onnx_ms_list: list[float] = []
     slow_ms_list: list[float] = []
     slow_http_errors = 0
     slow_parse_errors = 0
@@ -824,16 +1152,37 @@ def run_pilot(
     effective_ref_exact = 0
     confirmed_ref_exact = 0
 
+    # Paired ONNX vs ModernBERT accumulators (populated when fast_classifier == "modernbert-hf")
+    paired_onnx_fast_preserved: list[bool] = []
+    paired_onnx_ref_exact = 0
+    paired_slow_preserved: list[bool] = []
+    paired_mb_vs_slow_preserved: list[bool] = []
+    paired_onnx_vs_slow_preserved: list[bool] = []
+    paired_mb_layers_agree = 0
+    paired_onnx_layers_agree = 0
+    paired_mb_slow_exact = 0
+    paired_onnx_slow_exact = 0
+    paired_mb_onnx_move_agree = 0
+
     evaluated_pairs: list[tuple[_CandidatePair, MovePreservationResult]] = []
 
     for pair in pairs:
         cand_vec = candidate_vectors[pair.candidate.node_id]
 
+        def _primary_fast_call(vec: tuple[float, ...], text: str) -> tuple[MovePrediction, float]:
+            if mb_scores_by_node is not None:
+                pred, lat_ms = mb_scores_by_node[pair.candidate.node_id]
+                return pred, lat_ms
+            t0 = time.perf_counter()
+            pred = onnx_predict(vec, text)
+            return pred, (time.perf_counter() - t0) * 1000.0
+
         # 1. I6 check: move_axis_entry with require_gate=True must return not_available with 0 calls
         def _gated_fast(_text: str) -> MovePrediction:
             nonlocal i6_fast_calls
             i6_fast_calls += 1
-            return fast_predict(cand_vec, _text)
+            pred, _ = _primary_fast_call(cand_vec, _text)
+            return pred
 
         def _gated_slow(_text: str, _intended: str) -> MovePrediction | None:
             nonlocal i6_slow_calls
@@ -858,9 +1207,10 @@ def run_pilot(
         def _live_fast(text: str) -> MovePrediction:
             if cached_fast:
                 return cached_fast[0]
-            t0 = time.perf_counter()
-            pred = fast_predict(cand_vec, text)
-            fast_ms_list.append((time.perf_counter() - t0) * 1000.0)
+            pred, elapsed_ms = _primary_fast_call(cand_vec, text)
+            fast_ms_list.append(elapsed_ms)
+            if mb_scores_by_node is None:
+                onnx_ms_list.append(elapsed_ms)
             cached_fast.append(pred)
             return pred
 
@@ -909,6 +1259,36 @@ def run_pilot(
         )
         if axis_entry.status != "ok" or axis_entry.axis != MOVE_AXIS:
             raise RuntimeError("move_axis_entry(require_gate=False) failed to emit Move preserved axis")
+
+        # Paired ONNX evaluation on the exact same cached slow-layer verdict
+        if mb_scores_by_node is not None:
+            t_onnx = time.perf_counter()
+            onnx_pred = onnx_predict(cand_vec, pair.candidate.text)
+            onnx_ms_list.append((time.perf_counter() - t_onnx) * 1000.0)
+            onnx_res = check_move_preservation(
+                pair.candidate.text,
+                intended_move=pair.original.label,
+                classifier_fn=lambda _t, _p=onnx_pred: _p,
+                slow_confirm_fn=lambda _t, _m, _s=res.slow: _s,
+            )
+            paired_onnx_fast_preserved.append(onnx_pred.move == pair.original.label)
+            if onnx_pred.move == pair.candidate.label:
+                paired_onnx_ref_exact += 1
+            if res.fast.move == onnx_pred.move:
+                paired_mb_onnx_move_agree += 1
+            if res.slow is not None:
+                slow_pres = res.slow.move == pair.original.label
+                paired_slow_preserved.append(slow_pres)
+                paired_mb_vs_slow_preserved.append(res.fast.move == pair.original.label)
+                paired_onnx_vs_slow_preserved.append(onnx_pred.move == pair.original.label)
+                if res.layers_agree:
+                    paired_mb_layers_agree += 1
+                if onnx_res.layers_agree:
+                    paired_onnx_layers_agree += 1
+                if res.fast.move == res.slow.move:
+                    paired_mb_slow_exact += 1
+                if onnx_pred.move == res.slow.move:
+                    paired_onnx_slow_exact += 1
 
         # LY-04 checks
         if res.slow is not None:
@@ -1041,6 +1421,33 @@ def run_pilot(
         p.candidate.label for p in pairs if p.condition == "cross_move"
     )
 
+    config_block: dict[str, Any] = {
+        "fast_classifier": fast_classifier,
+        "distill_dir": str(resolved_distill),
+        "onnx_path": str(resolved_onnx),
+        "onnx_sha256": _file_sha256(resolved_onnx),
+        "model": model_id,
+        "base_url": validated_url,
+        "n_same": n_same,
+        "n_cross": n_cross,
+        "seed": seed,
+        "held_out_seed": held_out_seed,
+        "held_out_fraction": held_out_fraction,
+    }
+    if resolved_mb_scores is not None and mb_scores_sha256 is not None:
+        config_block["modernbert_scores_path"] = str(resolved_mb_scores)
+        config_block["modernbert_scores_sha256"] = mb_scores_sha256
+        if mb_payload is not None:
+            config_block["modernbert_score_gq_lease_id"] = mb_payload.get("gq_lease_id")
+            config_block["modernbert_telemetry"] = mb_payload.get("telemetry")
+
+    latency_block: dict[str, Any] = {
+        "fast_onnx": summarize_distribution(onnx_ms_list),
+        "slow_llm": summarize_distribution(slow_ms_list),
+    }
+    if mb_scores_by_node is not None:
+        latency_block["fast_modernbert"] = summarize_distribution(fast_ms_list)
+
     summary: dict[str, Any] = {
         "schema": "vf01-live-move-check-pilot/1",
         "computed_at": _utc_now_iso(),
@@ -1048,18 +1455,8 @@ def run_pilot(
         "expert_count": 0,
         "cost_usd": 0.0,
         "is_gate_verdict": False,
-        "config": {
-            "distill_dir": str(resolved_distill),
-            "onnx_path": str(resolved_onnx),
-            "onnx_sha256": _file_sha256(resolved_onnx),
-            "model": model_id,
-            "base_url": validated_url,
-            "n_same": n_same,
-            "n_cross": n_cross,
-            "seed": seed,
-            "held_out_seed": held_out_seed,
-            "held_out_fraction": held_out_fraction,
-        },
+        "gq_lease_id": _detect_gq_lease_id(gq_lease_id),
+        "config": config_block,
         "selection": {
             "total_documents": total_docs,
             "held_out_documents": held_out_docs,
@@ -1101,10 +1498,7 @@ def run_pilot(
             "confirmed_or_effective": effective_metrics,
             "confirmed_only_subset": confirmed_metrics,
         },
-        "latency_ms": {
-            "fast_onnx": summarize_distribution(fast_ms_list),
-            "slow_llm": summarize_distribution(slow_ms_list),
-        },
+        "latency_ms": latency_block,
         "vf07_vf09_panel_rerank": {
             "candidate_count": len(group_candidates),
             "ordering_kind": reranked.ordering_kind,
@@ -1116,6 +1510,69 @@ def run_pilot(
             "ranked_order": ranked_order_summary,
         },
     }
+
+    if mb_scores_by_node is not None:
+        onnx_fast_metrics = _binary_metrics(expected_flags, paired_onnx_fast_preserved)
+        onnx_fast_metrics["reference_move_exact_match_count"] = paired_onnx_ref_exact
+        onnx_fast_metrics["reference_move_exact_match_rate"] = (
+            round(paired_onnx_ref_exact / len(pairs), 6) if pairs else 0.0
+        )
+
+        mb_vs_slow = _binary_metrics(paired_slow_preserved, paired_mb_vs_slow_preserved)
+        onnx_vs_slow = _binary_metrics(paired_slow_preserved, paired_onnx_vs_slow_preserved)
+
+        mb_agree_rate = (
+            round(paired_mb_layers_agree / confirmed_count, 6) if confirmed_count else 0.0
+        )
+        onnx_agree_rate = (
+            round(paired_onnx_layers_agree / confirmed_count, 6) if confirmed_count else 0.0
+        )
+        summary["paired_comparison"] = {
+            "confirmed_subset_count": confirmed_count,
+            "modernbert_hf": {
+                "fast_only": fast_metrics,
+                "fast_vs_slow_confirmed": mb_vs_slow,
+                "layers_agree_count": paired_mb_layers_agree,
+                "layers_agree_rate": mb_agree_rate,
+                "slow_move_exact_match_count": paired_mb_slow_exact,
+                "slow_move_exact_match_rate": (
+                    round(paired_mb_slow_exact / confirmed_count, 6)
+                    if confirmed_count
+                    else 0.0
+                ),
+            },
+            "onnx": {
+                "fast_only": onnx_fast_metrics,
+                "fast_vs_slow_confirmed": onnx_vs_slow,
+                "layers_agree_count": paired_onnx_layers_agree,
+                "layers_agree_rate": onnx_agree_rate,
+                "slow_move_exact_match_count": paired_onnx_slow_exact,
+                "slow_move_exact_match_rate": (
+                    round(paired_onnx_slow_exact / confirmed_count, 6)
+                    if confirmed_count
+                    else 0.0
+                ),
+            },
+            "fast_modernbert_vs_onnx_move_agree_count": paired_mb_onnx_move_agree,
+            "fast_modernbert_vs_onnx_move_agree_rate": (
+                round(paired_mb_onnx_move_agree / len(pairs), 6) if pairs else 0.0
+            ),
+            "delta_modernbert_minus_onnx": {
+                "layers_agree_rate": round(mb_agree_rate - onnx_agree_rate, 6),
+                "fast_only_f1": round(
+                    fast_metrics["f1"] - onnx_fast_metrics["f1"], 6
+                ),
+                "fast_only_accuracy": round(
+                    fast_metrics["accuracy"] - onnx_fast_metrics["accuracy"], 6
+                ),
+                "fast_vs_slow_confirmed_f1": round(
+                    mb_vs_slow["f1"] - onnx_vs_slow["f1"], 6
+                ),
+                "fast_vs_slow_confirmed_accuracy": round(
+                    mb_vs_slow["accuracy"] - onnx_vs_slow["accuracy"], 6
+                ),
+            },
+        }
 
     summary_path = resolved_out / "summary.json"
     summary_sha256 = write_json_atomic(summary_path, summary)
@@ -1134,6 +1591,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Live public-OOD VF-01 move-preservation pilot (offline/local-only).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
     run_p = sub.add_parser("run", help="Run the live VF-01 move-preservation pilot.")
     run_p.add_argument(
         "--distill-dir",
@@ -1152,6 +1610,18 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional public OOD JSONL for sentence texts.",
+    )
+    run_p.add_argument(
+        "--fast-classifier",
+        choices=VALID_FAST_CLASSIFIERS,
+        default="onnx",
+        help="Primary fast move classifier ('onnx' or 'modernbert-hf'; default: 'onnx').",
+    )
+    run_p.add_argument(
+        "--modernbert-scores",
+        type=Path,
+        default=None,
+        help="Pre-scored ModernBERT predictions JSON (required for --fast-classifier modernbert-hf).",
     )
     run_p.add_argument(
         "--model",
@@ -1175,12 +1645,60 @@ def _build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--held-out-seed", type=int, default=0)
     run_p.add_argument("--held-out-fraction", type=float, default=0.2)
     run_p.add_argument("--timeout-s", type=float, default=DEFAULT_TIMEOUT_S)
+
+    score_p = sub.add_parser(
+        "score-modernbert",
+        help="Phase 1 (GPU): Score sampled OOD-01 pairs with ModernBertFastPathScorer.",
+    )
+    score_p.add_argument(
+        "--distill-dir",
+        type=Path,
+        default=DEFAULT_DISTILL_DIR,
+        help="Read-only public OOD distill directory under output/.",
+    )
+    score_p.add_argument(
+        "--model-dir",
+        type=Path,
+        default=DEFAULT_HF_MODEL_DIR,
+        help="Local HF ModernBERT model directory.",
+    )
+    score_p.add_argument(
+        "--public-jsonl",
+        type=Path,
+        default=None,
+        help="Optional public OOD JSONL for sentence texts.",
+    )
+    score_p.add_argument(
+        "--out",
+        type=Path,
+        default=DEFAULT_OUT_DIR / "modernbert",
+        help="Output directory for predictions-only modernbert_fast_scores.json.",
+    )
+    score_p.add_argument("--n-same", type=int, default=15)
+    score_p.add_argument("--n-cross", type=int, default=15)
+    score_p.add_argument("--seed", type=int, default=42)
+    score_p.add_argument("--held-out-seed", type=int, default=0)
+    score_p.add_argument("--held-out-fraction", type=float, default=0.2)
+    score_p.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
+    score_p.add_argument("--precision", default=None, choices=("bf16", "fp32"))
+    score_p.add_argument(
+        "--operating-point",
+        default="strict_5pct",
+        choices=("strict_5pct", "balanced_10pct"),
+    )
     return parser
 
 
+def parse_cli_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments, defaulting flag-first invocations to the ``run`` subcommand."""
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] not in ("run", "score-modernbert", "-h", "--help"):
+        raw = ["run", *raw]
+    return _build_parser().parse_args(raw)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parse_cli_args(argv)
     if args.command == "run":
         result = run_pilot(
             distill_dir=args.distill_dir,
@@ -1195,6 +1713,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             held_out_seed=args.held_out_seed,
             held_out_fraction=args.held_out_fraction,
             timeout_s=args.timeout_s,
+            fast_classifier=args.fast_classifier,
+            modernbert_scores_path=args.modernbert_scores,
+        )
+        json.dump(result, sys.stdout, sort_keys=True, indent=2)
+        sys.stdout.write("\n")
+        return 0
+    if args.command == "score-modernbert":
+        result = score_modernbert(
+            distill_dir=args.distill_dir,
+            model_dir=args.model_dir,
+            public_jsonl=args.public_jsonl,
+            out_dir=args.out,
+            n_same=args.n_same,
+            n_cross=args.n_cross,
+            seed=args.seed,
+            held_out_seed=args.held_out_seed,
+            held_out_fraction=args.held_out_fraction,
+            device=args.device,
+            precision=args.precision,
+            operating_point=args.operating_point,
         )
         json.dump(result, sys.stdout, sort_keys=True, indent=2)
         sys.stdout.write("\n")
