@@ -70,6 +70,7 @@ import math
 import os
 from pathlib import Path
 import re
+import statistics
 import sys
 import tempfile
 import time
@@ -94,10 +95,14 @@ from service.vectors import CrossLevelError
 __all__ = [
     "DEFAULT_BASE_URL",
     "DEFAULT_BGE_M3_MODEL_ID",
+    "DEFAULT_BLOCK_L2_ALPHAS",
     "DEFAULT_DISTILL_DIR",
+    "DEFAULT_HF_MODEL_DIR",
     "DEFAULT_OUT_DIR",
     "DEFAULT_PUBLIC_JSONL",
     "MAX_RESPONSE_BYTES",
+    "MODERNBERT_MARK_NAMES",
+    "MODERNBERT_ROLE_NAMES",
     "PILOT_BASIS",
     "REPO_ROOT",
     "SENTENCE_LEVEL",
@@ -109,6 +114,7 @@ __all__ = [
     "arm_c_combined",
     "arm_d_block_l2_combined",
     "call_local_chat_completion",
+    "compute_mark_shift_report",
     "evaluate_binary_arm",
     "exact_roc_auc",
     "extract_style_features",
@@ -116,6 +122,8 @@ __all__ = [
     "run_embed",
     "run_evaluate",
     "run_generate",
+    "run_score_modernbert",
+    "run_sweep_modernbert",
     "sample_balanced_sentences",
     "style_feature_vector",
     "validate_local_gateway_url",
@@ -129,10 +137,35 @@ MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/rg03-style-features-pilot-r313")
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_BASE_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
+DEFAULT_BLOCK_L2_ALPHAS: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75, 0.9)
 SENTENCE_LEVEL = "sentence"
 MAX_RESPONSE_BYTES = 1_048_576  # 1 MiB bounded response size
+
+MODERNBERT_ROLE_NAMES: tuple[str, ...] = (
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other",
+)
+
+MODERNBERT_MARK_NAMES: tuple[str, ...] = (
+    "hedged",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse",
+    "states_own_conclusion",
+)
 
 PILOT_BASIS = (
     "LLM-built / public-OOD provisional "
@@ -1704,6 +1737,690 @@ def run_evaluate(
     return summary
 
 
+def _score_modernbert_gpu(
+    items: Sequence[tuple[str, str]],
+    *,
+    hf_model_dir: Path,
+    device: str = "cuda",
+    precision: str | None = None,
+    operating_point: str = "strict_5pct",
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Lazy-import GPU helper for ModernBertFastPathScorer (local_files_only=True, I9)."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    import torch
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer, SectionNode
+
+    if device == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA GPU is required when device='cuda'")
+        cuda_dev = torch.device("cuda")
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(cuda_dev)
+        device_label = torch.cuda.get_device_name(cuda_dev)
+    else:
+        device_label = "cpu"
+
+    t_load_0 = time.perf_counter()
+    fast_scorer = ModernBertFastPathScorer(
+        hf_model_dir,
+        device=device,
+        precision=precision,
+        operating_point=operating_point,
+        apply_d191_overrides=True,
+        warmup_passes=2,
+    )
+    load_s = round(time.perf_counter() - t_load_0, 4)
+
+    role_names = tuple(fast_scorer.metadata.role_classes)
+    mark_names = tuple(fast_scorer.metadata.marks)
+
+    per_key: dict[str, dict[str, Any]] = {}
+    t_infer_0 = time.perf_counter()
+    for key, text in items:
+        node = SectionNode(node_id=key, text=text, level=SENTENCE_LEVEL)
+        preds = fast_scorer.score_section(key, (node,), live=False)
+        pred = preds[key]
+        per_key[key] = {
+            "role_label": str(pred.role_label),
+            "role_confidence": float(pred.role_confidence),
+            "role_accepted": bool(pred.role_accepted),
+            "role_probs": {r: float(pred.role_probs[r]) for r in role_names},
+            "mark_probs": {m: float(pred.marks[m]["p"]) for m in mark_names},
+        }
+    if device == "cuda":
+        torch.cuda.synchronize()
+        peak_vram_mb: float | None = round(
+            torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2
+        )
+    else:
+        peak_vram_mb = None
+    infer_s = round(time.perf_counter() - t_infer_0, 4)
+
+    hw_meta: dict[str, Any] = {
+        "model_version": fast_scorer.model_version,
+        "operating_point": fast_scorer.operating_point,
+        "device": device_label,
+        "precision": fast_scorer.precision,
+        "role_names": list(role_names),
+        "mark_names": list(mark_names),
+        "peak_vram_mb": peak_vram_mb,
+        "load_s": load_s,
+        "infer_s": infer_s,
+    }
+    return per_key, hw_meta
+
+
+def run_score_modernbert(
+    *,
+    input_dir: Path | str,
+    hf_model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+    precision: str | None = None,
+    out_dir: Path | str,
+    operating_point: str = "strict_5pct",
+    gq_lease_id: str | None = None,
+    scorer: Callable[..., tuple[dict[str, dict[str, Any]], dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Score all variants in rewrites.jsonl via ModernBertFastPathScorer (counts/probs-only JSON)."""
+    resolved_in = validate_readonly_distill_dir(input_dir)
+    resolved_hf = validate_readonly_distill_dir(hf_model_dir)
+    safe_out = validate_safe_out_dir(out_dir)
+    if safe_out.resolve() == resolved_in.resolve():
+        raise ValueError(
+            f"refused: out_dir {safe_out} must not overwrite existing input_dir {resolved_in}"
+        )
+
+    rewrites_path = resolved_in / "rewrites.jsonl"
+    records = [r for r in _load_rewrites_jsonl(rewrites_path) if r.get("status") == "ok"]
+    if not records:
+        raise ValueError("no status=='ok' rewrite records available for ModernBERT")
+
+    variants = ("original", "formal", "casual", "neutral")
+    items: list[tuple[str, str]] = []
+    meta_rows: list[tuple[str, str, str, str, str]] = []
+    for rec in records:
+        node_id = str(rec["node_id"])
+        doc_id = str(rec["document_id"])
+        split = str(rec["split"])
+        for var in variants:
+            key = f"{node_id}::{var}"
+            items.append((key, str(rec[f"{var}_text"])))
+            meta_rows.append((key, node_id, doc_id, var, split))
+
+    t0 = time.perf_counter()
+    active_scorer = scorer or _score_modernbert_gpu
+    per_key, hw_meta = active_scorer(
+        items,
+        hf_model_dir=resolved_hf,
+        device=device,
+        precision=precision,
+        operating_point=operating_point,
+    )
+    total_s = round(time.perf_counter() - t0, 4)
+
+    role_names = tuple(str(r) for r in (hw_meta.get("role_names") or MODERNBERT_ROLE_NAMES))
+    mark_names = tuple(str(m) for m in (hw_meta.get("mark_names") or MODERNBERT_MARK_NAMES))
+    if not role_names or not mark_names:
+        raise ValueError("role_names and mark_names must be non-empty")
+
+    feature_rows: list[dict[str, Any]] = []
+    for key, node_id, doc_id, var, split in meta_rows:
+        entry = per_key.get(key)
+        if entry is None:
+            raise RuntimeError(f"missing ModernBERT output for {key!r}")
+        raw_roles = entry["role_probs"]
+        raw_marks = entry["mark_probs"]
+        role_vec = [round(float(raw_roles[r]), 6) for r in role_names]
+        mark_vec = [round(float(raw_marks[m]), 6) for m in mark_names]
+        feature_rows.append(
+            {
+                "key": key,
+                "node_id": node_id,
+                "document_id": doc_id,
+                "variant": var,
+                "split": split,
+                "level": SENTENCE_LEVEL,
+                "role_label": str(entry["role_label"]),
+                "role_confidence": round(float(entry["role_confidence"]), 6),
+                "role_accepted": bool(entry["role_accepted"]),
+                "role_probs": role_vec,
+                "mark_probs": mark_vec,
+            }
+        )
+
+    infer_s = float(hw_meta.get("infer_s") or 0.0)
+    mean_ms = round((infer_s * 1000.0) / len(feature_rows), 4) if feature_rows else 0.0
+    resolved_lease = gq_lease_id or _current_gq_lease_id()
+
+    payload: dict[str, Any] = {
+        "schema": "rg03-modernbert-epistemic-features/1",
+        "basis": PILOT_BASIS,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "offline": True,
+        "local_files_only": True,
+        "hf_model_dir": str(resolved_hf),
+        "model_version": hw_meta.get("model_version"),
+        "operating_point": hw_meta.get("operating_point", operating_point),
+        "apply_d191_overrides": True,
+        "device": hw_meta.get("device"),
+        "precision": hw_meta.get("precision"),
+        "role_names": list(role_names),
+        "mark_names": list(mark_names),
+        "epistemic_dim": len(role_names) + len(mark_names),
+        "counts": {
+            "ok_records": len(records),
+            "variants_per_record": len(variants),
+            "feature_sentences": len(feature_rows),
+        },
+        "timing": {
+            "load_s": hw_meta.get("load_s"),
+            "infer_s": hw_meta.get("infer_s"),
+            "total_s": total_s,
+            "mean_ms_per_sentence": mean_ms,
+        },
+        "peak_vram_mb": hw_meta.get("peak_vram_mb"),
+        "gq_lease_id": resolved_lease,
+        "thread_caps": _thread_caps_env(),
+        "input_rewrites_jsonl": {
+            "path": str(rewrites_path),
+            "sha256": _sha256_file(rewrites_path),
+            "bytes": rewrites_path.stat().st_size,
+        },
+        "features": feature_rows,
+        "computed_at": _utc_now_iso(),
+    }
+
+    out_path = safe_out / "modernbert_epistemic_features.json"
+    _write_json_atomic(out_path, payload)
+    return payload
+
+
+def _cohens_d_values(a: Sequence[float], b: Sequence[float]) -> float | None:
+    if len(a) < 2 or len(b) < 2:
+        return None
+    pooled = (
+        (len(a) - 1) * statistics.variance(a) + (len(b) - 1) * statistics.variance(b)
+    ) / (len(a) + len(b) - 2)
+    if pooled <= 0.0:
+        return None
+    return (statistics.fmean(b) - statistics.fmean(a)) / math.sqrt(pooled)
+
+
+def compute_mark_shift_report(
+    mark_names: Sequence[str],
+    probs_a: Sequence[Sequence[float]],
+    probs_b: Sequence[Sequence[float]],
+) -> list[dict[str, Any]]:
+    """Compute per-mark Cohen's d shift report (B minus A, no aggregate metric, I8)."""
+    rows: list[dict[str, Any]] = []
+    for idx, mark in enumerate(mark_names):
+        vals_a = [float(vec[idx]) for vec in probs_a]
+        vals_b = [float(vec[idx]) for vec in probs_b]
+        mean_a = statistics.fmean(vals_a) if vals_a else None
+        mean_b = statistics.fmean(vals_b) if vals_b else None
+        diff = None if (mean_a is None or mean_b is None) else (mean_b - mean_a)
+        d_val = _cohens_d_values(vals_a, vals_b)
+        rows.append(
+            {
+                "mark": str(mark),
+                "n_a": len(vals_a),
+                "n_b": len(vals_b),
+                "mean_a": None if mean_a is None else round(mean_a, 6),
+                "mean_b": None if mean_b is None else round(mean_b, 6),
+                "mean_diff": None if diff is None else round(diff, 6),
+                "cohens_d": None if d_val is None else round(d_val, 6),
+            }
+        )
+    rows.sort(
+        key=lambda r: (
+            r["cohens_d"] is None,
+            -abs(float(r["cohens_d"])) if r["cohens_d"] is not None else 0.0,
+            r["mark"],
+        )
+    )
+    return rows
+
+
+def _load_modernbert_features_file(
+    path: Path,
+) -> tuple[
+    tuple[str, ...],
+    tuple[str, ...],
+    dict[str, dict[str, Any]],
+    dict[str, Any],
+]:
+    resolved = validate_public_input_path(path)
+    raw = json.loads(resolved.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"{resolved}: expected JSON object")
+    role_names = tuple(str(x) for x in raw.get("role_names", ()))
+    mark_names = tuple(str(x) for x in raw.get("mark_names", ()))
+    if not role_names or not mark_names:
+        raise ValueError(f"{resolved}: missing role_names or mark_names")
+    feat_list = raw.get("features")
+    if not isinstance(feat_list, list) or not feat_list:
+        raise ValueError(f"{resolved}: missing non-empty features list")
+
+    by_key: dict[str, dict[str, Any]] = {}
+    for idx, row in enumerate(feat_list):
+        if not isinstance(row, dict):
+            raise ValueError(f"{resolved}: feature row {idx} must be a dict")
+        _require_sentence_level(str(row.get("level", "")))
+        key = str(row["key"])
+        r_probs = row.get("role_probs")
+        m_probs = row.get("mark_probs")
+        if not isinstance(r_probs, list) or len(r_probs) != len(role_names):
+            raise ValueError(f"{resolved}: row {key!r} role_probs length mismatch")
+        if not isinstance(m_probs, list) or len(m_probs) != len(mark_names):
+            raise ValueError(f"{resolved}: row {key!r} mark_probs length mismatch")
+        by_key[key] = {
+            "node_id": str(row["node_id"]),
+            "document_id": str(row["document_id"]),
+            "variant": str(row["variant"]),
+            "split": str(row["split"]),
+            "role_probs": tuple(float(x) for x in r_probs),
+            "mark_probs": tuple(float(x) for x in m_probs),
+        }
+
+    meta = {
+        "path": str(resolved),
+        "sha256": _sha256_file(resolved),
+        "bytes": resolved.stat().st_size,
+        "model_version": raw.get("model_version"),
+        "operating_point": raw.get("operating_point"),
+        "device": raw.get("device"),
+        "precision": raw.get("precision"),
+        "peak_vram_mb": raw.get("peak_vram_mb"),
+        "timing": raw.get("timing"),
+        "gq_lease_id": raw.get("gq_lease_id"),
+    }
+    return role_names, mark_names, by_key, meta
+
+
+def _parse_alphas(raw_alphas: Sequence[float] | str) -> tuple[float, ...]:
+    if isinstance(raw_alphas, str):
+        parts = [p.strip() for p in raw_alphas.split(",") if p.strip()]
+        vals = [float(p) for p in parts]
+    else:
+        vals = [float(x) for x in raw_alphas]
+    if not vals:
+        raise ValueError("alphas must be non-empty")
+    out: list[float] = []
+    for a in vals:
+        if not math.isfinite(a) or not (0.0 <= a <= 1.0):
+            raise ValueError(f"alpha must be finite float in [0.0, 1.0], got {a!r}")
+        out.append(a)
+    return tuple(out)
+
+
+def _alpha_key(alpha: float) -> str:
+    return f"{alpha:g}"
+
+
+def _evaluate_sweep_task(
+    records: Sequence[Mapping[str, Any]],
+    vectors_map: Mapping[str, tuple[float, ...]],
+    modernbert_map: Mapping[str, Mapping[str, Any]],
+    *,
+    neg_variant: str,
+    neg_label: str,
+    pos_variant: str,
+    pos_label: str,
+    alphas: Sequence[float],
+    seed: int,
+    epochs: int,
+    learning_rate: float,
+    l2: float,
+    batch_size: int,
+    hidden: int,
+) -> dict[str, Any]:
+    """Evaluate baselines + block_l2 alpha sweeps (with and without ModernBERT epistemic features)."""
+    # (ex_id, doc_id, label, emb, style_vec, epistemic_vec)
+    train_items: list[
+        tuple[str, str, str, tuple[float, ...], tuple[float, ...], tuple[float, ...]]
+    ] = []
+    held_items: list[
+        tuple[str, str, str, tuple[float, ...], tuple[float, ...], tuple[float, ...]]
+    ] = []
+    train_docs: set[str] = set()
+    held_docs: set[str] = set()
+
+    for rec in records:
+        node_id = str(rec["node_id"])
+        doc_id = str(rec["document_id"])
+        split = str(rec["split"])
+        for variant, label in ((neg_variant, neg_label), (pos_variant, pos_label)):
+            ex_id = f"{node_id}::{variant}"
+            emb = vectors_map.get(ex_id)
+            if emb is None:
+                raise ValueError(f"missing embedding for {ex_id!r}")
+            mb = modernbert_map.get(ex_id)
+            if mb is None:
+                raise ValueError(f"missing ModernBERT epistemic features for {ex_id!r}")
+            if mb["node_id"] != node_id or mb["document_id"] != doc_id:
+                raise ValueError(
+                    f"alignment mismatch for {ex_id!r}: expected ({node_id!r}, {doc_id!r}), "
+                    f"got ({mb['node_id']!r}, {mb['document_id']!r})"
+                )
+            if mb["variant"] != variant or mb["split"] != split:
+                raise ValueError(
+                    f"variant/split mismatch for {ex_id!r}: expected ({variant!r}, {split!r}), "
+                    f"got ({mb['variant']!r}, {mb['split']!r})"
+                )
+            sty = style_feature_vector(str(rec[f"{variant}_text"]))
+            epi = tuple(mb["role_probs"]) + tuple(mb["mark_probs"])
+            entry = (ex_id, doc_id, label, emb, sty, epi)
+            if split == "train":
+                train_items.append(entry)
+                train_docs.add(doc_id)
+            elif split == "held_out":
+                held_items.append(entry)
+                held_docs.add(doc_id)
+            else:
+                raise ValueError(f"unexpected split value {split!r}")
+
+    if not train_items or not held_items:
+        raise ValueError("both train and held_out splits must be non-empty")
+    if train_docs & held_docs:
+        raise ValueError("document leakage detected between train and held_out")
+
+    # Fit all scalers strictly on train split (zero held-out leakage)
+    style_scaler = StyleFeatureScaler().fit([item[4] for item in train_items])
+    epi_scaler = StyleFeatureScaler().fit([item[5] for item in train_items])
+    combo_scaler = StyleFeatureScaler().fit(
+        [item[4] + item[5] for item in train_items]
+    )
+
+    train_rows = [
+        (ex_id, doc_id, label, "register") for ex_id, doc_id, label, _, _, _ in train_items
+    ]
+    held_rows = [
+        (ex_id, doc_id, label, "register") for ex_id, doc_id, label, _, _, _ in held_items
+    ]
+
+    def _run_models(
+        tr_vecs: Mapping[str, Sequence[float]],
+        ho_vecs: Mapping[str, Sequence[float]],
+    ) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for model_kind in ("logreg", "mlp"):
+            out[model_kind] = evaluate_binary_arm(
+                train_rows,
+                tr_vecs,
+                held_rows,
+                ho_vecs,
+                positive_label=pos_label,
+                negative_label=neg_label,
+                model_kind=model_kind,
+                seed=seed,
+                epochs=epochs,
+                learning_rate=learning_rate,
+                l2=l2,
+                batch_size=batch_size,
+                hidden=hidden,
+            )
+        return out
+
+    # Pre-scale train and held-out blocks
+    tr_style = {ex_id: style_scaler.transform(sty) for ex_id, _, _, _, sty, _ in train_items}
+    ho_style = {ex_id: style_scaler.transform(sty) for ex_id, _, _, _, sty, _ in held_items}
+    tr_epi = {ex_id: epi_scaler.transform(epi) for ex_id, _, _, _, _, epi in train_items}
+    ho_epi = {ex_id: epi_scaler.transform(epi) for ex_id, _, _, _, _, epi in held_items}
+    tr_combo = {
+        ex_id: combo_scaler.transform(sty + epi)
+        for ex_id, _, _, _, sty, epi in train_items
+    }
+    ho_combo = {
+        ex_id: combo_scaler.transform(sty + epi)
+        for ex_id, _, _, _, sty, epi in held_items
+    }
+
+    baselines: dict[str, Any] = {
+        "bge_m3_only": _run_models(
+            {ex_id: arm_a_bge_m3(emb, None, level=SENTENCE_LEVEL) for ex_id, _, _, emb, _, _ in train_items},
+            {ex_id: arm_a_bge_m3(emb, None, level=SENTENCE_LEVEL) for ex_id, _, _, emb, _, _ in held_items},
+        ),
+        "style_features_only": _run_models(
+            {ex_id: arm_b_style_features(None, tr_style[ex_id], level=SENTENCE_LEVEL) for ex_id, _, _, _, _, _ in train_items},
+            {ex_id: arm_b_style_features(None, ho_style[ex_id], level=SENTENCE_LEVEL) for ex_id, _, _, _, _, _ in held_items},
+        ),
+        "modernbert_epistemic_only": _run_models(
+            {ex_id: arm_b_style_features(None, tr_epi[ex_id], level=SENTENCE_LEVEL) for ex_id, _, _, _, _, _ in train_items},
+            {ex_id: arm_b_style_features(None, ho_epi[ex_id], level=SENTENCE_LEVEL) for ex_id, _, _, _, _, _ in held_items},
+        ),
+        "style_plus_modernbert_epistemic": _run_models(
+            {ex_id: arm_b_style_features(None, tr_combo[ex_id], level=SENTENCE_LEVEL) for ex_id, _, _, _, _, _ in train_items},
+            {ex_id: arm_b_style_features(None, ho_combo[ex_id], level=SENTENCE_LEVEL) for ex_id, _, _, _, _, _ in held_items},
+        ),
+    }
+
+    sweep_style: dict[str, Any] = {}
+    sweep_style_mb: dict[str, Any] = {}
+    for alpha in alphas:
+        akey = _alpha_key(alpha)
+        sweep_style[akey] = _run_models(
+            {
+                ex_id: arm_d_block_l2_combined(
+                    emb, tr_style[ex_id], alpha=alpha, level=SENTENCE_LEVEL
+                )
+                for ex_id, _, _, emb, _, _ in train_items
+            },
+            {
+                ex_id: arm_d_block_l2_combined(
+                    emb, ho_style[ex_id], alpha=alpha, level=SENTENCE_LEVEL
+                )
+                for ex_id, _, _, emb, _, _ in held_items
+            },
+        )
+        sweep_style_mb[akey] = _run_models(
+            {
+                ex_id: arm_d_block_l2_combined(
+                    emb, tr_combo[ex_id], alpha=alpha, level=SENTENCE_LEVEL
+                )
+                for ex_id, _, _, emb, _, _ in train_items
+            },
+            {
+                ex_id: arm_d_block_l2_combined(
+                    emb, ho_combo[ex_id], alpha=alpha, level=SENTENCE_LEVEL
+                )
+                for ex_id, _, _, emb, _, _ in held_items
+            },
+        )
+
+    return {
+        "negative_label": neg_label,
+        "positive_label": pos_label,
+        "train_documents": len(train_docs),
+        "held_out_documents": len(held_docs),
+        "train_examples": len(train_items),
+        "held_out_examples": len(held_items),
+        "zero_doc_leakage": True,
+        "scaler_fit_split": "train_only",
+        "baselines": baselines,
+        "alpha_sweeps": {
+            "bge_m3_plus_style_block_l2": sweep_style,
+            "bge_m3_plus_style_and_modernbert_block_l2": sweep_style_mb,
+        },
+    }
+
+
+def run_sweep_modernbert(
+    *,
+    input_dir: Path | str,
+    modernbert_features: Path | str,
+    out_dir: Path | str,
+    alphas: Sequence[float] | str = DEFAULT_BLOCK_L2_ALPHAS,
+    seed: int = 0,
+    epochs: int = 200,
+    learning_rate: float = 0.5,
+    l2: float = 1e-4,
+    batch_size: int = 32,
+    hidden: int = 16,
+    gq_lease_id: str | None = None,
+) -> dict[str, Any]:
+    """Run CPU block_l2 alpha sweep + ModernBERT epistemic-marks evaluation and mark-shift report."""
+    resolved_in = validate_readonly_distill_dir(input_dir)
+    safe_out = validate_safe_out_dir(out_dir)
+    if safe_out.resolve() == resolved_in.resolve():
+        raise ValueError(
+            f"refused: out_dir {safe_out} must not overwrite existing input_dir {resolved_in}"
+        )
+    alpha_tuple = _parse_alphas(alphas)
+
+    t_start = time.perf_counter()
+    rewrites_path = resolved_in / "rewrites.jsonl"
+    vectors_path = resolved_in / "vectors.jsonl"
+    records = [r for r in _load_rewrites_jsonl(rewrites_path) if r.get("status") == "ok"]
+    if not records:
+        raise ValueError("no status=='ok' rewrite records available for sweep")
+    vectors_map = _load_vectors_map(vectors_path)
+    role_names, mark_names, mb_map, mb_meta = _load_modernbert_features_file(
+        Path(modernbert_features)
+    )
+
+    task_fc = _evaluate_sweep_task(
+        records,
+        vectors_map,
+        mb_map,
+        neg_variant="formal",
+        neg_label="formal_technical",
+        pos_variant="casual",
+        pos_label="casual_colloquial",
+        alphas=alpha_tuple,
+        seed=seed,
+        epochs=epochs,
+        learning_rate=learning_rate,
+        l2=l2,
+        batch_size=batch_size,
+        hidden=hidden,
+    )
+    task_cn = _evaluate_sweep_task(
+        records,
+        vectors_map,
+        mb_map,
+        neg_variant="original",
+        neg_label=CORPUS_LABEL,
+        pos_variant="neutral",
+        pos_label=LLM_LABEL,
+        alphas=alpha_tuple,
+        seed=seed,
+        epochs=epochs,
+        learning_rate=learning_rate,
+        l2=l2,
+        batch_size=batch_size,
+        hidden=hidden,
+    )
+
+    # Per-mark Cohen's d shift reports for all 8 G-04 marks (no aggregate metric, I8)
+    formal_marks = [mb_map[f"{r['node_id']}::formal"]["mark_probs"] for r in records]
+    casual_marks = [mb_map[f"{r['node_id']}::casual"]["mark_probs"] for r in records]
+    orig_marks = [mb_map[f"{r['node_id']}::original"]["mark_probs"] for r in records]
+    neutral_marks = [mb_map[f"{r['node_id']}::neutral"]["mark_probs"] for r in records]
+
+    mark_shift_fc = compute_mark_shift_report(mark_names, formal_marks, casual_marks)
+    mark_shift_cn = compute_mark_shift_report(mark_names, orig_marks, neutral_marks)
+
+    # Invariant I2 check
+    i2_verified = False
+    try:
+        arm_d_block_l2_combined((1.0, 0.0), (1.0, 0.0), alpha=0.5, level="block")
+    except CrossLevelError:
+        i2_verified = True
+
+    # Invariant I6 check: G-06 default-OFF -> 0 signals emitted under default_flags()
+    flags = default_flags()
+    g06_flag_enabled = bool(flags["register_fit"].enabled)
+    held_out_records = [r for r in records if r.get("split") == "held_out"]
+    emitted_signals = 0
+    for rec in held_out_records:
+        assessment = RegisterClassifierAssessment(
+            node_id=str(rec["node_id"]),
+            level=SENTENCE_LEVEL,
+            p_corpus=0.5,
+            p_llm=0.5,
+            predicted_source=LLM_LABEL,
+            confidence=0.5,
+            document_support=max(1, task_cn["train_documents"]),
+            sufficient_support=True,
+        )
+        sig = emit_classifier_signal(
+            assessment,
+            computed_at=_utc_now_iso(),
+            flags=flags,
+        )
+        if sig is not None:
+            emitted_signals += 1
+    i6_verified = (not g06_flag_enabled) and (emitted_signals == 0)
+
+    elapsed_s = round(time.perf_counter() - t_start, 4)
+    resolved_lease = gq_lease_id or _current_gq_lease_id()
+
+    summary: dict[str, Any] = {
+        "schema": "rg03-modernbert-alpha-sweep-summary/1",
+        "basis": PILOT_BASIS,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "alphas": list(alpha_tuple),
+        "style_feature_names": list(STYLE_FEATURE_NAMES),
+        "role_names": list(role_names),
+        "mark_names": list(mark_names),
+        "hyperparams": {
+            "seed": seed,
+            "epochs": epochs,
+            "learning_rate": learning_rate,
+            "l2": l2,
+            "batch_size": batch_size,
+            "hidden": hidden,
+        },
+        "provenance": {
+            "input_rewrites_jsonl": {
+                "path": str(rewrites_path),
+                "sha256": _sha256_file(rewrites_path),
+                "bytes": rewrites_path.stat().st_size,
+            },
+            "input_vectors_jsonl": {
+                "path": str(vectors_path),
+                "sha256": _sha256_file(vectors_path),
+                "bytes": vectors_path.stat().st_size,
+            },
+            "modernbert_features": mb_meta,
+            "sweep": {
+                "gq_lease_id": resolved_lease,
+                "thread_caps": _thread_caps_env(),
+                "elapsed_s": elapsed_s,
+            },
+        },
+        "tasks": {
+            "formal_vs_casual": task_fc,
+            "corpus_vs_neutral_llm": task_cn,
+        },
+        "mark_shift_reports": {
+            "formal_vs_casual": mark_shift_fc,
+            "corpus_vs_neutral_llm": mark_shift_cn,
+        },
+        "invariants": {
+            "i2_cross_level_error_verified": i2_verified,
+            "i4_signal_contracts_preserved": True,
+            "i6_g06_default_off_verified": i6_verified,
+            "i6_default_signals_emitted": emitted_signals,
+            "g06_gate_passed": False,
+            "i8_d197_no_aggregate_metric": True,
+            "i9_offline_local_only": True,
+            "private_corpus_touched": False,
+            "test_half_touched": False,
+        },
+        "computed_at": _utc_now_iso(),
+    }
+
+    out_path = safe_out / "sweep_summary.json"
+    _write_json_atomic(out_path, summary)
+    return summary
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="RG-03 live style-features vs BAAI/bge-m3 register classification pilot."
@@ -1738,6 +2455,37 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--batch-size", type=int, default=32)
     p_eval.add_argument("--hidden", type=int, default=16)
     p_eval.add_argument("--block-l2-alpha", type=float, default=0.5)
+
+    p_mb = sub.add_parser(
+        "score-modernbert",
+        help="Run ModernBertFastPathScorer on rewrites.jsonl (counts/probs-only JSON).",
+    )
+    p_mb.add_argument("--input-dir", default=str(DEFAULT_OUT_DIR))
+    p_mb.add_argument("--hf-model-dir", default=str(DEFAULT_HF_MODEL_DIR))
+    p_mb.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
+    p_mb.add_argument("--precision", default=None, choices=("bf16", "fp32"))
+    p_mb.add_argument("--operating-point", default="strict_5pct")
+    p_mb.add_argument("--out-dir", required=True)
+    p_mb.add_argument("--gq-lease-id", default=None)
+
+    p_sw = sub.add_parser(
+        "sweep-modernbert",
+        help="Run CPU block_l2 alpha sweep + ModernBERT epistemic-marks evaluation.",
+    )
+    p_sw.add_argument("--input-dir", default=str(DEFAULT_OUT_DIR))
+    p_sw.add_argument("--modernbert-features", required=True)
+    p_sw.add_argument("--out-dir", required=True)
+    p_sw.add_argument(
+        "--alphas",
+        default=",".join(_alpha_key(a) for a in DEFAULT_BLOCK_L2_ALPHAS),
+    )
+    p_sw.add_argument("--seed", type=int, default=0)
+    p_sw.add_argument("--epochs", type=int, default=200)
+    p_sw.add_argument("--learning-rate", type=float, default=0.5)
+    p_sw.add_argument("--l2", type=float, default=1e-4)
+    p_sw.add_argument("--batch-size", type=int, default=32)
+    p_sw.add_argument("--hidden", type=int, default=16)
+    p_sw.add_argument("--gq-lease-id", default=None)
 
     return parser
 
@@ -1780,6 +2528,41 @@ def main(argv: Sequence[str] | None = None) -> int:
             batch_size=args.batch_size,
             hidden=args.hidden,
             block_l2_alpha=args.block_l2_alpha,
+        )
+        print(json.dumps(summary, sort_keys=True, indent=2))
+        return 0
+    if args.command == "score-modernbert":
+        payload = run_score_modernbert(
+            input_dir=args.input_dir,
+            hf_model_dir=args.hf_model_dir,
+            device=args.device,
+            precision=args.precision,
+            out_dir=args.out_dir,
+            operating_point=args.operating_point,
+            gq_lease_id=args.gq_lease_id,
+        )
+        # Print counts/metadata summary only (never raw feature dump)
+        print(
+            json.dumps(
+                {k: v for k, v in payload.items() if k != "features"},
+                sort_keys=True,
+                indent=2,
+            )
+        )
+        return 0
+    if args.command == "sweep-modernbert":
+        summary = run_sweep_modernbert(
+            input_dir=args.input_dir,
+            modernbert_features=args.modernbert_features,
+            out_dir=args.out_dir,
+            alphas=args.alphas,
+            seed=args.seed,
+            epochs=args.epochs,
+            learning_rate=args.learning_rate,
+            l2=args.l2,
+            batch_size=args.batch_size,
+            hidden=args.hidden,
+            gq_lease_id=args.gq_lease_id,
         )
         print(json.dumps(summary, sort_keys=True, indent=2))
         return 0
