@@ -865,5 +865,296 @@ class TestModernBertRoleFilteringAblation(unittest.TestCase):
         self.assertNotEqual(rc, 0)
 
 
+class _FakeRoleMarkScorer:
+    """Deterministic offline ModernBERT role+mark scorer stub for 4-arm marks sweep tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int]] = []
+        self.model_version = "fake-modernbert-marks-v1"
+        self.device = "cpu-fake"
+        self.precision = "fp32"
+        self.load_s = 0.01
+
+    def __call__(
+        self,
+        section_id: str,
+        sentences: list[str],
+    ) -> list[tuple[str, tuple[str, ...]]]:
+        self.calls.append((section_id, len(sentences)))
+        out: list[tuple[str, tuple[str, ...]]] = []
+        for sent in sentences:
+            low = sent.lower()
+            if "calibration error" in low or "observed latency" in low:
+                # Finding role, no conclusion mark.
+                out.append(("report_finding_or_observation", ()))
+            elif "adaptive cache" in low:
+                # Non-finding claim role + states_own_conclusion mark (tests D-191 union).
+                out.append(("explain_mechanism_or_cause", ("states_own_conclusion",)))
+            elif "thermal drift" in low or "power consumption" in low or "memory bandwidth" in low:
+                # Widened claim role WITHOUT states_own_conclusion (tests widened role arm).
+                out.append(("state_limitation_or_caveat", ()))
+            elif "prototype will operate" in low:
+                out.append(("propose_or_recommend", ()))
+            elif "field deployment" in low or "hardware revisions" in low:
+                out.append(("describe_method_or_procedure", ()))
+            else:
+                out.append(("provide_background_or_context", ()))
+        return out
+
+
+class TestModernBertMarksSweepAndNits(unittest.TestCase):
+    def test_lexical_jaccard_texts_matches_cross_section_tokenize_content(self) -> None:
+        from analysis.cross_section_consistency import _tokenize_content
+        from analysis.live_consistency_pilot import _lexical_jaccard_texts
+
+        # Stopword-only overlap must yield 0.0 (previously _WORD_RE matched stopwords like "the", "with", "that").
+        s1 = "The alpha is with the beta that was over."
+        s2 = "The gamma is with the delta that was over."
+        self.assertEqual(_lexical_jaccard_texts(s1, s2), 0.0)
+
+        # Verify exact parity with _tokenize_content (including plural normalization & stopword removal).
+        p1 = "The calibrated models are under heavy thermal loads."
+        p2 = "Our calibrated model was within moderate thermal load."
+        t1 = frozenset(tok for _, _, tok in _tokenize_content(p1))
+        t2 = frozenset(tok for _, _, tok in _tokenize_content(p2))
+        expected = len(t1 & t2) / len(t1 | t2)
+        self.assertAlmostEqual(_lexical_jaccard_texts(p1, p2), expected, places=9)
+
+    def test_i9_import_isolation_marks_sweep_exports(self) -> None:
+        import subprocess
+        import sys
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys, analysis.live_consistency_pilot as m; "
+                    "assert hasattr(m, 'make_modernbert_role_mark_scorer'); "
+                    "assert hasattr(m, 'run_modernbert_marks_sweep'); "
+                    "assert hasattr(m, 'WIDENED_CLAIM_ROLES'); "
+                    "assert hasattr(m, 'DEFAULT_MARKS_SWEEP_OUTPUT_DIR'); "
+                    "bad = [k for k in ('torch', 'transformers', 'numpy') if k in sys.modules]; "
+                    "assert not bad, f'Forbidden ML imports loaded: {bad}'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+
+    def test_gq_lease_id_cli_and_env_fallback(self) -> None:
+        from analysis.live_consistency_pilot import _resolve_gq_lease_id
+
+        orig_id = os.environ.get("GQ_LEASE_ID")
+        orig_lease = os.environ.get("GQ_LEASE")
+        try:
+            os.environ.pop("GQ_LEASE_ID", None)
+            os.environ.pop("GQ_LEASE", None)
+            self.assertIsNone(_resolve_gq_lease_id(None))
+            self.assertEqual(_resolve_gq_lease_id("explicit123"), "explicit123")
+
+            os.environ["GQ_LEASE"] = "from_gq_lease"
+            self.assertEqual(_resolve_gq_lease_id(None), "from_gq_lease")
+            self.assertEqual(_resolve_gq_lease_id("explicit123"), "explicit123")
+
+            os.environ["GQ_LEASE_ID"] = "from_gq_lease_id"
+            self.assertEqual(_resolve_gq_lease_id(None), "from_gq_lease_id")
+        finally:
+            if orig_id is None:
+                os.environ.pop("GQ_LEASE_ID", None)
+            else:
+                os.environ["GQ_LEASE_ID"] = orig_id
+            if orig_lease is None:
+                os.environ.pop("GQ_LEASE", None)
+            else:
+                os.environ["GQ_LEASE"] = orig_lease
+
+    def test_run_modernbert_marks_sweep_four_arms_union_and_invariants(self) -> None:
+        from analysis.live_consistency_pilot import (
+            DEFAULT_MARKS_SWEEP_OUTPUT_DIR,
+            WIDENED_CLAIM_ROLES,
+            run_modernbert_marks_sweep,
+        )
+
+        self.assertEqual(
+            DEFAULT_MARKS_SWEEP_OUTPUT_DIR,
+            Path("/work/embed-write/output/d192-consistency-modernbert-marks-sweep-r313"),
+        )
+        self.assertEqual(
+            set(WIDENED_CLAIM_ROLES),
+            {
+                "report_finding_or_observation",
+                "explain_mechanism_or_cause",
+                "propose_or_recommend",
+                "state_limitation_or_caveat",
+                "define_or_classify",
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            input_jsonl = td_path / "public.jsonl"
+            _make_synthetic_public_jsonl(input_jsonl, n_docs=8)
+            out_dir = td_path / "marks-sweep-out"
+            fake_scorer = _FakeRoleMarkScorer()
+            fake_nli = _FakeBatchedNLI()
+            fake_emb = _FakeAblationEmbedder()
+
+            summary = run_modernbert_marks_sweep(
+                input_path=input_jsonl,
+                out_dir=out_dir,
+                n_excerpts=8,
+                n_quantity=8,
+                n_date=8,
+                n_negation=8,
+                seed=42,
+                gq_lease_id="test-lease-853",
+                role_mark_scorer=fake_scorer,
+                nli_scorer=fake_nli,
+                sentence_embedder=fake_emb,
+                distill_dir=None,
+            )
+
+            # Verify scorer, embedder, and batched NLI were called.
+            self.assertGreater(len(fake_scorer.calls), 0)
+            self.assertEqual(len(fake_emb.calls), 1)
+            self.assertGreater(len(fake_nli.batch_calls), 0)
+            self.assertEqual(fake_nli.single_calls, 0)
+
+            # Atomic 0o600 counts-only JSON written.
+            summary_file = out_dir / "summary.json"
+            self.assertTrue(summary_file.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_file).st_mode), 0o600)
+
+            raw_json = summary_file.read_text(encoding="utf-8")
+            parsed = json.loads(raw_json)
+            self.assertEqual(parsed["gq_lease_id"], "test-lease-853")
+
+            # Zero raw prose leaked into JSON (I8).
+            for snippet in (
+                "calibration error rate",
+                "adaptive cache",
+                "sustained thermal load",
+                "Field deployment",
+            ):
+                self.assertNotIn(snippet, raw_json)
+
+            # Provenance & spend checks.
+            self.assertEqual(parsed["expert_count"], 0)
+            self.assertEqual(parsed["spend_usd"], 0.0)
+            self.assertIs(parsed["is_gate_verdict"], False)
+            self.assertIn("provisional", parsed["basis"].lower())
+
+            # All 4 arms present.
+            expected_arms = (
+                "arm_no_roles",
+                "arm_finding_only",
+                "arm_finding_plus_conclusion_mark",
+                "arm_claim_roles_plus_conclusion_mark",
+            )
+            arms = parsed["arms"]
+            for arm_name in expected_arms:
+                self.assertIn(arm_name, arms)
+                arm = arms[arm_name]
+                # Conditions 2 & 3 recall preserved across every arm.
+                self.assertEqual(arm["condition2_quantity"]["recall"], 1.0)
+                self.assertEqual(arm["condition2_quantity"]["control_false_positives"], 0)
+                self.assertEqual(arm["condition3_date"]["recall"], 1.0)
+                self.assertEqual(arm["condition3_date"]["control_false_positives"], 0)
+                # Condition 1 rule-only preserved across every arm.
+                self.assertEqual(
+                    arm["condition1_unperturbed"]["rule_only"]["total_numerical_conflicts"],
+                    arms["arm_no_roles"]["condition1_unperturbed"]["rule_only"][
+                        "total_numerical_conflicts"
+                    ],
+                )
+
+            # Union behavior: states_own_conclusion rescues "adaptive cache" sentences
+            # (explain_mechanism_or_cause + states_own_conclusion) that arm_finding_only drops.
+            ret = parsed["retention"]
+            c1_find = ret["arm_finding_only"]["condition1_sentences"]
+            c1_mark = ret["arm_finding_plus_conclusion_mark"]["condition1_sentences"]
+            c1_wide = ret["arm_claim_roles_plus_conclusion_mark"]["condition1_sentences"]
+            self.assertGreater(c1_mark["retained_count"], c1_find["retained_count"])
+            self.assertGreater(c1_mark["retained_by_mark_only"], 0)
+            # Widened claim roles retain even more (state_limitation_or_caveat, propose_or_recommend).
+            self.assertGreater(c1_wide["retained_count"], c1_mark["retained_count"])
+
+            # Condition 4: adaptive cache pairs rescued by states_own_conclusion mark.
+            c4_find_pos = arms["arm_finding_only"]["condition4_negation"]["dense_0_65"][
+                "pos_candidates_passed"
+            ]
+            c4_mark_pos = arms["arm_finding_plus_conclusion_mark"]["condition4_negation"][
+                "dense_0_65"
+            ]["pos_candidates_passed"]
+            c4_wide_pos = arms["arm_claim_roles_plus_conclusion_mark"]["condition4_negation"][
+                "dense_0_65"
+            ]["pos_candidates_passed"]
+            self.assertGreater(c4_mark_pos, c4_find_pos)
+            self.assertGreaterEqual(c4_wide_pos, c4_mark_pos)
+
+            # Paired deltas vs arm_no_roles present for all 3 filtered arms.
+            deltas = parsed["paired_deltas_vs_no_roles"]
+            for arm_name in (
+                "arm_finding_only",
+                "arm_finding_plus_conclusion_mark",
+                "arm_claim_roles_plus_conclusion_mark",
+            ):
+                self.assertIn(arm_name, deltas)
+                self.assertEqual(deltas[arm_name]["condition2_quantity"]["recall"], 0.0)
+                self.assertEqual(deltas[arm_name]["condition3_date"]["recall"], 0.0)
+                for mode_key in ("lexical", "dense_0_65", "dense_0_70"):
+                    self.assertIn(mode_key, deltas[arm_name]["condition1_unperturbed"])
+                    self.assertIn(mode_key, deltas[arm_name]["condition4_negation"])
+
+            # Pareto frontier table present (4 arms x 3 prefilters = 12 rows).
+            self.assertEqual(len(parsed["pareto_frontier"]), 12)
+
+            # Invariants I2, I4/I6, I8, I9, D-197, D-198 verified.
+            inv = parsed["invariants"]
+            self.assertEqual(inv["d197_violations"], 0)
+            self.assertEqual(inv["d198_violations"], 0)
+            self.assertTrue(inv["i2_sentence_level_only"])
+            self.assertTrue(inv["i4_unwired_by_design"])
+            self.assertTrue(inv["i6_default_off_verified"])
+            self.assertTrue(inv["i8_clean"])
+            self.assertTrue(inv["i9_offline_local_only"])
+
+    def test_marks_sweep_cli_flags_and_fail_closed_output_path(self) -> None:
+        from analysis.live_consistency_pilot import _build_parser
+
+        parser = _build_parser()
+        args = parser.parse_args(
+            [
+                "--ablate-modernbert-marks-sweep",
+                "--hf-model-dir",
+                "/work/embed-write/output/hf-rhetorical-moves-v1",
+                "--device",
+                "cpu",
+                "--gq-lease-id",
+                "lease-xyz",
+                "--out-dir",
+                "/tmp/d192-marks-sweep-test",
+            ]
+        )
+        self.assertTrue(args.ablate_modernbert_marks_sweep)
+        self.assertEqual(args.gq_lease_id, "lease-xyz")
+        self.assertEqual(args.device, "cpu")
+        self.assertEqual(args.out_dir, Path("/tmp/d192-marks-sweep-test"))
+
+        # Fail-closed output path refusal inside tracked repo outside output/.
+        repo_root = Path(__file__).resolve().parent.parent
+        rc = main(
+            [
+                "--ablate-modernbert-marks-sweep",
+                "--out-dir",
+                str(repo_root / "analysis" / "bad-marks-sweep-out"),
+            ]
+        )
+        self.assertNotEqual(rc, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
