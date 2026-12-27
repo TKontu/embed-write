@@ -1,0 +1,641 @@
+// RD-03: Per-document redundancy pair suppression (SuppressionStore JSONL wiring)
+// Covers pure helpers, GET/POST /api/suppressions, fail-closed malformed JSONL,
+// real Python analysis.redundancy_suppression.SuppressionStore round-trip,
+// jsdom UI click flow with 0 ProseMirror doc steps, reload persistence,
+// per-document isolation, and D-197/I8 non-directive vocabulary checks.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
+import { JSDOM } from 'jsdom';
+import { setupDom } from './dom.js';
+import { createDemoServer, startServer } from '../demo/server.js';
+import {
+  buildPairedObservations,
+  filterSuppressedRedundancy,
+  makePairKey,
+  renderPairedPanel,
+} from '../demo/live-analysis.js';
+
+const REPO_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const SHARED_VENV_PYTHON = '/work/embed-write/.venv/bin/python';
+
+const FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
+const FORBIDDEN_D197_RE = /(?<![A-Za-z])(?:qualities|coherent|fillers?|fluffy?|cuttable|trims?|trimmed|trimming|keeps?|keeping|cuts?|cutting|deletes?|deleted|deleting|removes?|removed|removing|rewrites?|rewritten|rewriting|throat[_ -]clearing|empty[_ -]metadiscourse|bloat(?:ed)?|verbose|verbosity|wordy|shortens?|shortened|shortening|condenses?|condensed|condensing|eliminates?|eliminated|eliminating|must[_ -]fix|should[_ -](?:cut|trim|delete|remove|rewrite|shorten))(?![A-Za-z])/i;
+
+/**
+ * Resolve a Python executable portably across local worktrees and CI runners.
+ * Checks PYTHON_BIN env, repo .venv, shared worktree venv, then python3.
+ */
+function resolvePythonBin({
+  env = process.env,
+  repoDir = REPO_DIR,
+  sharedPythonBin = SHARED_VENV_PYTHON,
+  exists = existsSync,
+} = {}) {
+  const fromEnv = typeof env?.PYTHON_BIN === 'string' ? env.PYTHON_BIN.trim() : '';
+  if (fromEnv) return fromEnv;
+  const localVenv = resolve(repoDir, '.venv', 'bin', 'python');
+  if (exists(localVenv)) return localVenv;
+  if (sharedPythonBin && exists(sharedPythonBin)) return sharedPythonBin;
+  return 'python3';
+}
+
+const PYTHON_BIN = resolvePythonBin();
+
+test('makePairKey produces canonical unordered keys and rejects invalid/self pairs', () => {
+  const ab = makePairKey('b-1', 'b-2');
+  const ba = makePairKey('b-2', 'b-1');
+  assert.ok(ab.length > 0, 'valid pair key must be non-empty');
+  assert.equal(ab, ba, 'makePairKey must be order-independent');
+  assert.equal(makePairKey('  b-1 ', 'b-2  '), ab, 'makePairKey must trim whitespace');
+  assert.notEqual(makePairKey('b-1', 'b-2'), makePairKey('b-1', 'b-3'));
+  assert.equal(makePairKey('b-1', 'b-1'), '', 'self-pair must return empty key');
+  assert.equal(makePairKey('', 'b-2'), '', 'empty node id must return empty key');
+  assert.equal(makePairKey('b-1', '   '), '', 'whitespace-only node id must return empty key');
+  assert.equal(makePairKey(null, 'b-2'), '', 'non-string must return empty key');
+});
+
+test('filterSuppressedRedundancy drops only suppressed redundancy pairs regardless of order and preserves other signals', () => {
+  const redPair1Forward = {
+    node_id: 'p-1',
+    level: 'paragraph',
+    kind: 'redundancy',
+    value: {
+      other_node_id: 'p-3',
+      observation: 'repeated_passage',
+      similarity: 0.91,
+      self_text: 'Synthetic alpha.',
+      other_text: 'Synthetic alpha restated.',
+    },
+    confidence: 0.91,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const redPair1ReverseV2 = {
+    node_id: 'p-3',
+    level: 'paragraph',
+    kind: 'redundancy',
+    value: {
+      pair: {
+        anchor_a: { node_id: 'p-3', context_text: 'Synthetic alpha restated.' },
+        anchor_b: { node_id: 'p-1', context_text: 'Synthetic alpha.' },
+      },
+      observation: 'repeated_passage',
+    },
+    confidence: 0.91,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const redPair2 = {
+    node_id: 'p-2',
+    level: 'paragraph',
+    kind: 'redundancy',
+    value: {
+      paired_node_id: 'p-4',
+      observation: 'repeated_passage',
+    },
+    confidence: 0.87,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const redPair3Meta = {
+    node_id: 'p-5',
+    level: 'paragraph',
+    kind: 'redundancy',
+    meta: { peer_node_id: 'p-6' },
+    value: { observation: 'repeated_passage' },
+    confidence: 0.85,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const nonRedundancyPaired = {
+    node_id: 'p-1',
+    level: 'paragraph',
+    kind: 'cross_section_consistency',
+    value: { other_node_id: 'p-3', observation: 'numeric_difference' },
+    confidence: 0.8,
+    method_ref: 'nli/check',
+    layer: 'provisional',
+  };
+  const moveSignal = {
+    node_id: 'p-1',
+    level: 'paragraph',
+    kind: 'move',
+    value: 'finding',
+    confidence: 0.88,
+    method_ref: 'moves/clf',
+    layer: 'provisional',
+  };
+
+  const all = [
+    redPair1Forward,
+    redPair1ReverseV2,
+    redPair2,
+    redPair3Meta,
+    nonRedundancyPaired,
+    moveSignal,
+  ];
+
+  const suppressedSet = new Set([makePairKey('p-3', 'p-1'), makePairKey('p-6', 'p-5')]);
+  const kept = filterSuppressedRedundancy(all, suppressedSet);
+  assert.deepEqual(kept, [redPair2, nonRedundancyPaired, moveSignal]);
+
+  // Also works when given raw [[first, second]] pair tuples
+  const keptFromTuples = filterSuppressedRedundancy(all, [['p-1', 'p-3'], ['p-5', 'p-6']]);
+  assert.deepEqual(keptFromTuples, [redPair2, nonRedundancyPaired, moveSignal]);
+
+  // Empty suppression set keeps everything
+  assert.deepEqual(filterSuppressedRedundancy(all, new Set()), all);
+});
+
+test('renderPairedPanel renders "Mark intentional" button only for redundancy pairs when onSuppressPair is provided, D-197/I8 clean', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="mount" hidden></div></body></html>');
+  const { document } = dom.window;
+  const mount = document.getElementById('mount');
+
+  const pairs = buildPairedObservations([
+    {
+      node_id: 'p-1',
+      level: 'paragraph',
+      kind: 'redundancy',
+      value: {
+        other_node_id: 'p-2',
+        observation: 'repeated_passage',
+        similarity: 0.92,
+        self_text: 'Synthetic statement A.',
+        other_text: 'Synthetic statement B.',
+      },
+      confidence: 0.92,
+      method_ref: 'redundancy/cosine',
+      layer: 'provisional',
+    },
+    {
+      node_id: 'p-1',
+      level: 'paragraph',
+      kind: 'cross_section_consistency',
+      value: {
+        other_node_id: 'p-3',
+        observation: 'numeric_difference',
+        self_text: 'Count was 12.',
+        other_text: 'Count was 15.',
+      },
+      confidence: 0.81,
+      method_ref: 'nli/check',
+      layer: 'provisional',
+    },
+  ]);
+
+  /** @type {Array<{ first: string, second: string }>} */
+  const suppressedCalls = [];
+  renderPairedPanel(mount, pairs, {
+    document,
+    onSuppressPair: (pair) => suppressedCalls.push(pair),
+  });
+
+  assert.equal(mount.hidden, false);
+  const buttons = [...mount.querySelectorAll('button[data-suppress-pair]')];
+  assert.equal(buttons.length, 1, 'only redundancy pair should render a suppress button');
+  assert.equal(buttons[0].getAttribute('type'), 'button');
+  assert.equal(buttons[0].textContent.trim(), 'Mark intentional');
+  assert.ok(!FORBIDDEN_I8_RE.test(buttons[0].textContent), 'button text must be I8 clean');
+  assert.ok(!FORBIDDEN_D197_RE.test(buttons[0].textContent), 'button text must be D-197 clean');
+
+  buttons[0].click();
+  assert.deepEqual(suppressedCalls, [{ first: 'p-1', second: 'p-2' }]);
+
+  // Without onSuppressPair callback, no button is rendered
+  renderPairedPanel(mount, pairs, { document });
+  assert.equal(mount.querySelectorAll('button[data-suppress-pair]').length, 0);
+});
+
+test('/api/suppressions returns 404 when disabled (default demo mode unchanged) and supports resultsDir default vs explicit disable', async () => {
+  const defaultRun = await startServer({ port: 0 });
+  try {
+    const getRes = await fetch(`${defaultRun.url}api/suppressions?doc=sample.md`);
+    assert.equal(getRes.status, 404);
+    const postRes = await fetch(`${defaultRun.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'sample.md', first: 'p-1', second: 'p-2' }),
+    });
+    assert.equal(postRes.status, 404);
+  } finally {
+    await defaultRun.close();
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), 'ew-sup-default-'));
+  try {
+    // resultsDir provided -> defaults to <resultsDir>/suppressions.jsonl
+    const resDirRun = await createDemoServer({ port: 0, resultsDir: dir });
+    try {
+      const getRes = await fetch(`${resDirRun.url}api/suppressions?doc=sample.md`);
+      assert.equal(getRes.status, 200);
+      assert.deepEqual(await getRes.json(), { document: 'sample.md', pairs: [] });
+    } finally {
+      await resDirRun.close();
+    }
+
+    // resultsDir provided but suppressionStorePath explicitly disabled -> 404
+    const disabledRun = await createDemoServer({ port: 0, resultsDir: dir, suppressionStorePath: null });
+    try {
+      const getRes = await fetch(`${disabledRun.url}api/suppressions?doc=sample.md`);
+      assert.equal(getRes.status, 404);
+    } finally {
+      await disabledRun.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('GET/POST /api/suppressions validates input, isolates documents, fails closed on malformed JSONL, and round-trips with Python SuppressionStore', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ew-sup-api-'));
+  const storePath = join(dir, 'nested', 'suppressions.jsonl');
+
+  const run = await createDemoServer({ port: 0, suppressionStorePath: storePath });
+  try {
+    // Method validation
+    const delRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`, { method: 'DELETE' });
+    assert.equal(delRes.status, 405);
+
+    // Invalid doc keys on GET
+    for (const badDoc of ['', '  ', '../evil.md', 'a/b.md', 'a\\b.md', 'bad\x00.md']) {
+      const res = await fetch(`${run.url}api/suppressions?doc=${encodeURIComponent(badDoc)}`);
+      assert.equal(res.status, 400, `expected 400 for GET doc=${JSON.stringify(badDoc)}`);
+    }
+    assert.equal((await fetch(`${run.url}api/suppressions`)).status, 400);
+
+    // Missing file returns empty pairs
+    const emptyRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`);
+    assert.equal(emptyRes.status, 200);
+    assert.deepEqual(await emptyRes.json(), { document: 'doc-a.md', pairs: [] });
+
+    // POST validation errors
+    const invalidBodies = [
+      '{not json',
+      JSON.stringify([]),
+      JSON.stringify({ document: '../bad.md', first: 'p-1', second: 'p-2' }),
+      JSON.stringify({ document: 'doc-a.md', first: '', second: 'p-2' }),
+      JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: '' }),
+      JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-1' }),
+      JSON.stringify({ document: 'doc-a.md', first: 123, second: 'p-2' }),
+    ];
+    for (const body of invalidBodies) {
+      const res = await fetch(`${run.url}api/suppressions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      assert.equal(res.status, 400, `expected 400 for body=${body}`);
+    }
+
+    // Valid POSTs for doc-a and doc-b (including reverse-order duplicate)
+    const post1 = await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-3', second: 'p-1' }),
+    });
+    assert.equal(post1.status, 201);
+    assert.deepEqual(await post1.json(), {
+      ok: true,
+      document: 'doc-a.md',
+      first: 'p-3',
+      second: 'p-1',
+      count: 1,
+    });
+
+    // File permissions 0o600
+    const st = await stat(storePath);
+    assert.equal(st.mode & 0o777, 0o600, 'suppressions.jsonl must be 0o600');
+
+    // Duplicate in reversed order stays deduplicated (count: 1)
+    const postDup = await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-3' }),
+    });
+    assert.equal(postDup.status, 201);
+    assert.equal((await postDup.json()).count, 1);
+
+    // Second distinct pair for doc-a
+    const post2 = await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-2', second: 'p-4' }),
+    });
+    assert.equal(post2.status, 201);
+    assert.equal((await post2.json()).count, 2);
+
+    // Separate pair for doc-b (per-document isolation)
+    const postB = await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-b.md', first: 'p-9', second: 'p-8' }),
+    });
+    assert.equal(postB.status, 201);
+    assert.equal((await postB.json()).count, 1);
+
+    // GET doc-a: deduplicated & deterministically sorted
+    const getA = await fetch(`${run.url}api/suppressions?doc=doc-a.md`);
+    assert.equal(getA.status, 200);
+    assert.deepEqual(await getA.json(), {
+      document: 'doc-a.md',
+      pairs: [
+        ['p-1', 'p-3'],
+        ['p-2', 'p-4'],
+      ],
+    });
+
+    // GET doc-b: isolated from doc-a
+    const getB = await fetch(`${run.url}api/suppressions?doc=doc-b.md`);
+    assert.equal(getB.status, 200);
+    assert.deepEqual(await getB.json(), {
+      document: 'doc-b.md',
+      pairs: [['p-8', 'p-9']],
+    });
+
+    // GET doc-c: empty
+    const getC = await fetch(`${run.url}api/suppressions?doc=doc-c.md`);
+    assert.equal(getC.status, 200);
+    assert.deepEqual(await getC.json(), { document: 'doc-c.md', pairs: [] });
+
+    // Real Python analysis.redundancy_suppression.SuppressionStore.suppressed() round-trip
+    const pyCode = [
+      'import json, sys',
+      'from analysis.redundancy_suppression import SuppressionStore',
+      'store = SuppressionStore(sys.argv[1])',
+      'out = {}',
+      'for doc in ("doc-a.md", "doc-b.md", "doc-c.md"):',
+      '    pairs = sorted(sorted(list(p)) for p in store.suppressed(doc))',
+      '    out[doc] = pairs',
+      'print(json.dumps(out), end="")',
+    ].join('\n');
+    const pyRes = spawnSync(PYTHON_BIN, ['-c', pyCode, storePath], {
+      cwd: REPO_DIR,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.equal(
+      pyRes.status,
+      0,
+      `Python SuppressionStore.suppressed() failed (${PYTHON_BIN}): ${pyRes.stderr}`,
+    );
+    assert.deepEqual(JSON.parse(pyRes.stdout), {
+      'doc-a.md': [
+        ['p-1', 'p-3'],
+        ['p-2', 'p-4'],
+      ],
+      'doc-b.md': [['p-8', 'p-9']],
+      'doc-c.md': [],
+    });
+
+    // Fail-closed on truncated JSONL line (no trailing newline) -> 500 naming line number
+    const rawValid = await readFile(storePath, 'utf8');
+    await writeFile(storePath, rawValid + '{"document":"doc-a.md","first":"p-7","second":"p-8"}', 'utf8');
+    const truncRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`);
+    assert.equal(truncRes.status, 500);
+    const truncText = await truncRes.text();
+    assert.match(truncText, /line 5/i, `expected line 5 in error, got: ${truncText}`);
+
+    // Fail-closed on malformed JSON line -> 500 naming line number without leaking secrets
+    await writeFile(storePath, rawValid + 'MALFORMED_SECRET_LINE_CONTENT\n', 'utf8');
+    const badRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`);
+    assert.equal(badRes.status, 500);
+    const badText = await badRes.text();
+    assert.match(badText, /line 5/i, `expected line 5 in error, got: ${badText}`);
+    assert.ok(!badText.includes('MALFORMED_SECRET_LINE_CONTENT'));
+  } finally {
+    await run.close();
+  }
+
+  // Symlink store refusal
+  const secretTarget = join(dir, 'secret.txt');
+  const linkStore = join(dir, 'suppressions-link.jsonl');
+  await writeFile(secretTarget, 'SYMLINK_SECRET_MARKER\n', 'utf8');
+  await symlink(secretTarget, linkStore);
+  const linkRun = await createDemoServer({ port: 0, suppressionStorePath: linkStore });
+  try {
+    const res = await fetch(`${linkRun.url}api/suppressions?doc=doc-a.md`);
+    assert.equal(res.status, 500);
+    assert.ok(!(await res.text()).includes('SYMLINK_SECRET_MARKER'));
+  } finally {
+    await linkRun.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('jsdom UI click flow: Mark intentional hides pair with 0 ProseMirror doc steps, persists on reload, and isolates documents', async () => {
+  const html = await readFile(join(REPO_DIR, 'editor', 'demo', 'index.html'), 'utf8');
+  const bodyHtml = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
+  const genreJson = JSON.parse(await readFile(join(REPO_DIR, 'examples', 'demo', 'genre.json'), 'utf8'));
+
+  /** @type {Map<string, Array<[string, string]>>} */
+  const persistedByDoc = new Map();
+  /** @type {Map<string, string>} */
+  const sidecarByDoc = new Map();
+
+  const docs = {
+    'doc-a.md': '# Section One\n\nSynthetic paragraph alpha one.\n\n# Section Two\n\nSynthetic paragraph alpha two.\n',
+    'doc-b.md': '# Section One\n\nSynthetic paragraph beta one.\n\n# Section Two\n\nSynthetic paragraph beta two.\n',
+  };
+
+  async function mountApp(caseTag) {
+    setupDom();
+    document.head.innerHTML = '<style id="legend-css"></style>';
+    document.body.innerHTML = bodyHtml;
+    const prevFetch = globalThis.fetch;
+
+    /** @type {Array<{ url: string, method: string, body?: any }>} */
+    const calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      const method = (init.method ?? 'GET').toUpperCase();
+      const parsedBody = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+      calls.push({ url: u, method, body: parsedBody });
+
+      const jsonRes = (body, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        });
+
+      if (u === '/api/legend') return jsonRes({ provisional: true });
+      if (u === '/api/genre') return jsonRes(genreJson);
+      if (u === '/api/samples') return jsonRes({ samples: ['doc-a.md', 'doc-b.md'] });
+      if (u === '/api/analysis/status') return jsonRes({ enabled: true, url: 'http://127.0.0.1:9999' });
+      if (u === '/api/analysis/debug') return jsonRes({ caches: [], latency: [], disagreement: [], gates: {} });
+      if (u === '/api/settings') return jsonRes({ enabled: false }, 503);
+      if (u.startsWith('/api/genre-selection')) return jsonRes({ enabled: false }, 503);
+      if (u.startsWith('/api/sample/')) {
+        const name = decodeURIComponent(u.slice('/api/sample/'.length));
+        return new Response(docs[name] ?? '', { status: docs[name] ? 200 : 404 });
+      }
+      if (u.startsWith('/api/sidecar/')) {
+        const name = decodeURIComponent(u.slice('/api/sidecar/'.length));
+        const sc = sidecarByDoc.get(name);
+        return sc ? new Response(sc, { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('', { status: 204 });
+      }
+      if (u.startsWith('/api/moves/')) return jsonRes([]);
+      if (u.startsWith('/api/support/')) return new Response('', { status: 404 });
+      if (u.startsWith('/api/register/')) return new Response('', { status: 404 });
+      if (u.startsWith('/api/corrections/')) return jsonRes([]);
+      if (u.startsWith('/api/sections/')) return new Response('', { status: 404 });
+      if (u.startsWith('/api/placement/')) return new Response('', { status: 404 });
+      if (u.startsWith('/api/suppressions')) {
+        const parsedUrl = new URL(u, 'http://127.0.0.1');
+        if (method === 'GET') {
+          const docKey = parsedUrl.searchParams.get('doc') ?? '';
+          return jsonRes({ document: docKey, pairs: persistedByDoc.get(docKey) ?? [] });
+        }
+        if (method === 'POST') {
+          const { document: docKey, first, second } = parsedBody;
+          const list = persistedByDoc.get(docKey) ?? [];
+          const canon = first < second ? [first, second] : [second, first];
+          if (!list.some(([a, b]) => a === canon[0] && b === canon[1])) list.push(canon);
+          persistedByDoc.set(docKey, list);
+          return jsonRes({ ok: true, document: docKey, first, second, count: list.length }, 201);
+        }
+      }
+      if (u === '/api/analysis/batch' && method === 'POST') {
+        const items = parsedBody;
+        const paras = items.filter((it) => it.text.startsWith('Synthetic paragraph'));
+        if (paras.length >= 2) {
+          const [p1, p2] = paras;
+          return jsonRes({
+            results: [
+              {
+                id: p1.node_id,
+                signals: [
+                  {
+                    node_id: p1.node_id,
+                    level: 'paragraph',
+                    kind: 'redundancy',
+                    value: {
+                      other_node_id: p2.node_id,
+                      observation: 'repeated_passage',
+                      similarity: 0.93,
+                      self_text: p1.text,
+                      other_text: p2.text,
+                    },
+                    confidence: 0.93,
+                    method_ref: 'redundancy/cosine',
+                    layer: 'provisional',
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return jsonRes({ results: [] });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const { demoState } = await import(`../demo/app.js?case=${caseTag}`);
+    for (let i = 0; i < 300 && !demoState.editor; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(demoState.editor, 'demoState.editor must initialize');
+    // Allow live analysis + suppression fetch promises to settle
+    for (let i = 0; i < 50; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+      if (calls.some((c) => c.url === '/api/analysis/batch')) break;
+    }
+    await new Promise((r) => setTimeout(r, 80));
+
+    return {
+      doc: document,
+      demoState,
+      calls,
+      async cleanup() {
+        await demoState.editor?.destroy();
+        globalThis.fetch = prevFetch;
+      },
+    };
+  }
+
+  // Pass 1: Initial load of doc-a.md shows 1 redundancy pair; click "Mark intentional"
+  const run1 = await mountApp('rd03-pass1');
+  try {
+    const doc = run1.doc;
+    const pairedPanel = doc.getElementById('paired-signals-panel');
+    const statusEl = doc.getElementById('suppressed-pairs-status');
+    assert.ok(pairedPanel && !pairedPanel.hidden, 'paired panel must be visible initially');
+    assert.ok(statusEl && statusEl.hidden, 'suppressed status counter must be hidden when 0');
+
+    const suppressBtn = pairedPanel.querySelector('button[data-suppress-pair]');
+    assert.ok(suppressBtn, 'Mark intentional button must be rendered');
+    assert.equal(suppressBtn.textContent.trim(), 'Mark intentional');
+
+    // Track ProseMirror document steps during suppression click
+    let docSteps = 0;
+    const origDispatch = run1.demoState.editor.view.dispatch.bind(run1.demoState.editor.view);
+    const beforeMd = run1.demoState.editor.getMarkdown();
+    run1.demoState.editor.view.dispatch = (tr) => {
+      docSteps += tr.steps.length;
+      return origDispatch(tr);
+    };
+
+    suppressBtn.click();
+    await new Promise((r) => setTimeout(r, 60));
+
+    assert.equal(docSteps, 0, 'marking intentional must produce 0 ProseMirror doc steps');
+    assert.equal(run1.demoState.editor.getMarkdown(), beforeMd, 'document text must not change');
+    assert.equal(pairedPanel.hidden, true, 'paired panel must hide immediately after last pair is suppressed');
+    assert.equal(statusEl.hidden, false, 'suppressed counter must appear after suppression');
+    assert.match(statusEl.textContent, /1 intentional pair hidden for this document/i);
+    assert.ok(!FORBIDDEN_I8_RE.test(statusEl.textContent));
+    assert.ok(!FORBIDDEN_D197_RE.test(statusEl.textContent));
+
+    const postCall = run1.calls.find((c) => c.url === '/api/suppressions' && c.method === 'POST');
+    assert.ok(postCall, 'POST /api/suppressions must have been called');
+    assert.equal(postCall.body.document, 'doc-a.md');
+
+    // Persist doc-a's block-id sidecar so reload restores stable block IDs (AP-07).
+    const docASnap = run1.demoState.editor.snapshot();
+    if (docASnap.sidecar) sidecarByDoc.set('doc-a.md', docASnap.sidecar);
+
+    // Switch to doc-b.md: doc-a suppression must NOT hide doc-b's pair!
+    const samplesSelect = doc.getElementById('samples');
+    samplesSelect.value = 'doc-b.md';
+    samplesSelect.dispatchEvent(new window.Event('change'));
+    for (let i = 0; i < 100 && run1.demoState.sample !== 'doc-b.md'; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(run1.demoState.sample, 'doc-b.md');
+    assert.equal(pairedPanel.hidden, false, 'doc-b must still show its redundancy pair');
+    assert.equal(pairedPanel.querySelectorAll('.paired-signal-card').length, 1);
+    assert.equal(statusEl.hidden, true, 'doc-b suppressed counter must be hidden (0)');
+  } finally {
+    await run1.cleanup();
+  }
+
+  // Pass 2: Simulate reload of doc-a.md -> suppressed pair stays hidden!
+  const run2 = await mountApp('rd03-pass2');
+  try {
+    const doc = run2.doc;
+    if (run2.demoState.sample !== 'doc-a.md') {
+      const samplesSelect = doc.getElementById('samples');
+      samplesSelect.value = 'doc-a.md';
+      samplesSelect.dispatchEvent(new window.Event('change'));
+      for (let i = 0; i < 100 && run2.demoState.sample !== 'doc-a.md'; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    const pairedPanel = doc.getElementById('paired-signals-panel');
+    const statusEl = doc.getElementById('suppressed-pairs-status');
+    assert.equal(pairedPanel.hidden, true, 'doc-a pair must remain hidden after reload');
+    assert.equal(statusEl.hidden, false, 'suppressed counter must show after reload');
+    assert.match(statusEl.textContent, /1 intentional pair hidden for this document/i);
+  } finally {
+    await run2.cleanup();
+  }
+});
