@@ -308,6 +308,53 @@ class AnalysisServiceTest(unittest.TestCase):
                     self.assertIn("error", body)
             self.assertEqual(_call(svc, "GET", "/v1/health")[0], 200)
 
+    def test_create_analysis_service_deleted_sections_and_debug_endpoint(self):
+        from analysis.signals import BANNED_WORDS
+        from service.analysis_handler import create_analysis_service
+        from service.contract import node_hash
+
+        svc, handler = create_analysis_service(
+            embed_fn=lambda nodes: {n.node_id: (1.0,) for n in nodes},
+            classify_fn=lambda nodes, embs: [],
+            slow_review_fn=lambda text, ctx: [],
+            enforce_gates=False,
+        )
+        t1 = "Loopback section one."
+        t2 = "Loopback section two."
+        try:
+            with svc:
+                s1, b1 = _post(
+                    svc,
+                    {
+                        "items": [
+                            {"id": "sec-1::s0", "section_id": "sec-1", "text": t1, "hash": node_hash(t1)},
+                            {"id": "sec-2::s0", "section_id": "sec-2", "text": t2, "hash": node_hash(t2)},
+                        ]
+                    },
+                )
+                self.assertEqual(s1, 200)
+                self.assertEqual(len(b1["results"]), 2)
+
+                s2, b2 = _post(
+                    svc,
+                    {"items": [], "deleted_sections": ["sec-1", "sec-1", "sec-2"]},
+                )
+                self.assertEqual(s2, 200)
+                self.assertEqual(b2, {"results": []})
+
+                dbg_status, dbg_body = _call(svc, "GET", "/v1/debug")
+                self.assertEqual(dbg_status, 200)
+                self.assertEqual(dbg_body["forgotten_sections_total"], 2)
+                serialized = json.dumps(dbg_body).lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(banned, serialized)
+        finally:
+            handler.shutdown(wait=True)
+
+        self.assertEqual(len(handler._section_nodes), 0)
+        self.assertEqual(len(handler._fast_path._section_nodes), 0)
+        self.assertEqual(len(handler._fast_path._node_section), 0)
+
 
 class OversizeBodyChecks:
     """LP-15: the 413 reaches a client that is still sending; shared by both servers' tests.

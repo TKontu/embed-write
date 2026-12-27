@@ -97,12 +97,15 @@ def _validate_deleted_sections(deleted_sections: Iterable[str]) -> tuple[str, ..
     ):
         raise AnalysisHandlerError("deleted_sections must be an iterable of non-empty strings")
     validated: list[str] = []
+    seen: set[str] = set()
     for idx, section_id in enumerate(deleted_sections):
         if not isinstance(section_id, str) or not section_id.strip():
             raise AnalysisHandlerError(
                 f"deleted_sections[{idx}] must be a non-empty string, got {section_id!r}"
             )
-        validated.append(section_id)
+        if section_id not in seen:
+            seen.add(section_id)
+            validated.append(section_id)
     return tuple(validated)
 
 
@@ -281,6 +284,7 @@ class TwoLayerAnalysisHandler:
         self._closed = False
         self._forgotten_sections_total = 0
         self._section_nodes: dict[str, set[str]] = {}
+        self._node_section: dict[str, str] = {}
         self._default_level = default_level
         self._triage_cutoff = resolved_triage_cutoff
         self._latency_tracker = latency_tracker
@@ -357,10 +361,31 @@ class TwoLayerAnalysisHandler:
         with self._lock:
             return self._forgotten_sections_total
 
+    def _track_section_node_locked(self, section_id: str, node_id: str) -> None:
+        if node_id == section_id:
+            self._section_nodes.setdefault(section_id, set())
+            return
+        prev = self._node_section.get(node_id)
+        if prev is not None and prev != section_id:
+            prev_nodes = self._section_nodes.get(prev)
+            if prev_nodes is not None:
+                prev_nodes.discard(node_id)
+        self._section_nodes.setdefault(section_id, set()).add(node_id)
+        self._node_section[node_id] = section_id
+
+    def _pop_section_nodes_locked(self, section_id: str) -> set[str]:
+        child_node_ids = self._section_nodes.pop(section_id, None)
+        if not child_node_ids:
+            return set()
+        for node_id in child_node_ids:
+            if self._node_section.get(node_id) == section_id:
+                del self._node_section[node_id]
+        return child_node_ids
+
     def _forget_section_locked(self, section_id: str) -> None:
-        child_node_ids = self._section_nodes.pop(section_id, ())
-        if self._slow_path is not None:
-            self._slow_path.forget(section_id)
+        child_node_ids = self._pop_section_nodes_locked(section_id)
+        fast_forgotten = self._fast_path.forget_sections((section_id,))
+        if self._slow_path is not None and not fast_forgotten:
             for node_id in child_node_ids:
                 if node_id != section_id:
                     self._slow_path.forget(node_id)
@@ -386,12 +411,16 @@ class TwoLayerAnalysisHandler:
                 edited_sections=edited_sections,
             )
             for sec_id in validated_deleted:
-                child_node_ids = self._section_nodes.pop(sec_id, ())
-                if self._slow_path is not None:
-                    for node_id in child_node_ids:
-                        if node_id != sec_id:
-                            self._slow_path.forget(node_id)
+                self._pop_section_nodes_locked(sec_id)
             if validated_deleted:
+                if self._slow_path is not None:
+                    for node in nodes_tuple:
+                        if (
+                            isinstance(node, DirtyNode)
+                            and node.section_id in deleted_set
+                            and node.node_id not in deleted_set
+                        ):
+                            self._slow_path.forget(node.node_id)
                 self._forgotten_sections_total += len(validated_deleted)
             for node in nodes_tuple:
                 if (
@@ -399,7 +428,7 @@ class TwoLayerAnalysisHandler:
                     and node.section_id is not None
                     and node.section_id not in deleted_set
                 ):
-                    self._section_nodes.setdefault(node.section_id, set()).add(node.node_id)
+                    self._track_section_node_locked(node.section_id, node.node_id)
             if self._latency_tracker is not None:
                 self._latency_tracker.record(self._latency_operation, result.elapsed_ms)
             return {
@@ -611,6 +640,7 @@ def create_analysis_service(
     max_body_bytes: int = 1 << 20,
     contract: bool = True,
     max_node_chars: int = DEFAULT_MAX_NODE_CHARS,
+    debug_handler: Callable[[], dict[str, Any]] | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only ``AnalysisService`` wired to ``TwoLayerAnalysisHandler``."""
     handler = TwoLayerAnalysisHandler(
@@ -649,6 +679,7 @@ def create_analysis_service(
             max_body_bytes=max_body_bytes,
             contract=contract,
             max_node_chars=max_node_chars,
+            debug_handler=handler.debug_payload if debug_handler is None else debug_handler,
         )
     except BaseException:
         handler.shutdown()

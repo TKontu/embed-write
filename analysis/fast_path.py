@@ -231,6 +231,8 @@ class FastPath:
     def forget_node(self, node_id: str) -> bool:
         """Drop a single tracked node's staleness entry (LY-11 Residual #3).
 
+        Intended/production callers: ``service/analysis_handler.py`` (for
+        single-node eviction alongside ``FastPath.forget_sections``).
         Idempotent on unknown IDs; never holds any lock while calling
         ``SlowPath.forget`` (preserves LY-10 lock order).
         """
