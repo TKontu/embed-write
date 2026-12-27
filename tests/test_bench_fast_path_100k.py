@@ -963,6 +963,40 @@ class TestModernBertHfStack(unittest.TestCase):
         ])
         self.assertEqual(ns_parity.hf_model_dir, '/tmp/hf-model')
         self.assertEqual(ns_parity.n_sections, 60)
+        self.assertFalse(ns.compile_modernbert)
+        self.assertEqual(ns.compile_mode, 'default')
+        self.assertFalse(ns_parity.compile_modernbert)
+        self.assertEqual(ns_parity.compile_mode, 'default')
+
+        ns_comp = parser.parse_args([
+            'bench',
+            '--device', 'cuda',
+            '--embedder', 'bge-m3',
+            '--classifier', 'modernbert-hf',
+            '--compile-modernbert',
+            '--compile-mode', 'reduce-overhead',
+            '--out', '/tmp/mb_hf_comp.json',
+        ])
+        self.assertTrue(ns_comp.compile_modernbert)
+        self.assertEqual(ns_comp.compile_mode, 'reduce-overhead')
+
+        ns_parity_comp = parser.parse_args([
+            'parity-check',
+            '--hf-model-dir', '/tmp/hf-model',
+            '--compile-modernbert',
+            '--compile-mode', 'max-autotune-no-cudagraphs',
+            '--out', '/tmp/parity_comp.json',
+        ])
+        self.assertTrue(ns_parity_comp.compile_modernbert)
+        self.assertEqual(ns_parity_comp.compile_mode, 'max-autotune-no-cudagraphs')
+
+        with self.assertRaises(SystemExit):
+            parser.parse_args([
+                'bench',
+                '--device', 'cuda',
+                '--compile-mode', 'invalid-mode',
+                '--out', '/tmp/bad.json',
+            ])
 
     def test_measure_fast_path_with_modernbert_scorer_and_cached_embedder(self) -> None:
         from analysis.modernbert_fast_path import CachedEmbedder, ModernBertFastPathScorer

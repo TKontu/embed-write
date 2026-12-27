@@ -1734,6 +1734,8 @@ def run_public_ood_parity_check(
     n_sections: int = 60,
     device: str = 'cuda',
     operating_point: str = 'strict_5pct',
+    compile_model: bool = False,
+    compile_mode: str = 'default',
 ) -> dict[str, Any]:
     """Verify 100.0% role/mark parity against ``AutoModel.from_pretrained(...).predict()``
     at matching dtype (``max_prob_abs_diff <= 1e-5``) and ``bf16`` vs ``fp32``
@@ -1775,6 +1777,8 @@ def run_public_ood_parity_check(
         operating_point=operating_point,
         apply_d191_overrides=False,
         warmup_passes=2,
+        compile_model=compile_model,
+        compile_mode=compile_mode,
     )
 
     tok = AutoTokenizer.from_pretrained(
@@ -1911,6 +1915,7 @@ def run_public_ood_parity_check(
         and bf16_vs_fp32_parity >= 0.995
         and d191_soc_floor_ok
     )
+    scorer_stats = scorer_bf16.stats()
     return {
         'schema': 'd206-modernbert-fast-path-parity/1',
         'basis': 'LLM-built / public-OOD provisional',
@@ -1919,6 +1924,12 @@ def run_public_ood_parity_check(
         'lease_id': os.environ.get('GQ_LEASE_ID') or os.environ.get('GQ_LEASE'),
         'hf_model_dir': str(hf_dir),
         'operating_point': operating_point,
+        'compile_model': bool(scorer_stats['compile_model']),
+        'compile_mode': str(scorer_stats['compile_mode']),
+        'compiled': bool(scorer_stats['compiled']),
+        'compile_fallback_reason': scorer_stats['compile_fallback_reason'],
+        'compile_buckets': list(scorer_stats['compile_buckets']),
+        'compile_warmup_seconds': float(scorer_stats['compile_warmup_seconds']),
         'n_sections': len(prepared),
         'n_sentences': total_sents,
         'bf16_role_parity': round(role_parity, 6),
@@ -2033,6 +2044,8 @@ def _cmd_parity_check(args: argparse.Namespace) -> int:
         n_sections=args.n_sections,
         device=args.device,
         operating_point=args.operating_point,
+        compile_model=args.compile_modernbert,
+        compile_mode=args.compile_mode,
     )
     if args.lease_id:
         result['lease_id'] = args.lease_id
@@ -2104,7 +2117,10 @@ def _cmd_bench(args: argparse.Namespace) -> int:
             apply_d191_overrides=True,
             max_live_tokens=args.max_live_tokens,
             warmup_passes=2,
+            compile_model=args.compile_modernbert,
+            compile_mode=args.compile_mode,
         )
+        mb_stats = modernbert_scorer.stats()
         classifier_load_seconds = modernbert_scorer.model_load_seconds
         classifier_meta = {
             'classifier': 'modernbert-hf',
@@ -2116,6 +2132,12 @@ def _cmd_bench(args: argparse.Namespace) -> int:
             'role_accept_tau': modernbert_scorer.role_accept_tau,
             'max_live_tokens': modernbert_scorer.max_live_tokens,
             'd191_overrides': dict(modernbert_scorer.metadata.applied_overrides),
+            'compile_model': bool(mb_stats['compile_model']),
+            'compile_mode': str(mb_stats['compile_mode']),
+            'compiled': bool(mb_stats['compiled']),
+            'compile_fallback_reason': mb_stats['compile_fallback_reason'],
+            'compile_buckets': list(mb_stats['compile_buckets']),
+            'compile_warmup_seconds': float(mb_stats['compile_warmup_seconds']),
         }
     elif classifier_kind == 'bundle':
         bundle_dir = Path(args.bundle_dir) if args.bundle_dir else DEFAULT_MV135P_BUNDLE_DIR
@@ -2300,6 +2322,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument('--hf-model-dir', default=str(DEFAULT_HF_MODEL_DIR))
     p_bench.add_argument('--max-live-tokens', type=int, default=1024)
     p_bench.add_argument('--operating-point', choices=('strict_5pct', 'balanced_10pct'), default='strict_5pct')
+    p_bench.add_argument('--compile-modernbert', action='store_true', default=False)
+    p_bench.add_argument(
+        '--compile-mode',
+        choices=('default', 'reduce-overhead', 'max-autotune-no-cudagraphs'),
+        default='default',
+    )
     p_bench.add_argument('--onnx-path', default=str(DEFAULT_DISTILLED_ONNX_PATH))
     p_bench.add_argument('--onnx-threads', type=int, default=1)
     p_bench.add_argument('--precision', choices=('bf16', 'fp32'), default=None)
@@ -2352,6 +2380,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_parity.add_argument('--n-sections', type=int, default=60)
     p_parity.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
     p_parity.add_argument('--operating-point', choices=('strict_5pct', 'balanced_10pct'), default='strict_5pct')
+    p_parity.add_argument('--compile-modernbert', action='store_true', default=False)
+    p_parity.add_argument(
+        '--compile-mode',
+        choices=('default', 'reduce-overhead', 'max-autotune-no-cudagraphs'),
+        default='default',
+    )
     p_parity.add_argument('--lease-id', default=None)
     p_parity.add_argument('--out', required=True)
     p_parity.set_defaults(func=_cmd_parity_check)
