@@ -26,6 +26,7 @@ import math
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -538,6 +539,369 @@ class TestOfflineGenerateEmbedEvaluatePipeline(unittest.TestCase):
             self.assertIn("formal_vs_casual", parsed["rg04_feature_reports"])
             self.assertIn("corpus_vs_neutral_llm", parsed["rg04_feature_reports"])
             self.assertEqual(len(parsed["rg04_feature_reports"]["formal_vs_casual"]), 5)
+
+
+class TestModernBertScoreAndSweep(unittest.TestCase):
+    def _build_synthetic_n160_like_dir(self, root: Path) -> tuple[Path, Path, Path]:
+        public_path, distill_dir, input_dir = _make_synthetic_fixture(root)
+
+        def fake_transport(req: urllib.request.Request) -> _FakeHTTPResponse:
+            body = json.loads(req.data.decode("utf-8"))  # type: ignore[union-attr]
+            sys_prompt = body["messages"][0]["content"].lower()
+            if "casual" in sys_prompt:
+                reply = (
+                    "Honestly, we can't tell yet—I'm pretty sure it's just "
+                    "about 12% better on our leftover splits!"
+                )
+            elif "formal" in sys_prompt:
+                reply = (
+                    "Consequently, the proposed estimator was evaluated across "
+                    "12 held-out folds; furthermore, variance may decrease by 12%."
+                )
+            else:
+                reply = (
+                    "The estimator was tested on held-out folds and showed "
+                    "about 12% variance change in the trial."
+                )
+            payload = json.dumps({"choices": [{"message": {"content": reply}}]}).encode("utf-8")
+            return _FakeHTTPResponse(payload)
+
+        pilot.run_generate(
+            public_jsonl=public_path,
+            distill_dir=distill_dir,
+            out_dir=input_dir,
+            base_url="http://192.168.0.94:9292/v1",
+            model="test-gemma-26b-gguf",
+            count=12,
+            seed=0,
+            api_key="",
+            transport=fake_transport,
+        )
+
+        def fake_embedder(
+            texts: list[str],
+            *,
+            model_id: str,
+            precision: str,
+            batch_size: int,
+            max_length: int,
+        ) -> tuple[list[list[float]], dict[str, object]]:
+            vecs = [[0.5, 0.5, 0.5, 0.5] for _ in texts]
+            return vecs, {
+                "model_id": model_id,
+                "precision": precision,
+                "batch_size": batch_size,
+                "max_length": max_length,
+                "dim": 4,
+                "device": "fake-cuda",
+                "peak_vram_mb": 100.0,
+                "load_s": 0.01,
+                "infer_s": 0.02,
+            }
+
+        pilot.run_embed(out_dir=input_dir, embedder=fake_embedder)
+        hf_dir = root / "output" / "fake_hf_model"
+        hf_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = input_dir / "modernbert"
+        return input_dir, hf_dir, out_dir
+
+    @staticmethod
+    def _fake_modernbert_scorer(
+        items: list[tuple[str, str]],
+        *,
+        hf_model_dir: Path,
+        device: str,
+        precision: str | None,
+        operating_point: str,
+    ) -> tuple[dict[str, dict[str, object]], dict[str, object]]:
+        del hf_model_dir
+        roles = pilot.MODERNBERT_ROLE_NAMES
+        marks = pilot.MODERNBERT_MARK_NAMES
+        out: dict[str, dict[str, object]] = {}
+        for idx, (key, _text) in enumerate(items):
+            variant = key.rsplit("::", 1)[-1]
+            jitter = ((idx % 5) - 2) * 0.01
+            if variant == "casual":
+                role_vals = [0.05] * len(roles)
+                role_vals[-1] = 0.60
+                mark_vals = {
+                    "hedged": min(0.95, max(0.05, 0.80 + jitter)),
+                    "cites_source": min(0.95, max(0.05, 0.10 + jitter)),
+                    "quantified": min(0.95, max(0.05, 0.20 + jitter)),
+                    "evaluative": min(0.95, max(0.05, 0.75 + jitter)),
+                    "comparative_or_contrastive": min(0.95, max(0.05, 0.25 + jitter)),
+                    "causal_or_explanatory": min(0.95, max(0.05, 0.30 + jitter)),
+                    "signposting_or_metadiscourse": min(0.95, max(0.05, 0.15 + jitter)),
+                    "states_own_conclusion": min(0.95, max(0.05, 0.65 + jitter)),
+                }
+            elif variant == "formal":
+                role_vals = [0.05] * len(roles)
+                role_vals[4] = 0.60
+                mark_vals = {
+                    "hedged": min(0.95, max(0.05, 0.25 + jitter)),
+                    "cites_source": min(0.95, max(0.05, 0.70 + jitter)),
+                    "quantified": min(0.95, max(0.05, 0.85 + jitter)),
+                    "evaluative": min(0.95, max(0.05, 0.20 + jitter)),
+                    "comparative_or_contrastive": min(0.95, max(0.05, 0.55 + jitter)),
+                    "causal_or_explanatory": min(0.95, max(0.05, 0.60 + jitter)),
+                    "signposting_or_metadiscourse": min(0.95, max(0.05, 0.50 + jitter)),
+                    "states_own_conclusion": min(0.95, max(0.05, 0.30 + jitter)),
+                }
+            elif variant == "neutral":
+                role_vals = [0.05] * len(roles)
+                role_vals[5] = 0.60
+                mark_vals = {m: min(0.95, max(0.05, 0.45 + jitter)) for m in marks}
+                mark_vals["hedged"] = min(0.95, max(0.05, 0.35 + jitter))
+            else:
+                role_vals = [0.05] * len(roles)
+                role_vals[4] = 0.60
+                mark_vals = {m: min(0.95, max(0.05, 0.50 + jitter)) for m in marks}
+                mark_vals["hedged"] = min(0.95, max(0.05, 0.60 + jitter))
+
+            role_probs = {r: role_vals[i] for i, r in enumerate(roles)}
+            best_role = max(role_probs.items(), key=lambda kv: kv[1])
+            out[key] = {
+                "role_label": best_role[0],
+                "role_confidence": best_role[1],
+                "role_accepted": False,
+                "role_probs": role_probs,
+                "mark_probs": mark_vals,
+            }
+        hw_meta = {
+            "model_version": "hf:strict_5pct:d191=1:fake",
+            "operating_point": operating_point,
+            "device": device,
+            "precision": precision or ("bf16" if device == "cuda" else "fp32"),
+            "role_names": list(roles),
+            "mark_names": list(marks),
+            "peak_vram_mb": 1950.5,
+            "load_s": 0.12,
+            "infer_s": 0.34,
+        }
+        return out, hw_meta
+
+    def test_i9_runtime_sys_modules_isolation(self) -> None:
+        for mod in ("torch", "transformers", "numpy"):
+            self.assertNotIn(
+                mod,
+                sys.modules,
+                f"{mod!r} must remain absent from sys.modules (I9)",
+            )
+
+    def test_score_modernbert_atomic_0o600_no_prose_and_path_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            input_dir, hf_dir, out_dir = self._build_synthetic_n160_like_dir(root)
+
+            # Fail-closed output path refusals
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert(
+                    input_dir=input_dir,
+                    hf_model_dir=hf_dir,
+                    out_dir=input_dir,  # refusing to write into input_dir directly
+                    scorer=self._fake_modernbert_scorer,
+                )
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert(
+                    input_dir=input_dir,
+                    hf_model_dir=hf_dir,
+                    out_dir=pilot.REPO_ROOT / "docs" / "bad_modernbert",
+                    scorer=self._fake_modernbert_scorer,
+                )
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert(
+                    input_dir=input_dir,
+                    hf_model_dir=hf_dir,
+                    out_dir=root / "output" / "private_modernbert",
+                    scorer=self._fake_modernbert_scorer,
+                )
+
+            payload = pilot.run_score_modernbert(
+                input_dir=input_dir,
+                hf_model_dir=hf_dir,
+                device="cuda",
+                out_dir=out_dir,
+                scorer=self._fake_modernbert_scorer,
+            )
+
+            feat_path = out_dir / "modernbert_epistemic_features.json"
+            self.assertTrue(feat_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(feat_path).st_mode), 0o600)
+
+            raw_text = feat_path.read_text(encoding="utf-8")
+            # Zero raw sentence text leaked into JSON
+            self.assertNotIn("leftover splits", raw_text)
+            self.assertNotIn("proposed estimator", raw_text)
+            self.assertNotIn("variance may remain", raw_text)
+
+            parsed = json.loads(raw_text)
+            _assert_no_banned_keys(parsed)
+            self.assertEqual(parsed["role_names"], list(pilot.MODERNBERT_ROLE_NAMES))
+            self.assertEqual(parsed["mark_names"], list(pilot.MODERNBERT_MARK_NAMES))
+            self.assertEqual(parsed["epistemic_dim"], 17)
+            self.assertEqual(parsed["counts"]["feature_sentences"], 48)
+            self.assertEqual(len(parsed["features"]), 48)
+            self.assertEqual(
+                parsed["input_rewrites_jsonl"]["sha256"],
+                pilot._sha256_file(input_dir / "rewrites.jsonl"),
+            )
+            self.assertEqual(parsed["peak_vram_mb"], 1950.5)
+            self.assertIn("load_s", parsed["timing"])
+            self.assertIn("infer_s", parsed["timing"])
+            self.assertEqual(len(parsed["features"][0]["role_probs"]), 9)
+            self.assertEqual(len(parsed["features"][0]["mark_probs"]), 8)
+            self.assertEqual(payload["epistemic_dim"], 17)
+
+    def test_sweep_modernbert_all_arms_alphas_mark_shifts_and_invariants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            input_dir, hf_dir, out_dir = self._build_synthetic_n160_like_dir(root)
+
+            pilot.run_score_modernbert(
+                input_dir=input_dir,
+                hf_model_dir=hf_dir,
+                device="cuda",
+                out_dir=out_dir,
+                scorer=self._fake_modernbert_scorer,
+            )
+            feat_path = out_dir / "modernbert_epistemic_features.json"
+
+            summary = pilot.run_sweep_modernbert(
+                input_dir=input_dir,
+                modernbert_features=feat_path,
+                out_dir=out_dir,
+                seed=0,
+                epochs=80,
+            )
+
+            sweep_path = out_dir / "sweep_summary.json"
+            self.assertTrue(sweep_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(sweep_path).st_mode), 0o600)
+
+            raw_text = sweep_path.read_text(encoding="utf-8")
+            self.assertNotIn("leftover splits", raw_text)
+            self.assertNotIn("proposed estimator", raw_text)
+
+            parsed = json.loads(raw_text)
+            _assert_no_banned_keys(parsed)
+            self.assertEqual(parsed["alphas"], [0.1, 0.25, 0.5, 0.75, 0.9])
+
+            inv = parsed["invariants"]
+            self.assertTrue(inv["i2_cross_level_error_verified"])
+            self.assertTrue(inv["i4_signal_contracts_preserved"])
+            self.assertTrue(inv["i6_g06_default_off_verified"])
+            self.assertEqual(inv["i6_default_signals_emitted"], 0)
+            self.assertFalse(inv["g06_gate_passed"])
+            self.assertTrue(inv["i8_d197_no_aggregate_metric"])
+            self.assertTrue(inv["i9_offline_local_only"])
+            self.assertFalse(inv["private_corpus_touched"])
+            self.assertFalse(inv["test_half_touched"])
+
+            for task_name in ("formal_vs_casual", "corpus_vs_neutral_llm"):
+                task_res = parsed["tasks"][task_name]
+                self.assertTrue(task_res["zero_doc_leakage"])
+                self.assertEqual(task_res["scaler_fit_split"], "train_only")
+
+                baselines = task_res["baselines"]
+                self.assertEqual(baselines["bge_m3_only"]["logreg"]["dim"], 4)
+                self.assertEqual(baselines["style_features_only"]["logreg"]["dim"], 10)
+                self.assertEqual(baselines["modernbert_epistemic_only"]["logreg"]["dim"], 17)
+                self.assertEqual(
+                    baselines["style_plus_modernbert_epistemic"]["logreg"]["dim"], 27
+                )
+                for arm_name in (
+                    "bge_m3_only",
+                    "style_features_only",
+                    "modernbert_epistemic_only",
+                    "style_plus_modernbert_epistemic",
+                ):
+                    for mk in ("logreg", "mlp"):
+                        self.assertIn("roc_auc", baselines[arm_name][mk])
+                        self.assertIn("macro_f1", baselines[arm_name][mk])
+
+                sweeps = task_res["alpha_sweeps"]
+                for sweep_arm, expected_dim in (
+                    ("bge_m3_plus_style_block_l2", 14),
+                    ("bge_m3_plus_style_and_modernbert_block_l2", 31),
+                ):
+                    by_alpha = sweeps[sweep_arm]
+                    self.assertEqual(len(by_alpha), 5)
+                    for alpha_key in ("0.1", "0.25", "0.5", "0.75", "0.9"):
+                        self.assertIn(alpha_key, by_alpha)
+                        for mk in ("logreg", "mlp"):
+                            self.assertEqual(by_alpha[alpha_key][mk]["dim"], expected_dim)
+                            self.assertIn("roc_auc", by_alpha[alpha_key][mk])
+
+                # Mark shift Cohen's d report for all 8 G-04 marks
+                shifts = parsed["mark_shift_reports"][task_name]
+                self.assertEqual(len(shifts), 8)
+                self.assertEqual(
+                    {row["mark"] for row in shifts},
+                    set(pilot.MODERNBERT_MARK_NAMES),
+                )
+                for row in shifts:
+                    for field in ("mark", "mean_a", "mean_b", "mean_diff", "cohens_d"):
+                        self.assertIn(field, row)
+
+            # On synthetic fixture, epistemic features separate formal vs casual cleanly
+            fc_epi = summary["tasks"]["formal_vs_casual"]["baselines"][
+                "modernbert_epistemic_only"
+            ]["logreg"]["roc_auc"]
+            self.assertGreater(fc_epi, 0.9)
+
+            # Tampered document_id alignment must fail closed
+            tampered = json.loads(feat_path.read_text(encoding="utf-8"))
+            tampered["features"][0]["document_id"] = "wrong_doc_id"
+            bad_feat_path = out_dir / "tampered.json"
+            bad_feat_path.write_text(json.dumps(tampered), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                pilot.run_sweep_modernbert(
+                    input_dir=input_dir,
+                    modernbert_features=bad_feat_path,
+                    out_dir=out_dir,
+                )
+
+    def test_backward_compat_cli_subcommands_and_default_alpha(self) -> None:
+        parser = pilot._build_parser()
+        eval_args = parser.parse_args(["evaluate"])
+        self.assertEqual(eval_args.command, "evaluate")
+        self.assertEqual(eval_args.block_l2_alpha, 0.5)
+
+        gen_args = parser.parse_args(["generate", "--model", "gemma-26b-gguf"])
+        self.assertEqual(gen_args.command, "generate")
+        self.assertEqual(gen_args.model, "gemma-26b-gguf")
+
+        emb_args = parser.parse_args(["embed"])
+        self.assertEqual(emb_args.command, "embed")
+
+        score_args = parser.parse_args(
+            [
+                "score-modernbert",
+                "--input-dir",
+                "/tmp/in",
+                "--hf-model-dir",
+                "/tmp/hf",
+                "--device",
+                "cuda",
+                "--out-dir",
+                "/tmp/out",
+            ]
+        )
+        self.assertEqual(score_args.command, "score-modernbert")
+        self.assertEqual(score_args.device, "cuda")
+
+        sweep_args = parser.parse_args(
+            [
+                "sweep-modernbert",
+                "--input-dir",
+                "/tmp/in",
+                "--modernbert-features",
+                "/tmp/out/modernbert_epistemic_features.json",
+                "--out-dir",
+                "/tmp/out",
+            ]
+        )
+        self.assertEqual(sweep_args.command, "sweep-modernbert")
 
 
 if __name__ == "__main__":
