@@ -3551,7 +3551,11 @@ def build_live_analysis_service(
         latency_tracker=latency_tracker,
     )
 
-    def wrapped_handler(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    def _run_batch(
+        items: Sequence[Mapping[str, Any]],
+        *,
+        deleted_sections: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
         t_batch_start = time.perf_counter()
         if needs_embed_capture:
             embed_capture.last_nodes = None
@@ -3582,7 +3586,9 @@ def build_live_analysis_service(
             if handler.slow_path is not None:
                 parsed_nodes, _ = handler._parse_batch_items(items)
                 if not parsed_nodes:
-                    base_outputs = handler(items)
+                    base_outputs = handler.handle_batch(
+                        items, deleted_sections=deleted_sections
+                    )
                 else:
                     enriched_nodes: list[DirtyNode] = []
                     sec_groups: dict[str, list[DirtyNode]] = {}
@@ -3628,7 +3634,11 @@ def build_live_analysis_service(
                                 },
                             )
                         )
-                    outcome = handler.on_dirty(enriched_nodes, edited_sections=enriched_edited)
+                    outcome = handler.on_dirty(
+                        enriched_nodes,
+                        deleted_sections=deleted_sections,
+                        edited_sections=enriched_edited,
+                    )
                     visible_by_node: dict[str, list[dict[str, Any]]] = {}
                     for sig in outcome["visible"]:
                         visible_by_node.setdefault(sig["node_id"], []).append(sig)
@@ -3641,7 +3651,9 @@ def build_live_analysis_service(
                         for node in enriched_nodes
                     ]
             else:
-                base_outputs = handler(items)
+                base_outputs = handler.handle_batch(
+                    items, deleted_sections=deleted_sections
+                )
             if not base_outputs:
                 return base_outputs
             nodes = tuple(
@@ -3785,6 +3797,20 @@ def build_live_analysis_service(
             request_state.predictions = {}
             request_state.section_headings = {}
 
+    class _LiveBatchHandler:
+        def handle_batch(
+            self,
+            items: Sequence[Mapping[str, Any]],
+            *,
+            deleted_sections: Sequence[str] = (),
+        ) -> list[dict[str, Any]]:
+            return _run_batch(items, deleted_sections=deleted_sections)
+
+        def __call__(self, items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+            return _run_batch(items)
+
+    wrapped_handler = _LiveBatchHandler()
+
     resolved_results_dir = Path(results_dir)
 
     def debug_handler() -> dict[str, Any]:
@@ -3811,6 +3837,7 @@ def build_live_analysis_service(
             flags=handler.flags,
         )
         out = panel_to_dict(panel)
+        out["forgotten_sections_total"] = handler.forgotten_sections_total
         if async_nli_coordinator is not None:
             out["async_nli"] = async_nli_coordinator.stats()
         out["consistency_filters"] = {
@@ -3843,18 +3870,18 @@ def build_live_analysis_service(
         if async_nli_coordinator is not None:
             async_nli_coordinator.shutdown(wait=True)
 
-    # Enforce loopback-only bind host (I9) before opting in a validated RFC1918 LAN slow-LLM host.
-    check_host(host, port, NetworkPolicy())
-    service_policy = NetworkPolicy()
-    if validated_slow_url is not None:
-        slow_host = (urlsplit(validated_slow_url).hostname or "").strip().lower()
-        if slow_host:
-            try:
-                check_host(slow_host, 0, service_policy)
-            except NetworkGuardError:
-                service_policy = NetworkPolicy.allow_remote([slow_host])
-
     try:
+        # Enforce loopback-only bind host (I9) before opting in a validated RFC1918 LAN slow-LLM host.
+        check_host(host, port, NetworkPolicy())
+        service_policy = NetworkPolicy()
+        if validated_slow_url is not None:
+            slow_host = (urlsplit(validated_slow_url).hostname or "").strip().lower()
+            if slow_host:
+                try:
+                    check_host(slow_host, 0, service_policy)
+                except NetworkGuardError:
+                    service_policy = NetworkPolicy.allow_remote([slow_host])
+
         service = _LiveAnalysisService(
             wrapped_handler,
             host=host,

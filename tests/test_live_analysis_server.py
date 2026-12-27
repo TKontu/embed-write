@@ -5038,6 +5038,221 @@ class TestLiveSlowLlmServerWiring(unittest.TestCase):
             mock_server.shutdown()
             mock_server.server_close()
 
+    def test_non_loopback_bind_host_with_slow_llm_shuts_down_handler_without_thread_leak(self) -> None:
+        from unittest import mock
+        import service.live_analysis_server as live_mod
+        from service.analysis_handler import TwoLayerAnalysisHandler
+
+        created_handlers: list[TwoLayerAnalysisHandler] = []
+        orig_cls = TwoLayerAnalysisHandler
+
+        def _tracking_handler(*args, **kwargs):
+            inst = orig_cls(*args, **kwargs)
+            created_handlers.append(inst)
+            return inst
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            threads_before = {t.ident for t in threading.enumerate() if t.is_alive()}
+            with mock.patch.object(live_mod, "TwoLayerAnalysisHandler", side_effect=_tracking_handler):
+                # 1. Early host guard rejects non-loopback host before creating handler
+                with self.assertRaises(NetworkGuardError):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        host="0.0.0.0",
+                        slow_llm_url="http://127.0.0.1:9292/v1",
+                        slow_llm_model="test-slow-model",
+                    )
+
+                # 2. Rejection from check_host after handler creation still shuts down handler & SlowPath
+                with mock.patch.object(
+                    live_mod,
+                    "check_host",
+                    side_effect=NetworkGuardError("non-loopback bind host rejected"),
+                ):
+                    with self.assertRaises(NetworkGuardError):
+                        build_live_analysis_service(
+                            onnx_path=onnx_path,
+                            embedder="hash-stub",
+                            device="cpu",
+                            host="127.0.0.1",
+                            slow_llm_url="http://127.0.0.1:9292/v1",
+                            slow_llm_model="test-slow-model",
+                        )
+
+            self.assertEqual(len(created_handlers), 1)
+            for h in created_handlers:
+                self.assertTrue(
+                    h._closed,
+                    "TwoLayerAnalysisHandler must be shut down when non-loopback bind host is rejected",
+                )
+                if h.slow_path is not None:
+                    self.assertTrue(
+                        h.slow_path._closed,
+                        "SlowPath must be shut down when non-loopback bind host is rejected",
+                    )
+            threads_after = {t.ident for t in threading.enumerate() if t.is_alive()}
+            leaked = [
+                t.name
+                for t in threading.enumerate()
+                if t.is_alive() and t.ident in (threads_after - threads_before)
+            ]
+            self.assertEqual(leaked, [], f"unexpected leaked threads: {leaked}")
+
+    def test_loopback_http_deleted_sections_forgets_slow_signals_and_handles_empty_items(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import re
+
+        node_re = re.compile(r"^- \[([^\]]+)\]", re.MULTILINE)
+
+        class _MockSlowLlmHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                req = json.loads(raw.decode("utf-8"))
+                prompt = req["messages"][0]["content"]
+                node_ids = node_re.findall(prompt)
+                items = [
+                    {
+                        "node_id": nid,
+                        "role": "report_finding_or_observation",
+                        "confidence": 0.94,
+                    }
+                    for nid in node_ids
+                ]
+                resp_body = json.dumps(
+                    {"choices": [{"message": {"content": json.dumps(items)}}]}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp_body)))
+                self.end_headers()
+                self.wfile.write(resp_body)
+
+            def log_message(self, _format: str, *_args: object) -> None:
+                return
+
+        def _post_raw_batch(host: str, port: int, payload: dict) -> tuple[int, dict]:
+            body = json.dumps(payload).encode("utf-8")
+            conn = http.client.HTTPConnection(host, port, timeout=15.0)
+            try:
+                conn.request(
+                    "POST",
+                    "/v1/batch",
+                    body=body,
+                    headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+                )
+                resp = conn.getresponse()
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+            finally:
+                conn.close()
+
+        mock_server = ThreadingHTTPServer(("127.0.0.1", 0), _MockSlowLlmHandler)
+        mock_port = mock_server.server_address[1]
+        mock_thread = threading.Thread(target=mock_server.serve_forever, daemon=True)
+        mock_thread.start()
+
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+                service, handler = build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_provisional_moves=True,
+                    enforce_gates=False,
+                    slow_llm_url=f"http://127.0.0.1:{mock_port}/v1",
+                    slow_llm_model="test-slow-model",
+                    slow_triage_cutoff=0.99,
+                    slow_timeout_s=15.0,
+                )
+                t1 = "Thermal drift stayed below two millivolts across all four cycles."
+                t2 = "Optical interferometers recorded displacement at ten kilohertz."
+                item1 = {"id": "sec-1::s0", "section_id": "sec-1", "text": t1, "hash": node_hash(t1)}
+                item2 = {"id": "sec-2::s0", "section_id": "sec-2", "text": t2, "hash": node_hash(t2)}
+
+                try:
+                    with service:
+                        host, port = service.address
+                        status, _ = _post_raw_batch(host, port, {"items": [item1, item2]})
+                        self.assertEqual(status, 200)
+
+                        deadline = time.monotonic() + 5.0
+                        while time.monotonic() < deadline:
+                            s1 = handler.current_signal("sec-1::s0", "sentence", "move")
+                            s2 = handler.current_signal("sec-2::s0", "sentence", "move")
+                            if (
+                                s1 is not None
+                                and s1.get("layer") == "confirmed"
+                                and s2 is not None
+                                and s2.get("layer") == "confirmed"
+                            ):
+                                break
+                            time.sleep(0.05)
+                        self.assertEqual(
+                            handler.current_signal("sec-1::s0", "sentence", "move")["layer"],
+                            "confirmed",
+                        )
+                        self.assertEqual(
+                            handler.current_signal("sec-2::s0", "sentence", "move")["layer"],
+                            "confirmed",
+                        )
+
+                        # Delete sec-2 while keeping sec-1
+                        status_del, payload_del = _post_raw_batch(
+                            host,
+                            port,
+                            {"items": [item1], "deleted_sections": ["sec-2"]},
+                        )
+                        self.assertEqual(status_del, 200)
+                        self.assertEqual(len(payload_del["results"]), 1)
+                        self.assertIsNone(handler.current_signal("sec-2::s0", "sentence", "move"))
+                        self.assertEqual(
+                            handler.current_signal("sec-1::s0", "sentence", "move")["layer"],
+                            "confirmed",
+                        )
+
+                        # GET /v1/debug reports forgotten_sections_total >= 1 with zero I8 aggregate keys
+                        conn = http.client.HTTPConnection(host, port, timeout=10.0)
+                        try:
+                            conn.request("GET", "/v1/debug")
+                            resp = conn.getresponse()
+                            debug_raw = resp.read().decode("utf-8")
+                            self.assertEqual(resp.status, 200)
+                        finally:
+                            conn.close()
+                        debug_obj = json.loads(debug_raw)
+                        self.assertGreaterEqual(debug_obj.get("forgotten_sections_total", 0), 1)
+                        for banned in BANNED_WORDS:
+                            self.assertNotIn(f'"{banned}"', debug_raw.lower())
+
+                        # Empty items with deleted_sections returns 200 {"results": []} and forgets sec-1
+                        status_empty, payload_empty = _post_raw_batch(
+                            host,
+                            port,
+                            {"items": [], "deleted_sections": ["sec-1"]},
+                        )
+                        self.assertEqual(status_empty, 200)
+                        self.assertEqual(payload_empty, {"results": []})
+                        self.assertIsNone(handler.current_signal("sec-1::s0", "sentence", "move"))
+
+                        conn2 = http.client.HTTPConnection(host, port, timeout=10.0)
+                        try:
+                            conn2.request("GET", "/v1/debug")
+                            resp2 = conn2.getresponse()
+                            debug_obj2 = json.loads(resp2.read().decode("utf-8"))
+                            self.assertEqual(resp2.status, 200)
+                        finally:
+                            conn2.close()
+                        self.assertGreaterEqual(debug_obj2.get("forgotten_sections_total", 0), 2)
+                finally:
+                    handler.shutdown()
+        finally:
+            mock_server.shutdown()
+            mock_server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

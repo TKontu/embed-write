@@ -37,8 +37,12 @@ class _BadRequest(Exception):
 _OPTIONAL_STR_FIELDS: tuple[str, ...] = ("hash", "level", "section_id", "section_heading")
 
 
-def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) -> list:
-    """Parse a batch; when ``max_node_chars`` is set, enforce the SV-03 dirty-node contract."""
+def _parse_batch_payload(
+    raw: bytes,
+    max_batch: int,
+    max_node_chars: int | None = None,
+) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
+    """Parse a batch payload into ``(items, deleted_sections)`` (SV-03, LY-09)."""
     try:
         payload = json.loads(raw)
     except (ValueError, UnicodeDecodeError) as exc:
@@ -63,6 +67,22 @@ def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) 
             validate_items(items, max_node_chars)
         except ContractError as exc:
             raise _BadRequest(f"contract: {exc}") from exc
+
+    raw_deleted = payload.get("deleted_sections")
+    if raw_deleted is None:
+        deleted_sections: tuple[str, ...] = ()
+    else:
+        if not isinstance(raw_deleted, list):
+            raise _BadRequest("deleted_sections must be a list of non-empty strings")
+        if len(raw_deleted) > max_batch:
+            raise _BadRequest(
+                f"deleted_sections of {len(raw_deleted)} exceeds max_batch {max_batch}"
+            )
+        for i, sec_id in enumerate(raw_deleted):
+            if not isinstance(sec_id, str) or not sec_id.strip():
+                raise _BadRequest(f"deleted_sections[{i}] must be a non-empty string")
+        deleted_sections = tuple(raw_deleted)
+
     out = []
     for item in items:
         parsed = {"id": item["id"], "text": item["text"]}
@@ -70,7 +90,13 @@ def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) 
             if field in item:
                 parsed[field] = item[field]
         out.append(parsed)
-    return out
+    return out, deleted_sections
+
+
+def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) -> list:
+    """Parse a batch; when ``max_node_chars`` is set, enforce the SV-03 dirty-node contract."""
+    items, _ = _parse_batch_payload(raw, max_batch, max_node_chars)
+    return items
 
 
 class AnalysisService:
@@ -203,14 +229,20 @@ class AnalysisService:
                     drain_refused_body(self, length)
                     return
                 try:
-                    items = _parse_items(
+                    items, deleted_sections = _parse_batch_payload(
                         self.rfile.read(length), service._max_batch, service._max_node_chars
                     )
                 except _BadRequest as exc:
                     self._send(400, {"error": str(exc)})
                     return
                 try:
-                    outputs = list(service._handler(items))
+                    handle_batch_fn = getattr(service._handler, "handle_batch", None)
+                    if deleted_sections and callable(handle_batch_fn):
+                        outputs = list(
+                            handle_batch_fn(items, deleted_sections=deleted_sections)
+                        )
+                    else:
+                        outputs = list(service._handler(items))
                     if len(outputs) != len(items):
                         raise ValueError(
                             f"handler returned {len(outputs)} results for {len(items)} items"

@@ -239,6 +239,75 @@ class AnalysisServiceTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             AnalysisService(echo_handler, contract=False, debug_handler="not-callable")  # type: ignore[arg-type]
 
+    def test_batch_deleted_sections_forwarded_to_handle_batch(self):
+        class BatchAwareHandler:
+            def __init__(self):
+                self.direct_calls = []
+                self.batch_calls = []
+
+            def __call__(self, items):
+                self.direct_calls.append(list(items))
+                return [item["text"].upper() for item in items]
+
+            def handle_batch(self, items, *, deleted_sections=()):
+                self.batch_calls.append((list(items), tuple(deleted_sections)))
+                return [item["text"].upper() for item in items]
+
+        handler = BatchAwareHandler()
+        with AnalysisService(handler, max_batch=4, contract=False) as svc:
+            status, body = _post(
+                svc,
+                {
+                    "items": [{"id": "s1", "text": "hello"}],
+                    "deleted_sections": ["sec-2", "sec-3"],
+                },
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(body["results"], [{"id": "s1", "result": "HELLO"}])
+
+            status_empty, body_empty = _post(
+                svc,
+                {"items": [], "deleted_sections": ["sec-1"]},
+            )
+            self.assertEqual(status_empty, 200)
+            self.assertEqual(body_empty, {"results": []})
+
+            # Absent or None deleted_sections preserves plain __call__ dispatch
+            status_plain, body_plain = _post(
+                svc,
+                {"items": [{"id": "s2", "text": "ok"}], "deleted_sections": None},
+            )
+            self.assertEqual(status_plain, 200)
+            self.assertEqual(body_plain["results"], [{"id": "s2", "result": "OK"}])
+
+        self.assertEqual(
+            handler.batch_calls,
+            [
+                ([{"id": "s1", "text": "hello"}], ("sec-2", "sec-3")),
+                ([], ("sec-1",)),
+            ],
+        )
+        self.assertEqual(handler.direct_calls, [[{"id": "s2", "text": "ok"}]])
+
+    def test_batch_deleted_sections_invalid_rejected_400(self):
+        with AnalysisService(echo_handler, max_batch=2, contract=False) as svc:
+            bad_cases = [
+                {"items": [], "deleted_sections": "sec-1"},
+                {"items": [], "deleted_sections": 123},
+                {"items": [], "deleted_sections": {"sec-1": True}},
+                {"items": [], "deleted_sections": [""]},
+                {"items": [], "deleted_sections": ["   "]},
+                {"items": [], "deleted_sections": [123]},
+                {"items": [], "deleted_sections": [None]},
+                {"items": [], "deleted_sections": ["sec-1", "sec-2", "sec-3"]},
+            ]
+            for case in bad_cases:
+                with self.subTest(case=case):
+                    status, body = _post(svc, case)
+                    self.assertEqual(status, 400)
+                    self.assertIn("error", body)
+            self.assertEqual(_call(svc, "GET", "/v1/health")[0], 200)
+
 
 class OversizeBodyChecks:
     """LP-15: the 413 reaches a client that is still sending; shared by both servers' tests.
