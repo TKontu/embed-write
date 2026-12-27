@@ -2343,25 +2343,59 @@ async function handle(req, res, ctx) {
       return sendError(res, 503, 'live analysis service is not configured (--analysis-url)');
     }
     const rawBody = await readBody(req);
-    let items;
+    let parsedBody;
     try {
-      items = JSON.parse(rawBody);
+      parsedBody = JSON.parse(rawBody);
     } catch {
       return sendError(res, 400, 'body must be valid JSON');
     }
-    if (!Array.isArray(items) || items.length === 0 || !items.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x))) {
-      return sendError(res, 400, 'body must be a non-empty JSON array of objects');
+    /** @type {unknown} */
+    let rawItems;
+    /** @type {string[]} */
+    const dedupedDeleted = [];
+    if (Array.isArray(parsedBody)) {
+      rawItems = parsedBody;
+    } else if (isPlainObj(parsedBody)) {
+      rawItems = parsedBody.items;
+      if (parsedBody.deleted_sections !== undefined) {
+        if (!Array.isArray(parsedBody.deleted_sections)) {
+          return sendError(res, 400, 'deleted_sections must be an array of non-empty strings');
+        }
+        /** @type {Set<string>} */
+        const seenDeleted = new Set();
+        for (const secId of parsedBody.deleted_sections) {
+          if (typeof secId !== 'string' || !secId.trim()) {
+            return sendError(res, 400, 'deleted_sections entries must be non-empty strings');
+          }
+          if (!seenDeleted.has(secId)) {
+            seenDeleted.add(secId);
+            dedupedDeleted.push(secId);
+          }
+        }
+      }
+    } else {
+      return sendError(res, 400, 'body must be a JSON array of objects or an object with items');
     }
-    const upstreamItems = items.map((item) => {
+    if (!Array.isArray(rawItems) || !rawItems.every((x) => isPlainObj(x))) {
+      return sendError(res, 400, 'items must be a JSON array of objects');
+    }
+    if (rawItems.length === 0 && dedupedDeleted.length === 0) {
+      return sendError(res, 400, 'body must include non-empty items or non-empty deleted_sections');
+    }
+    const upstreamItems = rawItems.map((item) => {
       const mapped = { ...item };
       if (mapped.id === undefined && typeof mapped.node_id === 'string') mapped.id = mapped.node_id;
       if (mapped.hash === undefined && typeof mapped.content_hash === 'string') mapped.hash = mapped.content_hash;
       return mapped;
     });
+    /** @type {{ items: Record<string, any>[], deleted_sections?: string[] }} */
+    const upstreamPayload = dedupedDeleted.length > 0
+      ? { items: upstreamItems, deleted_sections: dedupedDeleted }
+      : { items: upstreamItems };
     try {
       const upstream = await proxyAnalysisBatch(
         ctx.analysisUrl,
-        JSON.stringify({ items: upstreamItems }),
+        JSON.stringify(upstreamPayload),
         ctx.analysisTimeoutMs,
       );
       if (upstream.status === 200 || upstream.status === 400 || upstream.status === 413) {
