@@ -1785,6 +1785,7 @@ function refreshVisibleLiveSignals() {
 
 /** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
 function applyLiveSignals(signals) {
+  if (STATIC || placementActive || !liveAnalysisEnabled) return;
   const editor = state.editor;
   if (!editor || !editor.parsed) return;
   if (!liveAnalysisKey.getState(editor.view.state)) return;
@@ -2097,17 +2098,27 @@ async function probeGenreSelector(docKey) {
   }
 }
 
-/** LY-01: probe /api/analysis/status silently on startup so existing demos/tests stay unchanged when absent or disabled. */
+/** LY-04: bounded provisional-to-confirmed confirmation poll interval from `?confirmPollMs=<ms>` (integer in [0, 60000]; 0 disables); default 1500 ms. */
+function confirmPollIntervalMs() {
+  const v = new URLSearchParams(globalThis.location?.search ?? '').get('confirmPollMs');
+  if (v === null || v.trim() === '') return 1500;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n <= 60000 ? n : 1500;
+}
+
+/** LY-01 / LY-04: probe /api/analysis/status silently on startup so existing demos/tests stay unchanged when absent or disabled. */
 async function probeLiveAnalysis() {
-  if (STATIC) return;
+  if (STATIC || placementActive) return;
   try {
     const res = await pageRequest('/api/analysis/status');
     if (!res.ok) return;
     const data = await res.json();
-    if (data && data.enabled === true) {
+    if (data && data.enabled === true && !STATIC && !placementActive) {
       liveAnalysisEnabled = true;
       liveAnalysisClient = createLiveAnalysisClient({
         fetchImpl: pageRequest,
+        confirmPollIntervalMs: confirmPollIntervalMs(),
+        confirmPollMaxAttempts: 8,
         onSignals: (signals) => applyLiveSignals(signals),
         onError: (err) => setStatus(`Live analysis error: ${err.message}`, true),
       });
@@ -3372,7 +3383,7 @@ function edited() {
   const editor = state.editor;
   if (editor && refused?.editor === editor && refused.clean) offerChoices(editor, refused.sample);
   autosave?.edited();
-  if (liveAnalysisEnabled && liveAnalysisClient && editor && editor.parsed) {
+  if (liveAnalysisEnabled && !STATIC && !placementActive && liveAnalysisClient && editor && editor.parsed) {
     liveAnalysisClient.schedule(editor.view.state.doc);
   }
 }
