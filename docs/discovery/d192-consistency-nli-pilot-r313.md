@@ -258,3 +258,84 @@ Role filtering drops **zero** perturbed numerical or date conflicts (`_scan_nume
 - **I8 (no aggregate score / counts-only):** Verified (`i8_clean = true`, `lint_no_aggregate.py` clean, `0o600` counts-only `summary.json`, zero raw prose).
 - **I9 (offline & zero top-level ML imports):** Verified (`i9_offline_local_only = true`, `"torch"`/`"transformers"`/`"numpy"` absent from `sys.modules` in `.venv`, `local_files_only=True`, `$0.00` USD).
 - **D-197 (non-directive labels) & D-198 (symmetric pair structure):** Verified (`d197_violations = 0`, `d198_violations = 0`).
+
+---
+
+## R313/A853 4-Arm Pareto Sweep — ModernBERT `role_label` + `states_own_conclusion` Mark & Widened Claim Roles (2026-12-27)
+
+> **Basis & Provenance:** **LLM-built / public-OOD synthetic-perturbation provisional (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict).** Run strictly offline (`local_files_only=True`, zero paid APIs, zero private corpus/annotations/`test_half`/edit-log access) on the exact same `40` public OOD-01 documents and seed (`192201`) via opt-in `--ablate-modernbert-marks-sweep`.
+
+### Run Identity, Runtime, VRAM & Artifact Provenance
+
+- **Round / Assignment:** `R313 / A853` (`D-192-consistency-modernbert-marks-and-role-sweep`, `D-192` P2 / `D-206` / `D-161` / `D-191` / `LY-01`)
+- **Pinned Base SHA:** `263fc44c3ad5a5f77f8fce6f4b2c6c159cbdeb23`
+- **GPU & Lease (`D-069` / `D-081`):** `NVIDIA GeForce RTX 3090` (`gq` lease `ff9cf075cf`, claim `gpu.3090:1` + `cpu:4`, thread caps `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, estimate `18m`, wall `41s`, script `total_s = 35.8339 s`)
+- **ModernBERT Role+Mark Scorer (`/work/embed-write/output/hf-rhetorical-moves-v1`, `bf16`, `hf:strict_5pct:d191=1:308dd93d6b7733ea`, `apply_d191_overrides=true`, `states_own_conclusion` floor `0.50`):**
+  - Load time: `1.1388 s` · Sections evaluated: `379` (`12,210` sentences) · Scoring total: `14.7378 s` · Section latency median / p95 / max: `34.88 ms` / `69.06 ms` / `204.83 ms` · Peak VRAM: `914.40 MB`
+  - Freed cleanly (`gc.collect()` + `torch.cuda.empty_cache()`) before loading `BAAI/bge-m3`
+- **BGE-M3 Embedder (`BAAI/bge-m3`, `bf16`, `cls_l2_norm`, `1024`-dim, `batch_size=32`):**
+  - Unique sentences embedded: `602` · Load time: `2.7415 s` · Embed time: `1.2377 s` · Peak VRAM: `2440.49 MB`
+  - Freed cleanly before loading `DeBERTa-v3-large` NLI
+- **DeBERTa-NLI (`MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli`, `fp16`, `batch_size=32`):**
+  - Load time: `1.5640 s` · Directed pairs evaluated: `478` across `34` batches · Peak VRAM: `1874.17 MB` · Overall peak CUDA VRAM: **`2440.49 MB`** (~`2.38 GB` / `24 GB`)
+- **Counts-Only Output Artifact (gitignored, `0o600`, zero raw prose):**
+  - Path: `/work/embed-write/output/d192-consistency-modernbert-marks-sweep-r313/summary.json`
+  - SHA-256: `0cc8ef66f1ab4e27428f46aefe7358bf2cd7ca5b18a0039b30b2c442e093b782`
+
+### 4-Arm Pareto Frontier (Shared `BAAI/bge-m3` Embeddings & Cached `DeBERTa-v3-large` NLI)
+
+Arms evaluated on identical documents and embeddings (`uncached_nli_latency_ms` timed directly on each arm's exact candidate pairs):
+1. `arm_no_roles`: unfiltered baseline (reproducing `A793`/`A803`/`A851` baseline).
+2. `arm_finding_only`: `role_label` in `DEFAULT_TARGET_ROLES` (`report_finding_or_observation`), `marks=()` (reproducing `A851`).
+3. `arm_finding_plus_conclusion_mark`: `DEFAULT_TARGET_ROLES` OR `states_own_conclusion` (`>= 0.50` floor per `D-191` Option A, matching wired production `R313/A833` `role_match or mark_match`).
+4. `arm_claim_roles_plus_conclusion_mark`: widened factual claim roles (`report_finding_or_observation`, `explain_mechanism_or_cause`, `propose_or_recommend`, `state_limitation_or_caveat`, `define_or_classify`) OR `states_own_conclusion`.
+
+#### 1. Condition 1 (`unperturbed_baseline`) & Condition 4 (`semantic_negation_perturbed`) Pareto Table
+
+| Prefilter | Arm | C1 Pairs (`%` Cut vs `no_roles`) | C1 Docs / Firing Rate | C1 Uncached NLI Latency (`Delta`) | C4 Pos Pass | C4 AUROC (`Delta`) | C4 Prec @ `0.70` | C4 Recall @ `0.70` (`Delta`) | C4 F1 @ `0.70` (`Delta`) | C4 TP / FP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lexical (`>= 0.25`) | `arm_no_roles` | `12` (`0.0%`) | `0/40` (`0.0000`) | `62.44 ms` (`0.00 ms`) | `1.0000` | `1.000000` (`0.000000`) | `1.000000` | `0.950000` (`0.000000`) | `0.974359` (`0.000000`) | `38 / 0` |
+| Lexical (`>= 0.25`) | `arm_finding_only` | `0` (`-100.0%`) | `0/40` (`0.0000`) | `0.00 ms` (`-62.44 ms`) | `0.1500` | `0.575000` (`-0.425000`) | `1.000000` | `0.150000` (`-0.800000`) | `0.260870` (`-0.713489`) | `6 / 0` |
+| Lexical (`>= 0.25`) | `arm_finding_plus_conclusion_mark` | `0` (`-100.0%`) | `0/40` (`0.0000`) | `0.00 ms` (`-62.44 ms`) | `0.5500` | `0.775000` (`-0.225000`) | `1.000000` | `0.500000` (`-0.450000`) | `0.666667` (`-0.307692`) | `20 / 0` |
+| Lexical (`>= 0.25`) | `arm_claim_roles_plus_conclusion_mark` | `1` (`-91.67%`) | `0/40` (`0.0000`) | `43.75 ms` (`-18.69 ms`) | `0.7500` | `0.875000` (`-0.125000`) | `1.000000` | `0.700000` (`-0.250000`) | `0.823529` (`-0.150830`) | `28 / 0` |
+| Dense `0.65` | `arm_no_roles` | `54` (`0.0%`) | `2/40` (`0.0500`) | `310.11 ms` (`0.00 ms`) | `1.0000` | `1.000000` (`0.000000`) | `1.000000` | `0.950000` (`0.000000`) | `0.974359` (`0.000000`) | `38 / 0` |
+| Dense `0.65` | `arm_finding_only` | `0` (`-100.0%`) | `0/40` (`0.0000`) | `0.00 ms` (`-310.11 ms`) | `0.1500` | `0.575000` (`-0.425000`) | `1.000000` | `0.150000` (`-0.800000`) | `0.260870` (`-0.713489`) | `6 / 0` |
+| Dense `0.65` | `arm_finding_plus_conclusion_mark` | `3` (`-94.44%`) | `0/40` (`0.0000`) | `34.14 ms` (`-275.98 ms`) | `0.5500` | `0.775000` (`-0.225000`) | `1.000000` | `0.500000` (`-0.450000`) | `0.666667` (`-0.307692`) | `20 / 0` |
+| Dense `0.65` | `arm_claim_roles_plus_conclusion_mark` | `8` (`-85.19%`) | `1/40` (`0.0250`) | `51.93 ms` (`-258.19 ms`) | `0.7500` | `0.875000` (`-0.125000`) | `1.000000` | `0.700000` (`-0.250000`) | `0.823529` (`-0.150830`) | `28 / 0` |
+| Dense `0.70` | `arm_no_roles` | `22` (`0.0%`) | `1/40` (`0.0250`) | `138.93 ms` (`0.00 ms`) | `1.0000` | `1.000000` (`0.000000`) | `1.000000` | `0.950000` (`0.000000`) | `0.974359` (`0.000000`) | `38 / 0` |
+| Dense `0.70` | `arm_finding_only` | `0` (`-100.0%`) | `0/40` (`0.0000`) | `0.00 ms` (`-138.93 ms`) | `0.1500` | `0.575000` (`-0.425000`) | `1.000000` | `0.150000` (`-0.800000`) | `0.260870` (`-0.713489`) | `6 / 0` |
+| Dense `0.70` | `arm_finding_plus_conclusion_mark` | `1` (`-95.45%`) | `0/40` (`0.0000`) | `34.53 ms` (`-104.40 ms`) | `0.5500` | `0.775000` (`-0.225000`) | `1.000000` | `0.500000` (`-0.450000`) | `0.666667` (`-0.307692`) | `20 / 0` |
+| Dense `0.70` | `arm_claim_roles_plus_conclusion_mark` | `3` (`-86.36%`) | `0/40` (`0.0000`) | `39.25 ms` (`-99.68 ms`) | `0.7500` | `0.875000` (`-0.125000`) | `1.000000` | `0.700000` (`-0.250000`) | `0.823529` (`-0.150830`) | `28 / 0` |
+
+#### 2. Conditions 1 (Rule-Only), 2 (`quantity_perturbed`), & 3 (`date_perturbed`) Invariance Across All 4 Arms
+
+Across all 4 arms (`arm_no_roles`, `arm_finding_only`, `arm_finding_plus_conclusion_mark`, `arm_claim_roles_plus_conclusion_mark`), paired deltas vs `arm_no_roles` are identically `0`:
+- **Condition 1 rule-only:** `5/40` (`0.1250`), `63` numerical conflicts (`60` qty, `3` date), `638` pairs checked (delta `0`).
+- **Condition 2 (`quantity_perturbed`):** `40/40` (`1.0000`) recall, `0/40` control FP (delta `0.0000`).
+- **Condition 3 (`date_perturbed`):** `40/40` (`1.0000`) recall, `0/40` control FP (delta `0.0000`).
+
+#### 3. Role + `states_own_conclusion` Mark Retention Breakdown Across Filtered Arms
+
+| Population | `arm_finding_only` (Role Only) | `arm_finding_plus_conclusion_mark` (`role_only` / `mark_only` / `both`) | `arm_claim_roles_plus_conclusion_mark` (`role_only` / `mark_only` / `both`) | `states_own_conclusion` Active |
+| --- | --- | --- | --- | --- |
+| Condition 1 sentences (`n=480`) | `18 / 480` (`3.75%`) | `133 / 480` (`27.71%`; `6` / `115` / `12`) | `210 / 480` (`43.75%`; `83` / `69` / `58`) | `127 / 480` (`26.46%`) |
+| Condition 2 sentences (`n=80`) | `24 / 80` (`30.00%`) | `26 / 80` (`32.50%`; `24` / `2` / `0`) | `38 / 80` (`47.50%`; `36` / `2` / `0`) | `2 / 80` (`2.50%`) |
+| Condition 3 sentences (`n=80`) | `7 / 80` (`8.75%`) | `14 / 80` (`17.50%`; `4` / `7` / `3`) | `17 / 80` (`21.25%`; `7` / `7` / `3`) | `10 / 80` (`12.50%`) |
+| Condition 4 pos sentences (`n=80`) | `15 / 80` (`18.75%`) | `46 / 80` (`57.50%`; `7` / `31` / `8`) | `64 / 80` (`80.00%`; `25` / `8` / `31`) | `39 / 80` (`48.75%`) |
+| Condition 4 pos pairs (`n=40`) | `6` both, `3` one, `31` neither | `22` both, `2` one, `16` neither | `30` both, `4` one, `6` neither | — |
+| Condition 4 ctrl sentences (`n=80`) | `10 / 80` (`12.50%`) | `24 / 80` (`30.00%`; `5` / `14` / `5`) | `30 / 80` (`37.50%`; `11` / `7` / `12`) | `19 / 80` (`23.75%`) |
+| Condition 4 ctrl pairs (`n=40`) | `0` both, `10` one, `30` neither | `4` both, `16` one, `20` neither | `6` both, `18` one, `16` neither | — |
+
+### Key Provisional Findings (`R313/A853`)
+
+1. **Wired production (`arm_finding_plus_conclusion_mark`, `R313/A833`) recovers `+35 pp` Condition 4 recall (`3.3x`) at `0/40` unperturbed baseline NLI firing:** Unioning `states_own_conclusion` (`>= 0.50` floor per `D-191`) lifts Condition 4 recall from `0.1500` (`6/40`) to `0.5000` (`20/40`, F1 `0.260870 -> 0.666667`, AUROC `0.575000 -> 0.775000`, Precision `1.000000`, `0` FP) while still cutting Condition 1 unperturbed NLI pairs by **`94.44%` at dense `0.65` (`54 -> 3`, `9.08x` speedup)** and **`95.45%` at dense `0.70` (`22 -> 1`, `4.02x` speedup)** with **`0/40` baseline factual firing** across all three prefilters.
+2. **Widening `target_roles` to the 5 factual claim roles + `states_own_conclusion` (`arm_claim_roles_plus_conclusion_mark`) extends the Pareto frontier further:** Condition 4 recall rises to **`0.7000` (`28/40`, F1 `0.823529`, AUROC `0.875000`, Precision `1.000000`, `0` FP)** while cutting Condition 1 NLI pairs by **`86.36%` at dense `0.70` (`22 -> 3`, `3.54x` speedup, `0/40` baseline firing)** and **`85.19%` at dense `0.65` (`54 -> 8`, `5.97x` speedup, `1/40` baseline firing)**.
+3. **Provisional caveat:** All metrics remain **LLM-built / public-OOD synthetic-perturbation provisional** (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict); any change to `DEFAULT_TARGET_ROLES` in product code awaits expert-calibrated evaluation.
+
+### Invariants Verified (`R313/A853`)
+
+- **I2 (same-level only):** Verified (`i2_sentence_level_only = true`, `lint_levels.py` clean).
+- **I4 / I6 (unwired & default-OFF):** Verified (`i4_unwired_by_design = true`, `i6_default_off_verified = true`, `signal_gates` 0 violations).
+- **I8 (no aggregate score / counts-only):** Verified (`i8_clean = true`, `lint_no_aggregate.py` clean, `0o600` counts-only `summary.json`, zero raw prose).
+- **I9 (offline & zero top-level ML imports):** Verified (`i9_offline_local_only = true`, `"torch"`/`"transformers"`/`"numpy"` absent from `sys.modules` in `.venv`, `local_files_only=True`, `$0.00` USD).
+- **D-197 (non-directive labels) & D-198 (symmetric pair structure):** Verified (`d197_violations = 0`, `d198_violations = 0`).

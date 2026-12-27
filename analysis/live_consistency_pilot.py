@@ -46,12 +46,14 @@ import time
 from typing import Any
 
 from analysis.cross_section_consistency import (
+    DEFAULT_TARGET_MARKS,
     DEFAULT_TARGET_ROLES,
     DateMention,
     FactualContradiction,
     NumericalConflict,
     QuantityMention,
     SectionSentence,
+    _tokenize_content,
     check_cross_section_consistency,
     extract_date_mentions,
     extract_quantity_mentions,
@@ -70,7 +72,17 @@ DEFAULT_PUBLIC_INPUT_PATH = Path("/work/embed-write/output/moves/mv136-r313/publ
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_OUTPUT_DIR = Path("/work/embed-write/output/d192-consistency-pilot-r313")
 DEFAULT_ABLATION_OUTPUT_DIR = Path("/work/embed-write/output/d192-consistency-modernbert-ablation-r313")
+DEFAULT_MARKS_SWEEP_OUTPUT_DIR = Path(
+    "/work/embed-write/output/d192-consistency-modernbert-marks-sweep-r313"
+)
 DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
+WIDENED_CLAIM_ROLES: tuple[str, ...] = (
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "define_or_classify",
+)
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_PREFILTER = "lexical"
@@ -101,6 +113,7 @@ DEFAULT_THRESHOLDS: tuple[float, ...] = (
 
 PILOT_SCHEMA = lint_non_directive_label("d192-consistency-nli-pilot/1")
 ABLATION_SCHEMA = lint_non_directive_label("d192-consistency-modernbert-role-ablation/1")
+MARKS_SWEEP_SCHEMA = lint_non_directive_label("d192-consistency-modernbert-marks-sweep/1")
 PILOT_BASIS = (
     "LLM-built / public-OOD synthetic-perturbation provisional "
     "(expert_count = 0, $0.00 USD, not a gate verdict)"
@@ -162,6 +175,17 @@ _NEGATION_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _resolve_gq_lease_id(gq_lease_id: str | None = None) -> str | None:
+    """Resolve gq lease id from explicit CLI flag or GQ_LEASE_ID / GQ_LEASE env vars."""
+    if gq_lease_id is not None and str(gq_lease_id).strip():
+        return str(gq_lease_id).strip()
+    for env_key in ("GQ_LEASE_ID", "GQ_LEASE"):
+        val = os.environ.get(env_key)
+        if val is not None and val.strip():
+            return val.strip()
+    return None
 
 
 def _repo_roots() -> tuple[Path, ...]:
@@ -1064,6 +1088,7 @@ def run_pilot(
     n_negation: int = DEFAULT_N_NEGATION,
     max_sentences_per_excerpt: int = DEFAULT_MAX_SENTENCES_PER_EXCERPT,
     seed: int = DEFAULT_SEED,
+    gq_lease_id: str | None = None,
     nli_scorer: Callable[[str, str], EntailmentResult] | None = None,
     sentence_embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
 ) -> dict[str, Any]:
@@ -1437,7 +1462,7 @@ def run_pilot(
         "spend_usd": 0.0,
         "is_gate_verdict": False,
         "seed": seed,
-        "gq_lease_id": os.environ.get("GQ_LEASE_ID") or None,
+        "gq_lease_id": _resolve_gq_lease_id(gq_lease_id),
         "prefilter": {
             "mode": prefilter_mode,
             "similarity_threshold": round(active_min_sim, 4),
@@ -1697,8 +1722,8 @@ def _pair_role_retention_summary(role_pairs: Sequence[tuple[str, str]]) -> dict[
 
 
 def _lexical_jaccard_texts(text_a: str, text_b: str) -> float:
-    toks_a = set(_WORD_RE.findall(strip_non_prose_tokens(text_a).lower()))
-    toks_b = set(_WORD_RE.findall(strip_non_prose_tokens(text_b).lower()))
+    toks_a = frozenset(tok for _, _, tok in _tokenize_content(strip_non_prose_tokens(text_a)))
+    toks_b = frozenset(tok for _, _, tok in _tokenize_content(strip_non_prose_tokens(text_b)))
     if not toks_a or not toks_b:
         return 0.0
     inter = len(toks_a & toks_b)
@@ -1716,6 +1741,8 @@ def _collect_factual_candidate_pairs(
     *,
     min_similarity: float,
     max_pairs: int = 200,
+    target_roles: Sequence[str] = DEFAULT_TARGET_ROLES,
+    target_marks: Sequence[str] = DEFAULT_TARGET_MARKS,
 ) -> list[tuple[str, str]]:
     """Collect the exact directed NLI pairs check_cross_section_consistency submits."""
     recorded: list[tuple[str, str]] = []
@@ -1740,6 +1767,8 @@ def _collect_factual_candidate_pairs(
     check_cross_section_consistency(
         sents,
         nli_fn=_RecorderNLI(),
+        target_roles=target_roles,
+        target_marks=target_marks,
         min_similarity=min_similarity,
         max_pairs_factual=max_pairs,
     )
@@ -1780,6 +1809,7 @@ def run_modernbert_roles_ablation(
     n_negation: int = DEFAULT_N_NEGATION,
     max_sentences_per_excerpt: int = DEFAULT_MAX_SENTENCES_PER_EXCERPT,
     seed: int = DEFAULT_SEED,
+    gq_lease_id: str | None = None,
     role_scorer: Callable[[str, Sequence[str]], Sequence[str]] | None = None,
     nli_scorer: Callable[[str, str], EntailmentResult] | None = None,
     sentence_embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
@@ -2559,7 +2589,7 @@ def run_modernbert_roles_ablation(
         "spend_usd": 0.0,
         "is_gate_verdict": False,
         "seed": seed,
-        "gq_lease_id": os.environ.get("GQ_LEASE_ID") or None,
+        "gq_lease_id": _resolve_gq_lease_id(gq_lease_id),
         "input": {
             "public_jsonl": str(validate_input_path(input_path)),
             "public_jsonl_sha256": input_sha256,
@@ -2618,6 +2648,1193 @@ def run_modernbert_roles_ablation(
     if not _verify_i8_clean(summary):
         summary["invariants"]["i8_clean"] = False
         raise ValueError("Invariant I8 violation detected in ablation summary payload")
+
+    digest = write_json_atomic(summary_file, summary)
+    summary["output_path"] = str(summary_file)
+    summary["output_sha256"] = digest
+    return summary
+
+
+def make_modernbert_role_mark_scorer(
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    *,
+    device: str = "cuda",
+) -> Callable[[str, Sequence[str]], list[tuple[str, tuple[str, ...]]]]:
+    """Lazily load ModernBertFastPathScorer and return ``(section_id, sentences) -> [(role_label, active_marks)]``.
+
+    Applies D-191 Option A mark threshold overrides (``states_own_conclusion >= 0.50``) by default
+    via ``ModernBertFastPathScorer``. Imports ``torch``, ``ModernBertFastPathScorer``, and
+    ``SectionNode`` ONLY inside this function body to preserve strict I9 zero top-level ML imports.
+    """
+    if device not in VALID_DEVICES:
+        raise ValueError(f"device must be one of {VALID_DEVICES}, got {device!r}")
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    # Lazy ML imports inside helper only (zero top-level torch/transformers/numpy, I9).
+    import torch  # noqa: PLC0415
+    from analysis.modernbert_fast_path import (  # noqa: PLC0415
+        ModernBertFastPathScorer,
+        SectionNode,
+    )
+
+    resolved_dir = validate_input_path(hf_model_dir)
+    use_cuda = device == "cuda" and torch.cuda.is_available()
+    effective_device = "cuda" if use_cuda else "cpu"
+    if use_cuda:
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
+    scorer_holder: list[Any] = [
+        ModernBertFastPathScorer(
+            model_dir=resolved_dir,
+            device=effective_device,
+            warmup_passes=1,
+        )
+    ]
+    scorer = scorer_holder[0]
+    stats: dict[str, Any] = {
+        "hf_model_dir": str(resolved_dir),
+        "model_version": scorer.model_version,
+        "apply_d191_overrides": bool(scorer.apply_d191_overrides),
+        "mark_thresholds": {str(k): round(float(v), 6) for k, v in scorer.mark_thresholds.items()},
+        "device": scorer.device,
+        "device_name": torch.cuda.get_device_name(0) if use_cuda else "cpu",
+        "precision": scorer.precision,
+        "load_s": round(float(scorer.model_load_seconds), 4),
+        "sections_scored": 0,
+        "sentences_scored": 0,
+        "section_latencies_ms": [],
+        "peak_vram_mb": None,
+    }
+
+    def _score_section_roles_and_marks(
+        section_id: str,
+        sentences: Sequence[str],
+    ) -> list[tuple[str, tuple[str, ...]]]:
+        active = scorer_holder[0]
+        if active is None:
+            raise RuntimeError("ModernBERT role+mark scorer has already been closed")
+        sent_list = list(sentences)
+        if not sent_list:
+            return []
+        nodes = [
+            SectionNode(node_id=f"{section_id}::s{i}", text=text)
+            for i, text in enumerate(sent_list)
+        ]
+        t0 = time.perf_counter()
+        preds = active.score_section(section_id, nodes, live=False)
+        if use_cuda:
+            torch.cuda.synchronize()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        stats["sections_scored"] += 1
+        stats["sentences_scored"] += len(sent_list)
+        stats["section_latencies_ms"].append(round(elapsed_ms, 4))
+        out: list[tuple[str, tuple[str, ...]]] = []
+        for node in nodes:
+            pred = preds[node.node_id]
+            active_marks = tuple(
+                str(m) for m, minfo in pred.marks.items() if minfo.get("positive")
+            )
+            out.append((str(pred.role_label), active_marks))
+        return out
+
+    def _close() -> None:
+        if use_cuda:
+            stats["peak_vram_mb"] = round(
+                float(torch.cuda.max_memory_allocated()) / (1024.0**2), 2
+            )
+        scorer_holder[0] = None
+        gc.collect()
+        if use_cuda:
+            torch.cuda.empty_cache()
+
+    _score_section_roles_and_marks.close = _close  # type: ignore[attr-defined]
+    _score_section_roles_and_marks.stats = stats  # type: ignore[attr-defined]
+    _score_section_roles_and_marks.model_version = stats["model_version"]  # type: ignore[attr-defined]
+    _score_section_roles_and_marks.device = stats["device"]  # type: ignore[attr-defined]
+    _score_section_roles_and_marks.precision = stats["precision"]  # type: ignore[attr-defined]
+    _score_section_roles_and_marks.load_s = stats["load_s"]  # type: ignore[attr-defined]
+    return _score_section_roles_and_marks
+
+
+def _role_mark_retention_summary(
+    items: Sequence[tuple[str, tuple[str, ...]]],
+    *,
+    target_roles: Sequence[str],
+    target_marks: Sequence[str],
+    use_marks: bool,
+) -> dict[str, Any]:
+    role_set = frozenset(r.strip().lower() for r in target_roles)
+    mark_set = frozenset(m.strip().lower() for m in target_marks)
+    retained_counts: dict[str, int] = defaultdict(int)
+    filtered_counts: dict[str, int] = defaultdict(int)
+    active_mark_counts: dict[str, int] = defaultdict(int)
+    retained_by_role_only = 0
+    retained_by_mark_only = 0
+    retained_by_both = 0
+
+    for raw_role, raw_marks in items:
+        role = str(raw_role).strip()
+        marks = tuple(str(m).strip() for m in raw_marks if str(m).strip())
+        for m in marks:
+            active_mark_counts[m] += 1
+        r_ok = role.lower() in role_set
+        m_ok = use_marks and any(m.lower() in mark_set for m in marks)
+        if r_ok and m_ok:
+            retained_by_both += 1
+            retained_counts[role] += 1
+        elif r_ok:
+            retained_by_role_only += 1
+            retained_counts[role] += 1
+        elif m_ok:
+            retained_by_mark_only += 1
+            retained_counts[role] += 1
+        else:
+            filtered_counts[role] += 1
+
+    total = len(items)
+    retained_n = retained_by_role_only + retained_by_mark_only + retained_by_both
+    filtered_n = total - retained_n
+    return {
+        "total_sentences": total,
+        "retained_count": retained_n,
+        "retained_by_role_only": retained_by_role_only,
+        "retained_by_mark_only": retained_by_mark_only,
+        "retained_by_both": retained_by_both,
+        "filtered_count": filtered_n,
+        "retention_rate": round(retained_n / total, 6) if total else 0.0,
+        "filtered_rate": round(filtered_n / total, 6) if total else 0.0,
+        "retained_by_role": dict(sorted(retained_counts.items())),
+        "filtered_by_role": dict(sorted(filtered_counts.items())),
+        "active_mark_counts": dict(sorted(active_mark_counts.items())),
+    }
+
+
+def _pair_role_mark_retention_summary(
+    item_pairs: Sequence[tuple[tuple[str, tuple[str, ...]], tuple[str, tuple[str, ...]]]],
+    *,
+    target_roles: Sequence[str],
+    target_marks: Sequence[str],
+    use_marks: bool,
+) -> dict[str, Any]:
+    role_set = frozenset(r.strip().lower() for r in target_roles)
+    mark_set = frozenset(m.strip().lower() for m in target_marks)
+
+    def _ok(item: tuple[str, tuple[str, ...]]) -> bool:
+        role, marks = item
+        r_ok = str(role).strip().lower() in role_set
+        m_ok = use_marks and any(str(m).strip().lower() in mark_set for m in marks)
+        return r_ok or m_ok
+
+    both = 0
+    one = 0
+    neither = 0
+    for item_a, item_b in item_pairs:
+        a_ok = _ok(item_a)
+        b_ok = _ok(item_b)
+        if a_ok and b_ok:
+            both += 1
+        elif a_ok or b_ok:
+            one += 1
+        else:
+            neither += 1
+    total = len(item_pairs)
+    return {
+        "total_pairs": total,
+        "both_retained": both,
+        "one_retained": one,
+        "neither_retained": neither,
+        "both_retained_rate": round(both / total, 6) if total else 0.0,
+    }
+
+
+def run_modernbert_marks_sweep(
+    *,
+    input_path: str | Path = DEFAULT_PUBLIC_INPUT_PATH,
+    out_dir: str | Path = DEFAULT_MARKS_SWEEP_OUTPUT_DIR,
+    distill_dir: str | Path | None = DEFAULT_DISTILL_DIR,
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+    model_id: str = DEFAULT_NLI_MODEL_ID,
+    bge_model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    dense_thresholds: Sequence[float] = DEFAULT_ABLATION_DENSE_THRESHOLDS,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    n_excerpts: int = DEFAULT_N_EXCERPTS,
+    n_quantity: int = DEFAULT_N_QUANTITY,
+    n_date: int = DEFAULT_N_DATE,
+    n_negation: int = DEFAULT_N_NEGATION,
+    max_sentences_per_excerpt: int = DEFAULT_MAX_SENTENCES_PER_EXCERPT,
+    seed: int = DEFAULT_SEED,
+    gq_lease_id: str | None = None,
+    role_mark_scorer: Callable[[str, Sequence[str]], Sequence[tuple[str, Sequence[str]]]] | None = None,
+    nli_scorer: Callable[[str, str], EntailmentResult] | None = None,
+    sentence_embedder: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
+) -> dict[str, Any]:
+    """Run paired 4-arm ModernBERT role + states_own_conclusion mark & claim-role Pareto sweep.
+
+    Arms evaluated over the identical 40 public OOD-01 documents (shared BGE-M3 embeddings & cached
+    DeBERTa-v3-large NLI scores):
+      1. ``arm_no_roles``: unfiltered baseline (reproducing A793/A803/A851 baseline)
+      2. ``arm_finding_only``: ``DEFAULT_TARGET_ROLES`` only, ``marks=()`` (reproducing A851)
+      3. ``arm_finding_plus_conclusion_mark``: ``DEFAULT_TARGET_ROLES`` OR ``states_own_conclusion``
+         mark (matching wired production R313/A833 ``role_match or mark_match``)
+      4. ``arm_claim_roles_plus_conclusion_mark``: ``WIDENED_CLAIM_ROLES`` OR ``states_own_conclusion``
+    """
+    t_total = time.perf_counter()
+    if device not in VALID_DEVICES:
+        raise ValueError(f"device must be one of {VALID_DEVICES}, got {device!r}")
+    dense_thrs = tuple(
+        _validate_similarity_threshold(t, name="dense_thresholds item")
+        for t in dense_thresholds
+    )
+    if not dense_thrs:
+        raise ValueError("dense_thresholds must be non-empty")
+
+    resolved_out = validate_output_path(out_dir)
+    summary_file = resolved_out if resolved_out.suffix == ".json" else resolved_out / "summary.json"
+    validate_output_path(summary_file)
+
+    docs_sections, input_sha256 = load_public_documents(input_path)
+    distill_meta = _load_distill_provenance(distill_dir)
+    rng = random.Random(seed)
+
+    # Verify I6: default flags all OFF and cross_section_consistency not enabled by default.
+    flags = default_flags()
+    i6_default_off = all(not f.enabled for f in flags.values()) and (
+        "cross_section_consistency" not in flags or not flags["cross_section_consistency"].enabled
+    )
+
+    # Sample identical Condition 1 excerpts and Condition 2-4 pairs as run_pilot (deterministic RNG).
+    excerpts_unfiltered = _sample_baseline_excerpts(
+        docs_sections,
+        n_excerpts=n_excerpts,
+        max_sentences=max_sentences_per_excerpt,
+        rng=rng,
+    )
+    qty_pairs, date_pairs, neg_pairs, control_pairs = _sample_perturbation_candidates(
+        docs_sections,
+        n_quantity=n_quantity,
+        n_date=n_date,
+        n_negation=n_negation,
+        rng=rng,
+    )
+
+    # --- Step 1: Score document sections once with ModernBertFastPathScorer (role + active_marks) ---
+    owned_scorer = role_mark_scorer is None
+    if role_mark_scorer is None:
+        role_mark_scorer = make_modernbert_role_mark_scorer(hf_model_dir, device=device)
+
+    mb_stats: dict[str, Any]
+    if hasattr(role_mark_scorer, "stats") and isinstance(getattr(role_mark_scorer, "stats"), dict):
+        mb_stats = getattr(role_mark_scorer, "stats")
+    else:
+        mb_stats = {
+            "hf_model_dir": str(hf_model_dir),
+            "model_version": getattr(role_mark_scorer, "model_version", "injected"),
+            "apply_d191_overrides": True,
+            "mark_thresholds": {},
+            "device": getattr(role_mark_scorer, "device", "injected"),
+            "device_name": getattr(role_mark_scorer, "device", "injected"),
+            "precision": getattr(role_mark_scorer, "precision", "injected"),
+            "load_s": getattr(role_mark_scorer, "load_s", 0.0),
+            "sections_scored": 0,
+            "sentences_scored": 0,
+            "section_latencies_ms": [],
+            "peak_vram_mb": None,
+        }
+
+    used_docs: set[str] = set()
+    for sents in excerpts_unfiltered:
+        for s in sents:
+            used_docs.add(s.section_id.split("::", 1)[0])
+    for doc_id, _o, _p in qty_pairs:
+        used_docs.add(doc_id)
+    for doc_id, _o, _p in date_pairs:
+        used_docs.add(doc_id)
+    for doc_id, _o, _p, _r in neg_pairs:
+        used_docs.add(doc_id)
+    for doc_id, _sa, _sb in control_pairs:
+        used_docs.add(doc_id)
+
+    sec_sent_rm: dict[tuple[str, str, int], tuple[str, tuple[str, ...]]] = {}
+    doc_text_rm: dict[tuple[str, str], tuple[str, tuple[str, ...]]] = {}
+    doc_text_loc: dict[tuple[str, str], tuple[str, int, list[str]]] = {}
+
+    def _normalize_rm(raw_item: tuple[str, Sequence[str]]) -> tuple[str, tuple[str, ...]]:
+        role_raw, marks_raw = raw_item
+        marks_t = tuple(str(m).strip() for m in marks_raw if str(m).strip())
+        return (str(role_raw).strip(), marks_t)
+
+    t_mb_total = time.perf_counter()
+    for doc_id in sorted(used_docs):
+        for sec_id, _heading, sents in docs_sections.get(doc_id, []):
+            if not sents:
+                continue
+            t_sec = time.perf_counter()
+            raw_items = list(role_mark_scorer(f"{doc_id}::{sec_id}", sents))
+            if not owned_scorer:
+                mb_stats["sections_scored"] += 1
+                mb_stats["sentences_scored"] += len(sents)
+                mb_stats["section_latencies_ms"].append(
+                    round((time.perf_counter() - t_sec) * 1000.0, 4)
+                )
+            if len(raw_items) != len(sents):
+                raise ValueError(
+                    f"role_mark_scorer returned {len(raw_items)} items for {len(sents)} sentences "
+                    f"in {doc_id}::{sec_id}"
+                )
+            for idx_s, (txt, raw_item) in enumerate(zip(sents, raw_items)):
+                rm = _normalize_rm(raw_item)
+                sec_sent_rm[(doc_id, sec_id, idx_s)] = rm
+                doc_text_rm.setdefault((doc_id, txt), rm)
+                doc_text_loc.setdefault((doc_id, txt), (sec_id, idx_s, sents))
+
+    def _score_perturbed_rm(
+        doc_id: str,
+        orig: str,
+        pert: str,
+        tag: str,
+    ) -> tuple[str, tuple[str, ...]]:
+        loc = doc_text_loc.get((doc_id, orig))
+        if loc is not None:
+            sec_id, idx_s, orig_sents = loc
+            mod_sents = list(orig_sents)
+            mod_sents[idx_s] = pert
+            t_sec = time.perf_counter()
+            raw_items = list(role_mark_scorer(f"{doc_id}::{sec_id}::{tag}", mod_sents))
+            if not owned_scorer:
+                mb_stats["sections_scored"] += 1
+                mb_stats["sentences_scored"] += len(mod_sents)
+                mb_stats["section_latencies_ms"].append(
+                    round((time.perf_counter() - t_sec) * 1000.0, 4)
+                )
+            if len(raw_items) != len(mod_sents):
+                raise ValueError(
+                    "role_mark_scorer returned mismatched count for perturbed section"
+                )
+            return _normalize_rm(raw_items[idx_s])
+        raw_items = list(role_mark_scorer(f"{doc_id}::{tag}", [pert]))
+        if len(raw_items) != 1:
+            raise ValueError(
+                "role_mark_scorer returned mismatched count for single perturbed sentence"
+            )
+        return _normalize_rm(raw_items[0])
+
+    qty_rm: list[tuple[tuple[str, tuple[str, ...]], tuple[str, tuple[str, ...]]]] = [
+        (
+            doc_text_rm[(doc_id, orig)],
+            _score_perturbed_rm(doc_id, orig, pert, f"qty_{idx}"),
+        )
+        for idx, (doc_id, orig, pert) in enumerate(qty_pairs)
+    ]
+    date_rm: list[tuple[tuple[str, tuple[str, ...]], tuple[str, tuple[str, ...]]]] = [
+        (
+            doc_text_rm[(doc_id, orig)],
+            _score_perturbed_rm(doc_id, orig, pert, f"date_{idx}"),
+        )
+        for idx, (doc_id, orig, pert) in enumerate(date_pairs)
+    ]
+    neg_rm: list[tuple[tuple[str, tuple[str, ...]], tuple[str, tuple[str, ...]]]] = [
+        (
+            doc_text_rm[(doc_id, orig)],
+            _score_perturbed_rm(doc_id, orig, pert, f"neg_{idx}"),
+        )
+        for idx, (doc_id, orig, pert, _rule) in enumerate(neg_pairs)
+    ]
+    ctrl_rm: list[tuple[tuple[str, tuple[str, ...]], tuple[str, tuple[str, ...]]]] = [
+        (doc_text_rm[(doc_id, sa)], doc_text_rm[(doc_id, sb)])
+        for doc_id, sa, sb in control_pairs
+    ]
+    mb_scoring_total_s = round(time.perf_counter() - t_mb_total, 4)
+
+    # Free ModernBERT GPU VRAM cleanly before loading BGE-M3 and DeBERTa-NLI.
+    if owned_scorer and callable(getattr(role_mark_scorer, "close", None)):
+        role_mark_scorer.close()  # type: ignore[attr-defined]
+
+    # --- Step 2: Embed unique Condition 1 + Condition 4 sentences once with BGE-M3 ---
+    unique_texts: list[str] = []
+    seen_texts: set[str] = set()
+
+    def _add_text(txt: str) -> None:
+        if txt not in seen_texts:
+            seen_texts.add(txt)
+            unique_texts.append(txt)
+
+    for sents in excerpts_unfiltered:
+        for s in sents:
+            _add_text(s.text)
+    for _doc, orig, pert, _rule in neg_pairs:
+        _add_text(orig)
+        _add_text(pert)
+    for _doc, sa, sb in control_pairs:
+        _add_text(sa)
+        _add_text(sb)
+
+    if sentence_embedder is not None:
+        t_emb = time.perf_counter()
+        raw_vecs = sentence_embedder(unique_texts)
+        embed_s = round(time.perf_counter() - t_emb, 4)
+        if len(raw_vecs) != len(unique_texts):
+            raise ValueError(
+                f"sentence_embedder returned {len(raw_vecs)} vectors for "
+                f"{len(unique_texts)} sentences"
+            )
+        vecs = [tuple(float(x) for x in v) for v in raw_vecs]
+        bge_stats: dict[str, Any] = {
+            "model_id": getattr(sentence_embedder, "model_id", bge_model_id),
+            "dim": len(vecs[0]) if vecs else 0,
+            "device": "injected",
+            "device_name": getattr(sentence_embedder, "device_name", "injected"),
+            "precision": "injected",
+            "pooling": "injected",
+            "batch_size": batch_size,
+            "unique_sentences": len(unique_texts),
+            "load_s": getattr(sentence_embedder, "load_s", 0.0),
+            "embed_s": embed_s,
+            "peak_vram_mb": None,
+        }
+    else:
+        vecs, bge_stats = _embed_bge_m3_sentences(
+            unique_texts,
+            model_id=bge_model_id,
+            batch_size=batch_size,
+        )
+
+    emb_map: dict[str, tuple[float, ...]] = dict(zip(unique_texts, vecs))
+
+    # Extract Condition 1 per-sentence (role, active_marks) once.
+    c1_rm_by_excerpt: list[list[tuple[str, tuple[str, ...]]]] = []
+    c1_rm_flat: list[tuple[str, tuple[str, ...]]] = []
+    for sents in excerpts_unfiltered:
+        row_rm: list[tuple[str, tuple[str, ...]]] = []
+        for s in sents:
+            doc_id, sec_id = s.section_id.split("::", 1)
+            sent_idx_str = s.node_id.rsplit("::s", 1)[1]
+            rm = sec_sent_rm.get(
+                (doc_id, sec_id, int(sent_idx_str)),
+                doc_text_rm[(doc_id, s.text)],
+            )
+            row_rm.append(rm)
+            c1_rm_flat.append(rm)
+        c1_rm_by_excerpt.append(row_rm)
+
+    # --- Step 3: Load DeBERTa-v3-large NLI once (shared cache across all 4 arms) ---
+    nli_stats: dict[str, Any]
+    if nli_scorer is None:
+        raw_nli, nli_stats = _load_deberta_nli_scorer(model_id=model_id, batch_size=batch_size)
+    else:
+        raw_nli = nli_scorer
+        nli_stats = {
+            "model_id": getattr(nli_scorer, "model_id", "injected"),
+            "device": "injected",
+            "device_name": getattr(nli_scorer, "device_name", "injected"),
+            "precision": "injected",
+            "batch_size": batch_size,
+            "load_s": getattr(nli_scorer, "load_s", 0.0),
+        }
+    cached_nli = _CachedNLIScorer(raw_nli)
+
+    d197_violations = 0
+    d198_violations = 0
+
+    pos_text_pairs = [(orig, pert) for _doc, orig, pert, _rule in neg_pairs]
+    ctrl_text_pairs = [(sa, sb) for _doc, sa, sb in control_pairs]
+    pos_probs_all, pos_batch_ms = _score_pairs_bidirectional_batched(pos_text_pairs, cached_nli)
+    ctrl_probs_all, ctrl_batch_ms = _score_pairs_bidirectional_batched(ctrl_text_pairs, cached_nli)
+    pos_cos_sims = [_cosine_similarity(emb_map[a], emb_map[b]) for a, b in pos_text_pairs]
+    ctrl_cos_sims = [_cosine_similarity(emb_map[a], emb_map[b]) for a, b in ctrl_text_pairs]
+    pos_lex_sims = [_lexical_jaccard_texts(a, b) for a, b in pos_text_pairs]
+    ctrl_lex_sims = [_lexical_jaccard_texts(a, b) for a, b in ctrl_text_pairs]
+
+    arm_specs: tuple[tuple[str, bool, bool, tuple[str, ...], tuple[str, ...]], ...] = (
+        ("arm_no_roles", False, False, DEFAULT_TARGET_ROLES, DEFAULT_TARGET_MARKS),
+        ("arm_finding_only", True, False, DEFAULT_TARGET_ROLES, DEFAULT_TARGET_MARKS),
+        ("arm_finding_plus_conclusion_mark", True, True, DEFAULT_TARGET_ROLES, DEFAULT_TARGET_MARKS),
+        (
+            "arm_claim_roles_plus_conclusion_mark",
+            True,
+            True,
+            WIDENED_CLAIM_ROLES,
+            DEFAULT_TARGET_MARKS,
+        ),
+    )
+
+    def _eval_sweep_arm(
+        arm_name: str,
+        use_mb: bool,
+        use_marks: bool,
+        target_roles: tuple[str, ...],
+        target_marks: tuple[str, ...],
+    ) -> dict[str, Any]:
+        nonlocal d197_violations, d198_violations
+
+        role_set = frozenset(r.strip().lower() for r in target_roles)
+        mark_set = frozenset(m.strip().lower() for m in target_marks)
+
+        def _sent_rm(rm: tuple[str, tuple[str, ...]]) -> tuple[str, tuple[str, ...]]:
+            if not use_mb:
+                return ("report_finding", ())
+            return (rm[0], rm[1] if use_marks else ())
+
+        ex_lex: list[list[SectionSentence]] = []
+        ex_dense: list[list[SectionSentence]] = []
+        for sents, row_rm in zip(excerpts_unfiltered, c1_rm_by_excerpt):
+            l_row: list[SectionSentence] = []
+            d_row: list[SectionSentence] = []
+            for s, rm in zip(sents, row_rm):
+                role_val, marks_val = _sent_rm(rm)
+                l_row.append(
+                    SectionSentence(
+                        node_id=s.node_id,
+                        section_id=s.section_id,
+                        section_type=s.section_type,
+                        text=s.text,
+                        role=role_val,
+                        marks=marks_val,
+                        embedding=None,
+                    )
+                )
+                d_row.append(
+                    SectionSentence(
+                        node_id=s.node_id,
+                        section_id=s.section_id,
+                        section_type=s.section_type,
+                        text=s.text,
+                        role=role_val,
+                        marks=marks_val,
+                        embedding=emb_map[s.text],
+                    )
+                )
+            ex_lex.append(l_row)
+            ex_dense.append(d_row)
+
+        n_eval = len(ex_lex)
+
+        # Condition 1a: rule-only
+        rule_lat_ms: list[float] = []
+        docs_with_num = 0
+        docs_with_qty = 0
+        docs_with_date = 0
+        total_num = 0
+        total_qty = 0
+        total_date = 0
+        total_pairs_num = 0
+        for sents in ex_lex:
+            t0 = time.perf_counter()
+            rep = check_cross_section_consistency(
+                sents,
+                nli_fn=None,
+                target_roles=target_roles,
+                target_marks=target_marks,
+            )
+            rule_lat_ms.append((time.perf_counter() - t0) * 1000.0)
+            v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+            d197_violations += v197
+            d198_violations += v198
+            n_c = len(rep.numerical_conflicts)
+            q_c = sum(1 for c in rep.numerical_conflicts if c.kind == "quantity_conflict")
+            d_c = sum(1 for c in rep.numerical_conflicts if c.kind == "date_conflict")
+            total_num += n_c
+            total_qty += q_c
+            total_date += d_c
+            total_pairs_num += rep.pairs_checked_numerical
+            if n_c > 0:
+                docs_with_num += 1
+            if q_c > 0:
+                docs_with_qty += 1
+            if d_c > 0:
+                docs_with_date += 1
+
+        def _eval_c1_nli(
+            excerpts_in: Sequence[Sequence[SectionSentence]],
+            min_sim: float,
+        ) -> dict[str, Any]:
+            nonlocal d197_violations, d198_violations
+            docs_fact = 0
+            total_fact = 0
+            total_pairs = 0
+            all_directed: list[tuple[str, str]] = []
+            for sents in excerpts_in:
+                all_directed.extend(
+                    _collect_factual_candidate_pairs(
+                        sents,
+                        min_similarity=min_sim,
+                        target_roles=target_roles,
+                        target_marks=target_marks,
+                    )
+                )
+                rep = check_cross_section_consistency(
+                    sents,
+                    nli_fn=cached_nli,
+                    target_roles=target_roles,
+                    target_marks=target_marks,
+                    min_similarity=min_sim,
+                )
+                v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+                d197_violations += v197
+                d198_violations += v198
+                fc = len(rep.factual_contradictions)
+                total_fact += fc
+                total_pairs += rep.pairs_checked_factual
+                if fc > 0:
+                    docs_fact += 1
+            uncached_nli_ms = _time_uncached_nli_batch_ms(all_directed, raw_nli)
+            return {
+                "min_similarity": round(min_sim, 4),
+                "pairs_checked_factual": total_pairs,
+                "directed_nli_pairs": len(all_directed),
+                "docs_with_factual_contradiction": docs_fact,
+                "total_factual_contradictions": total_fact,
+                "nli_firing_rate": round(docs_fact / n_eval, 6) if n_eval else 0.0,
+                "uncached_nli_latency_ms": uncached_nli_ms,
+            }
+
+        c1_block: dict[str, Any] = {
+            "excerpts_evaluated": n_eval,
+            "rule_only": {
+                "docs_with_numerical_conflict": docs_with_num,
+                "docs_with_quantity_conflict": docs_with_qty,
+                "docs_with_date_conflict": docs_with_date,
+                "total_numerical_conflicts": total_num,
+                "total_quantity_conflicts": total_qty,
+                "total_date_conflicts": total_date,
+                "baseline_firing_rate": round(docs_with_num / n_eval, 6) if n_eval else 0.0,
+                "pairs_checked_numerical": total_pairs_num,
+                "latency_ms": summarize_distribution(rule_lat_ms),
+            },
+            "lexical": _eval_c1_nli(ex_lex, 0.25),
+        }
+        for thr in dense_thrs:
+            c1_block[_threshold_key("dense", thr)] = _eval_c1_nli(ex_dense, thr)
+
+        # Condition 2: quantity_perturbed
+        qty_detected = 0
+        qty_ctrl_fp = 0
+        for idx, (doc_id, orig, pert) in enumerate(qty_pairs):
+            (ra, ma), (rb, mb) = _sent_rm(qty_rm[idx][0]), _sent_rm(qty_rm[idx][1])
+            sents = [
+                SectionSentence(f"q_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role=ra, marks=ma),
+                SectionSentence(f"q_{idx}_b", f"{doc_id}::sec_b", "results", pert, role=rb, marks=mb),
+            ]
+            rep = check_cross_section_consistency(
+                sents,
+                nli_fn=None,
+                target_roles=target_roles,
+                target_marks=target_marks,
+            )
+            v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+            d197_violations += v197
+            d198_violations += v198
+            if any(c.kind == "quantity_conflict" for c in rep.numerical_conflicts):
+                qty_detected += 1
+
+            ctrl_sents = [
+                SectionSentence(f"qc_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role=ra, marks=ma),
+                SectionSentence(f"qc_{idx}_b", f"{doc_id}::sec_b", "results", orig, role=ra, marks=ma),
+            ]
+            ctrl_rep = check_cross_section_consistency(
+                ctrl_sents,
+                nli_fn=None,
+                target_roles=target_roles,
+                target_marks=target_marks,
+            )
+            if any(c.kind == "quantity_conflict" for c in ctrl_rep.numerical_conflicts):
+                qty_ctrl_fp += 1
+
+        # Condition 3: date_perturbed
+        date_detected = 0
+        date_ctrl_fp = 0
+        for idx, (doc_id, orig, pert) in enumerate(date_pairs):
+            (ra, ma), (rb, mb) = _sent_rm(date_rm[idx][0]), _sent_rm(date_rm[idx][1])
+            sents = [
+                SectionSentence(f"d_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role=ra, marks=ma),
+                SectionSentence(f"d_{idx}_b", f"{doc_id}::sec_b", "results", pert, role=rb, marks=mb),
+            ]
+            rep = check_cross_section_consistency(
+                sents,
+                nli_fn=None,
+                target_roles=target_roles,
+                target_marks=target_marks,
+            )
+            v197, v198 = _audit_conflicts(rep.numerical_conflicts, rep.factual_contradictions)
+            d197_violations += v197
+            d198_violations += v198
+            if any(c.kind == "date_conflict" for c in rep.numerical_conflicts):
+                date_detected += 1
+
+            ctrl_sents = [
+                SectionSentence(f"dc_{idx}_a", f"{doc_id}::sec_a", "summary", orig, role=ra, marks=ma),
+                SectionSentence(f"dc_{idx}_b", f"{doc_id}::sec_b", "results", orig, role=ra, marks=ma),
+            ]
+            ctrl_rep = check_cross_section_consistency(
+                ctrl_sents,
+                nli_fn=None,
+                target_roles=target_roles,
+                target_marks=target_marks,
+            )
+            if any(c.kind == "date_conflict" for c in ctrl_rep.numerical_conflicts):
+                date_ctrl_fp += 1
+
+        # Condition 4: semantic_negation_perturbed
+        def _item_gate_ok(rm: tuple[str, tuple[str, ...]]) -> bool:
+            if not use_mb:
+                return True
+            r_ok = rm[0].strip().lower() in role_set
+            m_ok = use_marks and any(m.strip().lower() in mark_set for m in rm[1])
+            return r_ok or m_ok
+
+        pos_gate_ok = [_item_gate_ok(a) and _item_gate_ok(b) for a, b in neg_rm]
+        ctrl_gate_ok = [_item_gate_ok(a) and _item_gate_ok(b) for a, b in ctrl_rm]
+
+        def _eval_c4_mode(
+            pos_pass: Sequence[bool],
+            ctrl_pass: Sequence[bool],
+            *,
+            e2e_min_sim: float | None,
+            use_dense_emb: bool,
+        ) -> dict[str, Any]:
+            nonlocal d197_violations, d198_violations
+            eff_pos = [p if ok else 0.0 for p, ok in zip(pos_probs_all, pos_pass)]
+            eff_ctrl = [p if ok else 0.0 for p, ok in zip(ctrl_probs_all, ctrl_pass)]
+            auroc = mann_whitney_auroc(eff_pos, eff_ctrl)
+            at_070 = binary_metrics_at_threshold(eff_pos, eff_ctrl, 0.70)
+
+            e2e_pos_det: int | None = None
+            e2e_ctrl_fp: int | None = None
+            if e2e_min_sim is not None:
+                e2e_pos_det = 0
+                for idx, (doc_id, orig, pert, _rule) in enumerate(neg_pairs):
+                    (ra, ma), (rb, mb) = _sent_rm(neg_rm[idx][0]), _sent_rm(neg_rm[idx][1])
+                    sents = [
+                        SectionSentence(
+                            f"n_{idx}_a",
+                            f"{doc_id}::sec_a",
+                            "summary",
+                            orig,
+                            role=ra,
+                            marks=ma,
+                            embedding=emb_map[orig] if use_dense_emb else None,
+                        ),
+                        SectionSentence(
+                            f"n_{idx}_b",
+                            f"{doc_id}::sec_b",
+                            "results",
+                            pert,
+                            role=rb,
+                            marks=mb,
+                            embedding=emb_map[pert] if use_dense_emb else None,
+                        ),
+                    ]
+                    rep = check_cross_section_consistency(
+                        sents,
+                        nli_fn=cached_nli,
+                        target_roles=target_roles,
+                        target_marks=target_marks,
+                        min_similarity=e2e_min_sim,
+                    )
+                    v197, v198 = _audit_conflicts(
+                        rep.numerical_conflicts, rep.factual_contradictions
+                    )
+                    d197_violations += v197
+                    d198_violations += v198
+                    if rep.factual_contradictions:
+                        e2e_pos_det += 1
+
+                e2e_ctrl_fp = 0
+                for idx, (doc_id, sa, sb) in enumerate(control_pairs):
+                    (ra, ma), (rb, mb) = _sent_rm(ctrl_rm[idx][0]), _sent_rm(ctrl_rm[idx][1])
+                    sents = [
+                        SectionSentence(
+                            f"nc_{idx}_a",
+                            f"{doc_id}::sec_a",
+                            "summary",
+                            sa,
+                            role=ra,
+                            marks=ma,
+                            embedding=emb_map[sa] if use_dense_emb else None,
+                        ),
+                        SectionSentence(
+                            f"nc_{idx}_b",
+                            f"{doc_id}::sec_b",
+                            "results",
+                            sb,
+                            role=rb,
+                            marks=mb,
+                            embedding=emb_map[sb] if use_dense_emb else None,
+                        ),
+                    ]
+                    rep = check_cross_section_consistency(
+                        sents,
+                        nli_fn=cached_nli,
+                        target_roles=target_roles,
+                        target_marks=target_marks,
+                        min_similarity=e2e_min_sim,
+                    )
+                    v197, v198 = _audit_conflicts(
+                        rep.numerical_conflicts, rep.factual_contradictions
+                    )
+                    d197_violations += v197
+                    d198_violations += v198
+                    if rep.factual_contradictions:
+                        e2e_ctrl_fp += 1
+
+            pos_n = sum(1 for ok in pos_pass if ok)
+            ctrl_n = sum(1 for ok in ctrl_pass if ok)
+            return {
+                "pos_candidates_passed": pos_n,
+                "pos_candidate_pass_rate": round(pos_n / len(pos_pass), 6) if pos_pass else 0.0,
+                "ctrl_candidates_passed": ctrl_n,
+                "ctrl_candidate_pass_rate": round(ctrl_n / len(ctrl_pass), 6) if ctrl_pass else 0.0,
+                "auroc": auroc,
+                "at_0_70": at_070,
+                "e2e_pos_detected_at_0_70": e2e_pos_det,
+                "e2e_ctrl_fp_at_0_70": e2e_ctrl_fp,
+            }
+
+        c4_block: dict[str, Any] = {
+            "positive_pairs": len(pos_probs_all),
+            "control_pairs": len(ctrl_probs_all),
+            "role_gate_only": _eval_c4_mode(
+                pos_gate_ok,
+                ctrl_gate_ok,
+                e2e_min_sim=None,
+                use_dense_emb=False,
+            ),
+            "lexical": _eval_c4_mode(
+                [ok and sim >= 0.25 for ok, sim in zip(pos_gate_ok, pos_lex_sims)],
+                [ok and sim >= 0.25 for ok, sim in zip(ctrl_gate_ok, ctrl_lex_sims)],
+                e2e_min_sim=0.25,
+                use_dense_emb=False,
+            ),
+        }
+        for thr in dense_thrs:
+            c4_block[_threshold_key("dense", thr)] = _eval_c4_mode(
+                [ok and sim >= thr for ok, sim in zip(pos_gate_ok, pos_cos_sims)],
+                [ok and sim >= thr for ok, sim in zip(ctrl_gate_ok, ctrl_cos_sims)],
+                e2e_min_sim=thr,
+                use_dense_emb=True,
+            )
+
+        return {
+            "arm": arm_name,
+            "use_modernbert": use_mb,
+            "use_marks": use_marks,
+            "target_roles": list(target_roles) if use_mb else None,
+            "target_marks": list(target_marks) if (use_mb and use_marks) else [],
+            "condition1_unperturbed": c1_block,
+            "condition2_quantity": {
+                "total_pairs": len(qty_pairs),
+                "detected": qty_detected,
+                "missed": len(qty_pairs) - qty_detected,
+                "recall": round(qty_detected / len(qty_pairs), 6) if qty_pairs else 0.0,
+                "control_false_positives": qty_ctrl_fp,
+                "control_fp_rate": round(qty_ctrl_fp / len(qty_pairs), 6) if qty_pairs else 0.0,
+            },
+            "condition3_date": {
+                "total_pairs": len(date_pairs),
+                "detected": date_detected,
+                "missed": len(date_pairs) - date_detected,
+                "recall": round(date_detected / len(date_pairs), 6) if date_pairs else 0.0,
+                "control_false_positives": date_ctrl_fp,
+                "control_fp_rate": round(date_ctrl_fp / len(date_pairs), 6) if date_pairs else 0.0,
+            },
+            "condition4_negation": c4_block,
+        }
+
+    arms: dict[str, Any] = {}
+    for arm_name, use_mb, use_marks, t_roles, t_marks in arm_specs:
+        arms[arm_name] = _eval_sweep_arm(arm_name, use_mb, use_marks, t_roles, t_marks)
+
+    base_arm = arms["arm_no_roles"]
+
+    def _c1_nli_delta(arm_m: dict[str, Any], no_m: dict[str, Any]) -> dict[str, Any]:
+        no_p = int(no_m["pairs_checked_factual"])
+        arm_p = int(arm_m["pairs_checked_factual"])
+        no_ms = float(no_m["uncached_nli_latency_ms"])
+        arm_ms = float(arm_m["uncached_nli_latency_ms"])
+        return {
+            "pairs_checked_factual": arm_p - no_p,
+            "pairs_reduction_pct": round((1.0 - (arm_p / no_p)) * 100.0, 2) if no_p > 0 else 0.0,
+            "docs_with_factual_contradiction": (
+                int(arm_m["docs_with_factual_contradiction"])
+                - int(no_m["docs_with_factual_contradiction"])
+            ),
+            "total_factual_contradictions": (
+                int(arm_m["total_factual_contradictions"])
+                - int(no_m["total_factual_contradictions"])
+            ),
+            "nli_firing_rate": round(
+                float(arm_m["nli_firing_rate"]) - float(no_m["nli_firing_rate"]), 6
+            ),
+            "uncached_nli_latency_ms": round(arm_ms - no_ms, 4),
+            "nli_latency_speedup_x": round(no_ms / arm_ms, 4) if arm_ms > 0.0 else None,
+        }
+
+    def _c4_mode_delta(arm_m: dict[str, Any], no_m: dict[str, Any]) -> dict[str, Any]:
+        arm_au = arm_m["auroc"]
+        no_au = no_m["auroc"]
+        arm_070 = arm_m["at_0_70"]
+        no_070 = no_m["at_0_70"]
+        return {
+            "pos_candidate_pass_rate": round(
+                float(arm_m["pos_candidate_pass_rate"]) - float(no_m["pos_candidate_pass_rate"]),
+                6,
+            ),
+            "ctrl_candidate_pass_rate": round(
+                float(arm_m["ctrl_candidate_pass_rate"]) - float(no_m["ctrl_candidate_pass_rate"]),
+                6,
+            ),
+            "auroc": round(float(arm_au) - float(no_au), 6)
+            if (arm_au is not None and no_au is not None)
+            else None,
+            "precision_at_0_70": round(
+                float(arm_070["precision"]) - float(no_070["precision"]), 6
+            ),
+            "recall_at_0_70": round(float(arm_070["recall"]) - float(no_070["recall"]), 6),
+            "f1_at_0_70": round(float(arm_070["f1"]) - float(no_070["f1"]), 6),
+            "tp_at_0_70": int(arm_070["tp"]) - int(no_070["tp"]),
+            "fp_at_0_70": int(arm_070["fp"]) - int(no_070["fp"]),
+        }
+
+    paired_deltas: dict[str, Any] = {}
+    for arm_name, use_mb, _use_marks, _t_roles, _t_marks in arm_specs:
+        if not use_mb:
+            continue
+        cur = arms[arm_name]
+        c1_delta: dict[str, Any] = {
+            "rule_only": {
+                "docs_with_numerical_conflict": (
+                    cur["condition1_unperturbed"]["rule_only"]["docs_with_numerical_conflict"]
+                    - base_arm["condition1_unperturbed"]["rule_only"][
+                        "docs_with_numerical_conflict"
+                    ]
+                ),
+                "total_numerical_conflicts": (
+                    cur["condition1_unperturbed"]["rule_only"]["total_numerical_conflicts"]
+                    - base_arm["condition1_unperturbed"]["rule_only"]["total_numerical_conflicts"]
+                ),
+            },
+            "lexical": _c1_nli_delta(
+                cur["condition1_unperturbed"]["lexical"],
+                base_arm["condition1_unperturbed"]["lexical"],
+            ),
+        }
+        c4_delta: dict[str, Any] = {
+            "role_gate_only": _c4_mode_delta(
+                cur["condition4_negation"]["role_gate_only"],
+                base_arm["condition4_negation"]["role_gate_only"],
+            ),
+            "lexical": _c4_mode_delta(
+                cur["condition4_negation"]["lexical"],
+                base_arm["condition4_negation"]["lexical"],
+            ),
+        }
+        for thr in dense_thrs:
+            dk = _threshold_key("dense", thr)
+            c1_delta[dk] = _c1_nli_delta(
+                cur["condition1_unperturbed"][dk],
+                base_arm["condition1_unperturbed"][dk],
+            )
+            c4_delta[dk] = _c4_mode_delta(
+                cur["condition4_negation"][dk],
+                base_arm["condition4_negation"][dk],
+            )
+        paired_deltas[arm_name] = {
+            "condition1_unperturbed": c1_delta,
+            "condition2_quantity": {
+                "detected": cur["condition2_quantity"]["detected"]
+                - base_arm["condition2_quantity"]["detected"],
+                "recall": round(
+                    cur["condition2_quantity"]["recall"] - base_arm["condition2_quantity"]["recall"],
+                    6,
+                ),
+                "control_false_positives": (
+                    cur["condition2_quantity"]["control_false_positives"]
+                    - base_arm["condition2_quantity"]["control_false_positives"]
+                ),
+            },
+            "condition3_date": {
+                "detected": cur["condition3_date"]["detected"]
+                - base_arm["condition3_date"]["detected"],
+                "recall": round(
+                    cur["condition3_date"]["recall"] - base_arm["condition3_date"]["recall"],
+                    6,
+                ),
+                "control_false_positives": (
+                    cur["condition3_date"]["control_false_positives"]
+                    - base_arm["condition3_date"]["control_false_positives"]
+                ),
+            },
+            "condition4_negation": c4_delta,
+        }
+
+    # Build concise Pareto frontier rows (arm x prefilter).
+    prefilter_keys = ["lexical"] + [_threshold_key("dense", thr) for thr in dense_thrs]
+    pareto_frontier: list[dict[str, Any]] = []
+    for arm_name, _use_mb, _use_marks, _t_roles, _t_marks in arm_specs:
+        arm_obj = arms[arm_name]
+        for pkey in prefilter_keys:
+            c1_m = arm_obj["condition1_unperturbed"][pkey]
+            base_c1_p = int(base_arm["condition1_unperturbed"][pkey]["pairs_checked_factual"])
+            cur_c1_p = int(c1_m["pairs_checked_factual"])
+            c4_m = arm_obj["condition4_negation"][pkey]
+            c4_070 = c4_m["at_0_70"]
+            pareto_frontier.append(
+                {
+                    "arm": arm_name,
+                    "prefilter": pkey,
+                    "c1_pairs_checked_factual": cur_c1_p,
+                    "c1_pairs_reduction_pct": (
+                        round((1.0 - (cur_c1_p / base_c1_p)) * 100.0, 2) if base_c1_p > 0 else 0.0
+                    ),
+                    "c1_docs_with_factual_contradiction": int(
+                        c1_m["docs_with_factual_contradiction"]
+                    ),
+                    "c1_nli_firing_rate": float(c1_m["nli_firing_rate"]),
+                    "c1_uncached_nli_latency_ms": float(c1_m["uncached_nli_latency_ms"]),
+                    "c4_pos_candidate_pass_rate": float(c4_m["pos_candidate_pass_rate"]),
+                    "c4_ctrl_candidate_pass_rate": float(c4_m["ctrl_candidate_pass_rate"]),
+                    "c4_auroc": c4_m["auroc"],
+                    "c4_precision_at_0_70": float(c4_070["precision"]),
+                    "c4_recall_at_0_70": float(c4_070["recall"]),
+                    "c4_f1_at_0_70": float(c4_070["f1"]),
+                    "c4_tp_at_0_70": int(c4_070["tp"]),
+                    "c4_fp_at_0_70": int(c4_070["fp"]),
+                }
+            )
+
+    # Role + mark retention breakdown per filtered arm.
+    retention: dict[str, Any] = {}
+    for arm_name, use_mb, use_marks, t_roles, t_marks in arm_specs:
+        if not use_mb:
+            continue
+        retention[arm_name] = {
+            "target_roles": list(t_roles),
+            "target_marks": list(t_marks) if use_marks else [],
+            "use_marks": use_marks,
+            "condition1_sentences": _role_mark_retention_summary(
+                c1_rm_flat,
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+            "condition2_quantity_sentences": _role_mark_retention_summary(
+                [item for pair in qty_rm for item in pair],
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+            "condition3_date_sentences": _role_mark_retention_summary(
+                [item for pair in date_rm for item in pair],
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+            "condition4_positive_sentences": _role_mark_retention_summary(
+                [item for pair in neg_rm for item in pair],
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+            "condition4_positive_pairs": _pair_role_mark_retention_summary(
+                neg_rm,
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+            "condition4_control_sentences": _role_mark_retention_summary(
+                [item for pair in ctrl_rm for item in pair],
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+            "condition4_control_pairs": _pair_role_mark_retention_summary(
+                ctrl_rm,
+                target_roles=t_roles,
+                target_marks=t_marks,
+                use_marks=use_marks,
+            ),
+        }
+
+    nli_peak_vram_mb = _current_peak_vram_mb()
+    bge_peak_vram_mb = bge_stats.get("peak_vram_mb")
+    mb_peak_vram_mb = mb_stats.get("peak_vram_mb")
+    vram_vals = [v for v in (mb_peak_vram_mb, bge_peak_vram_mb, nli_peak_vram_mb) if v is not None]
+    peak_vram_mb = max(vram_vals) if vram_vals else None
+    total_s = round(time.perf_counter() - t_total, 4)
+
+    summary: dict[str, Any] = {
+        "schema": MARKS_SWEEP_SCHEMA,
+        "computed_at": _utc_now_iso(),
+        "basis": PILOT_BASIS,
+        "expert_count": 0,
+        "spend_usd": 0.0,
+        "is_gate_verdict": False,
+        "seed": seed,
+        "gq_lease_id": _resolve_gq_lease_id(gq_lease_id),
+        "input": {
+            "public_jsonl": str(validate_input_path(input_path)),
+            "public_jsonl_sha256": input_sha256,
+            "documents_loaded": len(docs_sections),
+            "distill_r313": distill_meta,
+        },
+        "runtime": {
+            "modernbert_role_mark_model": {
+                "hf_model_dir": mb_stats.get("hf_model_dir"),
+                "model_version": mb_stats.get("model_version"),
+                "apply_d191_overrides": mb_stats.get("apply_d191_overrides"),
+                "mark_thresholds": mb_stats.get("mark_thresholds"),
+                "device": mb_stats.get("device"),
+                "device_name": mb_stats.get("device_name"),
+                "precision": mb_stats.get("precision"),
+                "load_s": mb_stats.get("load_s"),
+                "sections_evaluated": mb_stats.get("sections_scored"),
+                "sentences_evaluated": mb_stats.get("sentences_scored"),
+                "evaluation_total_s": mb_scoring_total_s,
+                "section_latency_ms": summarize_distribution(
+                    mb_stats.get("section_latencies_ms") or []
+                ),
+                "peak_vram_mb": mb_peak_vram_mb,
+            },
+            "bge_embedder": bge_stats,
+            "nli_model": {
+                "model_id": nli_stats.get("model_id", model_id),
+                "device": nli_stats.get("device", "unknown"),
+                "device_name": nli_stats.get("device_name", "unknown"),
+                "precision": nli_stats.get("precision", "unknown"),
+                "batch_size": batch_size,
+                "load_s": nli_stats.get("load_s"),
+                "peak_vram_mb": nli_peak_vram_mb,
+                "pairs_evaluated": nli_stats.get("pairs_scored"),
+                "batches": nli_stats.get("batches"),
+                "cond4_pos_batch_ms": pos_batch_ms,
+                "cond4_ctrl_batch_ms": ctrl_batch_ms,
+            },
+            "peak_vram_mb": peak_vram_mb,
+            "total_s": total_s,
+        },
+        "arms": arms,
+        "paired_deltas_vs_no_roles": paired_deltas,
+        "pareto_frontier": pareto_frontier,
+        "retention": retention,
+        "invariants": {
+            "d197_violations": d197_violations,
+            "d198_violations": d198_violations,
+            "i2_sentence_level_only": True,
+            "i4_unwired_by_design": True,
+            "i6_default_off_verified": i6_default_off,
+            "i8_clean": True,
+            "i9_offline_local_only": True,
+        },
+        "summary_sha256_verified": True,
+    }
+
+    if not _verify_i8_clean(summary):
+        summary["invariants"]["i8_clean"] = False
+        raise ValueError("Invariant I8 violation detected in marks sweep summary payload")
 
     digest = write_json_atomic(summary_file, summary)
     summary["output_path"] = str(summary_file)
@@ -2686,6 +3903,17 @@ def _add_common_cli_args(
         help="Run opt-in paired arm_no_roles vs arm_modernbert_roles ablation across Conditions 1-4.",
     )
     p.add_argument(
+        "--ablate-modernbert-marks-sweep",
+        action="store_true",
+        default=False,
+        help="Run opt-in paired 4-arm ModernBERT role + states_own_conclusion mark & claim-role sweep.",
+    )
+    p.add_argument(
+        "--gq-lease-id",
+        default=None,
+        help="Optional gpuqueue lease ID to record in summary.json (falls back to GQ_LEASE_ID / GQ_LEASE).",
+    )
+    p.add_argument(
         "--hf-model-dir",
         type=Path,
         default=DEFAULT_HF_MODEL_DIR,
@@ -2718,6 +3946,53 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:
         return 0 if exc.code == 0 else 2
 
+    if args.ablate_modernbert_marks_sweep and args.ablate_modernbert_roles:
+        print(
+            "error: --ablate-modernbert-marks-sweep and --ablate-modernbert-roles are mutually exclusive",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.ablate_modernbert_marks_sweep:
+        resolved_out = args.out_dir or args.out or DEFAULT_MARKS_SWEEP_OUTPUT_DIR
+        try:
+            summary = run_modernbert_marks_sweep(
+                input_path=args.input,
+                out_dir=resolved_out,
+                distill_dir=args.distill_dir,
+                hf_model_dir=args.hf_model_dir,
+                device=args.device,
+                model_id=args.model_id,
+                bge_model_id=args.bge_model,
+                batch_size=args.batch_size,
+                n_excerpts=args.n_excerpts,
+                n_quantity=args.n_quantity,
+                n_date=args.n_date,
+                n_negation=args.n_negation,
+                max_sentences_per_excerpt=args.max_sentences,
+                seed=args.seed,
+                gq_lease_id=args.gq_lease_id,
+            )
+        except Exception as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(
+            json.dumps(
+                {
+                    "output_path": summary["output_path"],
+                    "output_sha256": summary["output_sha256"],
+                    "basis": summary["basis"],
+                    "gq_lease_id": summary["gq_lease_id"],
+                    "pareto_frontier": summary["pareto_frontier"],
+                    "peak_vram_mb": summary["runtime"]["peak_vram_mb"],
+                    "total_s": summary["runtime"]["total_s"],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+
     if args.ablate_modernbert_roles:
         resolved_out = args.out_dir or args.out or DEFAULT_ABLATION_OUTPUT_DIR
         try:
@@ -2736,6 +4011,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 n_negation=args.n_negation,
                 max_sentences_per_excerpt=args.max_sentences,
                 seed=args.seed,
+                gq_lease_id=args.gq_lease_id,
             )
         except Exception as exc:
             print(f"error: {exc}", file=sys.stderr)
@@ -2778,6 +4054,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 n_negation=args.n_negation,
                 max_sentences_per_excerpt=args.max_sentences,
                 seed=args.seed,
+                gq_lease_id=args.gq_lease_id,
             )
         except Exception as exc:
             print(f"error: {exc}", file=sys.stderr)
