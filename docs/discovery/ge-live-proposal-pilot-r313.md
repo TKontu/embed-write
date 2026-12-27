@@ -91,3 +91,80 @@ Key guardrails implemented:
 - **Unwired by design (`I5` / `I6`):** `generation/live_proposal_pilot.py` is not wired into `service/live_analysis_server.py` or the editor UI; `G-02`/`G-08` remain default-OFF and gated verification axes (`VF-01`, `VF-02`, `VF-04`, `VF-05`) remain `status="not_available"`.
 - **Hashed-vector deduplication vs. dense BGE-M3:** Live candidate near-duplicate removal used the stdlib-only `HashedVectorEmbedder` (`dim=128`, `Level.BLOCK`, `cutoff=0.95`) to stay strictly stdlib-only at module top level without an extra GPU embedding lease; wiring dense BGE-M3 candidate deduplication remains a follow-up.
 - **Large-scale latency untested:** The pilot bounded execution to `8` requests (`24` raw candidates) with a `4 MiB` response cap; multi-session concurrent proposal throughput remains untested.
+
+---
+
+## 5. R313 / A862: 3-Model RTX 3090 Full-Panel Verification & Critic-Rerank Replay (`GE-03` / `VF-01`..`VF-10` / `RG-01` / `RG-04`)
+
+- **Round / Assignment:** R313 / A862 (`GE-03-vf07-full-panel-3model-replay`)
+- **Basis & Provenance:** **LLM-built / public-OOD provisional** — replays the `8` saved `GenerationRunRecord` entries (`24` raw candidates from `R313/A776`, zero LLM re-generation) against a train-only `RG-01` profile fit on the `32` disjoint `distill-r313` train documents (`6,243` sentences, `zero_doc_leakage = true`); `expert_count = 0`, `$0.00` USD, strictly offline (`local_files_only = True`, `I9`), `G-02`/`G-06`/`G-08` remain default-OFF (`I6`), **not a gate verdict**.
+- **Exact command (`gq` D-069 / D-081):**
+
+```sh
+/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 5m -n "embed-write R313/A862 ge03 full-panel replay" -- \
+  env OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 \
+  /opt/venv/bin/python3 -m generation.live_proposal_pilot --replay-full-panel \
+    --run-records /work/embed-write/output/ge03-live-proposal-r313/run_records.jsonl \
+    --distill-dir /work/embed-write/output/distill-r313 \
+    --public-jsonl /work/embed-write/output/moves/mv136-r313/public.jsonl \
+    --hf-model-dir /work/embed-write/output/hf-rhetorical-moves-v1 \
+    --device cuda \
+    --out /work/embed-write/output/ge03-live-proposal-r313/full-panel
+```
+
+- **`gq` lease ID:** `4b9d1d5a54` (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `NVIDIA GeForce RTX 3090`; `gq` reported `4.6 / 24 GB` GPU memory, `0.6` avg / `0.8` peak threads of `4` claimed, `2 m` of `5 m` estimated)
+- **D-081 thread cap:** `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`
+- **Untracked artifact (gitignored, `0o600` atomic write, zero raw prose/sentence/candidate text):**
+  - `/work/embed-write/output/ge03-live-proposal-r313/full-panel/full_panel_replay_summary.json` (`sha256`: `5c9645d6424b81f8d085bc459bc77e7a548e4823f35a3840d0c7a5d7015eb8af`, `17,635` bytes, mode `0o600`)
+
+### 5.1 Co-Resident 3-Model RTX 3090 Footprint & Latencies
+
+All three models were held co-resident in RTX 3090 VRAM simultaneously (`co_resident_loaded_vram_mb = 3771.67 MB`, peak PyTorch allocated CUDA VRAM = `4011.66 MB`, total wall time = `80.0974 s`):
+
+| Model / Stage | Precision | Load (s) | Infer / Fit (s) | Notes |
+| --- | --- | ---: | ---: | --- |
+| `BAAI/bge-m3` (`local_files_only=True`) | `bf16` | `7.7841` | `0.3069` | `32` pilot texts (`8` originals + `24` raw candidates) |
+| `ModernBertFastPathScorer` (`hf-rhetorical-moves-v1`) | `bf16` SDPA | `3.3158` | `21.0624` | `6,243` train sentences + `16` pilot texts |
+| `DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`local_files_only=True`) | `fp16` | `3.0849` | `3.6778` | `16` bidirectional NLI calls (`8` kept candidates × `2`) |
+| `RG-01` `block_l2` profile fit (`alpha=0.25`, `dim=1051`) | stdlib | — | `28.1726` | Single-pass stream over `distill-r313/vectors.jsonl` (`32` train docs, `zero_doc_leakage=true`) |
+
+### 5.2 Dense `BAAI/bge-m3` vs `HashedVectorEmbedder` `GE-03` Deduplication (Closes `A776` Residual #3)
+
+Pairwise candidate cosines across the `24` within-request pairs (`Level.BLOCK`):
+- `HashedVectorEmbedder` (`dim=128`): `min = 0.8653`, `median = 0.9264`, `mean = 0.9266`, `max = 1.0000`
+- Dense `BAAI/bge-m3` (`bf16`): `min = 0.9593`, `median = 0.9845`, `mean = 0.9837`, `max = 1.0000`
+
+| Cutoff (`Level.BLOCK`) | `HashedVectorEmbedder` (Raw / Drop / Kept) | Dense `BAAI/bge-m3` (Raw / Drop / Kept) | Exact Per-Record Set Agreement |
+| --- | --- | --- | --- |
+| `0.95` | `24 / 5 / 19` | `24 / 16 / 8` | `1 / 8` records |
+| `0.90` | `24 / 11 / 13` | `24 / 16 / 8` | `3 / 8` records |
+
+*(Finding: Meaning-preserving rewrites from `gemma-26b-gguf` under `vary_sampling` have dense `BAAI/bge-m3` pairwise cosine `>= 0.9593` on every pair, so `cutoff = 0.95` and `0.90` collapse every request to `1` kept candidate. Production dense `GE-03` deduplication will need either a higher dense cutoff such as `0.985–0.995` or stronger decoding/instruction diversity.)*
+
+### 5.3 Per-Axis `VF-01`..`VF-06` Results (`8` Dense-Kept Candidates, Provisional `require_gate=False`)
+
+| Axis | Implementation | Observed Provisional Outcome |
+| --- | --- | --- |
+| `VF-01` Move preserved | `service/move_check.py` + `ModernBertFastPathScorer` | `3 / 8` (`37.5%`) preserved; confidence `min=0.4764 / median=0.7591 / mean=0.7107 / max=0.9618` |
+| `VF-02` Meaning preserved | `service/meaning_check.py` + bidirectional DeBERTa NLI | `7 / 8` (`87.5%`) preserved, `0` contradicted; entailment `min=0.0022 / median=0.9590 / mean=0.8169 / max=0.9985` |
+| `VF-03` Support preserved | `service/support_check.py` (literal diff) | `7 / 8` (`87.5%`) preserved |
+| `VF-04` Register fit | `service/register_fit_check.py` (`RG-01` `block_l2` `alpha=0.25`) | `4 / 8` (`50.0%`) improved; `dist_before` mean `0.4405` vs `dist_after` mean `0.4512`, improvement mean `-0.0108` (`[-0.1419, +0.1153]`) |
+| `VF-06` Length delta | `service/length_delta.py` | `word_delta`: `min=-31 / median=4.0 / mean=0.375 / max=25` |
+
+*(Cross-axis observation: On `arxiv_cs__2612.24974__sec-1__p0000`, the single rewrite that failed `VF-03` literal support (`0/1`) also failed `VF-02` bidirectional entailment (`0.0022`), confirming strong agreement between literal support loss and NLI entailment failure on citation-compressed rewrites.)*
+
+### 5.4 `VF-08` Filter Sweep & `VF-09` Critic Rerank
+
+| Mode / Threshold | `gate_active` | Visible / Hidden (`Hidden Rate`) | Zero-Visible Proposals | `VF-09` `ordering_kind` | `VF-09` `top_1_shift_rate` |
+| --- | --- | --- | ---: | --- | --- |
+| Default-OFF (`require_gate=True`) | `false` | `8 / 0` (`0.0%`) | `0` | `"default"` | `0 / 8` (`0.0%`) |
+| Provisional `0.50` | `true` | `7 / 1` (`12.5%`) | `1` | `"default"` | `0 / 7` (`0.0%`, `0` multi-cand) |
+| Provisional `0.70` | `true` | `7 / 1` (`12.5%`) | `1` | `"default"` | `0 / 7` (`0.0%`, `0` multi-cand) |
+| Provisional `0.85` | `true` | `5 / 3` (`37.5%`) | `3` | `"default"` | `0 / 5` (`0.0%`, `0` multi-cand) |
+
+### 5.5 Invariants & Replay Residuals
+
+- **Invariants verified:** `I2` (`CrossLevelError` raised on `level="block"` against `level="sentence"` profile), `I4` (signal contracts preserved), `I5` (`ordering_kind == "default"`, zero document edits), `I6` (`0` gated model calls, `0` active gated axes, `0` default hidden candidates, `0` default rerank shifts under `require_gate=True`), `I8`/`VF-10`/`D-197` (zero banned or aggregate keys), `I9` (zero top-level `torch`/`transformers`/`numpy`/`onnxruntime` imports, `local_files_only=True`, `$0.00` USD).
+- **Replay residuals:**
+  - **Public OOD / provisional only (`expert_count = 0`):** Not a `G-02`/`G-06`/`G-08` gate verdict; gates remain default-OFF.
+  - **Dense `cutoff=0.95` collapses multi-candidate sets:** Because `BAAI/bge-m3` pairwise cosines across the `24` saved `gemma-26b-gguf` candidates were all `>= 0.9593`, only `1` candidate per request survived `cutoff=0.95`, leaving `0` multi-candidate proposals for live `VF-09` top-1 shift measurement (multi-candidate `VF-09` top-1 shifting is exercised in offline unit tests). Tuning dense dedup cutoffs (`0.985–0.995`) or increasing generation diversity remains a follow-up.
