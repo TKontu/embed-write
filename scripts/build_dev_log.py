@@ -1206,6 +1206,27 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         ),
     },
     {
+        "item": "IR-04",
+        "path": "experiments/results/IR-04-fast-path-100k-latency.md",
+        "also": (
+            "experiments/results/RD-03-live-suppression-browser.json "
+            "experiments/results/LY-04-live-confirmation-browser.json "
+            "experiments/results/CE-03-gate-debug-panel-browser.json "
+            "experiments/results/LY-09-deleted-sections-browser.json"
+        ),
+        "kind": "ir04_stage1_workbench_refresh",
+        "gate": "D-210 / Stage-1",
+        "lead": "Stage-1 Workbench through IR-04 & LY-04–LY-11",
+        "limit": (
+            "LLM-built / synthetic scale & browser verification (provisional), "
+            "no expert labels, opt-in flags off, move gated off"
+        ),
+        "scope": (
+            "D-210 Stage-1 Workbench live-HTTP 100k-word latency (IR-04) & Chromium-verified closures "
+            "(RD-03, LY-04–LY-07, CE-03, LY-10/LY-11, LY-09)"
+        ),
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1790,6 +1811,18 @@ _LY08_STAGE1_CLOSED_ROWS: tuple[str, ...] = (
     "UX-05",
     "LY-08",
 )
+_IR04_STAGE1_CLOSED_ROWS: tuple[str, ...] = (
+    "RD-03",
+    "LY-04",
+    "LY-05",
+    "LY-06",
+    "LY-07",
+    "CE-03",
+    "LY-10",
+    "LY-11",
+    "LY-09",
+    "IR-04",
+)
 _D209_PROFILE_REL = pathlib.Path("output") / "ly01-modernbert-nli-bench-r313" / "d209_a2000_profile_summary.json"
 
 
@@ -2008,7 +2041,11 @@ def _audited_mv(numbers: list[int]) -> str:
 
 def covers_through(readings: list[dict[str, str]]) -> str:
     """Row or decision id (or part label) of the newest audited result among the parsed readings (catalog order)."""
-    rows = [r.get("covers") or r["item"] for r in readings if _COVERS_ID_RE.fullmatch(r["item"])]
+    rows = [
+        r.get("covers") or r["item"]
+        for r in readings
+        if r.get("covers") or _COVERS_ID_RE.fullmatch(r["item"])
+    ]
     return rows[-1] if rows else ""
 
 
@@ -10916,6 +10953,288 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"& UX-05 ({ux05_passed}/{ux05_total}, {ux05_stats_total} stats / {ux05_genres} genres) "
                 f"across {vp_csv} ({theme_slash}, 0 errors, 0 px overflow, 0 external requests, I3/I5/I8/I9 clean; "
                 f"{prov}, 0 expert, $0.00 USD, offline I9, not a gate verdict)"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "D-192/opt-in flags off, G-01 move off (I6)",
+        }
+
+    if kind == "ir04_stage1_workbench_refresh":
+        also_rels = entry["also"].split()
+        if len(also_rels) != 4:
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted 4 secondary records for {entry['item']}, got {len(also_rels)}."
+            )
+        rd03_rel, ly04_rel, ce03_rel, ly09_rel = also_rels
+
+        # Parse IR-04 live-HTTP 100k-word keystroke latency section fail-closed.
+        live_hdr = "## Live HTTP Stage-1 Workbench 100k-Word Keystroke Latency (`IR-04`, `R313/A902`)"
+        if live_hdr not in text:
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted section {live_hdr!r} for {entry['item']}, found none. The build stops."
+            )
+        live_sec = text.split(live_hdr, 1)[1].split("\n## ", 1)[0]
+        rec = _Record(rel_path, live_sec)
+        ir04_prov = rec.fig(r"`(LLM-built / synthetic 100k-word scale verification \(provisional\))`")
+        rec.fig(r"(`expert_count = 0`)")
+        rec.fig(r"(`\$0\.00` USD)")
+        rec.fig(r"(127\.0\.0\.1.*I9)")
+        rec.fig(r"(not a gate verdict)")
+        rec.fig(r"(\|\s*Device / Precision\s*\|\s*`NVIDIA GeForce RTX 3090`\s*/\s*`bfloat16`\s*\|)")
+        rec.fig(r"(\|\s*HTTP status OK / Errors / Signals returned\s*\|\s*`30`\s*/\s*`0`\s*/\s*`384`\s*\|)")
+        e2e_m = re.search(
+            r"\|\s*\*\*E2E Loopback HTTP `POST /v1/batch` \(`e2e_http_ms`\)\*\*\s*\|\s*\*\*([0-9.]+)\*\*\s*\|\s*\*\*([0-9.]+)\*\*\s*\|\s*[0-9.]+\s*\|\s*[0-9.]+\s*\|\s*([0-9.]+)\s*\|",
+            live_sec,
+        )
+        if not e2e_m:
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted E2E Loopback HTTP latency row (p50/p95/max), found none. The build stops."
+            )
+        e2e_p50, e2e_p95, e2e_max = e2e_m.group(1), e2e_m.group(2), e2e_m.group(3)
+        rec.fig(
+            rf"(\|\s*Live HTTP `R313/A902` \(`POST /v1/batch` loopback `127\.0\.0\.1`\)\s*\|\s*{re.escape(e2e_p50)}\s*\|\s*{re.escape(e2e_p95)}\s*\|\s*PASS \(< 100 ms\)\s*\|\s*PASS \(< 100 ms\)\s*\|\s*PASS \(< 100 ms\)\s*\|\s*[0-9.]+\s*\|)"
+        )
+        rec.fig(r"(`I2` sentence-only=`True`.*`I4` signals-valid=`True`.*`I6` enforce_gates=`True`.*`I8` no-aggregate-keys=`True`.*`I9` loopback-only=`True`)")
+
+        def _is_int(v: Any) -> bool:
+            return isinstance(v, int) and not isinstance(v, bool)
+
+        def _load_browser_json(sec_rel: str, expected_check: str) -> tuple[dict[str, Any], list[str], list[str]]:
+            sec_path = repo_root / sec_rel
+            if not sec_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted the browser verification record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            try:
+                payload = json.loads(sec_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted valid JSON for {entry['item']}, got error ({exc}). The build stops."
+                ) from exc
+            if not isinstance(payload, dict):
+                raise SystemExit(f"dev-log: {sec_rel}: wanted JSON object for {entry['item']}. The build stops.")
+            if payload.get("check") != expected_check:
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted check={expected_check!r}, got {payload.get('check')!r}. The build stops."
+                )
+            if payload.get("all_passed") is not True:
+                raise SystemExit(f"dev-log: {sec_rel}: wanted all_passed=true. The build stops.")
+            expert_count = payload.get("expert_count")
+            if not _is_int(expert_count) or expert_count != 0:
+                raise SystemExit(f"dev-log: {sec_rel}: wanted expert_count=0. The build stops.")
+            provenance = payload.get("provenance")
+            if provenance != "LLM-built / synthetic browser verification (provisional)":
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted provisional synthetic provenance, got {provenance!r}. The build stops."
+                )
+            cases_total = payload.get("cases_total")
+            cases_passed = payload.get("cases_passed")
+            cases = payload.get("cases")
+            if (
+                not _is_int(cases_total)
+                or not _is_int(cases_passed)
+                or cases_total <= 0
+                or cases_passed != cases_total
+                or not isinstance(cases, list)
+                or len(cases) != cases_total
+            ):
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted all cases passing ({cases_passed}/{cases_total}). The build stops."
+                )
+            viewports: list[str] = []
+            themes: list[str] = []
+            for case in cases:
+                if (
+                    not isinstance(case, dict)
+                    or case.get("passed") is not True
+                    or not _is_int(case.get("console_or_page_errors_count"))
+                    or case.get("console_or_page_errors_count") != 0
+                    or not _is_int(case.get("horizontal_overflow_px"))
+                    or case.get("horizontal_overflow_px") != 0
+                    or not _is_int(case.get("external_requests_count"))
+                    or case.get("external_requests_count") != 0
+                    or not _is_int(case.get("banned_i8_d197_terms_count"))
+                    or case.get("banned_i8_d197_terms_count") != 0
+                    or case.get("i3_clean") is not True
+                    or case.get("i8_clean") is not True
+                    or case.get("i9_clean") is not True
+                    or not isinstance(case.get("viewport"), str)
+                    or not case["viewport"].strip()
+                    or not isinstance(case.get("theme"), str)
+                    or not case["theme"].strip()
+                ):
+                    raise SystemExit(
+                        f"dev-log: {sec_rel}: failed browser invariant or case check in {expected_check}. The build stops."
+                    )
+                if case["viewport"] not in viewports:
+                    viewports.append(case["viewport"])
+                if case["theme"] not in themes:
+                    themes.append(case["theme"])
+            return payload, viewports, themes
+
+        rd03_json, rd03_vps, rd03_themes = _load_browser_json(rd03_rel, "RD-03-live-suppression-browser")
+        for case in rd03_json["cases"]:
+            if (
+                case.get("mark_persisted_ok") is not True
+                or case.get("reload_after_mark_ok") is not True
+                or case.get("unmark_restored_ok") is not True
+                or case.get("reload_after_unmark_ok") is not True
+                or not _is_int(case.get("python_store_after_mark_count"))
+                or case.get("python_store_after_mark_count") != 1
+                or not _is_int(case.get("python_store_after_unmark_count"))
+                or case.get("python_store_after_unmark_count") != 0
+                or case.get("i5_clean") is not True
+            ):
+                raise SystemExit(
+                    f"dev-log: {rd03_rel}: missing or failed RD-03 suppression round-trip fields. The build stops."
+                )
+
+        ly04_json, ly04_vps, ly04_themes = _load_browser_json(ly04_rel, "LY-04-live-confirmation-browser")
+        for case in ly04_json["cases"]:
+            if (
+                not _is_int(case.get("initial_provisional_count"))
+                or case.get("initial_provisional_count") <= 0
+                or not _is_int(case.get("final_provisional_count"))
+                or case.get("final_provisional_count") != 0
+                or not _is_int(case.get("final_confirmed_count"))
+                or case.get("final_confirmed_count") <= 0
+                or not _is_int(case.get("prosemirror_doc_steps"))
+                or case.get("prosemirror_doc_steps") != 0
+                or not _is_int(case.get("max_layout_shift_px"))
+                or case.get("max_layout_shift_px") != 0
+                or case.get("re07_clean") is not True
+                or case.get("i5_clean") is not True
+            ):
+                raise SystemExit(
+                    f"dev-log: {ly04_rel}: missing or failed LY-04–LY-07 polling/layout-shift fields. The build stops."
+                )
+
+        ce03_json, ce03_vps, ce03_themes = _load_browser_json(ce03_rel, "CE-03-gate-debug-panel-browser")
+        for case in ce03_json["cases"]:
+            if (
+                case.get("gates_section_visible") is not True
+                or case.get("all_gates_match_expected") is not True
+                or case.get("passed_gates_match_expected") is not True
+                or not _is_int(case.get("total_gates_count"))
+                or case.get("total_gates_count") != 12
+                or not _is_int(case.get("passed_gates_count"))
+                or case.get("passed_gates_count") != 2
+                or case.get("all_flags_compliant") is not True
+                or not _is_int(case.get("violations_count"))
+                or case.get("violations_count") != 0
+                or case.get("i5_clean") is not True
+                or case.get("i6_clean") is not True
+            ):
+                raise SystemExit(
+                    f"dev-log: {ce03_rel}: missing or failed CE-03 gate debug-panel fields. The build stops."
+                )
+
+        ly09_json, ly09_vps, ly09_themes = _load_browser_json(ly09_rel, "LY-09-deleted-sections-browser")
+        for case in ly09_json["cases"]:
+            if (
+                not _is_int(case.get("initial_confirmed_count"))
+                or not _is_int(case.get("post_delete_confirmed_count"))
+                or case.get("post_delete_confirmed_count") >= case.get("initial_confirmed_count")
+                or not _is_int(case.get("deleted_section_posts_count"))
+                or case.get("deleted_section_posts_count") < 1
+                or not _is_int(case.get("forgotten_sections_total"))
+                or case.get("forgotten_sections_total") < 1
+                or not _is_int(case.get("debug_i8_keys_count"))
+                or case.get("debug_i8_keys_count") != 0
+            ):
+                raise SystemExit(
+                    f"dev-log: {ly09_rel}: missing or failed LY-09 deleted-sections verification fields. The build stops."
+                )
+
+        if not (rd03_vps == ly04_vps == ce03_vps == ly09_vps and rd03_themes == ly04_themes == ce03_themes == ly09_themes):
+            raise SystemExit(
+                f"dev-log: {rel_path}: viewport/theme matrix mismatch across Stage-1 browser records. The build stops."
+            )
+
+        # Dynamic checkbox counts across docs/todo-0*.md (never hard-coded) + verify all 10 newly closed rows.
+        todo_files = sorted((repo_root / "docs").glob("todo-0*.md"))
+        if not todo_files:
+            raise SystemExit("dev-log: docs/todo-0*.md: wanted subsystem todo files, found none. The build stops.")
+        done_rows = 0
+        open_rows = 0
+        checked_ids: set[str] = set()
+        for tpath in todo_files:
+            ttxt = tpath.read_text(encoding="utf-8")
+            done_rows += len(re.findall(r"^- \[[xX]\] ", ttxt, re.M))
+            open_rows += len(re.findall(r"^- \[ \] ", ttxt, re.M))
+            for m in re.finditer(r"^- \[[xX]\] \*\*([A-Z]+-\d+(?:\.\d+)?)\*\*", ttxt, re.M):
+                checked_ids.add(m.group(1))
+        active_total = done_rows + open_rows
+        if active_total <= 0:
+            raise SystemExit("dev-log: docs/todo-0*.md: wanted active checkboxes, found 0. The build stops.")
+        missing_closed = [rid for rid in _IR04_STAGE1_CLOSED_ROWS if rid not in checked_ids]
+        if missing_closed:
+            raise SystemExit(
+                f"dev-log: docs/todo-0*.md: wanted Stage-1 Workbench IR-04 wave rows ticked [x] ({', '.join(missing_closed)}). "
+                "The build stops."
+            )
+
+        rd03_passed = rd03_json["cases_passed"]
+        rd03_total = rd03_json["cases_total"]
+        ly04_passed = ly04_json["cases_passed"]
+        ly04_total = ly04_json["cases_total"]
+        ce03_passed = ce03_json["cases_passed"]
+        ce03_total = ce03_json["cases_total"]
+        ce03_total_gates = ce03_json["cases"][0]["total_gates_count"]
+        ly09_passed = ly09_json["cases_passed"]
+        ly09_total = ly09_json["cases_total"]
+        vp_csv = " & ".join(rd03_vps)
+        vp_slash = "/".join(rd03_vps)
+        theme_slash = "/".join(rd03_themes)
+
+        return {
+            "item": entry["item"],
+            "covers": "IR-04",
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']}: "
+                f"D-210 Stage-1 Workbench closes +{len(_IR04_STAGE1_CLOSED_ROWS)} rows since LY-08 "
+                f"(RD-03 SuppressionStore un-marking UI {rd03_passed}/{rd03_total} Chromium, "
+                f"LY-04–LY-07 live provisional-to-slow-layer polling {ly04_passed}/{ly04_total} Chromium with 0 doc steps I5 & 0 px shift RE-07, "
+                f"CE-03 {ce03_total_gates}/{ce03_total_gates} gate statuses with G-03/G-04 in debug panel {ce03_passed}/{ce03_total} Chromium, "
+                f"LY-10/LY-11 live LayerReconciler E2E & section cleanup, "
+                f"LY-09 frontend deleted-section proxy wiring {ly09_passed}/{ly09_total} Chromium, "
+                f"and IR-04 live-HTTP 100k-word keystroke benchmark on RTX 3090 bf16: "
+                f"p50 {e2e_p50} ms / p95 {e2e_p95} ms / max {e2e_max} ms < 100 ms PASS); "
+                f"active docs/todo-0*.md now {done_rows}/{active_total} "
+                f"({vp_csv} {theme_slash}, 0 errors, 0 px overflow, 0 external requests, I3/I5/I8/I9 clean; "
+                f"{ir04_prov}, expert_count = 0, $0.00 USD, offline I9, not a gate verdict)."
+            ),
+            "population": (
+                f"100k-word synthetic HTTP benchmark (30 timed edits, RTX 3090 bf16) + "
+                f"4x{rd03_total} synthetic browser cases ({vp_slash}, {theme_slash}) + "
+                f"{active_total} active backlog rows (0 expert labels)"
+            ),
+            "basis": f"{ir04_prov} (expert_count = 0, $0.00 USD, offline I9, not a gate verdict)",
+            "source": rel_path,
+            "verdict": f"{ir04_prov} (expert_count = 0, $0.00, offline I9, not a gate verdict) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"Stage-1 Workbench {done_rows}/{active_total} (+{len(_IR04_STAGE1_CLOSED_ROWS)} rows: "
+                f"RD-03/LY-04–07/CE-03/LY-10–11/LY-09/IR-04); "
+                f"IR-04 live HTTP 100k RTX 3090 bf16 p50 {e2e_p50} / p95 {e2e_p95} / max {e2e_max} ms (< 100 ms PASS); "
+                f"RD-03/LY-04/CE-03/LY-09 {rd03_passed}/{rd03_total} Chromium ({vp_slash} {theme_slash}, 0 err, 0 px overflow)"
+            ),
+            "tldr": (
+                f"D-210 Stage-1 Workbench closes +{len(_IR04_STAGE1_CLOSED_ROWS)} rows since LY-08 "
+                f"(RD-03 SuppressionStore un-marking UI {rd03_passed}/{rd03_total} Chromium, "
+                f"LY-04–LY-07 live provisional-to-slow-layer polling {ly04_passed}/{ly04_total} Chromium with 0 doc steps I5 & 0 px shift RE-07, "
+                f"CE-03 {ce03_total_gates}/{ce03_total_gates} gate statuses with G-03/G-04 in debug panel {ce03_passed}/{ce03_total} Chromium, "
+                f"LY-10/LY-11 live LayerReconciler E2E & section cleanup, "
+                f"LY-09 frontend deleted-section proxy wiring {ly09_passed}/{ly09_total} Chromium, "
+                f"and IR-04 live-HTTP 100k-word keystroke benchmark on RTX 3090 bf16: "
+                f"p50 {e2e_p50} ms / p95 {e2e_p95} ms / max {e2e_max} ms < 100 ms PASS); "
+                f"active docs/todo-0*.md now {done_rows}/{active_total} "
+                f"({vp_csv} {theme_slash}, 0 errors, 0 px overflow, 0 external requests, I3/I5/I8/I9 clean; "
+                f"{ir04_prov}, 0 expert, $0.00 USD, offline I9, not a gate verdict)"
             ),
             "docs": "",
             "docs_said": "tracked",
