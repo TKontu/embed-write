@@ -34,6 +34,7 @@ from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+import copy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -2540,15 +2541,20 @@ def _compute_async_nli_doc_key(
     nodes: tuple[DirtyNode, ...],
     *,
     flags_key: tuple[tuple[str, bool], ...],
+    section_headings: Mapping[str, str] | None = None,
 ) -> str:
-    """Compute a deterministic content hash for (enabled detector flags + normalized (node_id, hash))."""
+    """Compute a deterministic content hash for (flags + normalized (node_id, hash, section_id, section_heading))."""
     hasher = hashlib.sha256()
     for name, enabled in flags_key:
         hasher.update(f"{name}={1 if enabled else 0}\x1f".encode("utf-8"))
     hasher.update(b"\x1e")
     for node in nodes:
         ch = node.content_hash or node_hash(node.text)
-        hasher.update(f"{node.node_id}\x1f{ch}\x1e".encode("utf-8"))
+        raw_sec = node.section_id.strip() if isinstance(node.section_id, str) else ""
+        sec_id = raw_sec if raw_sec else _resolve_section_id(node).strip()
+        raw_head = section_headings.get(sec_id, "") if section_headings else ""
+        sec_head = raw_head.strip() if isinstance(raw_head, str) else ""
+        hasher.update(f"{node.node_id}\x1f{ch}\x1f{sec_id}\x1f{sec_head}\x1e".encode("utf-8"))
     return hasher.hexdigest()
 
 
@@ -2699,7 +2705,7 @@ class AsyncNliCoordinator:
                 if self._pending_job is not None and self._pending_job[0] != doc_key:
                     self._pending_job = None
                     self._stale_discards += 1
-                return cached
+                return tuple(copy.deepcopy(sig_dict) for sig_dict in cached)
 
             self._cache_misses += 1
             if self._running_doc_key == doc_key and self._running_generation == gen:
@@ -3392,7 +3398,11 @@ def build_live_analysis_service(
             extra_by_node: dict[str, list[dict[str, Any]]] = {}
             cached_async_nli: tuple[dict[str, Any], ...] | None = None
             if async_nli_coordinator is not None:
-                doc_key = _compute_async_nli_doc_key(nodes, flags_key=async_nli_flags_key)
+                doc_key = _compute_async_nli_doc_key(
+                    nodes,
+                    flags_key=async_nli_flags_key,
+                    section_headings=sec_headings,
+                )
 
                 def _make_async_snapshot() -> _AsyncNliJobSnapshot:
                     vec_snap = (
@@ -3414,7 +3424,9 @@ def build_live_analysis_service(
                 )
                 if cached_async_nli is not None:
                     for sig_dict in cached_async_nli:
-                        extra_by_node.setdefault(sig_dict["node_id"], []).append(dict(sig_dict))
+                        extra_by_node.setdefault(sig_dict["node_id"], []).append(
+                            copy.deepcopy(sig_dict)
+                        )
                     if stage_timings is not None:
                         if async_handles_density:
                             stage_timings["contextual_density_ms"] = 0.0

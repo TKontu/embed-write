@@ -22,9 +22,11 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 
 from analysis.signals import BANNED_WORDS, lint_non_directive_label
@@ -63,6 +65,12 @@ _REQUIRED_GATE_BOOL_FIELDS: tuple[str, ...] = (
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _host_loadavg() -> list[float] | None:
+    if hasattr(os, "getloadavg"):
+        return [round(float(x), 2) for x in os.getloadavg()]
+    return None
 
 
 def _is_real_int(value: Any) -> bool:
@@ -143,6 +151,208 @@ def validate_output_dir(path: Path) -> Path:
                     "outside output/"
                 )
     return resolved
+
+
+def validate_public_ood_path(path: Path) -> Path:
+    """Refuse private corpus / test_half paths; allow only public OOD paths or temp dirs."""
+    resolved = Path(path).resolve()
+    for part in resolved.parts:
+        low = part.lower()
+        for token in _FORBIDDEN_PATH_TOKENS:
+            if token in low:
+                raise ValueError(
+                    f"refused public OOD path {path}: contains forbidden private token {token!r}"
+                )
+
+    temp_roots = [Path(tempfile.gettempdir()).resolve()]
+    for extra_tmp in ("/tmp", "/var/tmp"):
+        p_tmp = Path(extra_tmp)
+        if p_tmp.exists():
+            temp_roots.append(p_tmp.resolve())
+    for troot in temp_roots:
+        if resolved.is_relative_to(troot):
+            return resolved
+
+    for root in (REPO_ROOT.resolve(), MAIN_REPO_ROOT.resolve()):
+        output_root = (root / "output").resolve()
+        if resolved.is_relative_to(output_root):
+            rel_parts = resolved.relative_to(output_root).parts
+            if any("ood" in part.lower() for part in rel_parts):
+                return resolved
+
+    raise ValueError(
+        f"refused public OOD path {path}: must reside under output/*ood* or system temp dir"
+    )
+
+
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _extract_section_sentences(row: Mapping[str, Any]) -> list[str]:
+    """Extract clean sentence strings from a sections.jsonl row."""
+    out: list[str] = []
+    raw_sents = row.get("sentences")
+    if isinstance(raw_sents, list):
+        for entry in raw_sents:
+            txt = entry.get("text", "") if isinstance(entry, Mapping) else (entry if isinstance(entry, str) else "")
+            cleaned = txt.strip()
+            if len(cleaned) >= 15:
+                out.append(cleaned)
+        return out
+
+    raw_paras = row.get("paragraphs")
+    if isinstance(raw_paras, list):
+        for para in raw_paras:
+            txt = para.get("text", "") if isinstance(para, Mapping) else (para if isinstance(para, str) else "")
+            cleaned_para = txt.strip()
+            if not cleaned_para:
+                continue
+            pieces = [p.strip() for p in _SENT_SPLIT_RE.split(cleaned_para) if len(p.strip()) >= 15]
+            if pieces:
+                out.extend(pieces)
+            elif len(cleaned_para) >= 15:
+                out.append(cleaned_para)
+        return out
+
+    raw_text = row.get("text")
+    if isinstance(raw_text, str) and raw_text.strip():
+        pieces = [p.strip() for p in _SENT_SPLIT_RE.split(raw_text.strip()) if len(p.strip()) >= 15]
+        if pieces:
+            out.extend(pieces)
+    return out
+
+
+def _row_doc_section_heading(row: Mapping[str, Any], sec_ordinal: int) -> tuple[str, str, str]:
+    raw_doc = row.get("doc_id") if row.get("doc_id") is not None else row.get("doc")
+    doc_id = str(raw_doc).strip() if isinstance(raw_doc, str) and raw_doc.strip() else ""
+    raw_sec = row.get("section_id") if row.get("section_id") is not None else row.get("section")
+    sec_id = (
+        str(raw_sec).strip()
+        if isinstance(raw_sec, str) and raw_sec.strip()
+        else f"sec_{sec_ordinal}"
+    )
+    raw_head = row.get("section_heading") if row.get("section_heading") is not None else row.get("heading")
+    sec_heading = str(raw_head).strip() if isinstance(raw_head, str) and raw_head.strip() else sec_id
+    return doc_id, sec_id, sec_heading
+
+
+def load_public_ood_documents(
+    sections_jsonl: Path,
+    *,
+    max_docs: int = 5,
+    max_sentences_per_doc: int = 60,
+) -> tuple[dict[str, Any], ...]:
+    """Stream public OOD sections.jsonl line-by-line (bounded memory) and select multi-section docs."""
+    safe_path = validate_public_ood_path(Path(sections_jsonl))
+    if not safe_path.is_file():
+        raise FileNotFoundError(f"public OOD sections.jsonl not found: {safe_path}")
+    if not _is_real_int(max_docs) or max_docs < 1:
+        raise ValueError(f"max_docs must be an int >= 1, got {max_docs!r}")
+    if not _is_real_int(max_sentences_per_doc) or max_sentences_per_doc < 6:
+        raise ValueError(f"max_sentences_per_doc must be an int >= 6, got {max_sentences_per_doc!r}")
+
+    # Pass 1: metadata only (zero prose retained in memory) to pick deterministic eligible doc_ids.
+    doc_sent_counts: dict[str, int] = {}
+    doc_sections_seen: dict[str, set[str]] = {}
+    doc_row_ordinals: dict[str, int] = {}
+    with safe_path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            if not isinstance(row, Mapping):
+                continue
+            raw_doc = row.get("doc_id") if row.get("doc_id") is not None else row.get("doc")
+            if not isinstance(raw_doc, str) or not raw_doc.strip():
+                continue
+            doc_id = raw_doc.strip()
+            cur_count = doc_sent_counts.get(doc_id, 0)
+            if cur_count >= max_sentences_per_doc:
+                continue
+            ord_idx = doc_row_ordinals.get(doc_id, 0)
+            doc_row_ordinals[doc_id] = ord_idx + 1
+            _, sec_id, _ = _row_doc_section_heading(row, ord_idx)
+            sents = _extract_section_sentences(row)
+            if not sents:
+                continue
+            take = min(len(sents), max_sentences_per_doc - cur_count)
+            doc_sent_counts[doc_id] = cur_count + take
+            doc_sections_seen.setdefault(doc_id, set()).add(sec_id)
+
+    eligible_ids = sorted(
+        doc_id
+        for doc_id, count in doc_sent_counts.items()
+        if count >= 6 and len(doc_sections_seen.get(doc_id, ())) >= 2
+    )
+    selected_ids = eligible_ids[:max_docs]
+    selected_index = {d: i for i, d in enumerate(selected_ids)}
+    selected_set = set(selected_ids)
+    if not selected_ids:
+        return ()
+
+    # Pass 2: stream only selected_ids, capping each doc at max_sentences_per_doc sentences.
+    items_by_doc: dict[str, list[dict[str, str]]] = {d: [] for d in selected_ids}
+    sec_sent_counters: dict[tuple[str, str], int] = {}
+    sec_order_by_doc: dict[str, list[str]] = {d: [] for d in selected_ids}
+    doc_row_ordinals_p2: dict[str, int] = {}
+
+    with safe_path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            if not isinstance(row, Mapping):
+                continue
+            raw_doc = row.get("doc_id") if row.get("doc_id") is not None else row.get("doc")
+            if not isinstance(raw_doc, str) or not raw_doc.strip():
+                continue
+            doc_id = raw_doc.strip()
+            if doc_id not in selected_set:
+                continue
+            bucket = items_by_doc[doc_id]
+            if len(bucket) >= max_sentences_per_doc:
+                continue
+            ord_idx = doc_row_ordinals_p2.get(doc_id, 0)
+            doc_row_ordinals_p2[doc_id] = ord_idx + 1
+            _, sec_id, sec_heading = _row_doc_section_heading(row, ord_idx)
+            sents = _extract_section_sentences(row)
+            if not sents:
+                continue
+            if sec_id not in sec_order_by_doc[doc_id]:
+                sec_order_by_doc[doc_id].append(sec_id)
+            doc_idx = selected_index[doc_id]
+            for sent in sents:
+                if len(bucket) >= max_sentences_per_doc:
+                    break
+                s_key = (doc_id, sec_id)
+                s_idx = sec_sent_counters.get(s_key, 0)
+                sec_sent_counters[s_key] = s_idx + 1
+                bucket.append(
+                    {
+                        "id": f"d{doc_idx:02d}_{sec_id}::s{s_idx}",
+                        "text": sent,
+                        "hash": hashlib.sha256(sent.encode("utf-8")).hexdigest(),
+                        "section_id": sec_id,
+                        "section_heading": sec_heading,
+                    }
+                )
+
+    docs_out: list[dict[str, Any]] = []
+    for idx, doc_id in enumerate(selected_ids):
+        doc_items = items_by_doc[doc_id]
+        docs_out.append(
+            {
+                "doc_index": idx,
+                "doc_id": doc_id,
+                "doc_id_sha256": hashlib.sha256(doc_id.encode("utf-8")).hexdigest()[:16],
+                "section_count": len(sec_order_by_doc[doc_id]),
+                "sentence_count": len(doc_items),
+                "items": tuple(doc_items),
+            }
+        )
+    return tuple(docs_out)
 
 
 def _extract_cache_counts(raw: Any, name: str) -> dict[str, int]:
@@ -438,6 +648,7 @@ def run_coresident_scale_suite(
             "embedder": "bge-m3",
             "device": device,
             **summarized,
+            "host_loadavg": _host_loadavg(),
             "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
             "computed_at": _utc_now_iso(),
         }
@@ -482,12 +693,707 @@ def run_coresident_scale_suite(
         "all_invariants_clean": all_invariants_clean,
         "per_scale_sha256": per_scale_sha256,
         "runs": runs,
+        "host_loadavg": _host_loadavg(),
         "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
         "computed_at": _utc_now_iso(),
     }
     _assert_i8_d197_clean(combined, "summary.json")
     summary_path = safe_out_dir / "summary.json"
     _write_json_atomic_0600(summary_path, combined)
+    return combined
+
+
+def _ood_dirty_edit_items(
+    base_items: Sequence[Mapping[str, Any]],
+    edit_idx: int,
+) -> list[dict[str, Any]]:
+    """Simulate a 1-sentence dirty edit on a public OOD document, preserving section metadata."""
+    mutated = [dict(it) for it in base_items]
+    if not mutated:
+        return mutated
+    target_pos = 2 if len(mutated) > 2 else 0
+    orig_text = str(mutated[target_pos].get("text", "")).strip()
+    new_text = f"{orig_text} (revision {edit_idx})."
+    mutated[target_pos]["text"] = new_text
+    mutated[target_pos]["hash"] = hashlib.sha256(new_text.encode("utf-8")).hexdigest()
+    return mutated
+
+
+def _verify_ood_batch_response(
+    status: int,
+    payload: Mapping[str, Any],
+    expected_ids: Sequence[str],
+    *,
+    expect_confirmed_nli: bool,
+    single_embed_call_per_request: bool,
+) -> dict[str, Any]:
+    """Verify I4, I6, I8/D-197, D-198, D-199, and stw.signal/v2 invariants on real OOD responses."""
+    from analysis.signal_contract import validate_signal_v2
+
+    if status != 200:
+        raise RuntimeError(f"expected HTTP 200 from /v1/batch, got {status}: {payload!r}")
+    results = payload.get("results")
+    if not isinstance(results, list) or len(results) != len(expected_ids):
+        raise RuntimeError("invalid /v1/batch results length on OOD batch")
+
+    all_kinds: set[str] = set()
+    i4_ok = True
+    i8_ok = True
+    v2_ok = True
+    d199_ok = True
+    total_signals = 0
+    red_pairs: set[tuple[str, str]] = set()
+    csc_pairs: dict[tuple[str, str, str], dict[str, Any]] = {}
+    sc_layers: list[str] = []
+
+    v2_kinds = {
+        "redundancy",
+        "contextual_density",
+        "cross_section_consistency",
+        "section_pacing",
+        "source_coverage",
+    }
+
+    for entry, exp_id in zip(results, expected_ids, strict=True):
+        nid = entry.get("id")
+        if nid != exp_id:
+            raise RuntimeError(f"OOD batch node_id mismatch: got {nid!r}, expected {exp_id!r}")
+        inner = entry.get("result", {})
+        sigs = inner.get("signals", [])
+        for sig in sigs:
+            total_signals += 1
+            kind = sig.get("kind")
+            if isinstance(kind, str):
+                all_kinds.add(kind)
+            conf = sig.get("confidence")
+            mref = sig.get("method_ref")
+            layer = sig.get("layer")
+            if (
+                isinstance(conf, bool)
+                or not isinstance(conf, (int, float))
+                or not math.isfinite(float(conf))
+                or not (0.0 <= float(conf) <= 1.0)
+                or not isinstance(mref, str)
+                or not mref.strip()
+                or layer not in ("provisional", "confirmed")
+            ):
+                i4_ok = False
+
+            # Check I8 / D-197 on signal metadata (excluding raw OOD paper prose fields).
+            meta_strings: list[str] = [str(kind or ""), str(mref or ""), str(layer or "")]
+            val = sig.get("value")
+            if isinstance(val, Mapping):
+                for mk in ("observation", "mark", "metric", "direction", "model_kind", "active_source"):
+                    mv = val.get(mk)
+                    if isinstance(mv, str) and mv.strip():
+                        meta_strings.append(mv)
+                for list_k in ("reasons", "matched_patterns"):
+                    lv = val.get(list_k)
+                    if isinstance(lv, (list, tuple)):
+                        meta_strings.extend(str(x) for x in lv)
+            for ms in meta_strings:
+                try:
+                    lint_non_directive_label(ms)
+                except ValueError:
+                    i8_ok = False
+                low_ms = ms.lower()
+                if any(b in low_ms for b in BANNED_WORDS):
+                    i8_ok = False
+
+            if kind in v2_kinds:
+                try:
+                    validated = validate_signal_v2(sig)
+                except (ValueError, TypeError):
+                    v2_ok = False
+                    validated = None
+                if validated is not None and kind in ("redundancy", "cross_section_consistency"):
+                    pair = validated["value"].get("pair")
+                    if not isinstance(pair, dict):
+                        d199_ok = False
+                    else:
+                        for ak in ("anchor_a", "anchor_b"):
+                            anc = pair.get(ak, {})
+                            if (
+                                not isinstance(anc.get("context_text"), str)
+                                or not anc["context_text"].strip()
+                                or not isinstance(anc.get("highlight_span"), list)
+                                or len(anc["highlight_span"]) != 2
+                            ):
+                                d199_ok = False
+
+            if kind == "redundancy" and isinstance(val, Mapping):
+                other = val.get("other_node_id")
+                if isinstance(other, str) and other.strip():
+                    red_pairs.add((str(sig.get("node_id", "")), other))
+            elif kind == "cross_section_consistency" and isinstance(val, Mapping):
+                other = val.get("other_node_id")
+                obs = val.get("observation")
+                if isinstance(other, str) and isinstance(obs, str):
+                    csc_pairs[(str(sig.get("node_id", "")), other, obs)] = dict(val)
+            elif kind == "source_coverage":
+                sc_layers.append(str(layer))
+
+    d198_ok = all((dst, src) in red_pairs for src, dst in red_pairs) and all(
+        (dst, src, obs) in csc_pairs for src, dst, obs in csc_pairs
+    )
+    move_gated_off = "move" not in all_kinds
+    sc_confirmed = (
+        (len(sc_layers) > 0 and all(l == "confirmed" for l in sc_layers))
+        if expect_confirmed_nli
+        else True
+    )
+
+    return {
+        "signals_per_request": total_signals,
+        "emitted_kinds": sorted(all_kinds),
+        "move_gated_off_under_i6": move_gated_off,
+        "i4_all_valid": i4_ok,
+        "i8_d197_all_clean": i8_ok,
+        "d198_all_symmetric": d198_ok,
+        "d199_paired_context_valid": d199_ok,
+        "stw_signal_v2_valid": v2_ok,
+        "source_coverage_confirmed_layer": sc_confirmed,
+        "single_embed_call_per_request": bool(single_embed_call_per_request),
+    }
+
+
+def _run_ood_worker(args: argparse.Namespace) -> int:
+    """Internal isolated subprocess worker that runs the 3-model live stack over public OOD docs."""
+    if args._worker_raw_out is None:
+        raise ValueError("--_worker-raw-out is required when --_worker-ood is set")
+    if args.ood_sections_jsonl is None:
+        raise ValueError("--ood-sections-jsonl is required when --_worker-ood is set")
+    raw_out = Path(args._worker_raw_out)
+    safe_parent = validate_output_dir(raw_out.parent)
+    raw_out = safe_parent / raw_out.name
+
+    docs = load_public_ood_documents(
+        args.ood_sections_jsonl,
+        max_docs=args.ood_max_docs,
+        max_sentences_per_doc=args.ood_max_sentences,
+    )
+    if not docs:
+        raise RuntimeError(f"no eligible multi-section OOD documents found in {args.ood_sections_jsonl}")
+
+    import threading
+    import service.live_analysis_server as las
+
+    shared_gpu_lock = threading.Lock()
+    request_state = threading.local()
+
+    def _get_predictions() -> Mapping[str, Any]:
+        return getattr(request_state, "predictions", None) or {}
+
+    def _get_section_headings() -> Mapping[str, str]:
+        return getattr(request_state, "section_headings", None) or {}
+
+    envelope = las.load_pacing_envelope(args.pacing_envelope_json)
+    base_pacing = las.make_section_pacing_detector(
+        envelope,
+        predictions_provider=_get_predictions,
+        section_headings_provider=_get_section_headings,
+    )
+    active_scorer = las.ModernBertFastPathScorer(
+        args.hf_model_dir,
+        device=args.device,
+        operating_point=las.DEFAULT_OPERATING_POINT,
+        max_live_tokens=las.DEFAULT_MAX_LIVE_TOKENS,
+        lock=shared_gpu_lock,
+    )
+    base_classify, modernbert_marks_fn = las.make_modernbert_move_and_marks_adapters(
+        active_scorer,
+        request_state=request_state,
+        live=True,
+    )
+    base_redundancy = las.make_objective_redundancy_detector(threshold=0.85)
+    raw_embed = las.make_bge_m3_embedder(
+        model_id=las.DEFAULT_BGE_M3_MODEL_ID,
+        device=args.device,
+        local_files_only=True,
+        gpu_lock=shared_gpu_lock,
+    )
+    base_embed = las.wrap_embedder_with_cache(
+        raw_embed,
+        model_id=getattr(raw_embed, "model_id", "bge-m3"),
+        max_entries=las.DEFAULT_EMBED_CACHE_MAX_ENTRIES,
+    )
+    resolved_nli, _nli_stats = las.load_local_nli_scorer(
+        las.DEFAULT_NLI_MODEL_ID,
+        gpu_lock=shared_gpu_lock,
+    )
+    embedded_source_facts = las.embed_source_facts(las.SYNTHETIC_D192_SOURCE_FACTS, base_embed)
+
+    stage_state: dict[str, float] = {
+        "embed_ms": 0.0,
+        "classify_ms": 0.0,
+        "redundancy_ms": 0.0,
+        "contextual_density_ms": 0.0,
+        "cross_section_consistency_ms": 0.0,
+        "section_pacing_ms": 0.0,
+        "source_coverage_ms": 0.0,
+        "marks_ms": 0.0,
+    }
+    embed_call_tracker = {"count": 0}
+
+    def timed_embed(nodes: tuple[Any, ...]) -> list[list[float]]:
+        embed_call_tracker["count"] += 1
+        t0 = time.perf_counter()
+        out = base_embed(nodes)
+        stage_state["embed_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    timed_embed.cache = base_embed.cache  # type: ignore[attr-defined]
+    timed_embed.cache_stats = base_embed.cache_stats  # type: ignore[attr-defined]
+    timed_embed.model_id = base_embed.model_id  # type: ignore[attr-defined]
+
+    def timed_classify(nodes: tuple[Any, ...], embs: Any) -> Any:
+        t0 = time.perf_counter()
+        out = base_classify(nodes, embs)
+        stage_state["classify_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    if hasattr(base_classify, "role_accept_tau"):
+        timed_classify.role_accept_tau = base_classify.role_accept_tau  # type: ignore[attr-defined]
+    if hasattr(base_classify, "scorer"):
+        timed_classify.scorer = base_classify.scorer  # type: ignore[attr-defined]
+
+    def timed_redundancy(nodes: tuple[Any, ...], embs: Any) -> Any:
+        t0 = time.perf_counter()
+        out = base_redundancy(nodes, embs)
+        stage_state["redundancy_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    def timed_pacing(nodes: tuple[Any, ...]) -> tuple[dict[str, Any], ...]:
+        t0 = time.perf_counter()
+        out = base_pacing(nodes)
+        stage_state["section_pacing_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    def timed_marks(nodes: tuple[Any, ...], vectors: Sequence[Sequence[float]]) -> tuple[dict[str, Any], ...]:
+        t0 = time.perf_counter()
+        out = tuple(modernbert_marks_fn(nodes, vectors))
+        stage_state["marks_ms"] = (time.perf_counter() - t0) * 1000.0
+        return out
+
+    enable_async = bool(args.enable_async_nli)
+    max_len = max(len(d["items"]) for d in docs)
+
+    service, handler = las.build_live_analysis_service(
+        fast_classifier="modernbert-hf",
+        hf_model_dir=args.hf_model_dir,
+        fast_scorer=active_scorer,
+        gpu_lock=shared_gpu_lock,
+        request_state=request_state,
+        embedder="bge-m3",
+        device=args.device,
+        host="127.0.0.1",
+        port=0,
+        enforce_gates=True,
+        max_batch=max(256, max_len),
+        embed_fn=timed_embed,
+        classify_fn=timed_classify,
+        redundancy_fn=timed_redundancy,
+        enable_contextual_density=True,
+        enable_cross_section_consistency=True,
+        enable_section_pacing=True,
+        pacing_envelope=envelope,
+        pacing_fn=timed_pacing,
+        enable_source_coverage=True,
+        source_facts=embedded_source_facts,
+        enable_nli=True,
+        enable_async_nli=enable_async,
+        nli_fn=resolved_nli,
+        enable_marks=True,
+        marks_fn=timed_marks,
+        stage_timings=stage_state if enable_async else None,
+    )
+
+    peak_vram_fn = getattr(raw_embed, "peak_vram_mb", None)
+    doc_records: list[dict[str, Any]] = []
+    prev_async_stats: dict[str, int] = {}
+
+    try:
+        with service:
+            host, port = service.address
+            for doc in docs:
+                items = list(doc["items"])
+                expected_ids = [str(it["id"]) for it in items]
+                all_single = True
+                e2e_samples: list[float] = []
+                hit_samples: list[float] = []
+                stage_samples: dict[str, list[float]] = {k: [] for k in stage_state}
+
+                # Cold pass
+                embed_call_tracker["count"] = 0
+                t_cold = time.perf_counter()
+                st, body = las._post_loopback_batch(host, port, items)
+                cold_ms = round((time.perf_counter() - t_cold) * 1000.0, 4)
+                if embed_call_tracker["count"] != 1:
+                    all_single = False
+                ver = _verify_ood_batch_response(
+                    st,
+                    body,
+                    expected_ids,
+                    expect_confirmed_nli=not enable_async,
+                    single_embed_call_per_request=all_single,
+                )
+
+                # Warmup dirty edits
+                for w_idx in range(args.warmup):
+                    req_items = _ood_dirty_edit_items(items, w_idx + 1)
+                    embed_call_tracker["count"] = 0
+                    st, body = las._post_loopback_batch(host, port, req_items)
+                    if embed_call_tracker["count"] != 1:
+                        all_single = False
+                    ver = _verify_ood_batch_response(
+                        st,
+                        body,
+                        expected_ids,
+                        expect_confirmed_nli=not enable_async,
+                        single_embed_call_per_request=all_single,
+                    )
+
+                # Timed warm dirty edits
+                last_req_items = items
+                for r_idx in range(args.repeats):
+                    req_items = _ood_dirty_edit_items(items, args.warmup + r_idx + 1)
+                    last_req_items = req_items
+                    embed_call_tracker["count"] = 0
+                    t0 = time.perf_counter()
+                    st, body = las._post_loopback_batch(host, port, req_items)
+                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                    if embed_call_tracker["count"] != 1:
+                        all_single = False
+                    ver = _verify_ood_batch_response(
+                        st,
+                        body,
+                        expected_ids,
+                        expect_confirmed_nli=not enable_async,
+                        single_embed_call_per_request=all_single,
+                    )
+                    e2e_samples.append(elapsed_ms)
+                    for sk, sv in stage_state.items():
+                        stage_samples[sk].append(sv)
+
+                # Post-settle confirmed cache-hit repeats
+                doc_async_delta: dict[str, int] | None = None
+                if enable_async:
+                    coord = getattr(service, "async_nli", None)
+                    if coord is not None:
+                        if not coord.wait_idle(timeout=120.0):
+                            raise RuntimeError("async NLI background worker timed out on OOD doc")
+                    for _ in range(args.repeats):
+                        embed_call_tracker["count"] = 0
+                        t_hit = time.perf_counter()
+                        st, body = las._post_loopback_batch(host, port, last_req_items)
+                        hit_ms = (time.perf_counter() - t_hit) * 1000.0
+                        if embed_call_tracker["count"] != 1:
+                            all_single = False
+                        ver = _verify_ood_batch_response(
+                            st,
+                            body,
+                            expected_ids,
+                            expect_confirmed_nli=True,
+                            single_embed_call_per_request=all_single,
+                        )
+                        hit_samples.append(hit_ms)
+                    if coord is not None:
+                        cur_stats = coord.stats()
+                        doc_async_delta = {}
+                        for k, v in cur_stats.items():
+                            if k in ("submitted", "completed", "cache_hits", "cache_misses", "stale_discards", "evictions", "errors"):
+                                doc_async_delta[k] = int(v) - int(prev_async_stats.get(k, 0))
+                            else:
+                                doc_async_delta[k] = int(v)
+                        prev_async_stats = dict(cur_stats)
+
+                e2e_stats = las._summarize_ms(e2e_samples)
+                peak_vram = float(peak_vram_fn()) if callable(peak_vram_fn) and peak_vram_fn() is not None else 0.0
+                rec: dict[str, Any] = {
+                    "doc_index": int(doc["doc_index"]),
+                    "doc_id_sha256": str(doc["doc_id_sha256"]),
+                    "section_count": int(doc["section_count"]),
+                    "sentence_count": int(doc["sentence_count"]),
+                    "cold_e2e_ms": cold_ms,
+                    "warm_e2e_median_ms": round(float(e2e_stats["median_ms"]), 4),
+                    "warm_e2e_p95_ms": round(float(e2e_stats["p95_ms"]), 4),
+                    "warm_e2e_max_ms": round(float(e2e_stats["max_ms"]), 4),
+                    "stage_medians_ms": {
+                        sk: round(float(las._summarize_ms(sv)["median_ms"]), 4)
+                        for sk, sv in sorted(stage_samples.items())
+                        if sv
+                    },
+                    "peak_vram_mb": round(peak_vram, 2),
+                    "vram_limit_mb": round(VRAM_LIMIT_MB, 2),
+                    "vram_under_limit": bool(peak_vram <= VRAM_LIMIT_MB),
+                    **ver,
+                }
+                if hit_samples:
+                    hit_stats = las._summarize_ms(hit_samples)
+                    rec["confirmed_cache_hit_median_ms"] = round(float(hit_stats["median_ms"]), 4)
+                    rec["confirmed_cache_hit_p95_ms"] = round(float(hit_stats["p95_ms"]), 4)
+                if doc_async_delta is not None:
+                    rec["async_nli_stats"] = doc_async_delta
+                doc_records.append(rec)
+    finally:
+        handler.shutdown()
+
+    _write_json_atomic_0600(raw_out, {"docs": doc_records})
+    return 0
+
+
+def _run_ood_in_isolated_subprocess(
+    *,
+    sections_jsonl: Path,
+    raw_out_path: Path,
+    hf_model_dir: Path,
+    pacing_envelope_path: Path,
+    max_docs: int,
+    max_sentences_per_doc: int,
+    warmup: int,
+    repeats: int,
+    device: str,
+    enable_async_nli: bool,
+) -> list[dict[str, Any]]:
+    cmd = [
+        sys.executable,
+        "-m",
+        "analysis.live_modernbert_nli_bench",
+        "--out-dir",
+        str(raw_out_path.parent),
+        "--ood-sections-jsonl",
+        str(sections_jsonl),
+        "--ood-max-docs",
+        str(max_docs),
+        "--ood-max-sentences",
+        str(max_sentences_per_doc),
+        "--_worker-ood",
+        "--_worker-raw-out",
+        str(raw_out_path),
+        "--hf-model-dir",
+        str(hf_model_dir),
+        "--pacing-envelope-json",
+        str(pacing_envelope_path),
+        "--warmup",
+        str(warmup),
+        "--repeats",
+        str(repeats),
+        "--device",
+        device,
+    ]
+    if enable_async_nli:
+        cmd.append("--enable-async-nli")
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"isolated OOD worker failed (rc={proc.returncode}): "
+            f"{proc.stderr.strip() or proc.stdout.strip()}"
+        )
+    if not raw_out_path.is_file():
+        raise RuntimeError(f"isolated OOD worker did not write {raw_out_path}")
+    os.chmod(raw_out_path, 0o600)
+    data = json.loads(raw_out_path.read_text(encoding="utf-8"))
+    return list(data["docs"])
+
+
+def run_public_ood_suite(
+    *,
+    sections_jsonl: Path,
+    out_dir: Path,
+    hf_model_dir: Path = DEFAULT_HF_MODEL_DIR,
+    pacing_envelope_path: Path = DEFAULT_PACING_ENVELOPE,
+    max_docs: int = 5,
+    max_sentences_per_doc: int = 60,
+    warmup: int = 3,
+    repeats: int = 10,
+    device: str = "cuda",
+    enable_async_nli: bool = False,
+    ood_runner_fn: Callable[..., list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Run live 3-model stack over real multi-section public-OOD documents and write counts-only JSON."""
+    safe_ood_path = validate_public_ood_path(Path(sections_jsonl))
+    safe_out_dir = validate_output_dir(Path(out_dir))
+    _require_bool(enable_async_nli, "enable_async_nli")
+    if not _is_real_int(warmup) or warmup < 0:
+        raise ValueError(f"warmup must be an int >= 0, got {warmup!r}")
+    if not _is_real_int(repeats) or repeats < 1:
+        raise ValueError(f"repeats must be an int >= 1, got {repeats!r}")
+    if device not in ("cuda", "cpu"):
+        raise ValueError(f"device must be 'cuda' or 'cpu', got {device!r}")
+
+    docs = load_public_ood_documents(
+        safe_ood_path,
+        max_docs=max_docs,
+        max_sentences_per_doc=max_sentences_per_doc,
+    )
+    if not docs:
+        raise RuntimeError(f"no eligible multi-section public OOD documents in {safe_ood_path}")
+
+    safe_out_dir.mkdir(parents=True, exist_ok=True)
+    raw_out_path = safe_out_dir / "bench_raw_ood_all.json"
+
+    if ood_runner_fn is not None:
+        raw_docs = ood_runner_fn(
+            docs,
+            hf_model_dir=Path(hf_model_dir),
+            pacing_envelope_path=Path(pacing_envelope_path),
+            warmup=warmup,
+            repeats=repeats,
+            device=device,
+            enable_async_nli=enable_async_nli,
+        )
+    else:
+        raw_docs = _run_ood_in_isolated_subprocess(
+            sections_jsonl=safe_ood_path,
+            raw_out_path=raw_out_path,
+            hf_model_dir=Path(hf_model_dir),
+            pacing_envelope_path=Path(pacing_envelope_path),
+            max_docs=max_docs,
+            max_sentences_per_doc=max_sentences_per_doc,
+            warmup=warmup,
+            repeats=repeats,
+            device=device,
+            enable_async_nli=enable_async_nli,
+        )
+
+    runs: list[dict[str, Any]] = []
+    per_doc_sha256: dict[str, str] = {}
+    for rec in raw_docs:
+        doc_idx = int(rec["doc_index"])
+        # Strict counts-only allowlist so zero prose, titles, or headings can leak into JSON.
+        clean_rec: dict[str, Any] = {
+            "schema": "ly01-modernbert-nli-public-ood-doc/1",
+            "basis": "llm_built_public_ood_provisional",
+            "expert_count": 0,
+            "cost_usd": 0.0,
+            "offline": True,
+            "fast_classifier": "modernbert-hf",
+            "embedder": "bge-m3",
+            "device": device,
+            "enable_async_nli": enable_async_nli,
+            "doc_index": doc_idx,
+            "doc_id_sha256": str(rec["doc_id_sha256"]),
+            "section_count": int(rec["section_count"]),
+            "sentence_count": int(rec["sentence_count"]),
+            "cold_e2e_ms": round(_require_finite_number(rec["cold_e2e_ms"], "cold_e2e_ms"), 4),
+            "warm_e2e_median_ms": round(
+                _require_finite_number(rec["warm_e2e_median_ms"], "warm_e2e_median_ms"), 4
+            ),
+            "warm_e2e_p95_ms": round(
+                _require_finite_number(rec["warm_e2e_p95_ms"], "warm_e2e_p95_ms"), 4
+            ),
+            "warm_e2e_max_ms": round(
+                _require_finite_number(rec["warm_e2e_max_ms"], "warm_e2e_max_ms"), 4
+            ),
+            "stage_medians_ms": {
+                str(k): round(_require_finite_number(v, f"stage_medians_ms.{k}"), 4)
+                for k, v in sorted(rec.get("stage_medians_ms", {}).items())
+            },
+            "peak_vram_mb": round(_require_finite_number(rec["peak_vram_mb"], "peak_vram_mb"), 2),
+            "vram_limit_mb": round(VRAM_LIMIT_MB, 2),
+            "vram_under_limit": bool(float(rec["peak_vram_mb"]) <= VRAM_LIMIT_MB),
+            "signals_per_request": int(rec["signals_per_request"]),
+            "emitted_kinds": sorted(str(k) for k in rec.get("emitted_kinds", ())),
+            "move_gated_off_under_i6": _require_bool(
+                rec["move_gated_off_under_i6"], "move_gated_off_under_i6"
+            ),
+            "i4_all_valid": _require_bool(rec["i4_all_valid"], "i4_all_valid"),
+            "i8_d197_all_clean": _require_bool(rec["i8_d197_all_clean"], "i8_d197_all_clean"),
+            "d198_all_symmetric": _require_bool(rec["d198_all_symmetric"], "d198_all_symmetric"),
+            "d199_paired_context_valid": _require_bool(
+                rec["d199_paired_context_valid"], "d199_paired_context_valid"
+            ),
+            "stw_signal_v2_valid": _require_bool(rec["stw_signal_v2_valid"], "stw_signal_v2_valid"),
+            "source_coverage_confirmed_layer": _require_bool(
+                rec["source_coverage_confirmed_layer"], "source_coverage_confirmed_layer"
+            ),
+            "single_embed_call_per_request": _require_bool(
+                rec["single_embed_call_per_request"], "single_embed_call_per_request"
+            ),
+            "host_loadavg": _host_loadavg(),
+            "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
+            "computed_at": _utc_now_iso(),
+        }
+        if "confirmed_cache_hit_median_ms" in rec:
+            clean_rec["confirmed_cache_hit_median_ms"] = round(
+                _require_finite_number(
+                    rec["confirmed_cache_hit_median_ms"], "confirmed_cache_hit_median_ms"
+                ),
+                4,
+            )
+        if "confirmed_cache_hit_p95_ms" in rec:
+            clean_rec["confirmed_cache_hit_p95_ms"] = round(
+                _require_finite_number(
+                    rec["confirmed_cache_hit_p95_ms"], "confirmed_cache_hit_p95_ms"
+                ),
+                4,
+            )
+        if isinstance(rec.get("async_nli_stats"), Mapping):
+            clean_rec["async_nli_stats"] = _extract_cache_counts(
+                rec["async_nli_stats"], "async_nli_stats"
+            )
+
+        _assert_i8_d197_clean(clean_rec, f"bench_summary_ood_doc_{doc_idx:02d}.json")
+        doc_path = safe_out_dir / f"bench_summary_ood_doc_{doc_idx:02d}.json"
+        digest = _write_json_atomic_0600(doc_path, clean_rec)
+        per_doc_sha256[f"{doc_idx:02d}"] = digest
+        runs.append({**clean_rec, "artifact_sha256": digest})
+
+    total_errors = sum(int(r.get("async_nli_stats", {}).get("errors", 0)) for r in runs)
+    total_stale_discards = sum(
+        int(r.get("async_nli_stats", {}).get("stale_discards", 0)) for r in runs
+    )
+    total_cache_hits = sum(int(r.get("async_nli_stats", {}).get("cache_hits", 0)) for r in runs)
+
+    all_vram_under = all(bool(r["vram_under_limit"]) for r in runs)
+    all_invariants_clean = (
+        total_errors == 0
+        and all(
+            bool(r["move_gated_off_under_i6"])
+            and bool(r["i4_all_valid"])
+            and bool(r["i8_d197_all_clean"])
+            and bool(r["d198_all_symmetric"])
+            and bool(r["d199_paired_context_valid"])
+            and bool(r["stw_signal_v2_valid"])
+            and bool(r["source_coverage_confirmed_layer"])
+            and bool(r["single_embed_call_per_request"])
+            for r in runs
+        )
+    )
+
+    combined: dict[str, Any] = {
+        "schema": "ly01-modernbert-nli-public-ood-bench/1",
+        "basis": "llm_built_public_ood_provisional",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "offline": True,
+        "fast_classifier": "modernbert-hf",
+        "embedder": "bge-m3",
+        "device": device,
+        "enable_async_nli": enable_async_nli,
+        "ood_sections_jsonl": str(safe_ood_path),
+        "hf_model_dir": str(Path(hf_model_dir)),
+        "pacing_envelope_path": str(Path(pacing_envelope_path)),
+        "vram_limit_mb": VRAM_LIMIT_MB,
+        "doc_count": len(runs),
+        "ood_max_docs": max_docs,
+        "ood_max_sentences": max_sentences_per_doc,
+        "warmup": warmup,
+        "repeats": repeats,
+        "max_peak_vram_mb": max(float(r["peak_vram_mb"]) for r in runs),
+        "all_vram_under_5500_mb": all_vram_under,
+        "all_invariants_clean": all_invariants_clean,
+        "total_errors": total_errors,
+        "total_stale_discards": total_stale_discards,
+        "total_cache_hits": total_cache_hits,
+        "per_doc_sha256": per_doc_sha256,
+        "runs": runs,
+        "host_loadavg": _host_loadavg(),
+        "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
+        "computed_at": _utc_now_iso(),
+    }
+    _assert_i8_d197_clean(combined, "summary.json")
+    _write_json_atomic_0600(safe_out_dir / "summary.json", combined)
     return combined
 
 
@@ -600,7 +1506,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Opt-in async background NLI slow-path routing (default: off per I6).",
     )
+    parser.add_argument(
+        "--ood-sections-jsonl",
+        type=Path,
+        default=None,
+        help="Optional public open-license OOD sections.jsonl for real multi-section live bench.",
+    )
+    parser.add_argument(
+        "--ood-max-docs",
+        type=int,
+        default=5,
+        help="Max multi-section public OOD documents to benchmark (default: 5).",
+    )
+    parser.add_argument(
+        "--ood-max-sentences",
+        type=int,
+        default=60,
+        help="Max sentences per public OOD document (default: 60).",
+    )
     parser.add_argument("--_worker-scale", type=int, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--_worker-ood", action="store_true", default=False, help=argparse.SUPPRESS)
     parser.add_argument("--_worker-raw-out", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "--_worker-reorder-methods-first",
@@ -614,22 +1539,42 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args._worker_ood:
+        try:
+            return _run_ood_worker(args)
+        except ValueError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
     if args._worker_scale is not None:
         try:
             return _run_worker(args)
         except ValueError as exc:
             sys.stderr.write(f"error: {exc}\n")
             return 2
-    summary = run_coresident_scale_suite(
-        out_dir=args.out_dir,
-        hf_model_dir=args.hf_model_dir,
-        pacing_envelope_path=args.pacing_envelope_json,
-        scales=args.scales,
-        warmup=args.warmup,
-        repeats=args.repeats,
-        device=args.device,
-        enable_async_nli=args.enable_async_nli,
-    )
+    if args.ood_sections_jsonl is not None:
+        summary = run_public_ood_suite(
+            sections_jsonl=args.ood_sections_jsonl,
+            out_dir=args.out_dir,
+            hf_model_dir=args.hf_model_dir,
+            pacing_envelope_path=args.pacing_envelope_json,
+            max_docs=args.ood_max_docs,
+            max_sentences_per_doc=args.ood_max_sentences,
+            warmup=args.warmup,
+            repeats=args.repeats,
+            device=args.device,
+            enable_async_nli=args.enable_async_nli,
+        )
+    else:
+        summary = run_coresident_scale_suite(
+            out_dir=args.out_dir,
+            hf_model_dir=args.hf_model_dir,
+            pacing_envelope_path=args.pacing_envelope_json,
+            scales=args.scales,
+            warmup=args.warmup,
+            repeats=args.repeats,
+            device=args.device,
+            enable_async_nli=args.enable_async_nli,
+        )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()
     return 0

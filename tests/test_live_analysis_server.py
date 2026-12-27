@@ -3993,6 +3993,148 @@ class AsyncNliSlowPathTest(unittest.TestCase):
             self.assertTrue(summary["gate_verification"]["i8_d197_all_clean"])
             self.assertGreaterEqual(summary["async_nli_stats"]["cache_hits"], 1)
 
+    def test_async_nli_doc_key_invalidates_on_section_id_or_heading_change(self):
+        from service.live_analysis_server import _compute_async_nli_doc_key
+
+        flags_key = (("contextual_density", True), ("cross_section_consistency", True))
+        txt = "Each titanium fixture was annealed for six hours prior to mounting."
+        ch = node_hash(txt)
+        n_base = (DirtyNode(node_id="s1", text=txt, section_id="methods", content_hash=ch),)
+        n_moved = (DirtyNode(node_id="s1", text=txt, section_id="results", content_hash=ch),)
+        n_ws = (DirtyNode(node_id="s1", text=txt, section_id="  methods  ", content_hash=ch),)
+
+        k_base = _compute_async_nli_doc_key(
+            n_base, flags_key=flags_key, section_headings={"methods": "Methods"}
+        )
+        k_ws = _compute_async_nli_doc_key(
+            n_ws, flags_key=flags_key, section_headings={"methods": "  Methods  "}
+        )
+        k_heading_changed = _compute_async_nli_doc_key(
+            n_base, flags_key=flags_key, section_headings={"methods": "Experimental Methods"}
+        )
+        k_section_moved = _compute_async_nli_doc_key(
+            n_moved, flags_key=flags_key, section_headings={"results": "Methods"}
+        )
+        self.assertEqual(k_base, k_ws)
+        self.assertNotEqual(k_base, k_heading_changed)
+        self.assertNotEqual(k_base, k_section_moved)
+
+        # End-to-end HTTP /v1/batch cache invalidation on section_heading / section_id change
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            embedder = make_hash_stub_embedder(dim=16)
+            embedded_facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embedder)
+
+            def fast_fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                return EntailmentResult(
+                    label="neutral",
+                    entailment_prob=0.05,
+                    neutral_prob=0.90,
+                    contradiction_prob=0.05,
+                )
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                enable_contextual_density=True,
+                enable_source_coverage=True,
+                source_facts=embedded_facts,
+                enable_nli=True,
+                enable_async_nli=True,
+                nli_fn=fast_fake_nli,
+            )
+            base_items = [
+                {
+                    "id": nid,
+                    "text": txt_i,
+                    "hash": node_hash(txt_i),
+                    "section_id": "methods",
+                    "section_heading": "Methods",
+                }
+                for nid, txt_i in SYNTHETIC_D192_BENCH_ITEMS
+            ]
+            try:
+                with service:
+                    host, port = service.address
+                    st1, _ = _post_batch(host, port, base_items)
+                    self.assertEqual(st1, 200)
+                    self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+                    stats1 = service.async_nli.stats()
+                    self.assertEqual(stats1["cache_misses"], 1)
+
+                    # Same section_id + section_heading -> cache hit
+                    st2, _ = _post_batch(host, port, base_items)
+                    self.assertEqual(st2, 200)
+                    stats2 = service.async_nli.stats()
+                    self.assertEqual(stats2["cache_hits"], 1)
+                    self.assertEqual(stats2["cache_misses"], 1)
+
+                    # Change ONLY section_heading -> cache miss
+                    renamed_items = [
+                        {**it, "section_heading": "Experimental Setup"} for it in base_items
+                    ]
+                    st3, _ = _post_batch(host, port, renamed_items)
+                    self.assertEqual(st3, 200)
+                    self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+                    stats3 = service.async_nli.stats()
+                    self.assertEqual(stats3["cache_misses"], 2)
+
+                    # Change ONLY section_id -> cache miss
+                    moved_items = [{**it, "section_id": "results"} for it in renamed_items]
+                    st4, _ = _post_batch(host, port, moved_items)
+                    self.assertEqual(st4, 200)
+                    self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+                    stats4 = service.async_nli.stats()
+                    self.assertEqual(stats4["cache_misses"], 3)
+            finally:
+                handler.shutdown()
+
+    def test_async_nli_cache_hit_deep_copies_nested_signal_dicts(self):
+        from service.live_analysis_server import AsyncNliCoordinator, _AsyncNliJobSnapshot
+
+        def compute_nested(
+            snap: _AsyncNliJobSnapshot, _is_stale: Callable[[], bool]
+        ) -> tuple[dict[str, object], ...]:
+            return (
+                {
+                    "node_id": "s1",
+                    "kind": "source_coverage",
+                    "layer": "confirmed",
+                    "value": {"observation": "matched", "details": {"score": 0.92}},
+                    "provenance": {"source": "nli", "meta": ["a", "b"]},
+                    "pair": {"other_node_id": "s2", "spans": [{"start": 0, "end": 5}]},
+                },
+            )
+
+        coord = AsyncNliCoordinator(compute_nested, max_entries=8, debounce_ms=0.0)
+        try:
+            snap = _AsyncNliJobSnapshot(
+                nodes=(DirtyNode(node_id="s1", text="Sample text.", content_hash="h1"),),
+                vectors=None,
+                predictions={},
+                section_headings={"sec1": "Methods"},
+            )
+            self.assertIsNone(coord.lookup_or_submit("k1", lambda: snap))
+            self.assertTrue(coord.wait_idle(timeout=5.0))
+
+            hit1 = coord.lookup_or_submit("k1", lambda: snap)
+            self.assertIsNotNone(hit1)
+            assert hit1 is not None
+            # Mutate nested dicts and lists on returned signal
+            hit1[0]["value"]["details"]["score"] = -999.0
+            hit1[0]["provenance"]["meta"].append("tampered")
+            hit1[0]["pair"]["spans"][0]["end"] = 999
+
+            hit2 = coord.lookup_or_submit("k1", lambda: snap)
+            self.assertIsNotNone(hit2)
+            assert hit2 is not None
+            self.assertEqual(hit2[0]["value"]["details"]["score"], 0.92)
+            self.assertEqual(hit2[0]["provenance"]["meta"], ["a", "b"])
+            self.assertEqual(hit2[0]["pair"]["spans"][0]["end"], 5)
+        finally:
+            coord.shutdown(wait=True)
+
 
 if __name__ == "__main__":
     unittest.main()

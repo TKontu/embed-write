@@ -475,5 +475,353 @@ class TestRunCoresidentScaleSuiteAndCli(unittest.TestCase):
             self.assertTrue(summary["all_invariants_clean"])
 
 
+class TestPublicOodBenchmarkMode(unittest.TestCase):
+    """R313/A845: public-OOD path guard, streaming loader, CLI flags, and counts-only OOD suite."""
+
+    def test_validate_public_ood_path_refuses_private_and_allows_public_or_tmp(self) -> None:
+        from analysis.live_modernbert_nli_bench import validate_public_ood_path
+
+        repo_root = Path(__file__).resolve().parents[1]
+        for bad in (
+            Path("/tmp/test_half/sections.jsonl"),
+            Path("/tmp/private_corpus/sections.jsonl"),
+            Path("/tmp/mv33_eval/sections.jsonl"),
+            repo_root / "corpus" / "sections.jsonl",
+            repo_root / "docs" / "sections.jsonl",
+            Path("/etc/passwd"),
+        ):
+            with self.assertRaises(ValueError, msg=f"expected refusal for {bad}"):
+                validate_public_ood_path(bad)
+
+        ok_ood = validate_public_ood_path(
+            Path("/work/embed-write/output/public-ood-eval/sections.jsonl")
+        )
+        self.assertEqual(
+            ok_ood,
+            Path("/work/embed-write/output/public-ood-eval/sections.jsonl").resolve(),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_file = Path(tmp) / "sections.jsonl"
+            tmp_file.write_text("", encoding="utf-8")
+            self.assertEqual(validate_public_ood_path(tmp_file), tmp_file.resolve())
+
+    def test_load_public_ood_documents_streams_groups_sorts_filters_and_caps(self) -> None:
+        from analysis.live_modernbert_nli_bench import load_public_ood_documents
+
+        def _make_section_row(doc: str, sec: str, heading: str, sents: list[str]) -> str:
+            return json.dumps(
+                {
+                    "doc": doc,
+                    "section": sec,
+                    "heading": heading,
+                    "paragraphs": [{"paragraph": 0, "text": " ".join(sents)}],
+                }
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = Path(tmp) / "sections.jsonl"
+            lines = [
+                # Unsorted order; doc_z should come after doc_a
+                _make_section_row(
+                    "doc_z",
+                    "intro",
+                    "Introduction",
+                    [
+                        "First unique sentence in doc Z introduction section.",
+                        "Second unique sentence in doc Z introduction section.",
+                        "Third unique sentence in doc Z introduction section.",
+                        "Fourth unique sentence in doc Z introduction section.",
+                    ],
+                ),
+                _make_section_row(
+                    "doc_z",
+                    "methods",
+                    "Methods",
+                    [
+                        "Fifth unique sentence in doc Z methods section.",
+                        "Sixth unique sentence in doc Z methods section.",
+                        "Seventh unique sentence in doc Z methods section.",
+                        "Eighth unique sentence in doc Z methods section.",
+                    ],
+                ),
+                # Single-section doc -> must be skipped
+                _make_section_row(
+                    "doc_one_sec",
+                    "only",
+                    "Only Section",
+                    [f"Sentence {i} in single section document for skipping." for i in range(8)],
+                ),
+                # Too few sentences (< 6) -> must be skipped
+                _make_section_row(
+                    "doc_short",
+                    "s1",
+                    "Short One",
+                    ["First short doc sentence.", "Second short doc sentence."],
+                ),
+                _make_section_row(
+                    "doc_short",
+                    "s2",
+                    "Short Two",
+                    ["Third short doc sentence.", "Fourth short doc sentence."],
+                ),
+                # Valid doc_a (should sort first)
+                _make_section_row(
+                    "doc_a",
+                    "s1",
+                    "Background",
+                    [f"Doc A background sentence number {i} with enough words." for i in range(5)],
+                ),
+                _make_section_row(
+                    "doc_a",
+                    "s2",
+                    "Results",
+                    [f"Doc A results sentence number {i} with enough words." for i in range(5)],
+                ),
+                # Valid doc_m (should sort second, excluded when max_docs=2 -> actually doc_a, doc_m selected, doc_z excluded)
+                _make_section_row(
+                    "doc_m",
+                    "s1",
+                    "Overview",
+                    [f"Doc M overview sentence number {i} with enough words." for i in range(4)],
+                ),
+                _make_section_row(
+                    "doc_m",
+                    "s2",
+                    "Discussion",
+                    [f"Doc M discussion sentence number {i} with enough words." for i in range(4)],
+                ),
+            ]
+            jsonl.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            docs = load_public_ood_documents(jsonl, max_docs=2, max_sentences_per_doc=7)
+            self.assertEqual(len(docs), 2)
+            self.assertEqual([d["doc_id"] for d in docs], ["doc_a", "doc_m"])
+
+            # doc_a has 10 sentences total, capped at 7, preserving both sections (5 + 2)
+            self.assertEqual(docs[0]["sentence_count"], 7)
+            self.assertEqual(docs[0]["section_count"], 2)
+            self.assertEqual(len(docs[0]["items"]), 7)
+            self.assertEqual(docs[0]["items"][0]["section_id"], "s1")
+            self.assertEqual(docs[0]["items"][0]["section_heading"], "Background")
+            self.assertEqual(docs[0]["items"][5]["section_id"], "s2")
+            self.assertEqual(docs[0]["items"][5]["section_heading"], "Results")
+            self.assertEqual(len({it["id"] for it in docs[0]["items"]}), 7)
+
+            # doc_m has 8 sentences total, capped at 7 (4 + 3)
+            self.assertEqual(docs[1]["sentence_count"], 7)
+            self.assertEqual(docs[1]["section_count"], 2)
+            # Node IDs must be disjoint across documents even when section_ids match
+            ids_0 = {it["id"] for it in docs[0]["items"]}
+            ids_1 = {it["id"] for it in docs[1]["items"]}
+            self.assertTrue(ids_0.isdisjoint(ids_1))
+
+    def test_cli_parser_ood_flags_defaults_and_overrides(self) -> None:
+        from analysis.live_modernbert_nli_bench import build_parser
+
+        parser = build_parser()
+        default_args = parser.parse_args(["--out-dir", "/tmp/bench-dir"])
+        self.assertIsNone(default_args.ood_sections_jsonl)
+        self.assertEqual(default_args.ood_max_docs, 5)
+        self.assertEqual(default_args.ood_max_sentences, 60)
+
+        ood_args = parser.parse_args(
+            [
+                "--out-dir",
+                "/tmp/ood-out",
+                "--ood-sections-jsonl",
+                "/work/embed-write/output/public-ood-eval/sections.jsonl",
+                "--ood-max-docs",
+                "3",
+                "--ood-max-sentences",
+                "45",
+                "--enable-async-nli",
+            ]
+        )
+        self.assertEqual(
+            ood_args.ood_sections_jsonl,
+            Path("/work/embed-write/output/public-ood-eval/sections.jsonl"),
+        )
+        self.assertEqual(ood_args.ood_max_docs, 3)
+        self.assertEqual(ood_args.ood_max_sentences, 45)
+        self.assertIs(ood_args.enable_async_nli, True)
+
+    def test_run_public_ood_suite_writes_strictly_counts_only_0600_json(self) -> None:
+        from analysis.live_modernbert_nli_bench import run_public_ood_suite
+
+        secret_prose = "QUARTZ_CALIBRATION_PROSE_TOKEN_NEVER_WRITE_TO_JSON"
+        secret_heading = "UNIQUE_HEADING_TOKEN_NEVER_WRITE"
+        secret_doc_title = "SECRET_OOD_DOC_TITLE_TOKEN"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = Path(tmp) / "sections.jsonl"
+            out_dir = Path(tmp) / "ood_out"
+            rows = [
+                {
+                    "doc": f"{secret_doc_title}_1",
+                    "section": "sec_a",
+                    "heading": f"{secret_heading}_A",
+                    "paragraphs": [
+                        {
+                            "paragraph": 0,
+                            "text": " ".join(
+                                f"{secret_prose} sentence A{i} measured on bench."
+                                for i in range(4)
+                            ),
+                        }
+                    ],
+                },
+                {
+                    "doc": f"{secret_doc_title}_1",
+                    "section": "sec_b",
+                    "heading": f"{secret_heading}_B",
+                    "paragraphs": [
+                        {
+                            "paragraph": 0,
+                            "text": " ".join(
+                                f"{secret_prose} sentence B{i} measured on bench."
+                                for i in range(4)
+                            ),
+                        }
+                    ],
+                },
+            ]
+            jsonl.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+            def fake_ood_runner(
+                docs: tuple[dict[str, Any], ...], **_kwargs: Any
+            ) -> list[dict[str, Any]]:
+                out: list[dict[str, Any]] = []
+                for d in docs:
+                    out.append(
+                        {
+                            "doc_index": d["doc_index"],
+                            "doc_id_sha256": d["doc_id_sha256"],
+                            "section_count": d["section_count"],
+                            "sentence_count": d["sentence_count"],
+                            "cold_e2e_ms": 180.5,
+                            "warm_e2e_median_ms": 42.1,
+                            "warm_e2e_p95_ms": 51.3,
+                            "warm_e2e_max_ms": 54.0,
+                            "confirmed_cache_hit_median_ms": 19.2,
+                            "confirmed_cache_hit_p95_ms": 22.8,
+                            "stage_medians_ms": {
+                                "embed_ms": 12.0,
+                                "classify_ms": 18.0,
+                                "redundancy_ms": 1.2,
+                                "contextual_density_ms": 1.1,
+                                "cross_section_consistency_ms": 2.4,
+                                "section_pacing_ms": 0.4,
+                                "source_coverage_ms": 1.8,
+                                "marks_ms": 0.1,
+                            },
+                            "peak_vram_mb": 4088.5,
+                            "vram_limit_mb": 5500.0,
+                            "vram_under_limit": True,
+                            "signals_per_request": 14,
+                            "emitted_kinds": [
+                                "contextual_density",
+                                "mark",
+                                "section_pacing",
+                                "source_coverage",
+                            ],
+                            "move_gated_off_under_i6": True,
+                            "i4_all_valid": True,
+                            "i8_d197_all_clean": True,
+                            "d198_all_symmetric": True,
+                            "d199_paired_context_valid": True,
+                            "stw_signal_v2_valid": True,
+                            "source_coverage_confirmed_layer": True,
+                            "single_embed_call_per_request": True,
+                            "async_nli_stats": {
+                                "submitted": 14,
+                                "completed": 1,
+                                "cache_hits": 10,
+                                "cache_misses": 14,
+                                "stale_discards": 13,
+                                "in_flight": 0,
+                                "cache_size": 1,
+                                "max_entries": 128,
+                                "evictions": 0,
+                                "errors": 0,
+                            },
+                        }
+                    )
+                return out
+
+            summary = run_public_ood_suite(
+                sections_jsonl=jsonl,
+                out_dir=out_dir,
+                max_docs=5,
+                max_sentences_per_doc=60,
+                enable_async_nli=True,
+                ood_runner_fn=fake_ood_runner,
+            )
+
+            self.assertTrue(summary["all_vram_under_5500_mb"])
+            self.assertTrue(summary["all_invariants_clean"])
+            self.assertEqual(summary["total_errors"], 0)
+            self.assertEqual(summary["total_stale_discards"], 13)
+            self.assertEqual(summary["total_cache_hits"], 10)
+            self.assertIn("host_loadavg", summary)
+            self.assertEqual(len(summary["host_loadavg"]), 3)
+            self.assertEqual(summary["doc_count"], 1)
+
+            summary_path = out_dir / "summary.json"
+            doc_path = out_dir / "bench_summary_ood_doc_00.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertTrue(doc_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_path).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(doc_path).st_mode), 0o600)
+
+            for artifact in (summary_path, doc_path):
+                raw = artifact.read_text(encoding="utf-8")
+                self.assertNotIn(secret_prose, raw)
+                self.assertNotIn(secret_heading, raw)
+                self.assertNotIn(secret_doc_title, raw)
+                lint_non_directive_label(raw)
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(banned, raw.lower())
+
+    def test_verify_ood_batch_response_validates_signal_v2_and_invariants(self) -> None:
+        from analysis.live_modernbert_nli_bench import _verify_ood_batch_response
+        from analysis.signal_contract import SignalProvenance, build_signal_v2
+
+        sc_sig = build_signal_v2(
+            node_id="s1",
+            level="document",
+            kind="source_coverage",
+            subkind="unaddressed_source_item",
+            label="Unaddressed source fact",
+            confidence=0.88,
+            method_ref="d192/source_coverage",
+            layer="confirmed",
+            provenance=SignalProvenance(
+                basis="llm_built",
+                expert_count=0,
+            ),
+            observation="unaddressed",
+            section_id="sec1",
+            section_heading="Methods",
+            computed_at="2026-12-27T00:00:00Z",
+        )
+        payload = {"results": [{"id": "s1", "result": {"signals": [sc_sig]}}]}
+        ver = _verify_ood_batch_response(
+            200,
+            payload,
+            ["s1"],
+            expect_confirmed_nli=True,
+            single_embed_call_per_request=True,
+        )
+        self.assertTrue(ver["move_gated_off_under_i6"])
+        self.assertTrue(ver["i4_all_valid"])
+        self.assertTrue(ver["i8_d197_all_clean"])
+        self.assertTrue(ver["d198_all_symmetric"])
+        self.assertTrue(ver["d199_paired_context_valid"])
+        self.assertTrue(ver["stw_signal_v2_valid"])
+        self.assertTrue(ver["source_coverage_confirmed_layer"])
+        self.assertTrue(ver["single_embed_call_per_request"])
+
+
 if __name__ == "__main__":
     unittest.main()

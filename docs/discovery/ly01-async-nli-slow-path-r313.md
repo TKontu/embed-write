@@ -82,3 +82,58 @@
 - **Residuals:**
   1. **Shared-host CPU oversubscription during live RTX 3090 runs:** Host `uptime` load average was `45.28` (`93e89bd254`) and `88.19` (`f9fbb744f6`), restricting the benchmark process to `0.4–0.7` effective CPU threads (`gq` reported `0.4 threads, peak 0.6, of 4 claimed` on `f9fbb744f6`). Consequently, CPU-side Python/NumPy/tokenization stages (`embed_ms`: `28.6 -> 367.6 ms`, `classify_ms`: `30.3 -> 408.8 ms`, `redundancy_ms`: `11.7 -> 142.4 ms`, and `60s` rule-based `cross_section_consistency_ms`: `255.3 ms`) inflated raw wall-clock dirty-edit e2e compared to a quiet host (`A833` / `A839`), even when `stale_discards = 13` confirmed zero background NLI ran during the timed dirty-edit loop. Re-measuring on an unloaded host will quantify quiet-host dirty-edit p50/p95 directly.
   2. **Provisional synthetic workload:** LLM-built / synthetic benchmark (`expert_count = 0`, `$0.00` USD, not a gate verdict); `G-01` `move` remains gated off under `I6`.
+
+---
+
+## 4. R313/A845 Hardening, Synthetic Re-Benchmark & Real Public-OOD Live RTX 3090 Verification
+
+- **Round / Assignment:** R313 / A845 (`LY-01-async-nli-public-ood-bench-and-hardening`; `LY-01`, `LY-02`, `LY-05`, `LY-06`, `D-206`, `D-192`, `D-197`, `D-198`, `D-199`, `I4`, `I6`, `I8`, `I9`, `D-069`, `D-081`)
+- **Basis:** **LLM-built / public-OOD & synthetic benchmark (provisional)**, `expert_count = 0`, **`$0.00` USD**, strictly offline (`I9`, `local_files_only=True`), **not a gate verdict**. Zero private corpus text, zero `test_half`, zero copied OOD prose in tracked files or JSON outputs (`0o600` counts-only JSON).
+- **Hardening (`PR #1934` review nit #1 closed):**
+  - `_compute_async_nli_doc_key` (`service/live_analysis_server.py`) now hashes each item's normalized `section_id` and `section_heading` alongside `(node_id, content_hash)` and enabled detector flags, so section-only renames or node moves invalidate the `LY-06` cache cleanly.
+  - `AsyncNliCoordinator.lookup_or_submit` and `wrapped_handler` return `copy.deepcopy(sig_dict)` on cache hits so downstream mutators cannot corrupt cached nested `stw.signal/v2` dicts (`value`, `provenance`, `pair`).
+- **Public-OOD Multi-Section Benchmark Mode (`analysis/live_modernbert_nli_bench.py`):**
+  - Added `validate_public_ood_path` (refuses private corpus / `test_half`), two-pass streaming `load_public_ood_documents` (bounded memory, deterministic sorting by `doc_id`, `>= 2` sections and `>= 6` sentences, capped at `max_sentences_per_doc`, doc-scoped `node_id`s preventing cross-document `LayerReconciler` collisions), and `--ood-sections-jsonl` / `--ood-max-docs` / `--ood-max-sentences` CLI flags.
+
+### A. Synthetic `{12, 30, 60}` Async-NLI Re-Benchmark (`gq` lease `3e180ec83a`)
+
+- **`gq` lease (`D-069`, `D-081`):** **`3e180ec83a`** (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `3m` of `5m` estimated, `4.5 / 24 GB` peak GPU memory, `0.4` avg / `0.7` peak threads of `4` claimed; host `os.getloadavg()`: **`60.18, 63.13, 51.53`**; executed via `/opt/venv/bin/python3`).
+- **Artifacts (`/work/embed-write/output/ly01-d192-live-bench/async-nli-quiet-r313/`, gitignored, `0o600` counts-only JSON):**
+  - `summary.json` — SHA-256: `eed8370bb9c7b2d713769f7449de912ba2e49e0fb9bf00839cb4dc16311a676a`
+  - `bench_summary_modernbert_nli_12.json` — SHA-256: `e08e1a46040deb306a9c9edc972878838bb2dc449549e487b82dcc4204e03260`
+  - `bench_summary_modernbert_nli_30.json` — SHA-256: `451d03c8a2072af92c433bc794e0e5b8bd1a08041e2a634afc14288191db75ce`
+  - `bench_summary_modernbert_nli_60.json` — SHA-256: `35f9a5111eac2e1bccd4a516d0b879455fd4b84b443d44a71a5de90259b1afeb`
+
+| Scale | Peak VRAM (MiB) | `<= 5,500 MB` | Warm Dirty-Edit p50 / p95 (ms) | Confirmed Cache-Hit p50 / p95 (ms) | `stale_discards` (`LY-05`) | `cache_hits` (`LY-06`) | `errors` | Invariants |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `12` | **`3,835.84`** | **PASS** | `428.79 / 838.57` | **`19.38 / 22.66`** | `11` | `10` | `0` | **CLEAN** |
+| `30` | **`4,028.79`** | **PASS** | `371.25 / 618.41` | `82.76 / 120.39` | `13` | `10` | `0` | **CLEAN** |
+| `60` | **`4,101.71`** | **PASS** | `1,387.61 / 1,597.22` | `648.69 / 1,624.82` | `13` | `10` | `0` | **CLEAN** |
+
+### B. Real Public-OOD Multi-Section Live RTX 3090 Benchmark (`gq` lease `fd1e64d80c`)
+
+- **Workload:** First `5` deterministic multi-section public open-license OOD documents from `/work/embed-write/output/public-ood-eval/sections.jsonl` (sorted by `doc_id`, `60` sentences/doc across `2–5` sections, `1` cold pass + `3` warmup + `10` timed 1-sentence dirty-edit loopback `/v1/batch` requests + `10` post-settle confirmed cache-hit requests per doc) on the co-resident 3-model stack (`ModernBERT-large` `bf16` + `BGE-M3` `bf16` + async batched `DeBERTa-v3-large` NLI `fp16`).
+- **`gq` lease (`D-069`, `D-081`):** **`fd1e64d80c`** (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `2m` of `4m` estimated, `5.5 / 24 GB` peak GPU memory, `0.9` avg / `1.2` peak threads of `4` claimed; host `os.getloadavg()`: **`50.44, 56.93, 52.21`**; executed via `/opt/venv/bin/python3`). (Diagnostic prior lease `dc52ad0a26` caught a cross-document `node_id` collision on generic `sec-1`/`sec-2` IDs in `LayerReconciler`, fixed by doc-scoping `node_id`s in `load_public_ood_documents`.)
+- **Artifacts (`/work/embed-write/output/ly01-d192-live-bench/async-nli-ood-r313/`, gitignored, `0o600` counts-only JSON, zero prose/titles/headings):**
+  - `summary.json` — SHA-256: `ac5e633e5fb15b844a796c8cb006451aea54e382b9b7d827ad9b3d5e48c61bab`
+  - `bench_summary_ood_doc_00.json` — SHA-256: `4ce8d541c50be3518c5adcea899e84eec5e581a6a168f3014574463e9f52b18c`
+  - `bench_summary_ood_doc_01.json` — SHA-256: `51fce73d50cfd71ba25c4f875ff84d7378e20d61b10147bd71741b44b3ef8e4a`
+  - `bench_summary_ood_doc_02.json` — SHA-256: `386363324b53dc94b4f8cc37804ab857f77df4ae15be5c564ed53413fea762db`
+  - `bench_summary_ood_doc_03.json` — SHA-256: `e89ae887f5c9bc2e8900813139e16e7e29d786fada941f88916b4e83123bb1ee`
+  - `bench_summary_ood_doc_04.json` — SHA-256: `ddd90caea855b3cc355ba6dee869757a62501e28d7dd97eb178795a606392c40`
+
+| Doc | `doc_id_sha256` | Sections | Sentences | Signals/Req | Peak VRAM (MiB) | Cold (ms) | Warm Dirty-Edit p50 / p95 (ms) | Confirmed Cache-Hit p50 / p95 (ms) | `stale_discards` | `cache_hits` | `errors` |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0` | `3d00cdcc34f96c68` | `5` | `60` | `108` | `4,651.47` | `389.75` | `476.80 / 660.26` | **`85.61 / 169.64`** | `9` | `10` | `0` |
+| `1` | `c4b48f8264deb75f` | `3` | `60` | `61` | `4,771.54` | `285.44` | `602.97 / 1,021.06` | **`78.08 / 116.57`** | `13` | `10` | `0` |
+| `2` | `b40e0bc7619cf7ec` | `2` | `60` | `82` | `4,771.54` | `481.66` | `551.62 / 1,256.06` | **`81.66 / 139.38`** | `11` | `10` | `0` |
+| `3` | `34f1d249aea0b688` | `4` | `60` | `91` | `4,771.54` | `513.57` | `585.09 / 888.13` | **`63.86 / 110.11`** | `8` | `10` | `0` |
+| `4` | `ac7eb85c3002b5ab` | `3` | `60` | `234` | `4,771.54` | `367.90` | `456.58 / 682.38` | `172.62 / 301.15` | `13` | `10` | `0` |
+
+- **Public-OOD Aggregate Summary (`fd1e64d80c`):**
+  - **Peak VRAM:** **`4,771.54 MiB <= 5,500 MB`** (`728.46 MiB` margin, `all_vram_under_5500_mb = true`).
+  - **Invariants:** `all_invariants_clean = true` across all `5` documents (`I4`, `I6` `move_gated_off_under_i6`, `I8`/`D-197`, `D-198`, `D-199`, `stw.signal/v2`, `source_coverage_confirmed_layer`, `single_embed_call_per_request`), `total_errors = 0`, `total_stale_discards = 54` (`LY-05`), `total_cache_hits = 50` (`LY-06`).
+  - **Confirmed cache-hit latency on real 60-sentence multi-section OOD prose:** `63.86–85.61 ms` p50 on 4 of 5 docs (`172.62 ms` on doc 4 with `234` signals/req), even under shared-host CPU load `50.44`.
+- **R313/A845 Residuals:**
+  1. **Shared-host CPU load during live RTX 3090 runs:** Host `os.getloadavg()` remained `50.44–60.18` during both `3e180ec83a` and `fd1e64d80c` (`0.4–0.9` avg effective threads of `4` claimed). Pure unloaded-host (`loadavg < 5`) dirty-edit wall-clock latency remains unmeasured until the shared host is idle.
+  2. **Provisional basis:** LLM-built / public-OOD & synthetic benchmark (`expert_count = 0`, `$0.00` USD, not a gate verdict); `G-01` `move` remains gated off under `I6`.
