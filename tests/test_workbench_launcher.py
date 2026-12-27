@@ -1,0 +1,441 @@
+"""Tests for service.workbench_launcher (R313/A868 Stage-1 Workbench Launcher)."""
+
+from __future__ import annotations
+
+import http.client
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.parse import quote
+
+import numpy as np
+
+from analysis.classifier_head import LogisticRegression
+from analysis.onnx_export import export_onnx
+from analysis.signals import BANNED_WORDS
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _export_tiny_onnx(path: Path, dim: int = 16) -> Path:
+    """Export a tiny deterministic ONNX move classifier for CPU loopback tests."""
+    rng = np.random.default_rng(11)
+    labels = [
+        "provide_background_or_context",
+        "report_finding_or_observation",
+        "state_limitation_or_caveat",
+    ]
+    rows: list[tuple[str, str, str, str]] = []
+    vectors: dict[str, list[float]] = {}
+    idx_counter = 0
+    for idx, label in enumerate(labels):
+        center = np.zeros(dim, dtype=np.float64)
+        center[idx] = 1.0
+        for _ in range(6):
+            nid = f"n{idx_counter}"
+            idx_counter += 1
+            vec = center + rng.normal(0.0, 0.05, size=dim)
+            vec = vec / np.linalg.norm(vec)
+            rows.append((nid, "doc0", label, "llm_consensus"))
+            vectors[nid] = vec.tolist()
+    model = LogisticRegression(epochs=40, learning_rate=0.5, l2=1e-3, seed=0)
+    model.fit(rows, vectors)
+    export_onnx(model, path)
+    return path
+
+
+def _http_request(
+    host: str,
+    port: int,
+    method: str,
+    path: str,
+    *,
+    body: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 15.0,
+) -> tuple[int, dict[str, str], bytes]:
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        req_headers = dict(headers or {})
+        if body is not None and "Content-Length" not in req_headers:
+            req_headers["Content-Length"] = str(len(body))
+        conn.request(method, path, body=body, headers=req_headers)
+        resp = conn.getresponse()
+        data = resp.read()
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, resp_headers, data
+    finally:
+        conn.close()
+
+
+class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
+    def test_import_isolation_i9(self) -> None:
+        """Importing service.workbench_launcher must not load heavy ML libraries (I9)."""
+        code = (
+            "import sys, service.workbench_launcher; "
+            "banned = [m for m in ('torch', 'transformers', 'numpy', 'onnxruntime') if m in sys.modules]; "
+            "assert not banned, f'banned modules imported: {banned}'; "
+            "print('I9_OK')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertIn("I9_OK", proc.stdout)
+
+    def test_defaults_preserve_i6_flags_off(self) -> None:
+        from service.workbench_launcher import config_from_args
+
+        cfg = config_from_args([])
+        self.assertEqual(cfg.host, "127.0.0.1")
+        self.assertFalse(cfg.enable_provisional_moves)
+        self.assertFalse(cfg.enable_contextual_density)
+        self.assertFalse(cfg.enable_cross_section_consistency)
+        self.assertFalse(cfg.consistency_claim_roles)
+        self.assertFalse(cfg.enable_section_pacing)
+        self.assertFalse(cfg.enable_source_coverage)
+        self.assertFalse(cfg.enable_nli)
+        self.assertFalse(cfg.enable_async_nli)
+        self.assertFalse(cfg.enable_marks)
+
+    def test_rejects_non_loopback_host(self) -> None:
+        from service.workbench_launcher import config_from_args, validate_config
+
+        for bad_host in ("0.0.0.0", "192.168.0.10", "example.com", ""):
+            cfg = config_from_args(["--host", bad_host])
+            with self.assertRaises(ValueError, msg=f"should reject host={bad_host!r}"):
+                validate_config(cfg)
+
+    def test_rejects_unknown_profile(self) -> None:
+        from service.workbench_launcher import LauncherConfig, build_parser, validate_config
+
+        parser = build_parser()
+        with self.assertRaises(SystemExit):
+            parser.parse_args(["--profile", "tpu"])
+        with self.assertRaises(ValueError):
+            validate_config(LauncherConfig(profile="tpu"))
+
+    def test_rejects_report_and_dir_simultaneously(self) -> None:
+        from service.workbench_launcher import config_from_args, validate_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "doc.md"
+            report.write_text("# Doc\n\nParagraph.\n", encoding="utf-8")
+            cfg = config_from_args(["--report", str(report), "--dir", tmp])
+            with self.assertRaises(ValueError):
+                validate_config(cfg)
+
+    def test_rejects_missing_report_or_dir(self) -> None:
+        from service.workbench_launcher import config_from_args, validate_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_report = Path(tmp) / "does-not-exist.md"
+            cfg_r = config_from_args(["--report", str(missing_report)])
+            with self.assertRaises(ValueError):
+                validate_config(cfg_r)
+
+            missing_dir = Path(tmp) / "no-such-dir"
+            cfg_d = config_from_args(["--dir", str(missing_dir)])
+            with self.assertRaises(ValueError):
+                validate_config(cfg_d)
+
+    def test_rejects_tracked_repo_or_outside_state_dir(self) -> None:
+        from service.workbench_launcher import config_from_args, validate_config
+
+        # Tracked repo paths must be refused (fail-closed outside output/ or tempfile).
+        for bad_state in (
+            REPO_ROOT / "docs" / "state",
+            REPO_ROOT / "examples" / "demo",
+            REPO_ROOT / "service" / "state",
+            Path("/etc/workbench-state"),
+        ):
+            cfg = config_from_args(["--state-dir", str(bad_state)])
+            with self.assertRaises(ValueError, msg=f"should reject state_dir={bad_state}"):
+                validate_config(cfg)
+
+        # Paths under output/ or tempfile.gettempdir() must be accepted.
+        ok_output = REPO_ROOT / "output" / "workbench-test-state"
+        cfg_out = config_from_args(["--state-dir", str(ok_output)])
+        validate_config(cfg_out)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_tmp = config_from_args(["--state-dir", str(Path(tmp) / "state")])
+            validate_config(cfg_tmp)
+
+    def test_command_builders_cpu_profile_and_report_mode(self) -> None:
+        from service.workbench_launcher import (
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            validate_config,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            report = tmp_path / "draft.md"
+            report.write_text("# Draft\n\nBody text.\n", encoding="utf-8")
+            onnx_path = tmp_path / "model.onnx"
+            state_dir = tmp_path / "state"
+
+            cfg = validate_config(
+                config_from_args(
+                    [
+                        "--profile",
+                        "cpu",
+                        "--report",
+                        str(report),
+                        "--state-dir",
+                        str(state_dir),
+                        "--onnx-model",
+                        str(onnx_path),
+                        "--python",
+                        "/custom/python",
+                        "--node",
+                        "/custom/node",
+                        "--analysis-port",
+                        "8123",
+                        "--ui-port",
+                        "4173",
+                    ]
+                )
+            )
+            a_cmd = build_analysis_command(cfg)
+            self.assertEqual(a_cmd[:4], ["/custom/python", "-m", "service.live_analysis_server", "serve"])
+            self.assertIn("--fast-classifier", a_cmd)
+            self.assertEqual(a_cmd[a_cmd.index("--fast-classifier") + 1], "onnx-mlp")
+            self.assertEqual(a_cmd[a_cmd.index("--embedder") + 1], "hash-stub")
+            self.assertEqual(a_cmd[a_cmd.index("--device") + 1], "cpu")
+            self.assertEqual(a_cmd[a_cmd.index("--host") + 1], "127.0.0.1")
+            self.assertEqual(a_cmd[a_cmd.index("--port") + 1], "8123")
+            self.assertEqual(a_cmd[a_cmd.index("--onnx-model") + 1], str(onnx_path))
+            for flag in (
+                "--enable-provisional-moves",
+                "--enable-contextual-density",
+                "--enable-cross-section-consistency",
+                "--enable-section-pacing",
+                "--enable-source-coverage",
+                "--enable-nli",
+                "--enable-async-nli",
+                "--enable-marks",
+            ):
+                self.assertNotIn(flag, a_cmd)
+
+            u_cmd = build_ui_command(
+                cfg,
+                analysis_url="http://127.0.0.1:8123",
+                state_dir=state_dir,
+            )
+            self.assertEqual(u_cmd[0], "/custom/node")
+            self.assertTrue(u_cmd[1].endswith("editor/demo/server.js"))
+            self.assertEqual(u_cmd[u_cmd.index("--analysis-url") + 1], "http://127.0.0.1:8123")
+            self.assertEqual(u_cmd[u_cmd.index("--genres-dir") + 1], str((REPO_ROOT / "examples" / "demo").resolve()))
+            self.assertEqual(u_cmd[u_cmd.index("--genre-store") + 1], str(state_dir / "genre-store.json"))
+            self.assertEqual(u_cmd[u_cmd.index("--settings-file") + 1], str(state_dir / "settings.json"))
+            self.assertEqual(u_cmd[u_cmd.index("--suppression-store") + 1], str(state_dir / "suppressions.jsonl"))
+            self.assertEqual(u_cmd[u_cmd.index("--report") + 1], str(report.resolve()))
+            self.assertNotIn("--dir", u_cmd)
+            self.assertEqual(u_cmd[u_cmd.index("--port") + 1], "4173")
+
+    def test_command_builders_gpu_profile_dir_mode_and_opt_in_flags(self) -> None:
+        from service.workbench_launcher import (
+            DEFAULT_HF_MODEL_DIR,
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            validate_config,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            cfg = validate_config(
+                config_from_args(
+                    [
+                        "--profile",
+                        "gpu",
+                        "--state-dir",
+                        str(state_dir),
+                        "--enable-provisional-moves",
+                        "--enable-contextual-density",
+                        "--enable-cross-section-consistency",
+                        "--enable-marks",
+                    ]
+                )
+            )
+            a_cmd = build_analysis_command(cfg)
+            self.assertEqual(a_cmd[a_cmd.index("--fast-classifier") + 1], "modernbert-hf")
+            self.assertEqual(a_cmd[a_cmd.index("--embedder") + 1], "bge-m3")
+            self.assertEqual(a_cmd[a_cmd.index("--device") + 1], "cuda")
+            self.assertEqual(a_cmd[a_cmd.index("--hf-model-dir") + 1], str(DEFAULT_HF_MODEL_DIR))
+            self.assertIn("--enable-provisional-moves", a_cmd)
+            self.assertIn("--enable-contextual-density", a_cmd)
+            self.assertIn("--enable-cross-section-consistency", a_cmd)
+            self.assertIn("--enable-marks", a_cmd)
+            self.assertNotIn("--enable-nli", a_cmd)
+
+            u_cmd = build_ui_command(
+                cfg,
+                analysis_url="http://127.0.0.1:9001",
+                state_dir=state_dir,
+            )
+            self.assertEqual(u_cmd[u_cmd.index("--dir") + 1], str((REPO_ROOT / "examples" / "demo").resolve()))
+            self.assertNotIn("--report", u_cmd)
+
+
+class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
+    def test_two_process_cpu_loopback_end_to_end(self) -> None:
+        """Real two-process integration test: analysis server + Node demo server on ephemeral loopback ports."""
+        if shutil.which("node") is None:
+            self.fail("node binary is required for two-process loopback integration test")
+
+        from service.workbench_launcher import LauncherConfig, WorkbenchLauncher
+
+        with tempfile.TemporaryDirectory(prefix="wb-launcher-int-") as tmp:
+            tmp_path = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_path / "tiny.onnx", dim=16)
+            state_dir = tmp_path / "state"
+            report_path = tmp_path / "synthetic-report.md"
+            repeated = (
+                "Thermal calibration measurements stayed within two millivolts "
+                "across all four independent laboratory test cycles."
+            )
+            initial_md = (
+                "# Synthetic Integration Report\n\n"
+                f"{repeated}\n\n"
+                "Control sensors recorded stable baseline readings during the second phase.\n\n"
+                f"{repeated}\n"
+            )
+            report_path.write_text(initial_md, encoding="utf-8")
+
+            cfg = LauncherConfig(
+                profile="cpu",
+                host="127.0.0.1",
+                analysis_port=0,
+                ui_port=0,
+                report=report_path,
+                genres_dir=REPO_ROOT / "examples" / "demo",
+                state_dir=state_dir,
+                python_bin=sys.executable,
+                node_bin="node",
+                onnx_model=onnx_path,
+                startup_timeout=45.0,
+            )
+
+            launcher = WorkbenchLauncher(cfg, repo_root=REPO_ROOT)
+            try:
+                info = launcher.start()
+                self.assertEqual(info["host"], "127.0.0.1")
+                a_port = int(info["analysis_port"])
+                u_port = int(info["ui_port"])
+                self.assertGreater(a_port, 0)
+                self.assertGreater(u_port, 0)
+                self.assertTrue(state_dir.is_dir())
+
+                # 1. GET /v1/debug on analysis server
+                status, _, raw = _http_request("127.0.0.1", a_port, "GET", "/v1/debug")
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+                debug_payload = json.loads(raw.decode("utf-8"))
+                self.assertIsInstance(debug_payload, dict)
+
+                # 2. GET /api/analysis/status on UI server
+                status, _, raw = _http_request("127.0.0.1", u_port, "GET", "/api/analysis/status")
+                self.assertEqual(status, 200)
+                a_status = json.loads(raw.decode("utf-8"))
+                self.assertTrue(a_status["enabled"])
+                self.assertEqual(a_status["url"], f"http://127.0.0.1:{a_port}")
+
+                # 3. GET /api/genres, /api/settings, /api/suppressions
+                sample_name = report_path.name
+                for endpoint in (
+                    "/api/genres",
+                    "/api/settings",
+                    f"/api/suppressions?doc={quote(sample_name)}",
+                ):
+                    status, _, raw = _http_request("127.0.0.1", u_port, "GET", endpoint)
+                    self.assertEqual(status, 200, msg=f"{endpoint}: {raw.decode('utf-8', errors='replace')}")
+                    payload = json.loads(raw.decode("utf-8"))
+                    self.assertIsInstance(payload, dict)
+
+                # 4. GET then PUT /api/sample/<name> edits & saves temp report atomically on disk
+                sample_url = f"/api/sample/{quote(sample_name)}"
+                status, headers, raw = _http_request("127.0.0.1", u_port, "GET", sample_url)
+                self.assertEqual(status, 200)
+                etag = headers.get("etag")
+                self.assertTrue(etag)
+                updated_md = initial_md.replace("second phase", "revised verification phase")
+                put_headers = {"Content-Type": "text/markdown; charset=utf-8"}
+                if etag:
+                    put_headers["If-Match"] = etag
+                status, _, raw = _http_request(
+                    "127.0.0.1",
+                    u_port,
+                    "PUT",
+                    sample_url,
+                    body=updated_md.encode("utf-8"),
+                    headers=put_headers,
+                )
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+                self.assertEqual(report_path.read_text(encoding="utf-8"), updated_md)
+
+                # 5. POST /api/analysis/batch returns 200, I4/I6/I8 clean, move absent by default
+                from service.contract import node_hash
+
+                mid_text = (
+                    "Control sensors recorded stable baseline readings during the revised verification phase."
+                )
+                batch_items = [
+                    {"node_id": "sec1::p0", "hash": node_hash(repeated), "text": repeated, "level": "sentence"},
+                    {"node_id": "sec2::p1", "hash": node_hash(mid_text), "text": mid_text, "level": "sentence"},
+                    {"node_id": "sec3::p2", "hash": node_hash(repeated), "text": repeated, "level": "sentence"},
+                ]
+                status, _, raw = _http_request(
+                    "127.0.0.1",
+                    u_port,
+                    "POST",
+                    "/api/analysis/batch",
+                    body=json.dumps(batch_items).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+                batch_payload = json.loads(raw.decode("utf-8"))
+                raw_lower = raw.decode("utf-8").lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(f'"{banned}"', raw_lower)
+
+                signals: list[dict] = []
+                for entry in batch_payload.get("results", []):
+                    result_obj = entry.get("result") if isinstance(entry.get("result"), dict) else entry
+                    for sig in result_obj.get("signals", []):
+                        signals.append(sig)
+                        # I4 checks
+                        conf = sig.get("confidence")
+                        self.assertIsInstance(conf, (int, float))
+                        self.assertGreaterEqual(float(conf), 0.0)
+                        self.assertLessEqual(float(conf), 1.0)
+                        self.assertTrue(isinstance(sig.get("method_ref"), str) and sig["method_ref"])
+                        # I6 check: move must be absent by default
+                        self.assertNotEqual(sig.get("kind"), "move")
+
+                redundancy_signals = [s for s in signals if s.get("kind") == "redundancy"]
+                self.assertGreaterEqual(len(redundancy_signals), 1, msg=f"expected redundancy signal, got {signals}")
+            finally:
+                launcher.stop()
+
+            # 6. Zero orphaned child processes
+            self.assertIsNotNone(launcher.analysis_proc)
+            self.assertIsNotNone(launcher.ui_proc)
+            assert launcher.analysis_proc is not None
+            assert launcher.ui_proc is not None
+            self.assertIsNotNone(launcher.analysis_proc.poll())
+            self.assertIsNotNone(launcher.ui_proc.poll())
+
+
+if __name__ == "__main__":
+    unittest.main()
