@@ -107,6 +107,7 @@ const ui = {
  *   sample: string | null,
  *   docDir: string | null,
  *   comparisonSectionType: string | null,
+ *   lastSequenceEvidence: import('../src/inspector.js').SequenceEvidence | null,
  *   selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null,
  *   checkExternalChange: () => Promise<import('../src/document-io-bar.js').ExternalChangePayload | null>,
  *   refreshRecentFiles: () => Promise<void>,
@@ -124,6 +125,7 @@ const state = {
   sample: null,
   docDir: null,
   comparisonSectionType: null,
+  lastSequenceEvidence: null,
   selectionSnapshot: null,
   checkExternalChange: () => checkExternalChange(),
   refreshRecentFiles: () => refreshRecentFiles(),
@@ -1912,6 +1914,7 @@ async function load(name) {
   state.docDir = null;
   currentSectionIndex = null;
   state.comparisonSectionType = null;
+  state.lastSequenceEvidence = null;
   insertBar?.refresh();
   ui.warning.hidden = true;
   supportFlags = flags;
@@ -2089,6 +2092,7 @@ async function load(name) {
     // DE-07: no minimap, comparison strip or open-issues list on a placement report.
     ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); comparisonMount?.replaceChildren();
     state.comparisonSectionType = null;
+    state.lastSequenceEvidence = null;
   } else {
     // OV-02 (D-009 slice): the draft's move order beside the typical order of all demo samples.
     mountComparisonStrip();
@@ -2706,12 +2710,46 @@ function mountComparisonStrip() {
 /** IN-02: transition stats over all demo samples (synthetic, LLM-built), built once in init(). */
 let sampleStats = transitionStats([]);
 
-/** IN-02: the top-level block index of a decorated element, then its sequence evidence. */
+/** IN-02: the top-level block index of a decorated element, then its section-scoped (or fallback whole-doc) sequence evidence. */
 function evidenceFor(/** @type {any} */ view, /** @type {Element} */ el) {
+  if (STATIC || placementActive) {
+    state.lastSequenceEvidence = null;
+    return null;
+  }
   try {
     const block = view.state.doc.resolve(view.posAtDOM(el, 0)).index(0);
-    return blockEvidence(sampleStats, moves, block, genre);
-  } catch { return null; }
+    const annotatedMoves = annotateMovesWithSections(moves, currentSectionIndex);
+    const blockEntry = annotatedMoves.find((e) => e && e.block === block && isBlockMove(e));
+    let sectionType = normalizeSectionType(blockEntry?.section_type)
+      ?? sectionTypeForBlock(currentSectionIndex, block);
+    if (!sectionType && liveAnalysisEnabled && block >= 0 && block < view.state.doc.childCount) {
+      const nodeId = view.state.doc.child(block)?.attrs?.id;
+      if (typeof nodeId === 'string' && nodeId) {
+        for (const sig of liveSignals) {
+          if (!sig || sig.node_id !== nodeId) continue;
+          if (sig.kind !== 'section_type' && sig.kind !== 'section') continue;
+          const val = typeof sig.value === 'string'
+            ? normalizeSectionType(sig.value)
+            : (sig.value && typeof sig.value === 'object' ? normalizeSectionType(/** @type {any} */ (sig.value).label) : null);
+          if (val) { sectionType = val; break; }
+        }
+      }
+    }
+    const sectionStats = sectionType ? sampleSectionStats.get(sectionType) : undefined;
+    if (sectionType && sectionStats && sectionStats.samples > 0) {
+      const sectionDraftMoves = annotatedMoves.filter((e) => e?.section_type === sectionType || (blockEntry && e === blockEntry));
+      const ev = blockEvidence(sectionStats, sectionDraftMoves, block, genre);
+      const scoped = ev ? { ...ev, sectionType, unit: /** @type {'samples'} */ ('samples') } : null;
+      state.lastSequenceEvidence = scoped;
+      return scoped;
+    }
+    const fallback = blockEvidence(sampleStats, moves, block, genre);
+    state.lastSequenceEvidence = fallback;
+    return fallback;
+  } catch {
+    state.lastSequenceEvidence = null;
+    return null;
+  }
 }
 
 /** IN-03: this sample's support flags (synthetic, LLM-built), `<sample>.support.json`. */
