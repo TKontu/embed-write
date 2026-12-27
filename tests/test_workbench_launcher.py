@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,8 @@ from urllib.parse import quote
 import numpy as np
 
 from analysis.classifier_head import LogisticRegression
+from analysis.label_precedence import resolve_labels
+from analysis.label_store import CandidateLabelStore
 from analysis.onnx_export import export_onnx
 from analysis.signals import BANNED_WORDS
 
@@ -288,6 +292,62 @@ class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
             self.assertEqual(u_cmd[u_cmd.index("--dir") + 1], str((REPO_ROOT / "examples" / "demo").resolve()))
             self.assertNotIn("--report", u_cmd)
 
+    def test_ui_command_wires_candidate_labels_recent_files_and_edit_log(self) -> None:
+        from service.workbench_launcher import (
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            validate_config,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            cfg = validate_config(
+                config_from_args(
+                    [
+                        "--profile",
+                        "cpu",
+                        "--state-dir",
+                        str(state_dir),
+                    ]
+                )
+            )
+            # Confirm default-OFF I6 flags remain intact
+            a_cmd = build_analysis_command(cfg)
+            for flag in (
+                "--enable-provisional-moves",
+                "--enable-contextual-density",
+                "--enable-cross-section-consistency",
+                "--consistency-claim-roles",
+                "--enable-section-pacing",
+                "--enable-source-coverage",
+                "--enable-nli",
+                "--enable-async-nli",
+                "--enable-marks",
+            ):
+                self.assertNotIn(flag, a_cmd)
+
+            u_cmd = build_ui_command(
+                cfg,
+                analysis_url="http://127.0.0.1:8123",
+                state_dir=state_dir,
+            )
+            self.assertIn("--candidate-labels", u_cmd)
+            self.assertEqual(
+                u_cmd[u_cmd.index("--candidate-labels") + 1],
+                str(state_dir / "candidate-labels.jsonl"),
+            )
+            self.assertIn("--recent-files", u_cmd)
+            self.assertEqual(
+                u_cmd[u_cmd.index("--recent-files") + 1],
+                str(state_dir / "recent-files.json"),
+            )
+            self.assertIn("--edit-log", u_cmd)
+            self.assertEqual(
+                u_cmd[u_cmd.index("--edit-log") + 1],
+                str(state_dir / "edit-log.jsonl"),
+            )
+
 
 class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
     def test_two_process_cpu_loopback_end_to_end(self) -> None:
@@ -429,6 +489,125 @@ class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
                 launcher.stop()
 
             # 6. Zero orphaned child processes
+            self.assertIsNotNone(launcher.analysis_proc)
+            self.assertIsNotNone(launcher.ui_proc)
+            assert launcher.analysis_proc is not None
+            assert launcher.ui_proc is not None
+            self.assertIsNotNone(launcher.analysis_proc.poll())
+            self.assertIsNotNone(launcher.ui_proc.poll())
+
+    def test_cpu_loopback_wires_candidate_labels_recent_files_and_edit_log(self) -> None:
+        """Offline loopback --profile cpu E2E test for IN-05 -> DS-01 -> DS-02, AP-02, and IA-05 wiring."""
+        if shutil.which("node") is None:
+            self.fail("node binary is required for two-process loopback integration test")
+
+        from service.workbench_launcher import LauncherConfig, WorkbenchLauncher
+
+        sample_stem = "synthetic-in05-launcher-sample"
+        sample_name = f"{sample_stem}.md"
+        demo_corr_file = REPO_ROOT / "edit-log" / "demo-corrections" / f"{sample_stem}.corrections.json"
+
+        with tempfile.TemporaryDirectory(prefix="wb-launcher-stores-") as tmp:
+            tmp_path = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_path / "tiny.onnx", dim=16)
+            docs_dir = tmp_path / "docs"
+            docs_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / "examples" / "demo" / "genre.json", docs_dir / "genre.json")
+            (docs_dir / sample_name).write_text(
+                "# Synthetic IN-05 Sample\n\n"
+                "Calibration readings stayed within tolerance across all synthetic trials.\n",
+                encoding="utf-8",
+            )
+            state_dir = tmp_path / "state"
+
+            cfg = LauncherConfig(
+                profile="cpu",
+                host="127.0.0.1",
+                analysis_port=0,
+                ui_port=0,
+                dir=docs_dir,
+                genres_dir=REPO_ROOT / "examples" / "demo",
+                state_dir=state_dir,
+                python_bin=sys.executable,
+                node_bin="node",
+                onnx_model=onnx_path,
+                startup_timeout=45.0,
+            )
+
+            launcher = WorkbenchLauncher(cfg, repo_root=REPO_ROOT)
+            try:
+                info = launcher.start()
+                u_port = int(info["ui_port"])
+
+                # Ready metadata exposes the three state-store files under state_dir, with zero I8 aggregate keys
+                self.assertEqual(info.get("candidate_labels_file"), str(state_dir / "candidate-labels.jsonl"))
+                self.assertEqual(info.get("recent_files_file"), str(state_dir / "recent-files.json"))
+                self.assertEqual(info.get("edit_log_file"), str(state_dir / "edit-log.jsonl"))
+                info_json_lower = json.dumps(info).lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(f'"{banned}"', info_json_lower)
+
+                # PUT /api/corrections/<sample> appends expert correction to DS-01 CandidateLabelStore
+                correction_payload = [
+                    {
+                        "block": 0,
+                        "label": "finding",
+                        "previous": "context",
+                        "source": "expert",
+                        "timestamp": 1700000000123,
+                    }
+                ]
+                status, _, raw = _http_request(
+                    "127.0.0.1",
+                    u_port,
+                    "PUT",
+                    f"/api/corrections/{quote(sample_name)}",
+                    body=json.dumps(correction_payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+                corr_resp = json.loads(raw.decode("utf-8"))
+                self.assertGreaterEqual(int(corr_resp.get("candidate_labels_appended", 0)), 1)
+
+                candidate_labels_path = Path(info["candidate_labels_file"])
+                self.assertTrue(candidate_labels_path.is_file())
+                self.assertEqual(stat.S_IMODE(os.stat(candidate_labels_path).st_mode), 0o600)
+
+                # Read back via DS-01 CandidateLabelStore and verify DS-02 precedence over slow_layer
+                store = CandidateLabelStore(str(candidate_labels_path))
+                stored = list(store.iter_candidates())
+                expected_node_id = f"{sample_stem}#block-0"
+                matching = [rec for rec in stored if rec.get("node_id") == expected_node_id]
+                self.assertEqual(len(matching), 1)
+                self.assertEqual(matching[0]["source"], "expert")
+                self.assertEqual(matching[0]["label"], "finding")
+
+                conflicting_slow = {
+                    "node_id": expected_node_id,
+                    "label": "context",
+                    "source": "slow_layer",
+                    "model_version": "slow-v1",
+                    "timestamp": 1700000099999,
+                }
+                resolved = resolve_labels([conflicting_slow, *stored])
+                self.assertIn(expected_node_id, resolved)
+                self.assertEqual(resolved[expected_node_id]["source"], "expert")
+                self.assertEqual(resolved[expected_node_id]["label"], "finding")
+
+                # GET /api/recent-files and GET /api/edit-log are wired and active (HTTP 200, not 503)
+                status, _, raw = _http_request("127.0.0.1", u_port, "GET", "/api/recent-files")
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+                self.assertIsInstance(json.loads(raw.decode("utf-8")), dict)
+
+                status, _, raw = _http_request("127.0.0.1", u_port, "GET", "/api/edit-log")
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+                self.assertIsInstance(json.loads(raw.decode("utf-8")), dict)
+            finally:
+                launcher.stop()
+                if demo_corr_file.exists():
+                    demo_corr_file.unlink()
+
+            # Confirm no orphaned child processes remain
             self.assertIsNotNone(launcher.analysis_proc)
             self.assertIsNotNone(launcher.ui_proc)
             assert launcher.analysis_proc is not None

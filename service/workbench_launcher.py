@@ -7,8 +7,11 @@ Starts and wires together:
    ``move`` and all D-192 opt-in detectors unless explicitly enabled).
 2. ``editor/demo/server.js`` on loopback ``127.0.0.1:<ui_port>``, wired to
    ``--analysis-url``, ``--genres-dir``, ``--genre-store``, ``--settings-file``,
-   ``--suppression-store``, and either ``--report <path>`` (DE-05 real Markdown
-   mode) or ``--dir <path>`` (folder mode, default ``examples/demo``).
+   ``--suppression-store``, ``--candidate-labels`` (IN-05 inspector corrections
+   -> DS-01 ``CandidateLabelStore``), ``--recent-files`` (AP-02 recent-files
+   store), ``--edit-log`` (IA-05 append-only edit-log store), and either
+   ``--report <path>`` (DE-05 real Markdown mode) or ``--dir <path>`` (folder
+   mode, default ``examples/demo``).
 
 Production callers:
 - CLI entrypoint ``python3 -m service.workbench_launcher``
@@ -363,6 +366,12 @@ def build_ui_command(
         str(state_dir / "settings.json"),
         "--suppression-store",
         str(state_dir / "suppressions.jsonl"),
+        "--candidate-labels",
+        str(state_dir / "candidate-labels.jsonl"),
+        "--recent-files",
+        str(state_dir / "recent-files.json"),
+        "--edit-log",
+        str(state_dir / "edit-log.jsonl"),
         "--port",
         str(config.ui_port),
     ]
@@ -629,6 +638,9 @@ class WorkbenchLauncher:
                 "analysis_pid": a_proc.pid,
                 "ui_pid": u_proc.pid,
                 "state_dir": str(state_dir),
+                "candidate_labels_file": str(state_dir / "candidate-labels.jsonl"),
+                "recent_files_file": str(state_dir / "recent-files.json"),
+                "edit_log_file": str(state_dir / "edit-log.jsonl"),
                 "mode": mode,
                 "target": target,
             }
