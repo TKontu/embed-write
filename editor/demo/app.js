@@ -118,6 +118,8 @@ const ui = {
  *   flushEditLog: () => Promise<void>,
  *   lastAcceptanceStats: import('../src/acceptance-stats.js').AcceptanceStats | null,
  *   refreshAcceptanceStats: () => Promise<import('../src/acceptance-stats.js').AcceptanceStats | null>,
+ *   lastDebugPayload: Record<string, any> | null,
+ *   refreshLiveDebugPanel: () => Promise<Record<string, any> | null>,
  *   provenance: () => import('docmodel').SidecarProvenance[],
  *   markMachine: (run: string, ids: string[]) => boolean,
  *   acceptMachine: (ids: string[]) => boolean,
@@ -138,6 +140,8 @@ const state = {
   flushEditLog: () => flushEditLog(),
   lastAcceptanceStats: null,
   refreshAcceptanceStats: () => refreshAcceptanceStats(),
+  lastDebugPayload: null,
+  refreshLiveDebugPanel: () => refreshLiveDebugPanel(),
   provenance: () => (state.editor && !STATIC && !placementActive ? currentProvenance(state.editor.view.state) : []),
   markMachine: (run, ids) => dispatchProvenanceMeta({ machine: { run, ids } }),
   acceptMachine: (ids) => dispatchProvenanceMeta({ accept: ids }),
@@ -1598,21 +1602,77 @@ const EMPTY_DEBUG_PAYLOAD = Object.freeze({
 let liveDebugPanel = null;
 let debugFetchToken = 0;
 
+/** @param {any} value @param {WeakSet<object>} [seen] @returns {any} */
+function deepFreezeReadOnly(value, seen = new WeakSet()) {
+  if (value && typeof value === 'object' && !seen.has(value)) {
+    seen.add(value);
+    if (!Object.isFrozen(value)) Object.freeze(value);
+    for (const child of Object.values(value)) {
+      deepFreezeReadOnly(child, seen);
+    }
+  }
+  return value;
+}
+
+/** Destroy and hide `#debug-panel-host`, resetting read-only diagnostic state. */
+function destroyLiveDebugPanel() {
+  debugFetchToken += 1;
+  liveDebugPanel?.destroy();
+  liveDebugPanel = null;
+  state.lastDebugPayload = null;
+  const host = ui.debugPanelHost;
+  if (host) {
+    host.replaceChildren();
+    host.hidden = true;
+  }
+}
+
 /**
  * Fetch the read-only local debug snapshot from `/api/analysis/debug` and update the panel.
- * Ignores stale or failed fetches cleanly without disrupting editing (I5/I6/I9).
+ * Ignores stale, failed, malformed, or I8-violating payloads cleanly without disrupting editing (I5/I6/I8/I9).
+ * @returns {Promise<Record<string, any> | null>}
  */
 async function refreshLiveDebugPanel() {
-  if (!liveAnalysisEnabled || !liveDebugPanel) return;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !liveDebugPanel) {
+    if (STATIC || placementActive || !liveAnalysisEnabled) {
+      state.lastDebugPayload = null;
+    }
+    return state.lastDebugPayload;
+  }
   const reqToken = ++debugFetchToken;
   try {
     const res = await pageRequest('/api/analysis/debug');
-    if (!res.ok || reqToken !== debugFetchToken || !liveDebugPanel) return;
+    if (
+      !res.ok
+      || reqToken !== debugFetchToken
+      || STATIC
+      || placementActive
+      || !liveAnalysisEnabled
+      || !liveDebugPanel
+    ) {
+      return state.lastDebugPayload;
+    }
     const payload = await res.json();
-    if (reqToken !== debugFetchToken || !liveDebugPanel) return;
-    liveDebugPanel.update(payload);
+    if (
+      reqToken !== debugFetchToken
+      || STATIC
+      || placementActive
+      || !liveAnalysisEnabled
+      || !liveDebugPanel
+    ) {
+      return state.lastDebugPayload;
+    }
+    try {
+      liveDebugPanel.update(payload);
+    } catch {
+      // Malformed, hostile, or I8-violating payload: leave lastDebugPayload unchanged and never disrupt editing.
+      return state.lastDebugPayload;
+    }
+    state.lastDebugPayload = deepFreezeReadOnly(payload);
+    return state.lastDebugPayload;
   } catch {
     // Read-only telemetry: never break editing when debug snapshot is unavailable.
+    return state.lastDebugPayload;
   }
 }
 
@@ -1621,7 +1681,11 @@ async function refreshLiveDebugPanel() {
  */
 function initLiveDebugPanel() {
   const host = ui.debugPanelHost;
-  if (!host || liveDebugPanel) return;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !host) {
+    destroyLiveDebugPanel();
+    return;
+  }
+  if (liveDebugPanel) return;
   host.hidden = false;
   liveDebugPanel = mountCollapsibleDebugPanel(host, EMPTY_DEBUG_PAYLOAD, {
     document,
@@ -1677,7 +1741,7 @@ function applyLiveSignals(signals) {
     const kinds = [...new Set(liveSignals.map((s) => s.kind))].sort().join(', ');
     setStatus(`Live analysis: ${liveSignals.length} signal${liveSignals.length === 1 ? '' : 's'} (${kinds})`);
   }
-  if (liveAnalysisEnabled && liveDebugPanel) {
+  if (liveAnalysisEnabled && !STATIC && !placementActive && liveDebugPanel) {
     void refreshLiveDebugPanel();
   }
 }
@@ -1989,7 +2053,6 @@ async function probeLiveAnalysis() {
     const data = await res.json();
     if (data && data.enabled === true) {
       liveAnalysisEnabled = true;
-      initLiveDebugPanel();
       liveAnalysisClient = createLiveAnalysisClient({
         fetchImpl: pageRequest,
         onSignals: (signals) => applyLiveSignals(signals),
@@ -2177,9 +2240,11 @@ async function load(name) {
   if (!STATIC && !shown) {
     mountSelectionHookPanel();
     if (editLogEnabled === 'enabled' && !acceptanceStatsPanel) void refreshAcceptanceStats();
+    if (liveAnalysisEnabled && !liveDebugPanel) initLiveDebugPanel();
   } else {
     resetSelectionHookPanel();
     unmountAcceptanceStatsPanel();
+    destroyLiveDebugPanel();
   }
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
   // DE-20/21: the zone legend names order only when at least one order mark is drawn in the text shown.
@@ -2307,7 +2372,7 @@ async function load(name) {
   // DE-08: a placement page says only what belongs to it (no provisional labels, overlay or level).
   if (shown) setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown`);
   else setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
-  if (liveAnalysisEnabled && liveAnalysisClient && editor.parsed) {
+  if (liveAnalysisEnabled && liveAnalysisClient && editor.parsed && !shown) {
     void loadSuppressions(name, token);
     void liveAnalysisClient.analyzeNow(editor.view.state.doc);
   }
