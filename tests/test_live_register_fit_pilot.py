@@ -19,10 +19,16 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 import unittest
 import urllib.request
 
+from analysis.live_register_style_pilot import (
+    MODERNBERT_MARK_NAMES,
+    MODERNBERT_ROLE_NAMES,
+    STYLE_FEATURE_NAMES,
+)
 from analysis.signals import BANNED_WORDS
 from analysis.training_set import _held_out
 from scripts import lint_levels, lint_no_aggregate
@@ -354,6 +360,306 @@ class TestStaticInvariants(unittest.TestCase):
         source = src_path.read_text(encoding="utf-8")
         self.assertEqual(lint_no_aggregate.findings(source, str(src_path)), [])
         self.assertEqual(list(lint_levels.findings(source, str(src_path))), [])
+
+    def test_runtime_sys_modules_i9_isolation(self) -> None:
+        for mod_name in ("torch", "transformers", "numpy"):
+            self.assertNotIn(
+                mod_name,
+                sys.modules,
+                f"I9 violation: {mod_name!r} imported into sys.modules",
+            )
+
+
+class TestModernBertExtractAndAblation(unittest.TestCase):
+    def _make_rewrites_and_hf_fixture(
+        self, root: Path
+    ) -> tuple[Path, Path, Path, Path, Path]:
+        public_path, distill_dir, base_out = _make_synthetic_fixture(root)
+        hf_dir = root / "output" / "hf_mock_model"
+        hf_dir.mkdir(parents=True, exist_ok=True)
+        (hf_dir / "config.json").write_text("{}", encoding="utf-8")
+
+        modernbert_out = base_out / "modernbert"
+
+        def fake_transport(req: urllib.request.Request) -> _FakeHTTPResponse:
+            body = json.loads(req.data.decode("utf-8"))  # type: ignore[union-attr]
+            prompt_text = body["messages"][-1]["content"]
+            if "formal" in prompt_text.lower() or "academic" in prompt_text.lower():
+                reply = (
+                    "FORMAL_TAG: Consequently, the proposed estimator reduces "
+                    "variance across held-out folds by 12 percent under fixed budgets."
+                )
+            else:
+                reply = (
+                    "CASUAL_TAG: Hey, we don't spend extra time and I think it's "
+                    "basically cutting scatter by like 12 percent!"
+                )
+            return _FakeHTTPResponse({"choices": [{"message": {"content": reply}}]})
+
+        pilot.run_generate(
+            public_jsonl=public_path,
+            distill_dir=distill_dir,
+            out_dir=base_out,
+            base_url="http://192.168.0.94:9292/v1",
+            model="test-gemma-26b",
+            count=6,
+            seed=0,
+            api_key="unit-test-secret",
+            transport=fake_transport,
+        )
+        rewrites_path = base_out / "rewrites.jsonl"
+        return public_path, distill_dir, rewrites_path, hf_dir, modernbert_out
+
+    def test_extract_modernbert_and_ablate_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path, distill_dir, rewrites_path, hf_dir, mb_out = (
+                self._make_rewrites_and_hf_fixture(root)
+            )
+
+            # Mock ModernBERT scorer returning shuffled role/mark dicts to verify
+            # deterministic 17-dim ordering (MODERNBERT_ROLE_NAMES + MODERNBERT_MARK_NAMES).
+            def fake_mb_scorer(
+                items: list[tuple[str, str]],
+                *,
+                hf_model_dir: Path,
+                device: str,
+                precision: str | None,
+                operating_point: str,
+            ) -> tuple[dict[str, dict[str, object]], dict[str, object]]:
+                per_key: dict[str, dict[str, object]] = {}
+                for key, text in items:
+                    is_casual = "CASUAL_TAG" in text
+                    # Reversed insertion order on purpose to verify deterministic ordering
+                    role_probs = {
+                        r: (0.05 if i > 0 else 0.60)
+                        for i, r in enumerate(reversed(MODERNBERT_ROLE_NAMES))
+                    }
+                    if is_casual:
+                        role_probs = {
+                            r: (0.60 if r == "other" else 0.05)
+                            for r in reversed(MODERNBERT_ROLE_NAMES)
+                        }
+                    else:
+                        role_probs = {
+                            r: (0.60 if r == "report_finding_or_observation" else 0.05)
+                            for r in reversed(MODERNBERT_ROLE_NAMES)
+                        }
+                    mark_probs = {
+                        m: (0.10 if is_casual else 0.85)
+                        for m in reversed(MODERNBERT_MARK_NAMES)
+                    }
+                    per_key[key] = {
+                        "role_label": (
+                            "other" if is_casual else "report_finding_or_observation"
+                        ),
+                        "role_confidence": 0.60,
+                        "role_accepted": True,
+                        "role_probs": role_probs,
+                        "mark_probs": mark_probs,
+                    }
+                hw_meta = {
+                    "model_version": "mock-modernbert-v1",
+                    "operating_point": operating_point,
+                    "device": device,
+                    "precision": precision or "bf16",
+                    "role_names": list(MODERNBERT_ROLE_NAMES),
+                    "mark_names": list(MODERNBERT_MARK_NAMES),
+                    "peak_vram_mb": 1234.5,
+                    "load_s": 0.1,
+                    "infer_s": 0.2,
+                }
+                return per_key, hw_meta
+
+            # Mock BGE-M3 embedder: formal aligns with formal centroid, casual is far
+            def fake_bge_embed(texts: list[str]) -> list[list[float]]:
+                vecs: list[list[float]] = []
+                for txt in texts:
+                    if "FORMAL_TAG" in txt:
+                        vecs.append([0.70, 0.70, 0.10, 0.10])
+                    elif "CASUAL_TAG" in txt:
+                        vecs.append([0.05, 0.05, 0.70, 0.70])
+                    else:
+                        vecs.append([0.55, 0.55, 0.45, 0.45])
+                return vecs
+
+            extracted = pilot.run_extract_modernbert(
+                rewrites=rewrites_path,
+                distill_dir=distill_dir,
+                public_jsonl=public_path,
+                hf_model_dir=hf_dir,
+                device="cpu",
+                out_dir=mb_out,
+                modernbert_scorer=fake_mb_scorer,
+                bge_embed_fn=fake_bge_embed,
+            )
+
+            features_path = mb_out / "ablation_features.json"
+            self.assertTrue(features_path.is_file())
+            self.assertEqual(stat.S_IMODE(features_path.stat().st_mode), 0o600)
+
+            # Zero raw sentence text leaked into ablation_features.json
+            feat_raw = features_path.read_text(encoding="utf-8")
+            self.assertNotIn("FORMAL_TAG", feat_raw)
+            self.assertNotIn("CASUAL_TAG", feat_raw)
+            self.assertNotIn("proposed estimator", feat_raw)
+
+            # Deterministic 17-dim role + mark ordering
+            self.assertEqual(extracted["role_names"], list(MODERNBERT_ROLE_NAMES))
+            self.assertEqual(extracted["mark_names"], list(MODERNBERT_MARK_NAMES))
+            self.assertEqual(extracted["epistemic_dim"], 17)
+            self.assertEqual(extracted["counts"]["train_documents"], 6)
+            self.assertEqual(extracted["counts"]["train_sentences"], 24)
+            self.assertEqual(extracted["counts"]["held_out_pairs"], 6)
+            self.assertEqual(extracted["counts"]["held_out_sentences"], 18)
+
+            # Verify exact ordering of 17-dim vector: index 5 is report_finding_or_observation,
+            # index 8 is other, indices 9..16 are marks.
+            ho0 = extracted["held_out"][0]
+            formal_epi = ho0["epistemic"]["formal"]
+            casual_epi = ho0["epistemic"]["casual"]
+            self.assertEqual(len(formal_epi), 17)
+            self.assertEqual(len(casual_epi), 17)
+            report_idx = MODERNBERT_ROLE_NAMES.index("report_finding_or_observation")
+            other_idx = MODERNBERT_ROLE_NAMES.index("other")
+            self.assertAlmostEqual(formal_epi[report_idx], 0.60)
+            self.assertAlmostEqual(casual_epi[other_idx], 0.60)
+            self.assertAlmostEqual(formal_epi[9], 0.85)
+            self.assertAlmostEqual(casual_epi[9], 0.10)
+
+            # Run CPU ablation across all baselines + alpha sweeps
+            ablation = pilot.run_ablate_register_features(
+                rewrites=rewrites_path,
+                distill_dir=distill_dir,
+                public_jsonl=public_path,
+                features=features_path,
+                out_dir=mb_out,
+            )
+
+            summary_path = mb_out / "ablation_summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(stat.S_IMODE(summary_path.stat().st_mode), 0o600)
+
+            summary_raw = summary_path.read_text(encoding="utf-8")
+            self.assertNotIn("FORMAL_TAG", summary_raw)
+            self.assertNotIn("CASUAL_TAG", summary_raw)
+            self.assertNotIn("proposed estimator", summary_raw)
+
+            self.assertEqual(ablation["expert_count"], 0)
+            self.assertEqual(ablation["cost_usd"], 0.0)
+            self.assertFalse(ablation["g06_gate_passed"])
+            self.assertTrue(ablation["offline"])
+            self.assertFalse(ablation["private_corpus_touched"])
+            self.assertFalse(ablation["test_half_touched"])
+            self.assertTrue(ablation["split"]["zero_doc_leakage"])
+            self.assertEqual(ablation["split"]["scaler_fit_split"], "train_only")
+            self.assertEqual(ablation["style_feature_names"], list(STYLE_FEATURE_NAMES))
+
+            # Verify all 4 baseline arms exist with expected dimensions
+            expected_baselines = {
+                "bge_m3_only": 4,
+                "style_features_only": 10,
+                "modernbert_epistemic_only": 17,
+                "style_plus_modernbert_epistemic": 27,
+            }
+            for arm_name, expected_dim in expected_baselines.items():
+                self.assertIn(arm_name, ablation["baselines"])
+                arm = ablation["baselines"][arm_name]
+                self.assertEqual(arm["dimension"], expected_dim)
+                self.assertEqual(arm["evaluated_pairs"], 6)
+                self.assertEqual(arm["vf09_rerank"]["ordering_kind"], "default")
+                # Exact VF-04 / VF-09 parity
+                self.assertEqual(
+                    arm["paired_formal_closer_count"],
+                    arm["vf09_rerank"]["formal_ranked_first_count"],
+                )
+                self.assertTrue(arm["invariants"]["i2_cross_level_error_verified"])
+                self.assertTrue(arm["invariants"]["i6_g06_default_off_verified"])
+                self.assertEqual(arm["invariants"]["i6_active_fit_entries_when_gated"], 0)
+
+            # Verify both alpha sweeps across (0.10, 0.25, 0.50)
+            for sweep_name, expected_dim in (
+                ("bge_m3_plus_style_block_l2", 4 + 10),
+                ("bge_m3_plus_style_and_modernbert_block_l2", 4 + 27),
+            ):
+                self.assertIn(sweep_name, ablation["alpha_sweeps"])
+                sweep = ablation["alpha_sweeps"][sweep_name]
+                for akey in ("0.1", "0.25", "0.5"):
+                    self.assertIn(akey, sweep)
+                    arm = sweep[akey]
+                    self.assertEqual(arm["dimension"], expected_dim)
+                    self.assertAlmostEqual(arm["paired_formal_win_rate"], 1.0)
+                    self.assertAlmostEqual(arm["formal_vs_casual_auroc"], 1.0)
+                    self.assertAlmostEqual(
+                        arm["vf09_rerank"]["formal_ranked_first_rate"], 1.0
+                    )
+                    self.assertEqual(
+                        arm["paired_formal_closer_count"],
+                        arm["vf09_rerank"]["formal_ranked_first_count"],
+                    )
+
+            # Top-level invariants
+            inv = ablation["invariants"]
+            self.assertTrue(inv["i2_cross_level_error_verified"])
+            self.assertTrue(inv["i4_signal_contracts_preserved"])
+            self.assertTrue(inv["i5_reporting_only_ordering_default"])
+            self.assertTrue(inv["i6_g06_default_off_verified"])
+            self.assertEqual(inv["i6_active_fit_entries_when_gated"], 0)
+            self.assertTrue(inv["i8_d197_no_aggregate_metric"])
+            self.assertTrue(inv["i9_local_only"])
+
+            # Zero BANNED_WORDS in any key
+            self._assert_no_banned_keys(extracted)
+            self._assert_no_banned_keys(ablation)
+
+    def test_extract_modernbert_path_guards_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path, distill_dir, rewrites_path, hf_dir, _mb_out = (
+                self._make_rewrites_and_hf_fixture(root)
+            )
+            # Refuses overwriting rewrites_path.parent
+            with self.assertRaises(ValueError):
+                pilot.run_extract_modernbert(
+                    rewrites=rewrites_path,
+                    distill_dir=distill_dir,
+                    public_jsonl=public_path,
+                    hf_model_dir=hf_dir,
+                    device="cpu",
+                    out_dir=rewrites_path.parent,
+                )
+            # Refuses private token in out_dir
+            with self.assertRaises(ValueError):
+                pilot.run_extract_modernbert(
+                    rewrites=rewrites_path,
+                    distill_dir=distill_dir,
+                    public_jsonl=public_path,
+                    hf_model_dir=hf_dir,
+                    device="cpu",
+                    out_dir=root / "output" / "private_leak",
+                )
+
+    def test_cli_parser_supports_all_four_subcommands(self) -> None:
+        parser = pilot._build_parser()
+        a_gen = parser.parse_args(["generate", "--model", "m"])
+        self.assertEqual(a_gen.command, "generate")
+        a_sc = parser.parse_args(["score"])
+        self.assertEqual(a_sc.command, "score")
+        a_ext = parser.parse_args(["extract-modernbert", "--device", "cuda"])
+        self.assertEqual(a_ext.command, "extract-modernbert")
+        a_abl = parser.parse_args(["ablate-register-features"])
+        self.assertEqual(a_abl.command, "ablate-register-features")
+
+    def _assert_no_banned_keys(self, obj: object) -> None:
+        if isinstance(obj, dict):
+            for key, val in obj.items():
+                low = str(key).lower()
+                for tok in BANNED_WORDS:
+                    self.assertNotIn(tok, low, f"banned token {tok!r} in key {key!r}")
+                self._assert_no_banned_keys(val)
+        elif isinstance(obj, list):
+            for item in obj:
+                self._assert_no_banned_keys(item)
 
 
 if __name__ == "__main__":
