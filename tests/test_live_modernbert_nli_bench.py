@@ -401,6 +401,78 @@ class TestRunCoresidentScaleSuiteAndCli(unittest.TestCase):
         self.assertEqual(custom.device, "cpu")
         self.assertEqual(custom.hf_model_dir, Path("/tmp/hf"))
         self.assertEqual(custom.pacing_envelope_json, Path("/tmp/env.json"))
+        self.assertIs(args.enable_async_nli, False)
+
+        async_args = parser.parse_args(["--out-dir", "/tmp/bench-dir", "--enable-async-nli"])
+        self.assertIs(async_args.enable_async_nli, True)
+
+    def test_run_worker_guards_missing_raw_out_and_disallowed_parent_dir(self) -> None:
+        from analysis.live_modernbert_nli_bench import _run_worker, build_parser, main
+
+        parser = build_parser()
+        missing_out = parser.parse_args(["--out-dir", "/tmp/x", "--_worker-scale", "12"])
+        with self.assertRaises(ValueError):
+            _run_worker(missing_out)
+
+        rc = main(["--out-dir", "/tmp/x", "--_worker-scale", "12"])
+        self.assertEqual(rc, 2)
+
+        repo_root = Path(__file__).resolve().parents[1]
+        bad_parent = parser.parse_args(
+            [
+                "--out-dir",
+                "/tmp/x",
+                "--_worker-scale",
+                "12",
+                "--_worker-raw-out",
+                str(repo_root / "docs" / "disallowed.json"),
+            ]
+        )
+        with self.assertRaises(ValueError):
+            _run_worker(bad_parent)
+
+    def test_suite_propagates_enable_async_nli_and_summarizes_async_fields(self) -> None:
+        from analysis.live_modernbert_nli_bench import run_coresident_scale_suite
+
+        recorded: list[dict[str, Any]] = []
+
+        def fake_bench(**kwargs: Any) -> dict[str, Any]:
+            recorded.append(dict(kwargs))
+            scale = int(kwargs["scale_sentences"])
+            payload = _make_fake_bench_payload(scale=scale, peak_vram_mb=4050.0, median_ms=48.0, p95_ms=62.0)
+            payload["enable_async_nli"] = True
+            payload["confirmed_cache_hit_latency_ms"] = {
+                "mean_ms": 42.0,
+                "median_ms": 41.5,
+                "p95_ms": 49.0,
+                "max_ms": 51.0,
+            }
+            payload["async_nli_stats"] = {
+                "submitted": 14,
+                "completed": 2,
+                "cache_hits": 10,
+                "cache_misses": 14,
+                "stale_discards": 12,
+                "in_flight": 0,
+                "cache_size": 2,
+                "max_entries": 128,
+                "evictions": 0,
+                "errors": 0,
+            }
+            return payload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = run_coresident_scale_suite(
+                out_dir=Path(tmp) / "async_out",
+                scales=(12,),
+                enable_async_nli=True,
+                benchmark_fn=fake_bench,
+            )
+            self.assertIs(recorded[0]["enable_async_nli"], True)
+            self.assertIs(summary["enable_async_nli"], True)
+            self.assertEqual(summary["runs"][0]["confirmed_cache_hit_median_ms"], 41.5)
+            self.assertEqual(summary["runs"][0]["async_nli_stats"]["stale_discards"], 12)
+            self.assertTrue(summary["all_invariants_clean"])
 
 
 if __name__ == "__main__":

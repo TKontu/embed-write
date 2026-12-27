@@ -270,6 +270,28 @@ def summarize_scale_run(
         "embed_cache_stats": embed_cache_stats,
         "section_cache_stats": section_cache_stats,
     }
+    if payload.get("enable_async_nli") is True:
+        confirmed_lat = payload.get("confirmed_cache_hit_latency_ms")
+        if isinstance(confirmed_lat, Mapping):
+            result["confirmed_cache_hit_median_ms"] = round(
+                _require_finite_number(
+                    confirmed_lat.get("median_ms"),
+                    "confirmed_cache_hit_latency_ms.median_ms",
+                ),
+                4,
+            )
+            result["confirmed_cache_hit_p95_ms"] = round(
+                _require_finite_number(
+                    confirmed_lat.get("p95_ms"),
+                    "confirmed_cache_hit_latency_ms.p95_ms",
+                ),
+                4,
+            )
+        async_stats = payload.get("async_nli_stats")
+        if isinstance(async_stats, Mapping):
+            result["async_nli_stats"] = _extract_cache_counts(
+                async_stats, "async_nli_stats"
+            )
     _assert_i8_d197_clean(result, f"summarize_scale_run(scale={scale})")
     return result
 
@@ -283,6 +305,7 @@ def _run_scale_in_isolated_subprocess(
     warmup: int,
     repeats: int,
     device: str,
+    enable_async_nli: bool = False,
 ) -> tuple[dict[str, Any], str | None]:
     """Run one scale in a clean Python subprocess so CUDA peak VRAM is uncontaminated."""
 
@@ -308,6 +331,8 @@ def _run_scale_in_isolated_subprocess(
             "--device",
             device,
         ]
+        if enable_async_nli:
+            cmd.append("--enable-async-nli")
         if reorder_methods_first:
             cmd.append("--_worker-reorder-methods-first")
         return subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -337,10 +362,12 @@ def run_coresident_scale_suite(
     warmup: int = 3,
     repeats: int = 10,
     device: str = "cuda",
+    enable_async_nli: bool = False,
     benchmark_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run ModernBERT-large + BGE-M3 + batched DeBERTa-NLI benchmark across document scales."""
     safe_out_dir = validate_output_dir(Path(out_dir))
+    _require_bool(enable_async_nli, "enable_async_nli")
     if not scales:
         raise ValueError("scales must be a non-empty sequence of ints >= 12")
     normalized_scales: list[int] = []
@@ -372,25 +399,29 @@ def run_coresident_scale_suite(
                 warmup=warmup,
                 repeats=repeats,
                 device=device,
+                enable_async_nli=enable_async_nli,
             )
         else:
-            raw_payload = benchmark_fn(
-                out_path=raw_out_path,
-                fast_classifier="modernbert-hf",
-                hf_model_dir=Path(hf_model_dir),
-                embedder="bge-m3",
-                device=device,
-                warmup=warmup,
-                repeats=repeats,
-                enable_contextual_density=True,
-                enable_cross_section_consistency=True,
-                enable_section_pacing=True,
-                pacing_envelope_path=Path(pacing_envelope_path),
-                enable_source_coverage=True,
-                enable_marks=True,
-                enable_nli=True,
-                scale_sentences=scale,
-            )
+            bench_kwargs: dict[str, Any] = {
+                "out_path": raw_out_path,
+                "fast_classifier": "modernbert-hf",
+                "hf_model_dir": Path(hf_model_dir),
+                "embedder": "bge-m3",
+                "device": device,
+                "warmup": warmup,
+                "repeats": repeats,
+                "enable_contextual_density": True,
+                "enable_cross_section_consistency": True,
+                "enable_section_pacing": True,
+                "pacing_envelope_path": Path(pacing_envelope_path),
+                "enable_source_coverage": True,
+                "enable_marks": True,
+                "enable_nli": True,
+                "scale_sentences": scale,
+            }
+            if enable_async_nli:
+                bench_kwargs["enable_async_nli"] = True
+            raw_payload = benchmark_fn(**bench_kwargs)
             if raw_out_path.is_file():
                 os.chmod(raw_out_path, 0o600)
 
@@ -439,6 +470,7 @@ def run_coresident_scale_suite(
         "fast_classifier": "modernbert-hf",
         "embedder": "bge-m3",
         "device": device,
+        "enable_async_nli": enable_async_nli,
         "hf_model_dir": str(Path(hf_model_dir)),
         "pacing_envelope_path": str(Path(pacing_envelope_path)),
         "vram_limit_mb": VRAM_LIMIT_MB,
@@ -461,10 +493,15 @@ def run_coresident_scale_suite(
 
 def _run_worker(args: argparse.Namespace) -> int:
     """Internal single-scale worker for clean per-scale CUDA peak VRAM measurement."""
+    if args._worker_raw_out is None:
+        raise ValueError("--_worker-raw-out is required when --_worker-scale is set")
+    raw_out = Path(args._worker_raw_out)
+    safe_parent = validate_output_dir(raw_out.parent)
+    raw_out = safe_parent / raw_out.name
+
     import service.live_analysis_server as las
 
     scale = int(args._worker_scale)
-    raw_out = Path(args._worker_raw_out)
     orig_builder = las.build_scaled_bench_items
 
     if args._worker_reorder_methods_first:
@@ -493,6 +530,7 @@ def _run_worker(args: argparse.Namespace) -> int:
             enable_source_coverage=True,
             enable_marks=True,
             enable_nli=True,
+            enable_async_nli=bool(getattr(args, "enable_async_nli", False)),
             scale_sentences=scale,
         )
     except RuntimeError as exc:
@@ -556,6 +594,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_PACING_ENVELOPE,
         help="Path to pacing_envelope.json.",
     )
+    parser.add_argument(
+        "--enable-async-nli",
+        action="store_true",
+        default=False,
+        help="Opt-in async background NLI slow-path routing (default: off per I6).",
+    )
     parser.add_argument("--_worker-scale", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--_worker-raw-out", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
@@ -571,7 +615,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args._worker_scale is not None:
-        return _run_worker(args)
+        try:
+            return _run_worker(args)
+        except ValueError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
     summary = run_coresident_scale_suite(
         out_dir=args.out_dir,
         hf_model_dir=args.hf_model_dir,
@@ -580,6 +628,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         warmup=args.warmup,
         repeats=args.repeats,
         device=args.device,
+        enable_async_nli=args.enable_async_nli,
     )
     sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
     sys.stdout.flush()

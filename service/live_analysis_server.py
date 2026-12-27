@@ -30,8 +30,11 @@ Scale: per-request batch memory is bounded by ``max_batch``; BGE-M3 encodes in f
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import http.client
@@ -121,6 +124,8 @@ VALID_FAST_CLASSIFIERS: tuple[str, ...] = ("onnx-mlp", "modernbert-hf")
 DEFAULT_MAX_LIVE_TOKENS = 1024
 DEFAULT_OPERATING_POINT = "strict_5pct"
 DEFAULT_EMBED_CACHE_MAX_ENTRIES = 16_384
+DEFAULT_ASYNC_NLI_CACHE_MAX_ENTRIES = 128
+DEFAULT_ASYNC_NLI_DEBOUNCE_MS = 50.0
 CONTEXTUAL_RESTATEMENT_NLI_THRESHOLD = 0.90
 DEFAULT_PROVENANCE_V2 = SignalProvenance(basis="LLM-built provisional", expert_count=0)
 TARGET_WARM_LATENCY_MS = 100.0
@@ -772,24 +777,27 @@ def load_local_nli_scorer(
         pair_list = list(pairs)
         if not pair_list:
             return []
-        with lock:
-            t_call = time.perf_counter()
-            if callable(raw_batch):
-                raw_results = raw_batch(pair_list)
-                if len(raw_results) != len(pair_list):
-                    raise ValueError(
-                        f"score_batch returned {len(raw_results)} results for {len(pair_list)} pairs"
+        coerced: list[EntailmentResult] = []
+        for start in range(0, len(pair_list), batch_size):
+            chunk = pair_list[start : start + batch_size]
+            with lock:
+                t_call = time.perf_counter()
+                if callable(raw_batch):
+                    raw_results = raw_batch(chunk)
+                    if len(raw_results) != len(chunk):
+                        raise ValueError(
+                            f"score_batch returned {len(raw_results)} results for {len(chunk)} pairs"
+                        )
+                    coerced.extend(_coerce_entailment_result(res) for res in raw_results)
+                else:
+                    coerced.extend(
+                        _coerce_entailment_result(raw_scorer(premise, hypothesis))
+                        for premise, hypothesis in chunk
                     )
-                coerced = [_coerce_entailment_result(res) for res in raw_results]
-            else:
-                coerced = [
-                    _coerce_entailment_result(raw_scorer(premise, hypothesis))
-                    for premise, hypothesis in pair_list
-                ]
-            stats["calls"] += len(pair_list)
-            stats["batches"] += 1
-            stats["elapsed_s"] += time.perf_counter() - t_call
-            return coerced
+                stats["calls"] += len(chunk)
+                stats["batches"] += 1
+                stats["elapsed_s"] += time.perf_counter() - t_call
+        return coerced
 
     thread_safe_scorer.score_batch = thread_safe_score_batch  # type: ignore[attr-defined]
     thread_safe_scorer.model_id = model_id  # type: ignore[attr-defined]
@@ -2508,6 +2516,314 @@ def make_source_coverage_detector(
     return source_coverage_fn
 
 
+@dataclass(frozen=True)
+class AsyncNliCacheStats:
+    """Read-only cache counter snapshot compatible with service.debug_panel.snapshot_cache."""
+
+    hits: int
+    misses: int
+    evictions: int
+    size: int
+
+
+@dataclass(frozen=True)
+class _AsyncNliJobSnapshot:
+    """Immutable per-request snapshot handed to the background NLI worker thread."""
+
+    nodes: tuple[DirtyNode, ...]
+    vectors: tuple[tuple[float, ...], ...] | None
+    predictions: dict[str, BundlePrediction]
+    section_headings: dict[str, str]
+
+
+def _compute_async_nli_doc_key(
+    nodes: tuple[DirtyNode, ...],
+    *,
+    flags_key: tuple[tuple[str, bool], ...],
+) -> str:
+    """Compute a deterministic content hash for (enabled detector flags + normalized (node_id, hash))."""
+    hasher = hashlib.sha256()
+    for name, enabled in flags_key:
+        hasher.update(f"{name}={1 if enabled else 0}\x1f".encode("utf-8"))
+    hasher.update(b"\x1e")
+    for node in nodes:
+        ch = node.content_hash or node_hash(node.text)
+        hasher.update(f"{node.node_id}\x1f{ch}\x1e".encode("utf-8"))
+    return hasher.hexdigest()
+
+
+class AsyncNliCoordinator:
+    """Bounded, thread-safe, stdlib-only async background NLI slow-path coordinator (LY-02/05/06).
+
+    - Runs at most 1 background NLI job at a time (``ThreadPoolExecutor(max_workers=1)``).
+    - Coalesces superseded pending jobs so queue depth is bounded at 1.
+    - Enforces ``LY-05`` generation staleness guard: results whose generation no longer
+      matches ``latest_generation`` are discarded and never stored in the cache.
+    - Caches fresh confirmed NLI results in a bounded LRU ``OrderedDict`` (``max_entries=128``).
+    """
+
+    def __init__(
+        self,
+        compute_fn: Callable[[_AsyncNliJobSnapshot, Callable[[], bool]], tuple[dict[str, Any], ...]],
+        *,
+        max_entries: int = DEFAULT_ASYNC_NLI_CACHE_MAX_ENTRIES,
+        debounce_ms: float = DEFAULT_ASYNC_NLI_DEBOUNCE_MS,
+    ) -> None:
+        if not callable(compute_fn):
+            raise TypeError("compute_fn must be callable")
+        if _is_bool(max_entries) or not isinstance(max_entries, int) or max_entries < 1:
+            raise ValueError(f"max_entries must be a positive int, got {max_entries!r}")
+        if (
+            _is_bool(debounce_ms)
+            or not isinstance(debounce_ms, (int, float))
+            or not math.isfinite(float(debounce_ms))
+            or float(debounce_ms) < 0.0
+        ):
+            raise ValueError(f"debounce_ms must be a finite number >= 0, got {debounce_ms!r}")
+        self._compute_fn = compute_fn
+        self._max_entries = max_entries
+        self._debounce_s = float(debounce_ms) / 1000.0
+        self._lock = threading.Lock()
+        self._idle_cond = threading.Condition(self._lock)
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ly01-async-nli")
+        self._cache: OrderedDict[str, tuple[dict[str, Any], ...]] = OrderedDict()
+        self._latest_generation = 0
+        self._latest_doc_key: str | None = None
+        self._worker_active = False
+        self._running_doc_key: str | None = None
+        self._running_generation: int | None = None
+        self._pending_job: tuple[str, int, _AsyncNliJobSnapshot] | None = None
+        self._closed = False
+        self._submitted = 0
+        self._completed = 0
+        self._cache_hits = 0
+        self._cache_misses = 0
+        self._stale_discards = 0
+        self._evictions = 0
+        self._errors = 0
+
+    def _is_stale(self, generation: int) -> bool:
+        with self._lock:
+            return self._closed or generation != self._latest_generation
+
+    def _pop_next_locked(self) -> tuple[str, int, _AsyncNliJobSnapshot] | None:
+        if self._closed or self._pending_job is None:
+            self._worker_active = False
+            self._running_doc_key = None
+            self._running_generation = None
+            self._idle_cond.notify_all()
+            return None
+        nxt = self._pending_job
+        self._pending_job = None
+        self._running_doc_key = nxt[0]
+        self._running_generation = nxt[1]
+        return nxt
+
+    def _wait_debounce(self, generation: int) -> bool:
+        """Wait debounce window before acquiring GPU NLI; returns False if superseded or closed."""
+        if self._debounce_s <= 0.0:
+            return not self._is_stale(generation)
+        deadline = time.monotonic() + self._debounce_s
+        with self._idle_cond:
+            while True:
+                if self._closed or generation != self._latest_generation:
+                    return False
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    return True
+                self._idle_cond.wait(timeout=remaining)
+
+    def _run_loop(
+        self,
+        doc_key: str,
+        generation: int,
+        snapshot: _AsyncNliJobSnapshot,
+    ) -> None:
+        cur_key = doc_key
+        cur_gen = generation
+        cur_snap = snapshot
+        while True:
+            if not self._wait_debounce(cur_gen):
+                with self._lock:
+                    self._stale_discards += 1
+                    next_job = self._pop_next_locked()
+                if next_job is None:
+                    return
+                cur_key, cur_gen, cur_snap = next_job
+                continue
+            try:
+                result = self._compute_fn(cur_snap, lambda g=cur_gen: self._is_stale(g))
+            except Exception:
+                with self._lock:
+                    self._errors += 1
+                    next_job = self._pop_next_locked()
+                if next_job is None:
+                    return
+                cur_key, cur_gen, cur_snap = next_job
+                continue
+
+            with self._lock:
+                if self._closed or cur_gen != self._latest_generation:
+                    self._stale_discards += 1
+                else:
+                    self._cache[cur_key] = tuple(result)
+                    self._cache.move_to_end(cur_key)
+                    while len(self._cache) > self._max_entries:
+                        self._cache.popitem(last=False)
+                        self._evictions += 1
+                    self._completed += 1
+                next_job = self._pop_next_locked()
+            if next_job is None:
+                return
+            cur_key, cur_gen, cur_snap = next_job
+
+    def lookup_or_submit(
+        self,
+        doc_key: str,
+        snapshot_factory: Callable[[], _AsyncNliJobSnapshot],
+    ) -> tuple[dict[str, Any], ...] | None:
+        """Return cached confirmed NLI signals on hit, or schedule background NLI and return None."""
+        with self._lock:
+            if self._closed:
+                return None
+            if doc_key != self._latest_doc_key:
+                self._latest_generation += 1
+                self._latest_doc_key = doc_key
+                self._idle_cond.notify_all()
+            gen = self._latest_generation
+
+            cached = self._cache.get(doc_key)
+            if cached is not None:
+                self._cache.move_to_end(doc_key)
+                self._cache_hits += 1
+                if self._pending_job is not None and self._pending_job[0] != doc_key:
+                    self._pending_job = None
+                    self._stale_discards += 1
+                return cached
+
+            self._cache_misses += 1
+            if self._running_doc_key == doc_key and self._running_generation == gen:
+                return None
+            if self._pending_job is not None and self._pending_job[0] == doc_key:
+                return None
+
+            snapshot = snapshot_factory()
+            if self._worker_active:
+                if self._pending_job is not None:
+                    self._stale_discards += 1
+                self._pending_job = (doc_key, gen, snapshot)
+                self._submitted += 1
+                return None
+
+            self._worker_active = True
+            self._running_doc_key = doc_key
+            self._running_generation = gen
+            self._submitted += 1
+            self._executor.submit(self._run_loop, doc_key, gen, snapshot)
+            return None
+
+    def wait_idle(self, timeout: float | None = None) -> bool:
+        """Block until no background NLI job is running or pending (returns True if idle)."""
+        with self._idle_cond:
+            if not self._worker_active and self._pending_job is None:
+                return True
+            deadline = None if timeout is None else (time.monotonic() + float(timeout))
+            while self._worker_active or self._pending_job is not None:
+                if deadline is None:
+                    self._idle_cond.wait()
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0.0:
+                        return False
+                    self._idle_cond.wait(timeout=remaining)
+            return True
+
+    def stats(self) -> dict[str, int]:
+        """Return a read-only snapshot of async NLI coordinator counters."""
+        with self._lock:
+            in_flight = (1 if self._worker_active else 0) + (
+                1 if self._pending_job is not None else 0
+            )
+            return {
+                "submitted": self._submitted,
+                "completed": self._completed,
+                "cache_hits": self._cache_hits,
+                "cache_misses": self._cache_misses,
+                "stale_discards": self._stale_discards,
+                "in_flight": in_flight,
+                "cache_size": len(self._cache),
+                "max_entries": self._max_entries,
+                "evictions": self._evictions,
+                "errors": self._errors,
+            }
+
+    def cache_stats(self) -> AsyncNliCacheStats:
+        """Return a read-only cache counter snapshot for debug_panel.snapshot_cache."""
+        with self._lock:
+            return AsyncNliCacheStats(
+                hits=self._cache_hits,
+                misses=self._cache_misses,
+                evictions=self._evictions,
+                size=len(self._cache),
+            )
+
+    def shutdown(self, wait: bool = True) -> None:
+        """Idempotently stop accepting jobs and shut down the background worker thread."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._pending_job = None
+            self._idle_cond.notify_all()
+        self._executor.shutdown(wait=wait, cancel_futures=True)
+
+
+class _LiveAnalysisService(AnalysisService):
+    """AnalysisService subclass that runs cleanup hooks (e.g. AsyncNliCoordinator shutdown) on stop/exit."""
+
+    def __init__(
+        self,
+        *args: Any,
+        on_stop: Callable[[], None] | None = None,
+        async_nli: AsyncNliCoordinator | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self._on_stop = on_stop
+        self.async_nli = async_nli
+
+    def stop(self) -> None:
+        try:
+            super().stop()
+        finally:
+            if self._on_stop is not None:
+                self._on_stop()
+
+    def close(self) -> None:
+        self.stop()
+
+
+def _dirty_edit_items(
+    base_list: Sequence[Mapping[str, Any]],
+    edit_idx: int,
+) -> list[dict[str, Any]]:
+    """Simulate a 1-paragraph dirty edit on sec1::s2 (or methods::s2 on scaled fixtures)."""
+    mutated = [dict(it) for it in base_list]
+    if not mutated:
+        return mutated
+    target_pos = next((i for i, it in enumerate(mutated) if it.get("id") == "sec1::s2"), None)
+    if target_pos is None:
+        target_pos = next((i for i, it in enumerate(mutated) if it.get("id") == "methods::s2"), None)
+    if target_pos is None:
+        target_pos = 2 if len(mutated) > 2 else 0
+    new_text = (
+        f"Each titanium fixture was annealed for six hours prior to baseline mounting in cycle {edit_idx}."
+    )
+    mutated[target_pos]["text"] = new_text
+    mutated[target_pos]["hash"] = node_hash(new_text)
+    return mutated
+
+
 def build_live_analysis_service(
     *,
     onnx_path: str | os.PathLike[str] | None = None,
@@ -2554,6 +2870,8 @@ def build_live_analysis_service(
     ]
     | None = None,
     enable_nli: bool = False,
+    enable_async_nli: bool = False,
+    async_nli_cache_max_entries: int = DEFAULT_ASYNC_NLI_CACHE_MAX_ENTRIES,
     nli_model: str = DEFAULT_NLI_MODEL_ID,
     nli_fn: Callable[[str, str], Any] | None = None,
     enable_marks: bool = False,
@@ -2563,6 +2881,7 @@ def build_live_analysis_service(
         Iterable[Mapping[str, Any]],
     ]
     | None = None,
+    stage_timings: dict[str, float] | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ModernBERT/ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
@@ -2604,6 +2923,19 @@ def build_live_analysis_service(
         )
     if type(enable_nli) is not bool:
         raise ValueError(f"enable_nli must be a bool, got {enable_nli!r}")
+    if type(enable_async_nli) is not bool:
+        raise ValueError(f"enable_async_nli must be a bool, got {enable_async_nli!r}")
+    if enable_async_nli and not enable_nli:
+        raise ValueError("enable_async_nli=True requires enable_nli=True")
+    if (
+        _is_bool(async_nli_cache_max_entries)
+        or not isinstance(async_nli_cache_max_entries, int)
+        or async_nli_cache_max_entries < 1
+    ):
+        raise ValueError(
+            "async_nli_cache_max_entries must be a positive int, "
+            f"got {async_nli_cache_max_entries!r}"
+        )
     if not _is_bool(enable_marks):
         raise ValueError(f"enable_marks must be a bool, got {enable_marks!r}")
     enable_marks = bool(enable_marks)
@@ -2762,12 +3094,16 @@ def build_live_analysis_service(
         else None
     )
 
+    use_async_nli = enable_async_nli and (resolved_nli is not None)
+    sync_density_entailment_fn = None if use_async_nli else density_entailment_fn
+    sync_entailment_result_fn = None if use_async_nli else shared_entailment_result_fn
+
     resolved_density = (
         (
             contextual_density_fn
             if contextual_density_fn is not None
             else make_contextual_density_detector(
-                entailment_fn=density_entailment_fn,
+                entailment_fn=sync_density_entailment_fn,
                 predictions_provider=_get_predictions,
                 section_headings_provider=_get_section_headings,
             )
@@ -2780,7 +3116,7 @@ def build_live_analysis_service(
             consistency_fn
             if consistency_fn is not None
             else make_cross_section_consistency_detector(
-                nli_fn=shared_entailment_result_fn,
+                nli_fn=sync_entailment_result_fn,
                 predictions_provider=_get_predictions,
                 section_headings_provider=_get_section_headings,
             )
@@ -2805,25 +3141,114 @@ def build_live_analysis_service(
                 predictions_provider=_get_predictions,
                 section_headings_provider=_get_section_headings,
             )
+    resolved_source_facts_tuple: tuple[SourceFact, ...] | None = None
     resolved_source_coverage = None
     if enable_source_coverage:
         if source_coverage_fn is not None:
             resolved_source_coverage = source_coverage_fn
         elif source_facts is not None:
+            resolved_source_facts_tuple = tuple(source_facts)
             resolved_source_coverage = make_source_coverage_detector(
-                source_facts,
-                entailment_fn=shared_entailment_result_fn,
+                resolved_source_facts_tuple,
+                entailment_fn=sync_entailment_result_fn,
                 section_headings_provider=_get_section_headings,
             )
         else:
             assert source_facts_path is not None
             specs = load_source_facts_specs(source_facts_path)
-            embedded_facts = embed_source_facts(specs, resolved_embed)
+            resolved_source_facts_tuple = embed_source_facts(specs, resolved_embed)
             resolved_source_coverage = make_source_coverage_detector(
-                embedded_facts,
-                entailment_fn=shared_entailment_result_fn,
+                resolved_source_facts_tuple,
+                entailment_fn=sync_entailment_result_fn,
                 section_headings_provider=_get_section_headings,
             )
+
+    async_nli_coordinator: AsyncNliCoordinator | None = None
+    async_nli_flags_key: tuple[tuple[str, bool], ...] = ()
+    async_handles_density = False
+    async_handles_consistency = False
+    async_handles_source_coverage = False
+    if use_async_nli:
+        worker_state = threading.local()
+
+        def _get_worker_predictions() -> Mapping[str, BundlePrediction]:
+            return getattr(worker_state, "predictions", None) or {}
+
+        def _get_worker_section_headings() -> Mapping[str, str]:
+            return getattr(worker_state, "section_headings", None) or {}
+
+        slow_density = (
+            make_contextual_density_detector(
+                entailment_fn=density_entailment_fn,
+                predictions_provider=_get_worker_predictions,
+                section_headings_provider=_get_worker_section_headings,
+            )
+            if (enable_contextual_density and contextual_density_fn is None)
+            else None
+        )
+        slow_consistency = (
+            make_cross_section_consistency_detector(
+                nli_fn=shared_entailment_result_fn,
+                predictions_provider=_get_worker_predictions,
+                section_headings_provider=_get_worker_section_headings,
+            )
+            if (enable_cross_section_consistency and consistency_fn is None)
+            else None
+        )
+        slow_source_coverage = (
+            make_source_coverage_detector(
+                resolved_source_facts_tuple,
+                entailment_fn=shared_entailment_result_fn,
+                section_headings_provider=_get_worker_section_headings,
+            )
+            if (
+                enable_source_coverage
+                and source_coverage_fn is None
+                and resolved_source_facts_tuple is not None
+            )
+            else None
+        )
+        async_handles_density = slow_density is not None
+        async_handles_consistency = slow_consistency is not None
+        async_handles_source_coverage = slow_source_coverage is not None
+        async_nli_flags_key = (
+            ("contextual_density", async_handles_density),
+            ("cross_section_consistency", async_handles_consistency),
+            ("source_coverage", async_handles_source_coverage),
+        )
+
+        def _compute_async_nli(
+            snap: _AsyncNliJobSnapshot,
+            is_stale: Callable[[], bool],
+        ) -> tuple[dict[str, Any], ...]:
+            worker_state.predictions = snap.predictions
+            worker_state.section_headings = snap.section_headings
+            try:
+                out_sigs: list[dict[str, Any]] = []
+                if slow_density is not None:
+                    if is_stale():
+                        return ()
+                    out_sigs.extend(dict(s) for s in slow_density(snap.nodes))
+                if slow_consistency is not None:
+                    if is_stale():
+                        return ()
+                    out_sigs.extend(dict(s) for s in slow_consistency(snap.nodes))
+                if slow_source_coverage is not None:
+                    if is_stale():
+                        return ()
+                    if snap.vectors is not None:
+                        out_sigs.extend(
+                            dict(s) for s in slow_source_coverage(snap.nodes, snap.vectors)
+                        )
+                return tuple(out_sigs)
+            finally:
+                worker_state.predictions = {}
+                worker_state.section_headings = {}
+
+        async_nli_coordinator = AsyncNliCoordinator(
+            _compute_async_nli,
+            max_entries=async_nli_cache_max_entries,
+        )
 
     resolved_marks = None
     if enable_marks:
@@ -2949,19 +3374,6 @@ def build_live_analysis_service(
                 else:
                     enriched_base.append(entry)
 
-            extra_by_node: dict[str, list[dict[str, Any]]] = {}
-            if resolved_density is not None:
-                for sig in resolved_density(nodes):
-                    sig_dict = dict(sig)
-                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-            if resolved_consistency is not None:
-                for sig in resolved_consistency(nodes):
-                    sig_dict = dict(sig)
-                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
-            if resolved_pacing is not None:
-                for sig in resolved_pacing(nodes):
-                    sig_dict = dict(sig)
-                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
             shared_nodes = None
             shared_vectors = None
             if needs_embed_capture:
@@ -2976,11 +3388,75 @@ def build_live_analysis_service(
                     cap_vectors = resolved_embed(nodes)
                 shared_nodes = cap_nodes
                 shared_vectors = cap_vectors
-            if resolved_source_coverage is not None:
+
+            extra_by_node: dict[str, list[dict[str, Any]]] = {}
+            cached_async_nli: tuple[dict[str, Any], ...] | None = None
+            if async_nli_coordinator is not None:
+                doc_key = _compute_async_nli_doc_key(nodes, flags_key=async_nli_flags_key)
+
+                def _make_async_snapshot() -> _AsyncNliJobSnapshot:
+                    vec_snap = (
+                        tuple(tuple(float(x) for x in v) for v in shared_vectors)
+                        if (async_handles_source_coverage and shared_vectors is not None)
+                        else None
+                    )
+                    preds_snap = dict(getattr(request_state, "predictions", None) or {})
+                    heads_snap = dict(sec_headings)
+                    return _AsyncNliJobSnapshot(
+                        nodes=nodes,
+                        vectors=vec_snap,
+                        predictions=preds_snap,
+                        section_headings=heads_snap,
+                    )
+
+                cached_async_nli = async_nli_coordinator.lookup_or_submit(
+                    doc_key, _make_async_snapshot
+                )
+                if cached_async_nli is not None:
+                    for sig_dict in cached_async_nli:
+                        extra_by_node.setdefault(sig_dict["node_id"], []).append(dict(sig_dict))
+                    if stage_timings is not None:
+                        if async_handles_density:
+                            stage_timings["contextual_density_ms"] = 0.0
+                        if async_handles_consistency:
+                            stage_timings["cross_section_consistency_ms"] = 0.0
+                        if async_handles_source_coverage:
+                            stage_timings["source_coverage_ms"] = 0.0
+
+            if resolved_density is not None and not (
+                cached_async_nli is not None and async_handles_density
+            ):
+                t_det = time.perf_counter()
+                for sig in resolved_density(nodes):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+                if stage_timings is not None:
+                    stage_timings["contextual_density_ms"] = (time.perf_counter() - t_det) * 1000.0
+            if resolved_consistency is not None and not (
+                cached_async_nli is not None and async_handles_consistency
+            ):
+                t_det = time.perf_counter()
+                for sig in resolved_consistency(nodes):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+                if stage_timings is not None:
+                    stage_timings["cross_section_consistency_ms"] = (
+                        time.perf_counter() - t_det
+                    ) * 1000.0
+            if resolved_pacing is not None:
+                for sig in resolved_pacing(nodes):
+                    sig_dict = dict(sig)
+                    extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+            if resolved_source_coverage is not None and not (
+                cached_async_nli is not None and async_handles_source_coverage
+            ):
                 assert shared_nodes is not None and shared_vectors is not None
+                t_det = time.perf_counter()
                 for sig in resolved_source_coverage(shared_nodes, shared_vectors):
                     sig_dict = dict(sig)
                     extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
+                if stage_timings is not None:
+                    stage_timings["source_coverage_ms"] = (time.perf_counter() - t_det) * 1000.0
             if resolved_marks is not None:
                 assert shared_nodes is not None and shared_vectors is not None
                 for sig in resolved_marks(shared_nodes, shared_vectors):
@@ -3018,6 +3494,8 @@ def build_live_analysis_service(
             slow_cache_obj = getattr(slow_path, "cache", None) or getattr(slow_path, "_cache", None)
             if slow_cache_obj is not None:
                 caches["slow_cache"] = slow_cache_obj
+        if async_nli_coordinator is not None:
+            caches["async_nli_cache"] = async_nli_coordinator.cache_stats()
         panel = build_debug_panel(
             caches=caches,
             latency=latency_tracker,
@@ -3025,15 +3503,35 @@ def build_live_analysis_service(
             results_dir=resolved_results_dir,
             flags=handler.flags,
         )
-        return panel_to_dict(panel)
+        out = panel_to_dict(panel)
+        if async_nli_coordinator is not None:
+            out["async_nli"] = async_nli_coordinator.stats()
+        return out
+
+    if async_nli_coordinator is not None:
+        _orig_handler_shutdown = handler.shutdown
+
+        def _wrapped_handler_shutdown(wait: bool = True) -> None:
+            try:
+                _orig_handler_shutdown(wait=wait)
+            finally:
+                async_nli_coordinator.shutdown(wait=wait)
+
+        handler.shutdown = _wrapped_handler_shutdown  # type: ignore[method-assign]
+
+    def _on_service_stop() -> None:
+        if async_nli_coordinator is not None:
+            async_nli_coordinator.shutdown(wait=True)
 
     try:
-        service = AnalysisService(
+        service = _LiveAnalysisService(
             wrapped_handler,
             host=host,
             port=port,
             max_batch=max_batch,
             debug_handler=debug_handler,
+            on_stop=_on_service_stop,
+            async_nli=async_nli_coordinator,
         )
     except BaseException:
         handler.shutdown()
@@ -3472,6 +3970,8 @@ def run_benchmark(
     enable_source_coverage: bool = False,
     source_facts_path: Path | str | None = None,
     enable_nli: bool = False,
+    enable_async_nli: bool = False,
+    async_nli_cache_max_entries: int = DEFAULT_ASYNC_NLI_CACHE_MAX_ENTRIES,
     nli_model: str = DEFAULT_NLI_MODEL_ID,
     nli_fn: Callable[[str, str], Any] | None = None,
     enable_marks: bool = False,
@@ -3519,6 +4019,19 @@ def run_benchmark(
         )
     if type(enable_nli) is not bool:
         raise ValueError(f"enable_nli must be a bool, got {enable_nli!r}")
+    if type(enable_async_nli) is not bool:
+        raise ValueError(f"enable_async_nli must be a bool, got {enable_async_nli!r}")
+    if enable_async_nli and not enable_nli:
+        raise ValueError("enable_async_nli=True requires enable_nli=True")
+    if (
+        _is_bool(async_nli_cache_max_entries)
+        or not isinstance(async_nli_cache_max_entries, int)
+        or async_nli_cache_max_entries < 1
+    ):
+        raise ValueError(
+            "async_nli_cache_max_entries must be a positive int, "
+            f"got {async_nli_cache_max_entries!r}"
+        )
     if not _is_bool(enable_marks):
         raise ValueError(f"enable_marks must be a bool, got {enable_marks!r}")
     enable_marks = bool(enable_marks)
@@ -3830,23 +4343,27 @@ def run_benchmark(
         redundancy_fn=timed_redundancy,
         enable_contextual_density=enable_contextual_density,
         enable_cross_section_consistency=enable_cross_section_consistency,
-        contextual_density_fn=timed_density,
-        consistency_fn=timed_consistency,
+        contextual_density_fn=None if enable_async_nli else timed_density,
+        consistency_fn=None if enable_async_nli else timed_consistency,
         enable_section_pacing=enable_section_pacing,
         pacing_envelope=envelope,
         pacing_fn=timed_pacing,
         enable_source_coverage=enable_source_coverage,
         source_facts=embedded_source_facts,
-        source_coverage_fn=timed_source_coverage,
+        source_coverage_fn=None if enable_async_nli else timed_source_coverage,
         enable_nli=enable_nli,
+        enable_async_nli=enable_async_nli,
+        async_nli_cache_max_entries=async_nli_cache_max_entries,
         nli_model=nli_model,
         nli_fn=resolved_nli,
         enable_marks=enable_marks,
         marks_summary_path=marks_summary_path,
         marks_fn=timed_marks,
+        stage_timings=stage_state if enable_async_nli else None,
     )
 
     e2e_samples: list[float] = []
+    confirmed_cache_hit_samples: list[float] = []
     embed_samples: list[float] = []
     classify_samples: list[float] = []
     redundancy_samples: list[float] = []
@@ -3856,19 +4373,12 @@ def run_benchmark(
     source_coverage_samples: list[float] = []
     marks_samples: list[float] = []
     gate_verification: dict[str, Any] = {}
+    async_nli_stats_snapshot: dict[str, int] | None = None
     all_single_embed_calls = True
     cold_initial_ms: float | None = None
-
-    def _dirty_edit_items(base_list: list[dict[str, Any]], edit_idx: int) -> list[dict[str, Any]]:
-        """Simulate a 1-paragraph dirty edit on sec1::s2 so unchanged sections hit LRU caches."""
-        mutated = [dict(it) for it in base_list]
-        target_pos = next((i for i, it in enumerate(mutated) if it["id"] == "sec1::s2"), 2)
-        new_text = (
-            f"Each titanium fixture was annealed for six hours prior to baseline mounting in cycle {edit_idx}."
-        )
-        mutated[target_pos]["text"] = new_text
-        mutated[target_pos]["hash"] = node_hash(new_text)
-        return mutated
+    use_dirty_edits = use_modernbert or enable_async_nli
+    verify_sync_nli = enable_nli and not enable_async_nli
+    last_req_items: list[dict[str, Any]] = items
 
     try:
         with service:
@@ -3891,13 +4401,13 @@ def run_benchmark(
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
-                    enable_nli=enable_nli,
+                    enable_nli=verify_sync_nli,
                     enable_marks=enable_marks,
                     single_embed_call_per_request=all_single_embed_calls,
                 )
 
             for w_idx in range(warmup):
-                req_items = _dirty_edit_items(items, w_idx + 1) if use_modernbert else items
+                req_items = _dirty_edit_items(items, w_idx + 1) if use_dirty_edits else items
                 embed_call_tracker["count"] = 0
                 status, payload = _post_loopback_batch(host, port, req_items)
                 if embed_call_tracker["count"] != 1:
@@ -3912,15 +4422,16 @@ def run_benchmark(
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
-                    enable_nli=enable_nli,
+                    enable_nli=verify_sync_nli,
                     enable_marks=enable_marks,
                     single_embed_call_per_request=all_single_embed_calls,
                 )
 
             for r_idx in range(repeats):
                 req_items = (
-                    _dirty_edit_items(items, warmup + r_idx + 1) if use_modernbert else items
+                    _dirty_edit_items(items, warmup + r_idx + 1) if use_dirty_edits else items
                 )
+                last_req_items = req_items
                 embed_call_tracker["count"] = 0
                 t0 = time.perf_counter()
                 status, payload = _post_loopback_batch(host, port, req_items)
@@ -3937,7 +4448,7 @@ def run_benchmark(
                     enable_section_pacing=enable_section_pacing,
                     pacing_envelope=envelope,
                     enable_source_coverage=enable_source_coverage,
-                    enable_nli=enable_nli,
+                    enable_nli=verify_sync_nli,
                     enable_marks=enable_marks,
                     single_embed_call_per_request=all_single_embed_calls,
                 )
@@ -3957,6 +4468,36 @@ def run_benchmark(
                     source_coverage_samples.append(stage_state["source_coverage_ms"])
                 if enable_marks:
                     marks_samples.append(stage_state["marks_ms"])
+
+            if enable_async_nli:
+                coord = getattr(service, "async_nli", None)
+                if coord is not None:
+                    if not coord.wait_idle(timeout=120.0):
+                        raise RuntimeError("async NLI background worker timed out before settling")
+                for _ in range(repeats):
+                    embed_call_tracker["count"] = 0
+                    t_hit = time.perf_counter()
+                    status, payload = _post_loopback_batch(host, port, last_req_items)
+                    hit_ms = (time.perf_counter() - t_hit) * 1000.0
+                    if embed_call_tracker["count"] != 1:
+                        all_single_embed_calls = False
+                    gate_verification = _verify_batch_response(
+                        status,
+                        payload,
+                        expected_ids,
+                        repeat_pair,
+                        enable_contextual_density=enable_contextual_density,
+                        enable_cross_section_consistency=enable_cross_section_consistency,
+                        enable_section_pacing=enable_section_pacing,
+                        pacing_envelope=envelope,
+                        enable_source_coverage=enable_source_coverage,
+                        enable_nli=True,
+                        enable_marks=enable_marks,
+                        single_embed_call_per_request=all_single_embed_calls,
+                    )
+                    confirmed_cache_hit_samples.append(hit_ms)
+                if coord is not None:
+                    async_nli_stats_snapshot = coord.stats()
     finally:
         handler.shutdown()
 
@@ -4045,6 +4586,7 @@ def run_benchmark(
             else None
         ),
         "enable_nli": enable_nli,
+        "enable_async_nli": enable_async_nli,
         "nli_model_id": nli_model if enable_nli else None,
         "nli_load_s": round(nli_load_s, 4),
         "enable_marks": enable_marks,
@@ -4075,6 +4617,10 @@ def run_benchmark(
         "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
         "computed_at": _utc_now_iso(),
     }
+    if enable_async_nli:
+        summary["async_nli_stats"] = async_nli_stats_snapshot or {}
+        if confirmed_cache_hit_samples:
+            summary["confirmed_cache_hit_latency_ms"] = _summarize_ms(confirmed_cache_hit_samples)
 
     # Final I8 + D-197 self-check on counts-only JSON payload before persisting.
     blob = json.dumps(summary, sort_keys=True, ensure_ascii=False, allow_nan=False)
@@ -4109,6 +4655,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         enable_source_coverage=args.enable_source_coverage,
         source_facts_path=args.source_facts_json,
         enable_nli=args.enable_nli,
+        enable_async_nli=args.enable_async_nli,
         nli_model=args.nli_model,
         enable_marks=args.enable_marks,
         marks_summary_path=args.marks_summary_json,
@@ -4162,6 +4709,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         enable_source_coverage=args.enable_source_coverage,
         source_facts_path=args.source_facts_json,
         enable_nli=args.enable_nli,
+        enable_async_nli=args.enable_async_nli,
         nli_model=args.nli_model,
         enable_marks=args.enable_marks,
         marks_summary_path=args.marks_summary_json,
@@ -4252,6 +4800,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Opt-in shared local DeBERTa-NLI scorer for D-192 P1/P2/P3 detectors (default: off per I6)",
     )
     serve_p.add_argument(
+        "--enable-async-nli",
+        action="store_true",
+        default=False,
+        help="Opt-in async background NLI slow-path routing (requires --enable-nli; default: off per I6)",
+    )
+    serve_p.add_argument(
         "--nli-model",
         default=DEFAULT_NLI_MODEL_ID,
         help="Local NLI model identifier (used with --enable-nli)",
@@ -4337,6 +4891,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in shared local DeBERTa-NLI scorer for D-192 P1/P2/P3 detectors (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--enable-async-nli",
+        action="store_true",
+        default=False,
+        help="Opt-in async background NLI slow-path routing (requires --enable-nli; default: off per I6)",
     )
     bench_p.add_argument(
         "--nli-model",
