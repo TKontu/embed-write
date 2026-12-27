@@ -20,7 +20,48 @@ from analysis.training_set import _held_out
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = REPO_ROOT / "analysis" / "live_two_layer_ood_pilot.py"
 
-FORBIDDEN_TOP_LEVEL_IMPORTS = frozenset({"torch", "transformers", "requests", "httpx"})
+FORBIDDEN_TOP_LEVEL_IMPORTS = frozenset({"torch", "transformers", "requests", "httpx", "numpy", "onnxruntime"})
+
+
+class _FakeFastSectionScorer:
+    """Offline zero-torch stub implementing ModernBertFastPathScorer's section scoring API."""
+
+    def __init__(self, *, role_accept_tau: float = 0.8871) -> None:
+        self.model_version = "hf:strict_5pct:d191=1:fake1234567890ab"
+        self.role_accept_tau = role_accept_tau
+        self.device = "cpu"
+        self.precision = "fp32"
+        self.model_load_seconds = 0.01
+        self.calls: int = 0
+
+    def score_section(
+        self,
+        section_id: str,
+        nodes,
+        *,
+        section_heading: str = "",
+        dirty_node_ids=None,
+        live: bool = False,
+    ):
+        del section_id, section_heading, dirty_node_ids, live
+        from types import MappingProxyType
+        from analysis.bundle_fast_path import BundlePrediction
+
+        self.calls += 1
+        conf_cycle = (0.45, 0.62, 0.71, 0.80, 0.87, 0.93)
+        preds = {}
+        for idx, node in enumerate(nodes):
+            conf = conf_cycle[idx % len(conf_cycle)]
+            role = mod.D161_ROLES[(idx + 1) % len(mod.D161_ROLES)] if conf >= self.role_accept_tau else mod.D161_ROLES[idx % len(mod.D161_ROLES)]
+            preds[node.node_id] = BundlePrediction(
+                node_id=node.node_id,
+                role_label=role,
+                role_confidence=conf,
+                role_accepted=conf >= self.role_accept_tau,
+                role_probs=MappingProxyType({role: conf}),
+                marks=MappingProxyType({}),
+            )
+        return preds
 
 
 class _FakeOnnxClassifier:
@@ -415,6 +456,185 @@ class TestEndToEndTwoLayerOodPilot(unittest.TestCase):
                 [row["tau"] for row in summary["triage_cutoff_sweep"]],
                 [0.5, 0.65, 0.7302, 0.85, 1.0],
             )
+
+
+class TestModernBertTwoPhasePilot(unittest.TestCase):
+    def test_runtime_i9_import_isolation_in_subprocess(self) -> None:
+        import subprocess
+        import sys
+
+        code = (
+            "import sys; import analysis.live_two_layer_ood_pilot; "
+            "bad = [m for m in ('torch', 'transformers', 'numpy', 'onnxruntime') if m in sys.modules]; "
+            "assert not bad, f'Forbidden modules imported: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_two_phase_save_and_load_fast_scores_and_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl, _, _ = _build_fixture_dataset(tmp_path)
+            out_dir = tmp_path / "output" / "ly02-modernbert-two-phase"
+            fast_scores_path = out_dir / "fast_scores.json"
+
+            # Refusal: tracked repo path for save_fast_scores.
+            with self.assertRaises(ValueError):
+                mod.collect_fast_scores(
+                    distill_dir=distill_dir,
+                    public_jsonl=public_jsonl,
+                    save_fast_scores=REPO_ROOT / "docs" / "leak.json",
+                    fast_classifier="modernbert-hf",
+                    fast_section_scorer=_FakeFastSectionScorer(),
+                    n_sections=12,
+                )
+
+            # Step A: collect-fast-only writes atomic 0o600 JSON with zero prose and zero LLM calls.
+            scorer = _FakeFastSectionScorer()
+            fast_payload = mod.collect_fast_scores(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                save_fast_scores=fast_scores_path,
+                fast_classifier="modernbert-hf",
+                fast_section_scorer=scorer,
+                n_sections=12,
+            )
+            self.assertEqual(scorer.calls, 12)
+            self.assertTrue(fast_scores_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(fast_scores_path).st_mode), 0o600)
+            raw_fast = fast_scores_path.read_text(encoding="utf-8")
+            self.assertNotIn("Public synthetic sentence", raw_fast)
+            for word in BANNED_WORDS:
+                self.assertNotIn(word, raw_fast.lower())
+            self.assertEqual(
+                hashlib.sha256(raw_fast.encode("utf-8")).hexdigest(),
+                fast_payload["fast_signals_sha256"],
+            )
+
+            # Step B: run full two-layer pilot from saved fast_scores.json.
+            summary = mod.run_live_two_layer_ood_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                complete_fn=_fake_complete_fn,
+                model_version="fake-gemma-26b-gguf",
+                out_dir=out_dir,
+                fast_classifier="modernbert-hf",
+                fast_scores_json=fast_scores_path,
+                n_sections=12,
+            )
+
+            self.assertEqual(summary["fast_classifier"], "modernbert-hf")
+            self.assertEqual(summary["fast_signals_source"], "fast_signals_json")
+            self.assertEqual(summary["fast_signals_sha256"], fast_payload["fast_signals_sha256"])
+            self.assertEqual(
+                [row["tau"] for row in summary["triage_cutoff_sweep"]],
+                [0.5, 0.6903, 0.7302, 0.85, 0.8871, 1.0],
+            )
+            self.assertTrue(summary["i6_default_move_flag_off"])
+            self.assertEqual(summary["i6_default_visible_move_signals"], 0)
+            self.assertTrue(summary["i8_d197_clean"])
+            self.assertEqual(summary["ly06_cache"]["cache_hits"], 12)
+            self.assertEqual(summary["ly06_cache"]["extra_llm_calls"], 0)
+            self.assertEqual(summary["ly05_staleness"]["stale_status"], "stale")
+            self.assertGreaterEqual(summary["ly05_staleness"]["stale_discard_count"], 1)
+            self.assertEqual(
+                summary["ds01_candidate_store"]["stored_candidates"],
+                summary["selection"]["selected_sentences"],
+            )
+
+            # LY-08 tau_5pct-abstained secondary metric.
+            abstained = summary["ly08_disagreement"]["tau_5pct_abstained"]
+            self.assertAlmostEqual(abstained["tau_5pct"], 0.8871)
+            self.assertGreater(abstained["accepted_comparisons"], 0)
+            self.assertEqual(
+                abstained["accepted_comparisons"] + abstained["abstained_sentences"],
+                summary["ly08_disagreement"]["comparisons"],
+            )
+            # In _FakeFastSectionScorer, conf >= 0.8871 matches _fake_complete_fn's role!
+            self.assertEqual(abstained["accepted_disagreements"], 0)
+            self.assertAlmostEqual(abstained["accepted_disagreement_rate"], 0.0)
+
+            # Refusal: node_id mismatch in fast_scores.json.
+            tampered = json.loads(raw_fast)
+            tampered["sections"][0]["signals"][0]["node_id"] = "wrong__node__id"
+            bad_node_path = out_dir / "bad_node.json"
+            bad_node_path.write_text(json.dumps(tampered), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mod.run_live_two_layer_ood_pilot(
+                    distill_dir=distill_dir,
+                    public_jsonl=public_jsonl,
+                    complete_fn=_fake_complete_fn,
+                    model_version="fake-gemma-26b-gguf",
+                    out_dir=out_dir,
+                    fast_classifier="modernbert-hf",
+                    fast_scores_json=bad_node_path,
+                    n_sections=12,
+                )
+
+            # Refusal: prose field injected in fast_scores.json.
+            prose_tampered = json.loads(raw_fast)
+            prose_tampered["sections"][0]["signals"][0]["text"] = "leaked prose"
+            bad_prose_path = out_dir / "bad_prose.json"
+            bad_prose_path.write_text(json.dumps(prose_tampered), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mod.run_live_two_layer_ood_pilot(
+                    distill_dir=distill_dir,
+                    public_jsonl=public_jsonl,
+                    complete_fn=_fake_complete_fn,
+                    model_version="fake-gemma-26b-gguf",
+                    out_dir=out_dir,
+                    fast_classifier="modernbert-hf",
+                    fast_scores_json=bad_prose_path,
+                    n_sections=12,
+                )
+
+            # Refusal: mutual exclusion of --collect-fast-only and --fast-scores-json in CLI.
+            with self.assertRaises((SystemExit, ValueError)):
+                mod.main(
+                    [
+                        "--collect-fast-only",
+                        "--save-fast-scores",
+                        str(fast_scores_path),
+                        "--fast-scores-json",
+                        str(fast_scores_path),
+                        "--out-dir",
+                        str(out_dir),
+                    ]
+                )
+
+    def test_direct_modernbert_fast_section_scorer_single_phase(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl, _, _ = _build_fixture_dataset(tmp_path)
+            out_dir = tmp_path / "output" / "ly02-modernbert-single-phase"
+
+            scorer = _FakeFastSectionScorer()
+            summary = mod.run_live_two_layer_ood_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                complete_fn=_fake_complete_fn,
+                model_version="fake-gemma-26b-gguf",
+                out_dir=out_dir,
+                fast_classifier="modernbert-hf",
+                fast_section_scorer=scorer,
+                n_sections=12,
+            )
+            self.assertEqual(scorer.calls, 12)
+            self.assertEqual(summary["fast_classifier"], "modernbert-hf")
+            self.assertEqual(
+                [row["tau"] for row in summary["triage_cutoff_sweep"]],
+                [0.5, 0.6903, 0.7302, 0.85, 0.8871, 1.0],
+            )
+            self.assertEqual(summary["ly06_cache"]["cache_hits"], 12)
+            self.assertEqual(summary["ly06_cache"]["extra_llm_calls"], 0)
+            self.assertTrue(summary["slow_llm"]["i4_fields_valid"])
+            self.assertTrue(summary["i8_d197_clean"])
 
 
 if __name__ == "__main__":
