@@ -14,8 +14,8 @@
 // No new dependency is used: the import map is generated from the installed module graph.
 import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
-import { appendFile, chmod, lstat, mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { createReadStream, existsSync } from 'node:fs';
+import { appendFile, chmod, lstat, mkdir, open as openFile, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { constants as fsConstants, createReadStream, existsSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openMarkdown, parseSidecar, serializeSidecar, sidecarPath } from 'docmodel';
@@ -505,10 +505,20 @@ async function readSuppressionStore(storePath, docKey) {
     if (first === second) {
       throw new Error(`suppression store: line ${num}: malformed record: first and second must differ`);
     }
+    const hasAction = Object.prototype.hasOwnProperty.call(record, 'action');
+    const action = hasAction ? record.action : 'mark';
+    if (typeof action !== 'string' || (action !== 'mark' && action !== 'unmark')) {
+      throw new Error(`suppression store: line ${num}: malformed record: action must be "mark" or "unmark"`);
+    }
     if (recDoc === docKey) {
       /** @type {[string, string]} */
       const canon = first <= second ? [first, second] : [second, first];
-      pairsByKey.set(`${canon[0]}\0${canon[1]}`, canon);
+      const key = `${canon[0]}\0${canon[1]}`;
+      if (action === 'unmark') {
+        pairsByKey.delete(key);
+      } else {
+        pairsByKey.set(key, canon);
+      }
     }
   };
 
@@ -548,13 +558,14 @@ async function readSuppressionStore(storePath, docKey) {
 }
 
 /**
- * RD-03: Append one exact `SuppressionStore` JSONL record (`{"document":...,"first":...,"second":...}\n`,
- * UTF-8, `0o600`) and return the deduplicated pair count for `document`.
+ * RD-03: Append one exact `SuppressionStore` JSONL record (mark: 3-key backward-compatible;
+ * unmark: adds `"action":"unmark"`, UTF-8, symlink-safe `O_NOFOLLOW`, `0o600`) and return the
+ * deduplicated active pair count for `document`.
  * @param {string} storePath
- * @param {{ document: string, first: string, second: string }} entry
+ * @param {{ document: string, first: string, second: string, action?: 'mark' | 'unmark' }} entry
  * @returns {Promise<number>}
  */
-async function appendSuppressionStore(storePath, { document, first, second }) {
+async function appendSuppressionStore(storePath, { document, first, second, action = 'mark' }) {
   try {
     const existing = await lstat(storePath);
     if (existing.isSymbolicLink() || !existing.isFile()) {
@@ -564,9 +575,18 @@ async function appendSuppressionStore(storePath, { document, first, second }) {
     if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
   }
   await mkdir(dirname(storePath), { recursive: true });
-  const line = JSON.stringify({ document, first, second }) + '\n';
-  await appendFile(storePath, line, { encoding: 'utf8', mode: 0o600 });
-  await chmod(storePath, 0o600).catch(() => {});
+  const record = action === 'unmark'
+    ? { document, first, second, action: 'unmark' }
+    : { document, first, second };
+  const line = JSON.stringify(record) + '\n';
+  const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_APPEND | (fsConstants.O_NOFOLLOW ?? 0);
+  const fh = await openFile(storePath, flags, 0o600);
+  try {
+    await fh.chmod(0o600);
+    await fh.writeFile(line, 'utf8');
+  } finally {
+    await fh.close();
+  }
   const pairs = await readSuppressionStore(storePath, document);
   return pairs.length;
 }
@@ -2004,7 +2024,7 @@ async function handle(req, res, ctx) {
     if (!ctx.suppressionStorePath) {
       return sendError(res, 404, 'suppression store not configured');
     }
-    if (req.method !== 'GET' && req.method !== 'POST') {
+    if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
       return sendError(res, 405, 'method not allowed');
     }
     if (req.method === 'GET') {
@@ -2021,7 +2041,7 @@ async function handle(req, res, ctx) {
         return sendError(res, 500, err instanceof Error ? err.message : 'failed to read suppression store');
       }
     }
-    // POST /api/suppressions
+    // POST /api/suppressions (mark) and DELETE /api/suppressions (unmark)
     const rawBody = await readBody(req);
     let parsed;
     try {
@@ -2047,6 +2067,26 @@ async function handle(req, res, ctx) {
     }
     if (first === second) {
       return sendError(res, 400, 'first and second must differ');
+    }
+    if (req.method === 'DELETE') {
+      try {
+        await ctx.serializeSuppressionWrite(async () => {
+          await appendSuppressionStore(ctx.suppressionStorePath, {
+            document: docKey,
+            first,
+            second,
+            action: 'unmark',
+          });
+        });
+        return send(
+          res,
+          200,
+          MIME['.json'],
+          JSON.stringify({ ok: true, document: docKey, first, second, action: 'unmark' }),
+        );
+      } catch (err) {
+        return sendError(res, 500, err instanceof Error ? err.message : 'failed to unmark suppression');
+      }
     }
     try {
       let count = 0;

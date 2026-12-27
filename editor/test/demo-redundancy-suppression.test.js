@@ -224,6 +224,12 @@ test('/api/suppressions returns 404 when disabled (default demo mode unchanged) 
       body: JSON.stringify({ document: 'sample.md', first: 'p-1', second: 'p-2' }),
     });
     assert.equal(postRes.status, 404);
+    const delRes = await fetch(`${defaultRun.url}api/suppressions`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'sample.md', first: 'p-1', second: 'p-2' }),
+    });
+    assert.equal(delRes.status, 404);
   } finally {
     await defaultRun.close();
   }
@@ -260,8 +266,8 @@ test('GET/POST /api/suppressions validates input, isolates documents, fails clos
   const run = await createDemoServer({ port: 0, suppressionStorePath: storePath });
   try {
     // Method validation
-    const delRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`, { method: 'DELETE' });
-    assert.equal(delRes.status, 405);
+    const putRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`, { method: 'PUT' });
+    assert.equal(putRes.status, 405);
 
     // Invalid doc keys on GET
     for (const badDoc of ['', '  ', '../evil.md', 'a/b.md', 'a\\b.md', 'bad\x00.md']) {
@@ -409,11 +415,23 @@ test('GET/POST /api/suppressions validates input, isolates documents, fails clos
     const badText = await badRes.text();
     assert.match(badText, /line 5/i, `expected line 5 in error, got: ${badText}`);
     assert.ok(!badText.includes('MALFORMED_SECRET_LINE_CONTENT'));
+
+    // Fail-closed on invalid action value -> 500 naming line number without leaking secrets
+    await writeFile(
+      storePath,
+      rawValid + JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-3', action: 'SECRET_BAD_ACTION' }) + '\n',
+      'utf8',
+    );
+    const badActionRes = await fetch(`${run.url}api/suppressions?doc=doc-a.md`);
+    assert.equal(badActionRes.status, 500);
+    const badActionText = await badActionRes.text();
+    assert.match(badActionText, /line 5/i, `expected line 5 in error, got: ${badActionText}`);
+    assert.ok(!badActionText.includes('SECRET_BAD_ACTION'));
   } finally {
     await run.close();
   }
 
-  // Symlink store refusal
+  // Symlink store refusal (GET, POST, DELETE)
   const secretTarget = join(dir, 'secret.txt');
   const linkStore = join(dir, 'suppressions-link.jsonl');
   await writeFile(secretTarget, 'SYMLINK_SECRET_MARKER\n', 'utf8');
@@ -423,8 +441,160 @@ test('GET/POST /api/suppressions validates input, isolates documents, fails clos
     const res = await fetch(`${linkRun.url}api/suppressions?doc=doc-a.md`);
     assert.equal(res.status, 500);
     assert.ok(!(await res.text()).includes('SYMLINK_SECRET_MARKER'));
+    const delLinkRes = await fetch(`${linkRun.url}api/suppressions`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-2' }),
+    });
+    assert.equal(delLinkRes.status, 500);
+    assert.ok(!(await delLinkRes.text()).includes('SYMLINK_SECRET_MARKER'));
+    assert.equal(await readFile(secretTarget, 'utf8'), 'SYMLINK_SECRET_MARKER\n');
   } finally {
     await linkRun.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('DELETE /api/suppressions unmarks pairs, validates input, isolates documents, and round-trips bidirectionally with Python SuppressionStore', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ew-sup-unmark-'));
+  const storePath = join(dir, 'suppressions.jsonl');
+  const run = await createDemoServer({ port: 0, suppressionStorePath: storePath });
+  try {
+    // Invalid DELETE payloads -> 400 and no file created
+    const invalidBodies = [
+      '{not json',
+      JSON.stringify([]),
+      JSON.stringify({ document: '../bad.md', first: 'p-1', second: 'p-2' }),
+      JSON.stringify({ document: 'doc-a.md', first: '', second: 'p-2' }),
+      JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: '' }),
+      JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-1' }),
+      JSON.stringify({ document: 'doc-a.md', first: 123, second: 'p-2' }),
+    ];
+    for (const body of invalidBodies) {
+      const res = await fetch(`${run.url}api/suppressions`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      assert.equal(res.status, 400, `expected 400 for DELETE body=${body}`);
+    }
+    assert.equal(existsSync(storePath), false, 'invalid DELETE must not create store file');
+
+    // POST -> GET -> DELETE (reversed order) -> GET -> POST round-trip
+    await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-3' }),
+    });
+    await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-2', second: 'p-4' }),
+    });
+    await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-b.md', first: 'p-1', second: 'p-3' }),
+    });
+
+    const del1 = await fetch(`${run.url}api/suppressions`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-3', second: 'p-1' }),
+    });
+    assert.equal(del1.status, 200);
+    const del1Json = await del1.json();
+    assert.deepEqual(del1Json, {
+      ok: true,
+      document: 'doc-a.md',
+      first: 'p-3',
+      second: 'p-1',
+      action: 'unmark',
+    });
+    assert.ok(!FORBIDDEN_I8_RE.test(JSON.stringify(del1Json)));
+    assert.ok(!FORBIDDEN_D197_RE.test(JSON.stringify(del1Json)));
+
+    const st = await stat(storePath);
+    assert.equal(st.mode & 0o777, 0o600, 'suppressions.jsonl must remain 0o600 after DELETE');
+
+    // doc-a has only [p-2, p-4]; doc-b is unaffected
+    assert.deepEqual(await (await fetch(`${run.url}api/suppressions?doc=doc-a.md`)).json(), {
+      document: 'doc-a.md',
+      pairs: [['p-2', 'p-4']],
+    });
+    assert.deepEqual(await (await fetch(`${run.url}api/suppressions?doc=doc-b.md`)).json(), {
+      document: 'doc-b.md',
+      pairs: [['p-1', 'p-3']],
+    });
+
+    // Re-POST restores [p-1, p-3] in doc-a, then DELETE [p-2, p-4]
+    const repost = await fetch(`${run.url}api/suppressions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-1', second: 'p-3' }),
+    });
+    assert.equal(repost.status, 201);
+    assert.deepEqual(await (await fetch(`${run.url}api/suppressions?doc=doc-a.md`)).json(), {
+      document: 'doc-a.md',
+      pairs: [
+        ['p-1', 'p-3'],
+        ['p-2', 'p-4'],
+      ],
+    });
+
+    const del2 = await fetch(`${run.url}api/suppressions`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: 'doc-a.md', first: 'p-4', second: 'p-2' }),
+    });
+    assert.equal(del2.status, 200);
+
+    // Direction 1: Node POST + DELETE read by Python SuppressionStore.suppressed()
+    const pyReadCode = [
+      'import json, sys',
+      'from analysis.redundancy_suppression import SuppressionStore',
+      'store = SuppressionStore(sys.argv[1])',
+      'out = {d: sorted(sorted(list(p)) for p in store.suppressed(d)) for d in ("doc-a.md", "doc-b.md")}',
+      'print(json.dumps(out), end="")',
+    ].join('\n');
+    const pyReadRes = spawnSync(PYTHON_BIN, ['-c', pyReadCode, storePath], {
+      cwd: REPO_DIR,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.equal(pyReadRes.status, 0, `Python SuppressionStore.suppressed() failed: ${pyReadRes.stderr}`);
+    assert.deepEqual(JSON.parse(pyReadRes.stdout), {
+      'doc-a.md': [['p-1', 'p-3']],
+      'doc-b.md': [['p-1', 'p-3']],
+    });
+
+    // Direction 2: Python SuppressionStore.mark() + unmark() read by Node GET /api/suppressions
+    const pyWriteCode = [
+      'import sys',
+      'from analysis.redundancy_suppression import SuppressionStore',
+      'store = SuppressionStore(sys.argv[1])',
+      'store.mark("doc-a.md", "p-5", "p-6")',
+      'store.unmark("doc-a.md", "p-3", "p-1")',
+      'store.unmark("doc-b.md", "p-1", "p-3")',
+      'store.mark("doc-b.md", "p-7", "p-8")',
+    ].join('\n');
+    const pyWriteRes = spawnSync(PYTHON_BIN, ['-c', pyWriteCode, storePath], {
+      cwd: REPO_DIR,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.equal(pyWriteRes.status, 0, `Python SuppressionStore.mark/unmark() failed: ${pyWriteRes.stderr}`);
+
+    assert.deepEqual(await (await fetch(`${run.url}api/suppressions?doc=doc-a.md`)).json(), {
+      document: 'doc-a.md',
+      pairs: [['p-5', 'p-6']],
+    });
+    assert.deepEqual(await (await fetch(`${run.url}api/suppressions?doc=doc-b.md`)).json(), {
+      document: 'doc-b.md',
+      pairs: [['p-7', 'p-8']],
+    });
+  } finally {
+    await run.close();
     await rm(dir, { recursive: true, force: true });
   }
 });
