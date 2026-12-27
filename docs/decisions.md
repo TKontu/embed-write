@@ -3027,3 +3027,16 @@ Mark-Dropped: states_a_limitation
   1. **Default to A2000 for `< 10 GB` GPU jobs:** All `embed-write` live/pilot/bench/service/inference GPU jobs whose peak VRAM is `< 10 GB` (`analysis.live_*`, `service.live_analysis_server`, `ModernBertFastPathScorer` / `BGE-M3` / NLI inference, E2E browser/node runs) must claim `gpu.a2000:6GB` (or `gpu.a2000:1` if `6–10 GB`) instead of `gpu.3090:1`.
   2. **Reserve `gpu.3090` strictly for `> 10 GB` training or explicit 3090 benchmarks:** Claim `gpu.3090:1` only when peak VRAM exceeds `10 GB` (e.g. `ModernBERT-large` fine-tuning) or when measuring an explicit RTX 3090 latency/throughput target (and note the reason in one line in the assignment).
 - **Overturn:** the operator only.
+
+## D-210 — Enforce `D-200` priority order: Stage-1 Workbench app-shell & closing wired `[ ]` rows first; keep valuable backlog items intact but defer exploratory pilots/ablations/replays (2026-12-27, operator ruling via loop-manager; enforces D-200 under D-191, D-209)
+
+- **Operator's words:** "As recommended. do not remove actually valuable things from backlog, just prioritize accordingly"
+- **Observed trigger:** `15+` consecutive `*-pilot` / `*-ablation` / `*-replay` / `*-sweep` PRs (`PR #1938`–`#1957`) ran while `docs/todo-*.md` stayed stuck at `416/646` for 11+ hours with zero new `[x]` closures despite `AP-03`/`AP-04`/`AP-05`/`LY-01` already being wired.
+- **Decided:**
+  1. **Do NOT remove valuable items from the backlog:** Keep all valuable analysis/research rows (`RG-*`, `EX-*`, `VF-*`, `GE-*`, `SP-*`, `AD-*`, `DS-*`, Stage-2 `D-192` source-coverage) intact in `docs/todo*.md`; only enforce strict **execution priority**.
+  2. **Priority #1 — Close wired Stage-1 rows & ship usable end-to-end Workbench (`todo-05` + `todo-06`):**
+     - Audit and tick `[x]` on already-wired, verified Stage-1 rows (`AP-03`, `AP-04`, `AP-05`, `LY-01`, `OV-*`, `IN-*`, `DE-*`) where acceptance & live/Chromium evidence already exists.
+     - Prioritize remaining open `[ ]` rows needed for a **usable end-to-end Stage-1 Workbench** (open/edit/save real documents with live `ModernBERT-large` + `BGE-M3` + `stw.signal/v2` overlays, inspector, settings, and debug panel in the app shell), plus keeping `LP-18` (`embed-write-log`) current.
+  3. **Defer exploratory pilots/ablations/replays/sweeps while Stage-1 Workbench has runnable `[ ]` rows:** Let currently running `R313/A865` and `R313/A866` finish cleanly, then do **not** launch new `*-pilot`, `*-ablation`, `*-replay`, or `*-sweep` lanes on partial/deferred rows (`RG-*`, `EX-*`, `VF-*`, `GE-*`, `SP-*`, `AD-*`, `DS-*`) unless strictly blocking Stage-1 Workbench delivery. Resume those backlog rows once Stage-1 Workbench is usable end-to-end.
+  4. **Keep `D-200` (`<= 3` concurrent lanes) and `D-209` (`gpu.a2000:6GB` for `< 10 GB` GPU jobs).**
+- **Overturn:** the operator only.
