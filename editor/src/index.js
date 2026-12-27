@@ -206,10 +206,11 @@ export { proposalRequestKeymap } from './request.js';
 export { formatKeymap, headingKeymap, headingInputRule, blockInputRules, inlineInputRules, escapeKeymap } from './format.js';
 // RE-02: DEFAULT_VIEWPORT_MARGIN, normalizeViewport, setSignalViewport, selectedSignalViewport are
 // unwired by design until AP-01 / app shell binds scroll viewport coordinates to setSignalViewport.
+// RE-03: SECTION_MARKERS is unwired from any live producer by design until G-05 is unparked (D-195).
 export { signalDecorations, signalDecorationsPlugin, DEFAULT_WEAK_BELOW, DEFAULT_OFF_SHORTCUT,
   signalOverlayKey, toggleSignalOverlay, isSignalOverlayOn, OVERLAYS, DEFAULT_OVERLAY, setSignalOverlay,
   selectedSignalOverlay, GRANULARITIES, DEFAULT_GRANULARITY, setSignalGranularity,
-  selectedSignalGranularity, FITS, setSignals, updateSignalOverlay, DEFAULT_VIEWPORT_MARGIN,
+  selectedSignalGranularity, FITS, SECTION_MARKERS, setSignals, updateSignalOverlay, DEFAULT_VIEWPORT_MARGIN,
   normalizeViewport, setSignalViewport, selectedSignalViewport } from './decorations.js';
 export { analysisRequestPlugin } from './analysis.js';
 export { pastePlugin, looksLikeMarkdown } from './paste.js';

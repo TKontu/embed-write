@@ -42,22 +42,31 @@ test('RE-08: no rule sets opacity, and none selects on the strength or state cla
 });
 
 const BEFORE = '::before';
+const AFTER = '::after';
 const selectorsOf = (r) => r.sel.split(',').map((s) => s.trim());
 /** The declarations of `entries` ({ sel, place, body }) that win on a block, by specificity (classes and attributes) and then by place. */
-const winning = (entries, { level, layer, strength, fit }) => {
+const winning = (entries, { level, layer, strength, fit, marker }) => {
   const e = document.createElement('p');
   e.className = `signal signal-${layer} signal-${strength}`;
-  for (const [k, v] of Object.entries({ level, layer, strength, ...(fit ? { fit } : {}) })) e.setAttribute(`data-signal-${k}`, v);
+  for (const [k, v] of Object.entries({ level, layer, strength, ...(fit ? { fit } : {}), ...(marker ? { marker } : {}) })) {
+    e.setAttribute(`data-signal-${k}`, v);
+  }
   const weight = (sel) => (sel.match(/\.|\[/g) ?? []).length;
   const hits = entries.filter((h) => e.matches(h.sel)).map((h) => ({ ...h, w: weight(h.sel) }));
   return Object.assign({}, ...hits.sort((a, b) => a.w - b.w || a.place - b.place).map((h) => declarations(h.body)));
 };
 const entries = rules.flatMap((r, place) => selectorsOf(r).map((sel) => ({ sel, place, body: r.body })));
-/** What the block itself shows: rules of its ::before are skipped. */
-const shownOn = (level, layer, strength, fit) => winning(entries.filter((h) => !h.sel.endsWith(BEFORE)), { level, layer, strength, fit });
+/** What the block itself shows: rules of its ::before and ::after are skipped. */
+const shownOn = (level, layer, strength, fit, marker) => winning(
+  entries.filter((h) => !h.sel.endsWith(BEFORE) && !h.sel.endsWith(AFTER)),
+  { level, layer, strength, fit, marker },
+);
 /** What the ::before of a block shows, the ribbon of the section level. */
-const ribbonOn = (layer, strength, { level = 'section', fit } = {}) =>
-  winning(entries.filter((h) => h.sel.endsWith(BEFORE)).map((h) => ({ ...h, sel: h.sel.slice(0, -BEFORE.length) })), { level, layer, strength, fit });
+const ribbonOn = (layer, strength, { level = 'section', fit, marker } = {}) =>
+  winning(entries.filter((h) => h.sel.endsWith(BEFORE)).map((h) => ({ ...h, sel: h.sel.slice(0, -BEFORE.length) })), { level, layer, strength, fit, marker });
+/** What the ::after of a block shows, the section-level move-sequence marker. */
+const markerOn = (marker, { level = 'section', layer = 'confirmed', strength = 'strong', fit } = {}) =>
+  winning(entries.filter((h) => h.sel.endsWith(AFTER)).map((h) => ({ ...h, sel: h.sel.slice(0, -AFTER.length) })), { level, layer, strength, fit, marker });
 const edged = (fill, edge) => ({ 'background-color': mixOf(fill), outline: `1px dashed ${mixOf(edge)}`, 'outline-offset': '-1px' });
 
 for (const level of ['paragraph', 'sentence']) {
@@ -160,15 +169,38 @@ test('RE-07: no rule sets a property that takes space or plays over time', () =>
     'text-decoration-line', 'text-decoration-thickness', 'text-decoration-style', 'text-underline-offset']);
   // RE-03: the ribbon's own properties, only in a rule of a ::before; `position: relative` in one rule, alone there.
   const onRibbon = new Set(['position', 'content', 'top', 'bottom', 'left', 'width', 'pointer-events', 'background']);
+  // RE-03: the section-level marker's own non-reflowing properties, only in a rule of a ::after.
+  const onMarker = new Set(['position', 'content', 'top', 'left', 'width', 'height', 'box-sizing', 'pointer-events',
+    'border', 'border-top', 'border-radius', 'background', 'transform']);
   const isRibbon = (r) => selectorsOf(r).every((s) => s.endsWith(BEFORE));
+  const isMarker = (r) => selectorsOf(r).every((s) => s.endsWith(AFTER));
   const isAnchor = (r) => r.sel === '.signal[data-signal-level="section"]';
-  const used = rules.filter((r) => !isRibbon(r) && !isAnchor(r)).flatMap((r) => Object.keys(declarations(r.body)));
+  const used = rules.filter((r) => !isRibbon(r) && !isMarker(r) && !isAnchor(r)).flatMap((r) => Object.keys(declarations(r.body)));
   assert.ok(used.includes('outline'), 'the provisional outline is there');
   assert.deepEqual(used.filter((p) => !allowed.has(p)), []);
   assert.equal(rules.filter(isRibbon).length, 4);
   assert.deepEqual(rules.filter(isRibbon).flatMap((r) => Object.keys(declarations(r.body))).filter((p) => !onRibbon.has(p)), []);
+  assert.equal(rules.filter(isMarker).length, 4);
+  assert.deepEqual(rules.filter(isMarker).flatMap((r) => Object.keys(declarations(r.body))).filter((p) => !onMarker.has(p)), []);
   assert.deepEqual(rules.filter(isAnchor).map((r) => declarations(r.body)), [{ position: 'relative' }]);
   assert.ok(!code.includes('@'), 'no at-rule, so no keyframes and no theme branch');
+});
+
+test('RE-03: section-level ::after markers render only at section level with data-signal-marker and distinct shapes', () => {
+  assert.deepEqual(markerOn(undefined), {});
+  for (const marker of ['missing', 'misplaced', 'foreign']) {
+    for (const level of ['paragraph', 'sentence']) {
+      assert.deepEqual(markerOn(marker, { level }), {}, `no marker at ${level}`);
+    }
+    assert.deepEqual(shownOn('section', 'confirmed', 'strong', undefined, marker), { position: 'relative' });
+    const decls = markerOn(marker);
+    assert.equal(decls.content, '""');
+    assert.equal(decls.position, 'absolute');
+    assert.equal(decls['pointer-events'], 'none');
+  }
+  assert.match(markerOn('missing')['border-top'], /dashed.*var\(--signal-color,\s*transparent\)/);
+  assert.equal(markerOn('misplaced').transform, 'rotate(45deg)');
+  assert.equal(markerOn('foreign')['border-radius'], '50%');
 });
 
 test('RE-06: the provisional rule matches provisional paragraph and sentence signals; not confirmed, corrected or section ones', () => {

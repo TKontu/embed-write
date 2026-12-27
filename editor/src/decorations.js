@@ -19,6 +19,11 @@ export const DEFAULT_GRANULARITY = 'paragraph';
 // RE-05: how a passage does not fit the pattern; a pattern fit, never a fault (I8). Shown by the underline's
 // shape (signals.css). Unwired by design: no producer sets `fit` until the placement, register and support layers do.
 export const FITS = Object.freeze(['out-of-place', 'off-register', 'unsupported']);
+/**
+ * RE-03: section-level margin-ribbon move-sequence markers (`missing`, `misplaced`, `foreign`).
+ * Unwired from any live producer by design until G-05 structure-model sequence markers are unparked (D-195).
+ */
+export const SECTION_MARKERS = Object.freeze(['missing', 'misplaced', 'foreign']);
 // RE-02: default document-position margin around the visible viewport window.
 // Unwired by design until AP-01 / app shell binds scroll viewport coordinates to setSignalViewport.
 export const DEFAULT_VIEWPORT_MARGIN = 2000;
@@ -81,6 +86,13 @@ const checkFit = (fit) => {
   if (fit !== undefined && (typeof fit !== 'string' || !FITS.includes(fit))) throw new Error(`signal fit must be one of ${FITS.join(', ')}: ${fit}`);
   return fit;
 };
+/** @param {unknown} marker @returns {string | undefined} undefined when the signal carries no marker */
+const checkMarker = (marker) => {
+  if (marker !== undefined && (typeof marker !== 'string' || !SECTION_MARKERS.includes(marker))) {
+    throw new RangeError(`signal marker must be one of ${SECTION_MARKERS.join(', ')}: ${marker}`);
+  }
+  return marker;
+};
 
 /** @param {{ layer: unknown, confidence: unknown }} s */
 const checkSignalValues = (s) => {
@@ -99,6 +111,7 @@ const indexSignals = (signals) => {
   for (const s of signals) {
     checkSignalValues(s);
     checkFit(s.fit);
+    checkMarker(s.marker);
     checkOverlay(s.overlay === undefined ? DEFAULT_OVERLAY : s.overlay, 'signal overlay');
     checkGranularity(s.level === undefined ? DEFAULT_GRANULARITY : s.level, 'signal level');
     let list = byNodeId.get(s.node_id);
@@ -116,8 +129,9 @@ const indexSignals = (signals) => {
  * @param {string} overlay
  * @param {string} level
  * @param {string | undefined} fit
+ * @param {string | undefined} marker
  */
-const makeDecoration = (pos, size, s, weakBelow, overlay, level, fit) => {
+const makeDecoration = (pos, size, s, weakBelow, overlay, level, fit, marker) => {
   const strength = s.confidence < weakBelow ? 'weak' : 'strong';
   return Decoration.node(pos, pos + size, {
     'data-signal-kind': String(s.kind),
@@ -127,12 +141,13 @@ const makeDecoration = (pos, size, s, weakBelow, overlay, level, fit) => {
     'data-signal-overlay': overlay,
     'data-signal-level': level,
     ...(fit === undefined ? {} : { 'data-signal-fit': fit }),
+    ...(marker === undefined ? {} : { 'data-signal-marker': marker }),
     class: `signal signal-${s.layer} signal-${strength}`,
   });
 };
 
 /**
- * @typedef {{ node_id: string, kind: string, confidence: number, layer: string, overlay?: string, level?: string, fit?: string }} Signal
+ * @typedef {{ node_id: string, kind: string, confidence: number, layer: string, overlay?: string, level?: string, fit?: string, marker?: 'missing' | 'misplaced' | 'foreign' }} Signal
  * @param {import('prosemirror-model').Node} doc
  * @param {Signal[]} signals
  * @param {{ weakBelow?: number, overlay?: string, granularity?: string, viewport?: ViewportInput | null, signalIndex?: Map<string, Signal[]> | null }} [opts]
@@ -169,11 +184,12 @@ export function signalDecorations(doc, signals, opts = {}) {
           for (const s of list) {
             checkSignalValues(s);
             const fit = checkFit(s.fit);
+            const marker = checkMarker(s.marker);
             const overlay = checkOverlay(s.overlay === undefined ? DEFAULT_OVERLAY : s.overlay, 'signal overlay');
             if (only !== undefined && overlay !== only) continue;
             const level = checkGranularity(s.level === undefined ? DEFAULT_GRANULARITY : s.level, 'signal level');
             if (onlyLevel !== undefined && level !== onlyLevel) continue;
-            decos.push(makeDecoration(pos, node.nodeSize, s, weakBelow, overlay, level, fit));
+            decos.push(makeDecoration(pos, node.nodeSize, s, weakBelow, overlay, level, fit, marker));
           }
         }
       }
@@ -192,13 +208,14 @@ export function signalDecorations(doc, signals, opts = {}) {
   for (const s of signals) {
     checkSignalValues(s);
     const fit = checkFit(s.fit);
+    const marker = checkMarker(s.marker);
     const overlay = checkOverlay(s.overlay === undefined ? DEFAULT_OVERLAY : s.overlay, 'signal overlay');
     if (only !== undefined && overlay !== only) continue;
     const level = checkGranularity(s.level === undefined ? DEFAULT_GRANULARITY : s.level, 'signal level');
     if (onlyLevel !== undefined && level !== onlyLevel) continue;
     const hit = byId.get(s.node_id);
     if (!hit) continue;
-    decos.push(makeDecoration(hit.pos, hit.size, s, weakBelow, overlay, level, fit));
+    decos.push(makeDecoration(hit.pos, hit.size, s, weakBelow, overlay, level, fit, marker));
   }
   return DecorationSet.create(doc, decos);
 }
@@ -304,6 +321,7 @@ const checkSignals = (signals) => {
   for (const s of signals) {
     checkSignalValues(s);
     checkFit(s.fit);
+    checkMarker(s.marker);
     checkOverlay(s.overlay === undefined ? DEFAULT_OVERLAY : s.overlay, 'signal overlay');
     checkGranularity(s.level === undefined ? DEFAULT_GRANULARITY : s.level, 'signal level');
   }
