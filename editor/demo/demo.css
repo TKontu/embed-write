@@ -1337,3 +1337,94 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/* VF-07 / VF-10 / VF-11 / DE-17: 6-axis verification panel inside .proposal
+   (zero literal hex/rgb/hsl colours, zero horizontal overflow at 390x844 and 1440x900). */
+.proposal-verification-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.proposal-verification-heading {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.85;
+}
+
+.proposal-verification-axes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.proposal-axis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.proposal-axis[data-status="not_available"] {
+  opacity: 0.72;
+}
+
+.proposal-axis-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.proposal-axis-status {
+  font-size: 0.74rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.proposal-axis-value {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.proposal-axis-confidence {
+  font-size: 0.74rem;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+
+.proposal-axis-method {
+  font-size: 0.72rem;
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.proposal-verification-methods {
+  font-size: 0.74rem;
+  opacity: 0.82;
+  padding-top: 0.2rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  overflow-wrap: anywhere;
+}
