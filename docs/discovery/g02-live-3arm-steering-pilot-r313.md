@@ -145,3 +145,67 @@ Evaluated on the `12` Arm B requests (`18` dense-kept candidates: `6` two-candid
 - **Level lint (`scripts/lint_levels.py generation/ tests/test_live_g02_3arm_pilot.py`):** `0` violations (exit `0`).
 - **No-aggregate lint (`scripts/lint_no_aggregate.py`):** `0` violations (exit `0`).
 - **Full offline gate (`gq` `cpu:8` lease `41dd4e0add`, `OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`, `--jobs 8`):** `Ran 9164 tests in 1000.6 s, skipped=64: OK` (`494` files, child math threads `1`, peak child RSS `2107 MiB`).
+
+---
+
+## 7. Paired `onnx` vs `modernbert-hf` (`D-206`) Critic-Rerank Ablation (`R313/A854`)
+
+- **Round / Assignment:** R313 / A854 (`GE-03-g02-3arm-modernbert-critic-rerank-ablation`; `GE-01`, `GE-02`, `GE-03`, `GE-06`, `VF-01`, `VF-07`, `VF-09`, `D-206`, `D-161`, `D-197`)
+- **Basis:** **LLM-built / public-OOD provisional** (`reference_provenance = "llm_built"`, `expert_count = 0`, `$0.00` USD, offline `I9`, `G-02`/`G-06`/`G-08` remain default-OFF `I6`, **not a gate verdict**). Compares the demoted `DS-03` CPU ONNX MLP (`r313-mlp-candidate.onnx`, `sha256: a1d84197fe4b57b05b650d22b5b3753804e0f10c07b0bd809df5ea8f92d91fd7`) against the `D-206`-promoted `ModernBertFastPathScorer` (`/work/embed-write/output/hf-rhetorical-moves-v1/`, `bf16` SDPA, `config.json` `sha256: aae4d0d61f372a8456df7cba568e46ca6f89d4aeade84212d4a55854173a28c8`, `model_version = "hf:strict_5pct:d191=1:308dd93d6b7733ea"`) on the **exact same 12 stratified held-out public OOD-01 3-arm candidate sets** (`31` train docs, `9` held-out docs, `0` overlap). Zero private corpus text, zero private annotations, zero `test_half`, zero edit logs.
+- **Untracked artifacts (gitignored, `0o600` atomic writes, counts-only, zero raw text; prior A789/A800 artifacts preserved untouched):**
+  - `/work/embed-write/output/g02-3arm-pilot-r313/modernbert/summary.json` (`33,364` bytes, mode `0600`)
+    - `sha256`: `8a2dc655a7d8eb9f35bd8b075abac78565f2ce0824f07f01b7e2ee0d38b48268`
+  - `/work/embed-write/output/g02-3arm-pilot-r313/modernbert/paired_modernbert_ablation_summary.json` (`38,267` bytes, mode `0600`)
+    - `sha256`: `b17ee447f98988db58ff4d4e7587412b45b0039affb981b91209cc5e443ab060`
+  - Step A intermediate candidates `sha256` (removed after Step B): `e8ad6002a3079dba13a7d327b6d044763b1e4785a34856916160b8fb4d7473dc`
+
+### 7.1 Code & Guardrail Updates (`R313/A854`)
+
+1. **Opt-in `--fast-classifier {onnx,modernbert-hf}` (default `"onnx"`), `--hf-model-dir`, `--device` (`cuda`/`cpu`), and `--paired-classifier-ablation`:** Added across `run` and `ablate` while keeping all existing subcommands and default `--fast-classifier onnx` 100% backward-compatible.
+2. **Strict `I9` lazy import isolation:** `_build_modernbert_sentence_move_predictor(...)` imports `ModernBertFastPathScorer`, `SectionNode`, and `torch` strictly inside the function body; fresh-process import of `generation.live_g02_3arm_pilot` leaves `torch`, `transformers`, `numpy`, and `onnxruntime` absent from `sys.modules`.
+3. **Paired 3-arm comparison (`run_paired_classifier_ablation`):** Evaluates `onnx` and `modernbert-hf` on identical dense-deduped `plain` and `exemplars` candidate sets, measuring `VF-01` across `plain` / `exemplars` / `exemplars_critic`, `VF-09` `top_1_shift_rate` (overall and multi-candidate), classifier exact-move and preservation agreement, and confidence distributions. Closes `BgeM3DenseEmbedder` before loading `ModernBertFastPathScorer` so each GPU model's peak VRAM is measured cleanly.
+4. **Invariants verified:** `I2` (strict `Level.BLOCK` dedup/register and `Level.SENTENCE` move classification), `I4` (`unwired_by_design = true`), `I5` (provisional suggestions only, never auto-applied), `I6` (`i6_default_enabled_signals = 0`, `i6_default_gate_off_verified = true`), `I8` / `VF-10` (`i8_zero_aggregate_verified = true`), `D-197` (counts-only `0o600` JSON, tracked-repo output path refusal), `I9` (offline local-only, `$0.00` USD).
+
+### 7.2 Live Execution Leases (`gq` D-069 / D-081 / D-089 / D-196)
+
+- **Step A (3-arm generation, `llm=gemma-26b-gguf`):** Lease `ee6f8eadc7` (`$GQ_MODEL=gemma-26b-gguf`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`, duration `2m 8s`, pilot wall `110.9337 s`, peak `0.6` CPU threads). All `12 / 12` requests succeeded across `plain`, `exemplars`, and `exemplars_critic` with `0` same-document leaks and `0` train/held-out overlap. In-lease unload (`D-089`/`D-196`): `unloaded: c0.gemma-26b-gguf`.
+- **Step B (RTX 3090 dense `BAAI/bge-m3` dedup + paired `onnx` vs `modernbert-hf` ablation, zero LLM calls):** Lease `4de5df4453` (`gpu.3090:1` + `cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `CUDA_VISIBLE_DEVICES=0`, total wall `21.9769 s`, peak `1.1` CPU threads).
+  - `BgeM3DenseEmbedder` (`bf16`, `dim=1024`, `NVIDIA GeForce RTX 3090`): `load_s = 3.0358 s`, `infer_s = 2.4698 s`, `peak_vram_mb = 2508.62 MiB` (`316` texts embedded across `50` calls), closed prior to ModernBERT load.
+  - `ModernBertFastPathScorer` (`bf16` SDPA, `strict_5pct`, `d191=1`, `NVIDIA GeForce RTX 3090`): `load_s = 1.3786 s`, `infer_s = 1.3899 s`, `peak_vram_mb = 815.04 MiB` (`182` sentences scored across `36` calls).
+
+### 7.3 Paired `onnx` (`DS-03`) vs `modernbert-hf` (`D-206`) Results on Identical Candidate Sets
+
+Evaluated on the `12` stratified held-out public OOD-01 requests (`18` dense-kept `plain` candidates + `18` dense-kept `exemplars` candidates = `36` total; `6` multi-candidate and `6` single-candidate requests in `exemplars` after `BAAI/bge-m3` `cutoff = 0.95` dedup, which dropped `6/24 = 25.00%` per arm vs `1/24 = 4.17%` hashed).
+
+| Metric (LLM-built / public-OOD provisional, `expert_count = 0`, `$0.00` USD) | `onnx` (`DS-03` CPU MLP) | `modernbert-hf` (`D-206` `bf16` SDPA) | Paired Delta (`modernbert - onnx`) |
+| --- | ---: | ---: | ---: |
+| `VF-01` `plain` preservation rate (all kept) | `7 / 18` (`38.89%`) | `10 / 18` (`55.56%`) | `+16.67 pp` (`+0.1667`) |
+| `VF-01` `plain` top-1 preservation rate | `6 / 12` (`50.00%`) | `6 / 12` (`50.00%`) | `0.00 pp` (`0.0000`) |
+| `VF-01` `exemplars` preservation rate (all kept) | `9 / 18` (`50.00%`) | `10 / 18` (`55.56%`) | `+5.56 pp` (`+0.0556`) |
+| `VF-01` `exemplars` top-1 preservation rate | `7 / 12` (`58.33%`) | `8 / 12` (`66.67%`) | `+8.34 pp` (`+0.0834`) |
+| `VF-01` `exemplars_critic` top-1 preservation rate | `7 / 12` (`58.33%`) | `8 / 12` (`66.67%`) | `+8.34 pp` (`+0.0834`) |
+| `VF-09` `top_1_shift_rate` (overall `12` requests) | `2 / 12` (`16.67%`) | `3 / 12` (`25.00%`) | `+8.33 pp` (`+0.0833`) |
+| `VF-09` `top_1_shift_rate` (multi-candidate `6` requests) | `2 / 6` (`33.33%`) | `3 / 6` (`50.00%`) | `+16.67 pp` (`+0.1667`) |
+| `VF-09` rerank overhead — median / p95 (ms) | `0.2107` / `0.2531` | `0.2119` / `0.2520` | `+0.0012` / `-0.0011` ms |
+| Classifier latency (`exemplars`) — median / p95 (ms) | `0.6249` / `0.7927` | `33.8348` / `41.1213` | `+33.21` / `+40.33` ms |
+| Confidence (all `36` candidates) — median / mean / p95 | `0.5724` / `0.5906` / `0.8083` | `0.7748` / `0.7521` / `0.9436` | `+0.1561` (med) / `+0.1615` (mean) |
+| `VF-04` register fit improved (`level="block"`) | `12 / 18` (`66.67%`) | `12 / 18` (`66.67%`) | identical (`0.00 pp`) |
+
+### 7.4 Classifier Agreement (`onnx` vs `modernbert-hf`) & Observations
+
+- **Candidate-level agreement across all `36` dense-kept candidates:**
+  - Exact predicted-move agreement: `11 / 36` (`30.56%`; `5 / 18 = 27.78%` in `plain`, `6 / 18 = 33.33%` in `exemplars`).
+  - Binary preservation agreement: `16 / 36` (`44.44%`; `8` both preserved, `12` ModernBERT-only preserved, `8` ONNX-only preserved, `8` neither).
+  - Confidence delta (`modernbert - onnx`): min `-0.2795`, median `+0.1561`, mean `+0.1615`, p95 `+0.4535`, max `+0.5105`.
+- **`VF-09` top-1 choice agreement:** `7 / 12` (`58.33%`) overall; `5 / 6` multi-candidate requests shifted differently between `onnx` and `modernbert-hf` (`onnx` shifted `2/6`, `modernbert-hf` shifted `3/6`, on disjoint subsets of requests).
+- **Why they diverge:** The demoted `DS-03` CPU ONNX MLP collapsed heavily onto `provide_background_or_context` (`18 / 36` predictions) and never predicted `compare_or_contrast` (`0 / 36`), whereas `ModernBertFastPathScorer` recovered `compare_or_contrast` (`6 / 36`) and produced balanced, higher-confidence predictions (`median 0.7748` vs `0.5724`) within `815.04 MiB` peak VRAM and `~34 ms` median per candidate.
+- **3-arm steering signal under `modernbert-hf`:** Top-1 provisional move preservation rose from `50.00%` (`6 / 12`, `plain`) to `66.67%` (`8 / 12`, `exemplars` and `exemplars_critic`), while `VF-09` rerank shifted top-1 on `50.00%` (`3 / 6`) of multi-candidate requests with `< 0.27 ms` max rerank overhead and zero aggregate score (`I8`/`VF-10`).
+
+### 7.5 Verification (`R313/A854`)
+
+- **Offline TDD unit tests (`tests/test_live_g02_3arm_pilot.py`):** `17 / 17` passed (`0` skips; TDD red `ImportError` observed prior to implementation).
+- **`I9` import isolation (`.venv` fresh process):** `I9_OK` (`torch`, `transformers`, `numpy`, `onnxruntime` absent from `sys.modules`).
+- **Signal gates (`python -m analysis.signal_gates`):** `6 kinds, 6 gates, 1 passed, 0 violation(s)` (exit `0`).
+- **Level lint (`scripts/lint_levels.py analysis service generation tests/test_live_g02_3arm_pilot.py`):** `0` violations (exit `0`).
+- **No-aggregate lint (`scripts/lint_no_aggregate.py analysis service generation`):** `0` violations (exit `0`).
+- **Full offline gate (`gq` `cpu:8` lease `9ea32b8fa2`, `OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`, `--jobs 8`):** `Ran 9444 tests in 1512.1 s, skipped=64: OK` (`510` files, child math threads `1`, peak child RSS `2042 MiB`).
