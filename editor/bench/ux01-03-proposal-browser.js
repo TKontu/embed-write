@@ -1,6 +1,7 @@
 // @ts-check
-// R313/A908 (UX-01, UX-02, UX-03, UX-04, UX-05, VF-03, VF-06, VF-07, VF-10, VF-11, I3, I5, I6, I7, I8, I9, D-197):
-// Real 4/4 Headless Chromium E2E verification for Stage-1 proposal panel + 6-axis verification panel:
+// R313/A911 (EL-02, EL-01, UX-01..05, VF-03, VF-06, VF-07, VF-10, VF-11, I3, I5, I6, I7, I8, I9, D-197):
+// Real 4/4 Headless Chromium E2E verification for Stage-1 proposal panel + 6-axis verification panel
+// + EL-02 provenance tagging, VF-07 panel_values, and subsequent manual-edit capture:
 // Matrix: 1440x900 & 390x844 x light & dark themes (4/4 PASS).
 // Provenance: LLM-built / synthetic browser verification (provisional), expert_count = 0, $0.00 USD, offline I9.
 // Developer bench, unwired by design; CI has no browser.
@@ -299,19 +300,85 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
       (async () => {
         const m = await import('/@app/demo/app.js');
         const { undo } = await import('/@app/src/index.js');
+        const forbiddenI8Re = /quality_score|overall_score|combined_score|aggregate_score|composite_score|total_score|weighted_sum|score_mean/i;
+        const hasVf07PanelValues = (pv) => (
+          Boolean(pv && typeof pv === 'object' && !Array.isArray(pv))
+          && 'Support preserved' in pv
+          && 'Length delta' in pv
+          && pv['Support preserved']?.status === 'ok'
+          && pv['Length delta']?.status === 'ok'
+          && !forbiddenI8Re.test(JSON.stringify(pv))
+        );
+
         document.querySelector('.proposal button[data-action="accept"]').click();
         await m.demoState.flushEditLog();
         const afterAcceptMd = m.demoState.editor.getMarkdown();
+        const provAfterAccept = m.demoState.provenance();
+        const acceptLogResp = await (await fetch('/api/edit-log')).json();
+        const acceptEntry = acceptLogResp.entries?.[1] ?? null;
+        const rejectEntry = acceptLogResp.entries?.[0] ?? null;
+
+        // UX-04: undo after accept restores original Markdown exactly
         const undoOk = undo(m.demoState.editor);
+        await m.demoState.flushEditLog();
         const afterUndoMd = m.demoState.editor.getMarkdown();
+
+        // Trigger a third proposal -> Accept -> subsequent manual edit in accepted machine paragraph (EL-02 / I7)
+        const { TextSelection } = await import('@milkdown/prose/state');
+        const view = m.demoState.editor.view;
+        let range = null;
+        view.state.doc.descendants((node, pos) => {
+          if (!range && node.isTextblock) {
+            const idx = node.textContent.indexOf(${JSON.stringify(TARGET_TEXT)});
+            if (idx >= 0) range = { from: pos + 1 + idx, to: pos + 1 + idx + ${TARGET_TEXT.length} };
+          }
+        });
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+        const ev = new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', keyCode: 80, shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+        view.someProp('handleKeyDown', (f) => f(view, ev));
+        for (let i = 0; i < 200 && !document.querySelector('.proposal button[data-action="accept"]'); i += 1) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        document.querySelector('.proposal button[data-action="accept"]').click();
+        await m.demoState.flushEditLog();
+        const provAfterSecondAccept = m.demoState.provenance();
+        const logBeforeManualEdit = await (await fetch('/api/edit-log')).json();
+
+        // Subsequent manual edit inside the accepted machine paragraph
+        let endPos = null;
+        const acceptedNodeId = provAfterSecondAccept[0]?.node ?? null;
+        view.state.doc.descendants((node, pos) => {
+          if (endPos === null && node.isTextblock && node.attrs?.id === acceptedNodeId) {
+            endPos = pos + 1 + node.content.size;
+          }
+        });
+        view.dispatch(view.state.tr.insertText(' (manual edit)', endPos));
+        await m.demoState.flushEditLog();
+        const provAfterManualEdit = m.demoState.provenance();
+        const finalLogResp = await (await fetch('/api/edit-log')).json();
+        const manualEditEntry = finalLogResp.entries?.[finalLogResp.entries.length - 1] ?? null;
+
         const pageText = document.body.textContent ?? '';
         return {
           panelRemoved: !document.querySelector('.proposal'),
           mutatedOnAccept: afterAcceptMd !== ${JSON.stringify(origMd)},
+          acceptProvenanceMachine: provAfterAccept.length === 1 && provAfterAccept[0].kind === 'machine' && Boolean(provAfterAccept[0].run),
+          acceptLogCountExact: acceptLogResp.count === 2 && acceptEntry?.action === 'accept',
+          rejectPanelValuesOk: rejectEntry?.action === 'reject' && hasVf07PanelValues(rejectEntry?.panel_values),
+          acceptPanelValuesOk: hasVf07PanelValues(acceptEntry?.panel_values),
           undoOk,
           afterUndoMd,
-          editLogCount: m.demoState.editLogEntries.length,
-          hasAcceptanceStats: Boolean(m.demoState.lastAcceptanceStats),
+          manualEditCountIncremented: finalLogResp.count === logBeforeManualEdit.count + 1,
+          manualEditProvenanceTransition: provAfterManualEdit.length === 1
+            && provAfterManualEdit[0].kind === 'machine-edited'
+            && provAfterManualEdit[0].run === provAfterSecondAccept[0]?.run,
+          manualEditEntryOk: manualEditEntry?.action === 'edit'
+            && typeof manualEditEntry?.final_text === 'string'
+            && manualEditEntry.final_text.includes('(manual edit)')
+            && manualEditEntry.generation_run_id === provAfterSecondAccept[0]?.run
+            && hasVf07PanelValues(manualEditEntry?.panel_values),
+          editLogCount: finalLogResp.count,
+          hasAcceptanceStats: Boolean(m.demoState.lastAcceptanceStats && m.demoState.lastAcceptanceStats.total === finalLogResp.count),
           hasUndefinedInBody: /\\bundefined\\b/.test(pageText),
           overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
         };
@@ -363,9 +430,16 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
       && rejectCheck.zeroStepsOnReject
       && acceptUndoCheck.panelRemoved
       && acceptUndoCheck.mutatedOnAccept
+      && acceptUndoCheck.acceptProvenanceMachine
+      && acceptUndoCheck.acceptLogCountExact
+      && acceptUndoCheck.rejectPanelValuesOk
+      && acceptUndoCheck.acceptPanelValuesOk
       && acceptUndoCheck.undoOk
       && undoExactMatch
-      && acceptUndoCheck.editLogCount === 2
+      && acceptUndoCheck.manualEditCountIncremented
+      && acceptUndoCheck.manualEditProvenanceTransition
+      && acceptUndoCheck.manualEditEntryOk
+      && acceptUndoCheck.editLogCount === 5
       && acceptUndoCheck.hasAcceptanceStats
       && !acceptUndoCheck.hasUndefinedInBody
       && maxOverflowPx === 0
@@ -400,7 +474,14 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
       zero_doc_steps_on_open: openCheck.mdUnchangedOnOpen && openCheck.zeroStepsOnOpen,
       zero_doc_steps_on_escape_reject: rejectCheck.mdUnchangedOnReject && rejectCheck.zeroStepsOnReject,
       accept_mutated_doc: acceptUndoCheck.mutatedOnAccept,
+      accept_provenance_machine: acceptUndoCheck.acceptProvenanceMachine,
+      accept_log_count_exact: acceptUndoCheck.acceptLogCountExact,
+      reject_panel_values_ok: acceptUndoCheck.rejectPanelValuesOk,
+      accept_panel_values_ok: acceptUndoCheck.acceptPanelValuesOk,
       undo_restored_exact_hash: undoExactMatch,
+      manual_edit_logged_el02: acceptUndoCheck.manualEditCountIncremented
+        && acceptUndoCheck.manualEditProvenanceTransition
+        && acceptUndoCheck.manualEditEntryOk,
       edit_log_entries_count: acceptUndoCheck.editLogCount,
       acceptance_stats_refreshed: acceptUndoCheck.hasAcceptanceStats,
       inline_style_nodes_count: openCheck.inlineStyled,
@@ -445,7 +526,7 @@ async function main() {
   const allPassed = cases.length === 4 && cases.every((c) => c.passed);
   const record = {
     check: 'UX-01-03-proposal-browser',
-    assignment: 'R313/A908',
+    assignment: 'R313/A911',
     provenance: {
       basis: 'LLM-built / synthetic browser verification (provisional)',
       expert_count: 0,

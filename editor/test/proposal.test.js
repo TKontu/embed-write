@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { setupDom } from './dom.js';
 
 setupDom();
-const { createEditor, showProposal, undo } = await import('../src/index.js');
+const { createEditor, acceptProposal, showProposal, undo } = await import('../src/index.js');
 const { renderVerificationPanel } = await import('../src/proposal.js');
+const { provenanceOf, provenancePlugin } = await import('docmodel');
 
 const MD = '# Title\n\nThe cat sat on the mat.\n';
 const mount = () => document.body.appendChild(document.createElement('div'));
@@ -261,6 +262,73 @@ test('VF-07: showProposal renders verification panel when proposal.panel is prov
     assert.ok(vp, 'verification panel must render when proposal.panel is provided');
     assert.equal(vp.querySelectorAll('.proposal-axis').length, 6);
     assert.match(vp.textContent, /docs\/methods\/llm-not-final-judge\.md/);
+    assert.equal(ed.getMarkdown(), MD);
+  } finally { await ed.destroy(); }
+});
+
+test('PR #1999 nit: renderVerificationPanel handles nullish and malformed axis entries safely without throwing', () => {
+  const malformedPanel = {
+    axes: [
+      null,
+      undefined,
+      {},
+      { axis: 'Move preserved' },
+      { axis: 'Support preserved', status: 'ok', value: null },
+      42,
+    ],
+    methods: ['docs/methods/llm-not-final-judge.md'],
+  };
+  const el = renderVerificationPanel(/** @type {any} */ (malformedPanel), document);
+  const rows = [...el.querySelectorAll('.proposal-axis')];
+  assert.equal(rows.length, 6);
+  for (const row of rows) {
+    assert.equal(row.querySelector('.proposal-axis-value')?.textContent, 'not available');
+  }
+  assert.equal(/\bundefined\b/.test(el.textContent ?? ''), false);
+});
+
+test('EL-02 / UX-04: acceptProposal and showProposal tag machine / machine-edited provenance in one undo step while staying backward-compatible', async () => {
+  const ed = await createEditor({ root: mount(), markdown: MD });
+  try {
+    ed.view.updateState(ed.view.state.reconfigure({
+      plugins: [...ed.view.state.plugins, provenancePlugin()],
+    }));
+    const blockIdOfCat = () => {
+      let id = null;
+      ed.view.state.doc.descendants((node) => {
+        if (!id && node.isTextblock && node.textContent.includes('sat on the mat')) id = node.attrs.id;
+      });
+      return id;
+    };
+    const id = blockIdOfCat();
+    assert.ok(id);
+
+    // Backward-compatible call without provenance leaves block human
+    const r0 = find(ed, 'cat');
+    assert.equal(acceptProposal(ed, { ...r0, text: 'fox' }), true);
+    assert.deepEqual(provenanceOf(ed.view.state, id), { kind: 'human', run: null });
+    assert.equal(undo(ed), true);
+    assert.equal(ed.getMarkdown(), MD);
+
+    // Accept via showProposal with generationRunId -> 'machine' in 1 undo step
+    const r1 = find(ed, 'cat');
+    const p1 = showProposal(ed, { ...r1, original: 'cat', text: 'dog', ops, generationRunId: 'run-el02-accept' });
+    document.body.appendChild(p1);
+    p1.querySelector('button[data-action="accept"]').click();
+    assert.equal(ed.getMarkdown(), MD.replace('cat', 'dog'));
+    assert.deepEqual(provenanceOf(ed.view.state, id), { kind: 'machine', run: 'run-el02-accept' });
+    assert.equal(undo(ed), true);
+    assert.equal(ed.getMarkdown(), MD);
+
+    // Edit-then-accept via showProposal with generationRunId -> 'machine-edited' in 1 undo step
+    const r2 = find(ed, 'cat');
+    const p2 = showProposal(ed, { ...r2, original: 'cat', text: 'dog', ops, generationRunId: 'run-el02-edit' });
+    document.body.appendChild(p2);
+    p2.querySelector('textarea').value = 'owl';
+    p2.querySelector('button[data-action="accept"]').click();
+    assert.equal(ed.getMarkdown(), MD.replace('cat', 'owl'));
+    assert.deepEqual(provenanceOf(ed.view.state, id), { kind: 'machine-edited', run: 'run-el02-edit' });
+    assert.equal(undo(ed), true);
     assert.equal(ed.getMarkdown(), MD);
   } finally { await ed.destroy(); }
 });

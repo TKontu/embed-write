@@ -421,10 +421,12 @@ test('UX-01/02/03/04 + I5 + I7: empty selection no-op, diff-first open (0 steps)
     assert.equal(postedEditLogs[1].action, 'accept');
     assert.ok(demoState.lastAcceptanceStats, 'UX-05 acceptanceStats should refresh after proposal action');
 
-    // UX-04: Undo restores exact original Markdown & hash
+    // UX-04: Undo restores exact original Markdown & hash (and logs an I7 edit on the machine block)
     assert.equal(undo(demoState.editor), true);
+    await demoState.flushEditLog();
     assert.equal(demoState.editor.getMarkdown(), origMd);
     assert.equal(sha256(demoState.editor.getMarkdown()), origHash);
+    const logsBeforeThird = postedEditLogs.length;
 
     // Third Mod-Shift-P -> Edit textarea -> Accept -> 1 undo step -> Undo restores exact hash
     const range3 = findTextRange(view.state.doc, 'Initial synthetic paragraph');
@@ -440,9 +442,9 @@ test('UX-01/02/03/04 + I5 + I7: empty selection no-op, diff-first open (0 steps)
     await demoState.flushEditLog();
 
     assert.ok(demoState.editor.getMarkdown().includes('Edited custom paragraph'));
-    assert.equal(postedEditLogs.length, 3);
-    assert.equal(postedEditLogs[2].action, 'edit');
-    assert.equal(postedEditLogs[2].final_text, 'Edited custom paragraph');
+    assert.equal(postedEditLogs.length, logsBeforeThird + 1, 'exact 1 edit-log entry on edit-then-accept (zero duplicates)');
+    assert.equal(postedEditLogs[logsBeforeThird].action, 'edit');
+    assert.equal(postedEditLogs[logsBeforeThird].final_text, 'Edited custom paragraph');
 
     assert.equal(undo(demoState.editor), true);
     assert.equal(demoState.editor.getMarkdown(), origMd);
@@ -542,16 +544,16 @@ test('UX-01/02/03/04 + I7 real round-trip: app.js <-> server.js (Python word_dif
     await demoState.flushEditLog();
     assert.notEqual(demoState.editor.getMarkdown(), origMd);
 
-    // Undo restores exact original hash
-    assert.equal(undo(demoState.editor), true);
-    assert.equal(sha256(demoState.editor.getMarkdown()), origHash);
-
-    // Edit log persisted on disk
+    // Edit log persisted on disk with exact count = 1 on accept (zero duplicates)
     const logRes = await REAL_FETCH(`${srv.url}api/edit-log`);
     assert.equal(logRes.status, 200);
     const logData = await logRes.json();
     assert.equal(logData.count, 1);
     assert.equal(logData.entries[0].action, 'accept');
+
+    // Undo restores exact original hash
+    assert.equal(undo(demoState.editor), true);
+    assert.equal(sha256(demoState.editor.getMarkdown()), origHash);
   } finally {
     ctx.cleanup();
     await srv.close();
@@ -671,5 +673,103 @@ test('PR #1996 nit #3: switching to source view discards an in-flight proposal r
     assert.equal(document.querySelector('.proposal'), null);
   } finally {
     ctx.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. EL-02 / I7 / VF-07: proposal provenance tagging, VF-07 panel_values,
+//    zero duplicates on accept, and subsequent manual edit capture
+// ---------------------------------------------------------------------------
+test('EL-02 / I7 / VF-07 real round-trip: accept sets machine provenance + panel_values, manual edit logs action=edit, reject logs panel_values with 0 doc steps', async () => {
+  const dir = makeTempSamplesDir('el02-real-rt-');
+  const editLogFile = join(dir, 'edit-log.jsonl');
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    editLogFile,
+  });
+  const ctx = await bootDemo('el02-app-real-rt', { baseUrl: srv.url });
+  try {
+    const { demoState } = ctx;
+    const view = demoState.editor.view;
+    const origMd = demoState.editor.getMarkdown();
+
+    const assertVf07PanelValues = (panelValues, label) => {
+      assert.ok(panelValues && typeof panelValues === 'object' && !Array.isArray(panelValues), `${label}: panel_values must be an object`);
+      assert.ok('Support preserved' in panelValues, `${label}: Support preserved missing`);
+      assert.ok('Length delta' in panelValues, `${label}: Length delta missing`);
+      assert.equal(panelValues['Support preserved']?.status, 'ok');
+      assert.equal(panelValues['Length delta']?.status, 'ok');
+      assert.equal(FORBIDDEN_I8_KEY_RE.test(JSON.stringify(panelValues)), false, `${label}: forbidden I8 key`);
+    };
+
+    // 1. Reject a proposal -> exact 1 reject entry with VF-07 panel_values and 0 doc steps
+    const range1 = findTextRange(view.state.doc, 'Initial synthetic paragraph for testing proposals.');
+    assert.ok(range1);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range1.from, range1.to)));
+    pressModShiftP(view);
+    for (let i = 0; i < 200 && !demoState.activeProposalPanel; i += 1) await wait(15);
+    assert.ok(demoState.activeProposalPanel);
+    demoState.activeProposalPanel.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await demoState.flushEditLog();
+
+    assert.equal(demoState.editor.getMarkdown(), origMd);
+    assert.equal(undo(demoState.editor), false, '0 doc steps on reject');
+    assert.deepEqual(demoState.provenance(), []);
+
+    let logData = await (await REAL_FETCH(`${srv.url}api/edit-log`)).json();
+    assert.equal(logData.count, 1, 'exact 1 entry after reject');
+    assert.equal(logData.entries[0].action, 'reject');
+    assertVf07PanelValues(logData.entries[0].panel_values, 'reject');
+
+    // 2. Accept a proposal -> exact 1 accept entry with VF-07 panel_values + block provenance = machine
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range1.from, range1.to)));
+    pressModShiftP(view);
+    for (let i = 0; i < 200 && !demoState.activeProposalPanel; i += 1) await wait(15);
+    assert.ok(demoState.activeProposalPanel);
+    /** @type {HTMLButtonElement} */ (demoState.activeProposalPanel.querySelector('button[data-action="accept"]')).click();
+    await demoState.flushEditLog();
+
+    const provAfterAccept = demoState.provenance();
+    assert.equal(provAfterAccept.length, 1, 'accepted paragraph must be tagged in docmodel provenance');
+    assert.equal(provAfterAccept[0].kind, 'machine');
+    assert.ok(provAfterAccept[0].run.length > 0);
+
+    logData = await (await REAL_FETCH(`${srv.url}api/edit-log`)).json();
+    assert.equal(logData.count, 2, 'exact 1 accept entry (zero duplicates)');
+    assert.equal(logData.entries[1].action, 'accept');
+    assert.equal(logData.entries[1].generation_run_id, provAfterAccept[0].run);
+    assertVf07PanelValues(logData.entries[1].panel_values, 'accept');
+
+    // 3. Subsequent manual edit on the accepted machine paragraph -> editLogHookPlugin logs action: "edit"
+    const acceptedParaPos = (() => {
+      let endPos = null;
+      view.state.doc.descendants((node, pos) => {
+        if (endPos === null && node.isTextblock && node.attrs?.id === provAfterAccept[0].node) {
+          endPos = pos + 1 + node.content.size;
+        }
+      });
+      return endPos;
+    })();
+    assert.ok(typeof acceptedParaPos === 'number');
+    view.dispatch(view.state.tr.insertText(' (manual follow-up)', acceptedParaPos));
+    await demoState.flushEditLog();
+
+    const provAfterManualEdit = demoState.provenance();
+    assert.equal(provAfterManualEdit.length, 1);
+    assert.equal(provAfterManualEdit[0].kind, 'machine-edited');
+    assert.equal(provAfterManualEdit[0].run, provAfterAccept[0].run);
+
+    logData = await (await REAL_FETCH(`${srv.url}api/edit-log`)).json();
+    assert.equal(logData.count, 3, 'subsequent manual edit must append exactly 1 edit entry');
+    assert.equal(logData.entries[2].action, 'edit');
+    assert.ok(logData.entries[2].final_text.includes('(manual follow-up)'));
+    assert.equal(logData.entries[2].generation_run_id, provAfterAccept[0].run);
+    assertVf07PanelValues(logData.entries[2].panel_values, 'manual-edit');
+  } finally {
+    ctx.cleanup();
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

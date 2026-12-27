@@ -35,9 +35,9 @@ function formatSupportMap(map) {
   return { count, text: parts.join(', ') };
 }
 
-/** @param {VerificationAxisEntry} entry */
+/** @param {VerificationAxisEntry | null | undefined} entry */
 function formatAxisValue(entry) {
-  if (entry.status === 'not_available' || entry.value == null) return 'not available';
+  if (entry?.status === 'not_available' || entry?.value == null) return 'not available';
   const v = entry.value;
   if (entry.axis === 'Support preserved' && typeof v.preserved === 'boolean') {
     const missing = formatSupportMap(v.missing);
@@ -141,12 +141,13 @@ export function renderVerificationPanel(panel, doc = document) {
  * Exactly one action is taken; the panel is then disabled and removed.
  * @param {{ view: import('prosemirror-view').EditorView }} ed
  * @param {{ from: number, to: number, original: string, text: string,
- *   ops: import('./diff.js').DiffOp[], panel?: VerificationPanelData | null }} proposal
+ *   ops: import('./diff.js').DiffOp[], panel?: VerificationPanelData | null,
+ *   generationRunId?: string | null }} proposal
  * @param {{ doc?: Document, onAction?: (a: ProposalAction) => void }} [opts]
  * @returns {HTMLElement}
  */
 export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
-  const { from, to, original, text, ops, panel: verificationPanel } = proposal;
+  const { from, to, original, text, ops, panel: verificationPanel, generationRunId } = proposal;
   const panel = doc.createElement('div');
   panel.className = 'proposal';
   panel.appendChild(renderDiff(ops, doc));
@@ -179,8 +180,17 @@ export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
     let action = 'reject';
     if (accept) {
       final = field.value;
-      if (!acceptProposal(ed, { from, to, text: final })) { done = false; return; }
       action = final === text ? 'accept' : 'edit';
+      const provenance = typeof generationRunId === 'string' && generationRunId.trim()
+        ? {
+            run: generationRunId.trim(),
+            kind: /** @type {'machine' | 'machine-edited'} */ (action === 'edit' ? 'machine-edited' : 'machine'),
+          }
+        : undefined;
+      if (!acceptProposal(ed, { from, to, text: final, ...(provenance ? { provenance } : {}) })) {
+        done = false;
+        return;
+      }
     }
     field.disabled = acceptBtn.disabled = rejectBtn.disabled = true;
     panel.remove();
