@@ -788,6 +788,116 @@ async function appendEditLogStore(storePath, entry) {
 }
 
 /**
+ * IN-05 -> DS-01: Stream-read an existing candidate-labels JSONL store and return the set of
+ * deduplication keys for `(node_id, label, source, timestamp)`. Refuses symlinks, non-regular
+ * files, truncated lines, malformed JSON, and non-object lines fail-closed without leaking raw text.
+ * @param {string} storePath
+ * @returns {Promise<Set<string>>}
+ */
+async function readCandidateLabelKeys(storePath) {
+  let info = null;
+  try {
+    info = await lstat(storePath);
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  if (info === null) return new Set();
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error('refusing symlink or non-regular candidate labels store');
+  }
+  /** @type {Set<string>} */
+  const keys = new Set();
+  let remainder = '';
+  let lineno = 0;
+
+  /** @param {string} rawLine @param {number} num */
+  const processLine = (rawLine, num) => {
+    let record;
+    try {
+      record = JSON.parse(rawLine);
+    } catch {
+      throw new Error(`candidate labels store: line ${num}: malformed JSON record`);
+    }
+    if (!isPlainObj(record)) {
+      throw new Error(`candidate labels store: line ${num}: malformed record: not a JSON object`);
+    }
+    if (
+      typeof record.node_id === 'string'
+      && typeof record.label === 'string'
+      && typeof record.source === 'string'
+      && typeof record.timestamp === 'number'
+      && Number.isFinite(record.timestamp)
+    ) {
+      keys.add(JSON.stringify([record.node_id, record.label, record.source, record.timestamp]));
+    }
+  };
+
+  await new Promise((resolveStream, rejectStream) => {
+    const stream = createReadStream(storePath, { encoding: 'utf8' });
+    stream.on('data', (chunk) => {
+      try {
+        remainder += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+        let idx = remainder.indexOf('\n');
+        while (idx !== -1) {
+          lineno += 1;
+          const line = remainder.slice(0, idx);
+          remainder = remainder.slice(idx + 1);
+          processLine(line, lineno);
+          idx = remainder.indexOf('\n');
+        }
+      } catch (err) {
+        stream.destroy();
+        rejectStream(err);
+      }
+    });
+    stream.on('error', rejectStream);
+    stream.on('end', () => {
+      if (remainder.length > 0) {
+        lineno += 1;
+        rejectStream(new Error(`candidate labels store: line ${lineno}: truncated record`));
+        return;
+      }
+      resolveStream(undefined);
+    });
+  });
+
+  return keys;
+}
+
+/**
+ * IN-05 -> DS-01: Deduplicate against existing `(node_id, label, source, timestamp)` entries in
+ * `storePath` and append only new expert corrections as canonical DS-01 JSONL lines with `0o600`
+ * permissions. Refuses symlinks and corrupt stores fail-closed.
+ * @param {string} storePath
+ * @param {string} stem
+ * @param {Array<{ block: number, label: string, source: 'expert', timestamp: number }>} list
+ * @returns {Promise<number>}
+ */
+async function appendCandidateExpertCorrections(storePath, stem, list) {
+  const seen = await readCandidateLabelKeys(storePath);
+  /** @type {string[]} */
+  const newLines = [];
+  for (const entry of list) {
+    const node_id = `${stem}#block-${entry.block}`;
+    const key = JSON.stringify([node_id, entry.label, 'expert', entry.timestamp]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    newLines.push(JSON.stringify({
+      node_id,
+      label: entry.label,
+      source: 'expert',
+      timestamp: entry.timestamp,
+    }) + '\n');
+  }
+  if (newLines.length > 0) {
+    await mkdir(dirname(storePath), { recursive: true });
+    await appendFile(storePath, newLines.join(''), { encoding: 'utf8', mode: 0o600 });
+    await chmod(storePath, 0o600).catch(() => {});
+  }
+  return newLines.length;
+}
+
+/**
  * The correction file of a sections.json document key (relative POSIX path under CONVERTED):
  * DIR/<key>.json. Python's intake reads the same path.
  * @param {string} dir @param {string} document
@@ -2419,6 +2529,22 @@ async function handle(req, res, ctx) {
       const body = JSON.stringify(list, null, 2) + '\n';
       await mkdir(ctx.correctionsDir, { recursive: true });
       await atomicWrite(file, body);
+      if (ctx.candidateLabelsFile) {
+        const stem = name.replace(/\.md$/, '');
+        let appended = 0;
+        try {
+          await ctx.serializeCandidateLabelsWrite(async () => {
+            appended = await appendCandidateExpertCorrections(ctx.candidateLabelsFile, stem, list);
+          });
+        } catch {
+          return sendError(res, 500, 'candidate labels store is invalid or unreadable');
+        }
+        return send(res, 200, MIME['.json'], JSON.stringify({
+          saved: name,
+          corrections: list.length,
+          candidate_labels_appended: appended,
+        }));
+      }
       return send(res, 200, MIME['.json'], JSON.stringify({ saved: name, corrections: list.length }));
     }
     return sendError(res, 405, 'method not allowed');
@@ -2457,8 +2583,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -2491,6 +2617,10 @@ export async function startServer(opts = {}) {
   const recentFilesFile = typeof rawRecentFilesFile === 'string' && rawRecentFilesFile.trim() ? resolve(rawRecentFilesFile.trim()) : null;
   const rawEditLogFile = opts.editLogFile !== undefined ? opts.editLogFile : null;
   const editLogFile = typeof rawEditLogFile === 'string' && rawEditLogFile.trim() ? resolve(rawEditLogFile.trim()) : null;
+  const rawCandidateLabelsFile = opts.candidateLabelsFile !== undefined ? opts.candidateLabelsFile : null;
+  const candidateLabelsFile = typeof rawCandidateLabelsFile === 'string' && rawCandidateLabelsFile.trim()
+    ? resolve(rawCandidateLabelsFile.trim())
+    : null;
   const recentFilesMaxEntries = typeof opts.recentFilesMaxEntries === 'number' && Number.isInteger(opts.recentFilesMaxEntries) && opts.recentFilesMaxEntries >= 1
     ? opts.recentFilesMaxEntries
     : DEFAULT_RECENT_FILES_MAX;
@@ -2541,6 +2671,13 @@ export async function startServer(opts = {}) {
     editLogWriteChain = next.catch(() => {});
     return next;
   };
+  let candidateLabelsWriteChain = Promise.resolve();
+  /** @param {() => Promise<void>} fn */
+  const serializeCandidateLabelsWrite = (fn) => {
+    const next = candidateLabelsWriteChain.then(fn, fn);
+    candidateLabelsWriteChain = next.catch(() => {});
+    return next;
+  };
   const server = createServer((req, res) => {
     const refused = refusalReason(req, listenPort);
     if (refused) {
@@ -2549,7 +2686,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -2578,6 +2715,7 @@ export async function startServer(opts = {}) {
     genreStoreFile,
     recentFilesFile,
     editLogFile,
+    candidateLabelsFile,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -2634,6 +2772,10 @@ if (isMain) {
     console.error('usage error: --edit-log requires a file path (e.g. --edit-log /tmp/edit-log.jsonl)');
     process.exit(2);
   }
+  if (process.argv.includes('--candidate-labels') && argValue('--candidate-labels') === undefined) {
+    console.error('usage error: --candidate-labels requires a file path (e.g. --candidate-labels /tmp/candidate-labels.jsonl)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
@@ -2645,11 +2787,12 @@ if (isMain) {
   const genreStoreFile = argValue('--genre-store');
   const recentFilesFile = argValue('--recent-files');
   const editLogFile = argValue('--edit-log');
+  const candidateLabelsFile = argValue('--candidate-labels');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -2672,6 +2815,7 @@ if (isMain) {
   if (run.genreStoreFile) console.log(`Demo genre store: ${run.genreStoreFile}`);
   if (run.recentFilesFile) console.log(`Demo recent files: ${run.recentFilesFile}`);
   if (run.editLogFile) console.log(`Demo edit log: ${run.editLogFile}`);
+  if (run.candidateLabelsFile) console.log(`Demo candidate labels: ${run.candidateLabelsFile}`);
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);
