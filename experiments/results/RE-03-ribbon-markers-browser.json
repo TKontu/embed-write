@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "item": "RE-03-section-ribbon-markers-and-browser",
+  "assignment": "R313/A885",
+  "provenance": "LLM-built / synthetic browser verification (provisional)",
+  "expert_count": 0,
+  "browser": "Chrome/141.0.7390.37",
+  "node": "v22.23.2",
+  "math_threads": {
+    "OPENBLAS_NUM_THREADS": "4",
+    "OMP_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4"
+  },
+  "invariants_checked": [
+    "I3",
+    "I6",
+    "I8",
+    "I9"
+  ],
+  "max_geometry_delta_threshold_px": 0.01,
+  "case_count": 4,
+  "passed_count": 4,
+  "all_passed": true,
+  "cases": [
+    {
+      "case_id": "light_desktop",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": false,
+      "plain_section_after_is_none": true,
+      "section_markers_rendered_count": 3,
+      "distinct_marker_shape_count": 3,
+      "section_ribbons_rendered_count": 4,
+      "paragraph_after_all_none": true,
+      "overlay_off_after_all_none": true,
+      "max_geometry_delta_px": 0,
+      "layout_shift_entry_count": 0,
+      "doc_steps": 0,
+      "console_and_page_error_count": 0,
+      "horizontal_overflow_px": 0,
+      "external_requests_count": 0,
+      "inline_style_violations": 0,
+      "i8_attribute_violations": 0,
+      "marker_shapes": {
+        "missing": {
+          "border_top_style": "dashed",
+          "border_radius": "0px",
+          "transform": "none",
+          "width": "8px",
+          "height": "2px"
+        },
+        "misplaced": {
+          "border_top_style": "solid",
+          "border_radius": "0px",
+          "transform": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+          "width": "6px",
+          "height": "6px"
+        },
+        "foreign": {
+          "border_top_style": "solid",
+          "border_radius": "50%",
+          "transform": "none",
+          "width": "6px",
+          "height": "6px"
+        }
+      },
+      "passed": true
+    },
+    {
+      "case_id": "light_mobile",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": false,
+      "plain_section_after_is_none": true,
+      "section_markers_rendered_count": 3,
+      "distinct_marker_shape_count": 3,
+      "section_ribbons_rendered_count": 4,
+      "paragraph_after_all_none": true,
+      "overlay_off_after_all_none": true,
+      "max_geometry_delta_px": 0,
+      "layout_shift_entry_count": 0,
+      "doc_steps": 0,
+      "console_and_page_error_count": 0,
+      "horizontal_overflow_px": 0,
+      "external_requests_count": 0,
+      "inline_style_violations": 0,
+      "i8_attribute_violations": 0,
+      "marker_shapes": {
+        "missing": {
+          "border_top_style": "dashed",
+          "border_radius": "0px",
+          "transform": "none",
+          "width": "8px",
+          "height": "2px"
+        },
+        "misplaced": {
+          "border_top_style": "solid",
+          "border_radius": "0px",
+          "transform": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+          "width": "6px",
+          "height": "6px"
+        },
+        "foreign": {
+          "border_top_style": "solid",
+          "border_radius": "50%",
+          "transform": "none",
+          "width": "6px",
+          "height": "6px"
+        }
+      },
+      "passed": true
+    },
+    {
+      "case_id": "dark_desktop",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": true,
+      "plain_section_after_is_none": true,
+      "section_markers_rendered_count": 3,
+      "distinct_marker_shape_count": 3,
+      "section_ribbons_rendered_count": 4,
+      "paragraph_after_all_none": true,
+      "overlay_off_after_all_none": true,
+      "max_geometry_delta_px": 0,
+      "layout_shift_entry_count": 0,
+      "doc_steps": 0,
+      "console_and_page_error_count": 0,
+      "horizontal_overflow_px": 0,
+      "external_requests_count": 0,
+      "inline_style_violations": 0,
+      "i8_attribute_violations": 0,
+      "marker_shapes": {
+        "missing": {
+          "border_top_style": "dashed",
+          "border_radius": "0px",
+          "transform": "none",
+          "width": "8px",
+          "height": "2px"
+        },
+        "misplaced": {
+          "border_top_style": "solid",
+          "border_radius": "0px",
+          "transform": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+          "width": "6px",
+          "height": "6px"
+        },
+        "foreign": {
+          "border_top_style": "solid",
+          "border_radius": "50%",
+          "transform": "none",
+          "width": "6px",
+          "height": "6px"
+        }
+      },
+      "passed": true
+    },
+    {
+      "case_id": "dark_mobile",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": true,
+      "plain_section_after_is_none": true,
+      "section_markers_rendered_count": 3,
+      "distinct_marker_shape_count": 3,
+      "section_ribbons_rendered_count": 4,
+      "paragraph_after_all_none": true,
+      "overlay_off_after_all_none": true,
+      "max_geometry_delta_px": 0,
+      "layout_shift_entry_count": 0,
+      "doc_steps": 0,
+      "console_and_page_error_count": 0,
+      "horizontal_overflow_px": 0,
+      "external_requests_count": 0,
+      "inline_style_violations": 0,
+      "i8_attribute_violations": 0,
+      "marker_shapes": {
+        "missing": {
+          "border_top_style": "dashed",
+          "border_radius": "0px",
+          "transform": "none",
+          "width": "8px",
+          "height": "2px"
+        },
+        "misplaced": {
+          "border_top_style": "solid",
+          "border_radius": "0px",
+          "transform": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+          "width": "6px",
+          "height": "6px"
+        },
+        "foreign": {
+          "border_top_style": "solid",
+          "border_radius": "50%",
+          "transform": "none",
+          "width": "6px",
+          "height": "6px"
+        }
+      },
+      "passed": true
+    }
+  ]
+}

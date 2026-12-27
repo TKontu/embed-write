@@ -94,6 +94,40 @@
   background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--signal-color, transparent) 55%, transparent) 0 6px, transparent 6px 10px);
 }
 
+/* RE-03: section-level move-sequence markers (missing, misplaced, foreign) rendered as non-reflowing
+   ::after glyphs in the left margin beside the ::before ribbon. Distinct by shape only, using
+   var(--signal-color, transparent) with no invented palette hues (I3) and no directive styling (I8). */
+.signal[data-signal-level="section"][data-signal-marker]::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: -20px;
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.signal[data-signal-level="section"][data-signal-marker="missing"]::after {
+  top: 6px;
+  left: -22px;
+  width: 8px;
+  height: 0;
+  border-top: 2px dashed var(--signal-color, transparent);
+}
+
+.signal[data-signal-level="section"][data-signal-marker="misplaced"]::after {
+  border: 1.5px solid var(--signal-color, transparent);
+  background: transparent;
+  transform: rotate(45deg);
+}
+
+.signal[data-signal-level="section"][data-signal-marker="foreign"]::after {
+  border: 1.5px solid var(--signal-color, transparent);
+  border-radius: 50%;
+  background: transparent;
+}
+
 /* LG-06: neutral cases. Kind "other" takes legend.other from the legend stylesheet. Unlabeled text
    (no signal) carries no .signal class, and a kind that is neither a genre move nor "other" gets no
    --signal-color; both fall back to transparent above, tint and ribbon, so no colour is invented (I3). */
