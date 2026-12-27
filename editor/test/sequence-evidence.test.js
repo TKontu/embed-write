@@ -12,7 +12,8 @@ const { createEditor } = await import('../src/index.js');
 const { moveOverlayPlugin } = await import('../demo/overlay.js');
 const { blockEvidence, moveSequence, previousMove, sequenceEvidence, transitionStats } =
   await import('../src/comparison.js');
-const { mountInspector, renderInspector } = await import('../src/inspector.js');
+const { evidenceSentence, mountInspector, renderInspector, renderSequenceEvidence } =
+  await import('../src/inspector.js');
 
 const dir = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
 const genre = JSON.parse(readFileSync(join(dir, 'genre.json'), 'utf8'));
@@ -94,4 +95,140 @@ test('(e) demo wiring: hovered move mark shows evidence text in the inspector', 
     root.remove();
     mount.remove();
   }
+});
+
+test('(f) evidenceSentence: unit reports, sectionType scope, and default backward compatibility', () => {
+  // Default omitted options stay byte-for-byte identical.
+  assert.equal(
+    evidenceSentence({ from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method' }),
+    'Method follows Context in 18 of 20 samples',
+  );
+  assert.equal(
+    evidenceSentence({ from: null, to: 'context', count: 18, of: 20, toName: 'Context' }),
+    'Context opens the report in 18 of 20 samples',
+  );
+  assert.equal(
+    evidenceSentence({ from: 'context', to: 'finding', count: 0, of: 20, fromName: 'Context', toName: 'Finding' }),
+    'No sample has Finding after Context',
+  );
+
+  // unit: 'reports' across all 3 branches.
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method', unit: 'reports',
+    }),
+    'Method follows Context in 18 of 20 reports',
+  );
+  assert.equal(
+    evidenceSentence({ from: null, to: 'context', count: 18, of: 20, toName: 'Context', unit: 'reports' }),
+    'Context opens the report in 18 of 20 reports',
+  );
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'finding', count: 0, of: 20, fromName: 'Context', toName: 'Finding', unit: 'reports',
+    }),
+    'No report has Finding after Context',
+  );
+
+  // sectionType scope (trimmed) across all 3 branches with unit: 'reports' and default 'samples'.
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method',
+      unit: 'reports', sectionType: '  introduction  ',
+    }),
+    'Method follows Context in 18 of 20 reports (introduction)',
+  );
+  assert.equal(
+    evidenceSentence({
+      from: null, to: 'context', count: 18, of: 20, toName: 'Context',
+      unit: 'reports', sectionType: 'introduction',
+    }),
+    'Context opens introduction in 18 of 20 reports',
+  );
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'finding', count: 0, of: 20, fromName: 'Context', toName: 'Finding',
+      unit: 'reports', sectionType: 'introduction',
+    }),
+    'No report has Finding after Context (introduction)',
+  );
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'method', count: 2, of: 3, fromName: 'Context', toName: 'Method',
+      sectionType: 'methods',
+    }),
+    'Method follows Context in 2 of 3 samples (methods)',
+  );
+  // Empty/whitespace sectionType falls back to unscoped output.
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'method', count: 2, of: 3, fromName: 'Context', toName: 'Method',
+      sectionType: '   ',
+    }),
+    'Method follows Context in 2 of 3 samples',
+  );
+  // I8/D-197: forbidden directive/score terms in sectionType are rejected/omitted.
+  assert.equal(
+    evidenceSentence({
+      from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method',
+      unit: 'reports', sectionType: 'quality_score',
+    }),
+    'Method follows Context in 18 of 20 reports',
+  );
+  assert.equal(
+    evidenceSentence({
+      from: null, to: 'context', count: 18, of: 20, toName: 'Context',
+      unit: 'reports', sectionType: 'should_cut verbose',
+    }),
+    'Context opens the report in 18 of 20 reports',
+  );
+});
+
+test('(g) renderSequenceEvidence: sourceLabel, sectionType, I3/I8 invariants, and XSS safety', () => {
+  // Default heading preserved byte-for-byte.
+  const def = renderSequenceEvidence(document, {
+    from: 'context', to: 'method', count: 2, of: 3, fromName: 'Context', toName: 'Method',
+  });
+  assert.equal(def.querySelector('h3').textContent, 'Sequence evidence (synthetic samples, LLM-built)');
+  assert.equal(def.querySelector('.inspector-evidence-text').textContent, 'Method follows Context in 2 of 3 samples');
+  assert.equal(def.querySelector('.inspector-evidence-note').textContent, 'Pattern fit, not a verdict.');
+
+  // Custom sourceLabel + sectionType + unit: 'reports'.
+  const corpus = renderSequenceEvidence(document, {
+    from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method',
+    unit: 'reports', sectionType: 'introduction', sourceLabel: '  corpus statistics  ',
+  });
+  assert.equal(corpus.querySelector('h3').textContent, 'Sequence evidence (corpus statistics)');
+  assert.equal(
+    corpus.querySelector('.inspector-evidence-text').textContent,
+    'Method follows Context in 18 of 20 reports (introduction)',
+  );
+  assert.equal(corpus.querySelector('.inspector-evidence-note').textContent, 'Pattern fit, not a verdict.');
+
+  // I3: zero inline colour styles anywhere in the rendered subtree.
+  for (const el of [corpus, ...corpus.querySelectorAll('*')]) {
+    assert.equal(/colou?r|background/i.test(el.getAttribute('style') ?? ''), false);
+  }
+
+  // I8/D-197: forbidden directive/aggregate words in sourceLabel fall back to neutral default.
+  const banned = renderSequenceEvidence(document, {
+    from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method',
+    unit: 'reports', sourceLabel: 'overall_score quality verdict',
+  });
+  assert.equal(banned.querySelector('h3').textContent, 'Sequence evidence (synthetic samples, LLM-built)');
+  assert.doesNotMatch(banned.textContent, /quality|score|coherence|must_fix|should_cut/i);
+
+  // XSS safety: hostile HTML in sectionType and sourceLabel is rendered strictly via textContent.
+  const xssPayload = '<img src=x onerror=alert(1)>';
+  const xss = renderSequenceEvidence(document, {
+    from: 'context', to: 'method', count: 18, of: 20, fromName: 'Context', toName: 'Method',
+    unit: 'reports', sectionType: xssPayload, sourceLabel: xssPayload,
+  });
+  assert.equal(xss.querySelector('img'), null);
+  assert.equal(xss.querySelector('script'), null);
+  assert.equal(xss.querySelector('h3').textContent, `Sequence evidence (${xssPayload})`);
+  assert.equal(
+    xss.querySelector('.inspector-evidence-text').textContent,
+    `Method follows Context in 18 of 20 reports (${xssPayload})`,
+  );
 });
