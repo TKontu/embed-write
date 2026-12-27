@@ -3649,8 +3649,6 @@ def _verify_batch_response(
     *,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
-    consistency_target_roles: Sequence[str] | None = None,
-    consistency_target_marks: Sequence[str] | None = None,
     enable_section_pacing: bool = False,
     pacing_envelope: PacingEnvelope | None = None,
     enable_source_coverage: bool = False,
@@ -4246,8 +4244,8 @@ def run_benchmark(
     base_consistency = (
         make_cross_section_consistency_detector(
             nli_fn=shared_entailment_result_fn,
-            target_roles=consistency_target_roles,
-            target_marks=consistency_target_marks,
+            target_roles=validated_consistency_roles,
+            target_marks=validated_consistency_marks,
             predictions_provider=_get_predictions,
             section_headings_provider=_get_section_headings,
         )
@@ -4430,8 +4428,8 @@ def run_benchmark(
         redundancy_fn=timed_redundancy,
         enable_contextual_density=enable_contextual_density,
         enable_cross_section_consistency=enable_cross_section_consistency,
-        consistency_target_roles=consistency_target_roles,
-        consistency_target_marks=consistency_target_marks,
+        consistency_target_roles=validated_consistency_roles,
+        consistency_target_marks=validated_consistency_marks,
         contextual_density_fn=None if enable_async_nli else timed_density,
         consistency_fn=None if enable_async_nli else timed_consistency,
         enable_section_pacing=enable_section_pacing,

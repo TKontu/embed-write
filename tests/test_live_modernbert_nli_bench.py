@@ -1195,6 +1195,203 @@ class TestD192ModernbertProfileBench(unittest.TestCase):
             for banned in BANNED_WORDS:
                 self.assertNotIn(banned, raw.lower())
 
+    def test_cli_parser_gpu_claim_vram_budget_and_out_flags(self) -> None:
+        from analysis.live_modernbert_nli_bench import VRAM_LIMIT_MB, build_parser
+
+        parser = build_parser()
+        default_args = parser.parse_args(["--d192-modernbert-profile"])
+        self.assertIsNone(default_args.gpu_claim)
+        self.assertEqual(default_args.vram_budget_mb, VRAM_LIMIT_MB)
+        self.assertIsNone(default_args.out)
+
+        custom_args = parser.parse_args(
+            [
+                "--d192-modernbert-profile",
+                "--gpu-claim",
+                "gpu.a2000:6GB",
+                "--vram-budget-mb",
+                "5500",
+                "--out",
+                "/tmp/d209_a2000_profile_summary.json",
+            ]
+        )
+        self.assertEqual(custom_args.gpu_claim, "gpu.a2000:6GB")
+        self.assertEqual(custom_args.vram_budget_mb, 5500.0)
+        self.assertEqual(custom_args.out, Path("/tmp/d209_a2000_profile_summary.json"))
+
+    def test_run_d192_modernbert_profile_suite_propagates_gpu_claim_vram_budget_and_custom_out(
+        self,
+    ) -> None:
+        from analysis.live_modernbert_nli_bench import run_d192_modernbert_profile_suite
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pub_jsonl = tmp_path / "public.jsonl"
+            env_json = tmp_path / "pacing_envelope_roles.json"
+            out_dir = tmp_path / "out_profile"
+            custom_out = out_dir / "d209_a2000_profile_summary.json"
+            env_json.write_text(
+                '{"schema_version": 1, "min_support": 3, "sections": {}}\n',
+                encoding="utf-8",
+            )
+            rows = []
+            for d_idx in range(2):
+                for sec in ("intro", "methods", "results"):
+                    rows.append(
+                        json.dumps(
+                            {
+                                "doc": f"pub-doc-{d_idx:02d}",
+                                "section": sec,
+                                "heading": sec.title(),
+                                "paragraphs": [
+                                    f"First analytical sentence in {sec} for doc {d_idx}. "
+                                    f"Second analytical sentence in {sec} for doc {d_idx}."
+                                ],
+                            }
+                        )
+                    )
+            pub_jsonl.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+            def fake_profile_runner(
+                *,
+                profile_name: str,
+                docs: tuple[dict[str, object], ...],
+                consistency_claim_roles: bool,
+                vram_budget_mb: float = 5500.0,
+                **_kwargs: object,
+            ) -> dict[str, object]:
+                peak_mb = 4771.54
+                return {
+                    "profile_name": profile_name,
+                    "consistency_claim_roles": consistency_claim_roles,
+                    "consistency_filters": {
+                        "target_roles": ["report_finding_or_observation"],
+                        "target_marks": ["states_own_conclusion"],
+                        "widened_claim_roles": consistency_claim_roles,
+                    },
+                    "doc_count": len(docs),
+                    "cuda_device_name": "NVIDIA RTX A2000 12GB",
+                    "peak_vram_mb": peak_mb,
+                    "peak_allocated_vram_mb": peak_mb,
+                    "peak_reserved_vram_mb": 5120.0,
+                    "vram_limit_mb": vram_budget_mb,
+                    "vram_budget_mb": vram_budget_mb,
+                    "vram_under_limit": peak_mb <= vram_budget_mb,
+                    "within_vram_budget": peak_mb <= vram_budget_mb,
+                    "warm_e2e_median_ms": 210.5,
+                    "warm_e2e_p95_ms": 280.4,
+                    "confirmed_cache_hit_median_ms": 24.2,
+                    "confirmed_cache_hit_p95_ms": 38.7,
+                    "async_nli_totals": {
+                        "submitted": 16,
+                        "completed": 4,
+                        "cache_hits": 10,
+                        "cache_misses": 16,
+                        "stale_discards": 12,
+                        "errors": 0,
+                    },
+                    "signal_counts": {
+                        "cross_section_consistency_total": 4,
+                        "cross_section_consistency_numerical": 4,
+                        "cross_section_consistency_factual": 0,
+                        "section_pacing_total": 6,
+                        "section_pacing_length_outside_envelope": 2,
+                        "section_pacing_role_share_outside_envelope": 4,
+                    },
+                    "all_invariants_clean": True,
+                    "docs": [],
+                }
+
+            summary = run_d192_modernbert_profile_suite(
+                public_jsonl=pub_jsonl,
+                pacing_envelope_roles_path=env_json,
+                out_dir=out_dir,
+                out_path=custom_out,
+                gpu_claim="gpu.a2000:6GB",
+                vram_budget_mb=5500.0,
+                max_docs=2,
+                max_sentences_per_doc=60,
+                warmup=1,
+                repeats=2,
+                device="cpu",
+                profile_runner_fn=fake_profile_runner,
+            )
+
+            self.assertEqual(summary["gpu_claim"], "gpu.a2000:6GB")
+            self.assertEqual(summary["vram_budget_mb"], 5500.0)
+            self.assertIs(summary["within_vram_budget"], True)
+            self.assertEqual(summary["cuda_device_name"], "NVIDIA RTX A2000 12GB")
+            self.assertEqual(summary["max_peak_allocated_vram_mb"], 4771.54)
+            self.assertEqual(summary["max_peak_reserved_vram_mb"], 5120.0)
+            self.assertTrue(custom_out.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(custom_out).st_mode), 0o600)
+            self.assertFalse((out_dir / "d192_profile_summary.json").exists())
+
+            over_budget = run_d192_modernbert_profile_suite(
+                public_jsonl=pub_jsonl,
+                pacing_envelope_roles_path=env_json,
+                out_dir=out_dir,
+                out_path=out_dir / "over_budget.json",
+                gpu_claim="gpu.a2000:6GB",
+                vram_budget_mb=4000.0,
+                max_docs=2,
+                max_sentences_per_doc=60,
+                warmup=1,
+                repeats=2,
+                device="cpu",
+                profile_runner_fn=fake_profile_runner,
+            )
+            self.assertEqual(over_budget["vram_budget_mb"], 4000.0)
+            self.assertIs(over_budget["within_vram_budget"], False)
+
+    def test_run_d192_modernbert_profile_suite_rejects_invalid_vram_budget_and_gpu_claim(
+        self,
+    ) -> None:
+        from analysis.live_modernbert_nli_bench import run_d192_modernbert_profile_suite
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pub_jsonl = tmp_path / "public.jsonl"
+            env_json = tmp_path / "pacing_envelope_roles.json"
+            pub_jsonl.write_text("", encoding="utf-8")
+            env_json.write_text('{"schema_version": 1, "min_support": 3, "sections": {}}\n', encoding="utf-8")
+
+            for bad_budget in (0, 0.0, -512.0, float("nan"), float("inf"), True):
+                with self.assertRaises(ValueError):
+                    run_d192_modernbert_profile_suite(
+                        public_jsonl=pub_jsonl,
+                        pacing_envelope_roles_path=env_json,
+                        out_dir=tmp_path / "out",
+                        vram_budget_mb=bad_budget,  # type: ignore[arg-type]
+                        device="cpu",
+                    )
+
+            with self.assertRaises(ValueError):
+                run_d192_modernbert_profile_suite(
+                    public_jsonl=pub_jsonl,
+                    pacing_envelope_roles_path=env_json,
+                    out_dir=tmp_path / "out",
+                    gpu_claim="   ",
+                    device="cpu",
+                )
+
+    def test_i9_runtime_sys_modules_isolation(self) -> None:
+        import subprocess
+        import sys
+
+        code = (
+            "import json, sys, analysis.live_modernbert_nli_bench; "
+            "banned = [m for m in ('torch', 'transformers', 'numpy', 'onnxruntime') if m in sys.modules]; "
+            "print(json.dumps(banned))"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(proc.stdout.strip()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

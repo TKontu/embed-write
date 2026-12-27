@@ -1447,6 +1447,40 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _collect_cuda_memory_telemetry(device: str) -> dict[str, Any]:
+    """Lazily inspect CUDA device name and peak allocated/reserved VRAM (I9-clean)."""
+    if device != "cuda":
+        return {
+            "cuda_device_name": None,
+            "peak_allocated_vram_mb": 0.0,
+            "peak_reserved_vram_mb": 0.0,
+        }
+    try:
+        import torch  # lazy import inside GPU worker only (I9)
+    except Exception:
+        return {
+            "cuda_device_name": None,
+            "peak_allocated_vram_mb": None,
+            "peak_reserved_vram_mb": None,
+        }
+    if not torch.cuda.is_available():
+        return {
+            "cuda_device_name": None,
+            "peak_allocated_vram_mb": 0.0,
+            "peak_reserved_vram_mb": 0.0,
+        }
+    idx = torch.cuda.current_device()
+    return {
+        "cuda_device_name": str(torch.cuda.get_device_name(idx)),
+        "peak_allocated_vram_mb": round(
+            float(torch.cuda.max_memory_allocated(idx)) / (1024.0 * 1024.0), 2
+        ),
+        "peak_reserved_vram_mb": round(
+            float(torch.cuda.max_memory_reserved(idx)) / (1024.0 * 1024.0), 2
+        ),
+    }
+
+
 def _count_d192_signals(payload: Mapping[str, Any]) -> dict[str, int]:
     """Count cross_section_consistency and section_pacing subkinds on a /v1/batch response."""
     counts = {
@@ -1495,6 +1529,11 @@ def _run_d192_profile_worker(args: argparse.Namespace) -> int:
             f"--_worker-profile-name must be 'baseline' or 'widened_claim_roles', got {profile_name!r}"
         )
     use_widened = profile_name == "widened_claim_roles"
+    budget_mb = _require_finite_number(
+        getattr(args, "vram_budget_mb", VRAM_LIMIT_MB), "vram_budget_mb"
+    )
+    if budget_mb <= 0.0:
+        raise ValueError(f"vram_budget_mb must be > 0, got {budget_mb!r}")
     raw_out = Path(args._worker_raw_out)
     safe_parent = validate_output_dir(raw_out.parent)
     raw_out = safe_parent / raw_out.name
@@ -1750,7 +1789,7 @@ def _run_d192_profile_worker(args: argparse.Namespace) -> int:
                         "section_count": int(doc["section_count"]),
                         "sentence_count": int(doc["sentence_count"]),
                         "peak_vram_mb": round(peak_vram, 2),
-                        "vram_under_limit": bool(peak_vram <= VRAM_LIMIT_MB),
+                        "vram_under_limit": bool(peak_vram <= budget_mb),
                         "warm_e2e_median_ms": round(float(e2e_s["median_ms"]), 4),
                         "warm_e2e_p95_ms": round(float(e2e_s["p95_ms"]), 4),
                         "confirmed_cache_hit_median_ms": round(float(hit_s["median_ms"]), 4),
@@ -1774,6 +1813,7 @@ def _run_d192_profile_worker(args: argparse.Namespace) -> int:
                         "errors",
                     )
                 }
+        cuda_mem = _collect_cuda_memory_telemetry(args.device)
     finally:
         handler.shutdown()
 
@@ -1785,9 +1825,14 @@ def _run_d192_profile_worker(args: argparse.Namespace) -> int:
         "consistency_claim_roles": use_widened,
         "consistency_filters": consistency_filters_snapshot,
         "doc_count": len(doc_records),
+        "cuda_device_name": cuda_mem["cuda_device_name"],
         "peak_vram_mb": round(overall_peak, 2),
-        "vram_limit_mb": round(VRAM_LIMIT_MB, 2),
-        "vram_under_limit": bool(overall_peak <= VRAM_LIMIT_MB),
+        "peak_allocated_vram_mb": cuda_mem["peak_allocated_vram_mb"],
+        "peak_reserved_vram_mb": cuda_mem["peak_reserved_vram_mb"],
+        "vram_limit_mb": round(budget_mb, 2),
+        "vram_budget_mb": round(budget_mb, 2),
+        "vram_under_limit": bool(overall_peak <= budget_mb),
+        "within_vram_budget": bool(overall_peak <= budget_mb),
         "warm_e2e_median_ms": round(float(overall_e2e["median_ms"]), 4),
         "warm_e2e_p95_ms": round(float(overall_e2e["p95_ms"]), 4),
         "confirmed_cache_hit_median_ms": round(float(overall_hit["median_ms"]), 4),
@@ -1817,6 +1862,7 @@ def _run_d192_profile_in_isolated_subprocess(
     warmup: int,
     repeats: int,
     device: str,
+    vram_budget_mb: float = VRAM_LIMIT_MB,
 ) -> dict[str, Any]:
     cmd = [
         sys.executable,
@@ -1841,6 +1887,8 @@ def _run_d192_profile_in_isolated_subprocess(
         str(repeats),
         "--device",
         device,
+        "--vram-budget-mb",
+        str(vram_budget_mb),
         "--_worker-d192-profile",
         "--_worker-profile-name",
         profile_name,
@@ -1866,7 +1914,10 @@ def run_d192_modernbert_profile_suite(
     public_jsonl: Path = DEFAULT_PUBLIC_MOVES_JSONL,
     pacing_envelope_roles_path: Path = DEFAULT_PACING_ENVELOPE_ROLES,
     out_dir: Path = DEFAULT_D192_PROFILE_OUT_DIR,
+    out_path: Path | None = None,
     hf_model_dir: Path = DEFAULT_HF_MODEL_DIR,
+    gpu_claim: str | None = None,
+    vram_budget_mb: float = VRAM_LIMIT_MB,
     max_docs: int = 5,
     max_sentences_per_doc: int = 60,
     warmup: int = 2,
@@ -1875,8 +1926,27 @@ def run_d192_modernbert_profile_suite(
     profile_runner_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compare baseline vs A853 widened claim roles + role-aware PacingEnvelope on 5 public OOD-01 docs."""
+    budget_mb = _require_finite_number(vram_budget_mb, "vram_budget_mb")
+    if budget_mb <= 0.0:
+        raise ValueError(f"vram_budget_mb must be > 0, got {vram_budget_mb!r}")
+    normalized_gpu_claim: str | None = None
+    if gpu_claim is not None:
+        if not isinstance(gpu_claim, str) or not gpu_claim.strip():
+            raise ValueError(
+                f"gpu_claim must be a non-empty string or None, got {gpu_claim!r}"
+            )
+        normalized_gpu_claim = gpu_claim.strip()
+
     safe_public_jsonl = validate_public_ood_path(Path(public_jsonl))
-    safe_out_dir = validate_output_dir(Path(out_dir))
+    if out_path is not None:
+        safe_summary_path = validate_output_dir(Path(out_path))
+        safe_out_dir = safe_summary_path.parent
+        raw_prefix = f"{safe_summary_path.stem}_raw"
+    else:
+        safe_out_dir = validate_output_dir(Path(out_dir))
+        safe_summary_path = safe_out_dir / "d192_profile_summary.json"
+        raw_prefix = "bench_raw_d192_profile"
+
     env_path = Path(pacing_envelope_roles_path)
     if not env_path.is_file():
         raise FileNotFoundError(f"role-aware pacing envelope JSON not found: {env_path}")
@@ -1898,7 +1968,7 @@ def run_d192_modernbert_profile_suite(
     safe_out_dir.mkdir(parents=True, exist_ok=True)
     profiles: dict[str, dict[str, Any]] = {}
     for profile_name, use_widened in (("baseline", False), ("widened_claim_roles", True)):
-        raw_out_path = safe_out_dir / f"bench_raw_d192_profile_{profile_name}.json"
+        raw_out_path = safe_out_dir / f"{raw_prefix}_{profile_name}.json"
         if profile_runner_fn is not None:
             prof = profile_runner_fn(
                 profile_name=profile_name,
@@ -1907,6 +1977,7 @@ def run_d192_modernbert_profile_suite(
                 public_jsonl=safe_public_jsonl,
                 pacing_envelope_roles_path=env_path,
                 hf_model_dir=Path(hf_model_dir),
+                vram_budget_mb=budget_mb,
                 warmup=warmup,
                 repeats=repeats,
                 device=device,
@@ -1923,16 +1994,40 @@ def run_d192_modernbert_profile_suite(
                 warmup=warmup,
                 repeats=repeats,
                 device=device,
+                vram_budget_mb=budget_mb,
             )
         profiles[profile_name] = prof
 
     base_sc = profiles["baseline"]["signal_counts"]
     wide_sc = profiles["widened_claim_roles"]["signal_counts"]
     max_peak = max(float(p["peak_vram_mb"]) for p in profiles.values())
+    alloc_vals = [
+        float(p["peak_allocated_vram_mb"])
+        for p in profiles.values()
+        if isinstance(p.get("peak_allocated_vram_mb"), (int, float))
+        and not isinstance(p.get("peak_allocated_vram_mb"), bool)
+    ]
+    res_vals = [
+        float(p["peak_reserved_vram_mb"])
+        for p in profiles.values()
+        if isinstance(p.get("peak_reserved_vram_mb"), (int, float))
+        and not isinstance(p.get("peak_reserved_vram_mb"), bool)
+    ]
+    max_peak_allocated = round(max(alloc_vals), 2) if alloc_vals else None
+    max_peak_reserved = round(max(res_vals), 2) if res_vals else None
+    cuda_device_name = next(
+        (
+            str(p["cuda_device_name"]).strip()
+            for p in profiles.values()
+            if isinstance(p.get("cuda_device_name"), str) and str(p["cuda_device_name"]).strip()
+        ),
+        None,
+    )
     total_errors = sum(
         int(p.get("async_nli_totals", {}).get("errors", 0)) for p in profiles.values()
     )
-    all_vram_under = all(bool(p["vram_under_limit"]) for p in profiles.values())
+    within_vram_budget = bool(max_peak <= budget_mb)
+    all_vram_under = bool(max_peak <= VRAM_LIMIT_MB)
     all_invariants_clean = total_errors == 0 and all(
         bool(p["all_invariants_clean"]) for p in profiles.values()
     )
@@ -1954,6 +2049,8 @@ def run_d192_modernbert_profile_suite(
         "fast_classifier": "modernbert-hf",
         "embedder": "bge-m3",
         "device": device,
+        "gpu_claim": normalized_gpu_claim,
+        "cuda_device_name": cuda_device_name,
         "enable_async_nli": True,
         "public_jsonl": str(safe_public_jsonl),
         "pacing_envelope_roles_path": str(env_path),
@@ -1964,8 +2061,12 @@ def run_d192_modernbert_profile_suite(
         "max_sentences_per_doc": max_sentences_per_doc,
         "warmup": warmup,
         "repeats": repeats,
-        "vram_limit_mb": VRAM_LIMIT_MB,
+        "vram_limit_mb": round(budget_mb, 2),
+        "vram_budget_mb": round(budget_mb, 2),
         "max_peak_vram_mb": round(max_peak, 2),
+        "max_peak_allocated_vram_mb": max_peak_allocated,
+        "max_peak_reserved_vram_mb": max_peak_reserved,
+        "within_vram_budget": within_vram_budget,
         "all_vram_under_5500_mb": all_vram_under,
         "all_invariants_clean": all_invariants_clean,
         "total_errors": total_errors,
@@ -1990,9 +2091,8 @@ def run_d192_modernbert_profile_suite(
         "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
         "computed_at": _utc_now_iso(),
     }
-    _assert_i8_d197_clean(combined, "d192_profile_summary.json")
-    summary_path = safe_out_dir / "d192_profile_summary.json"
-    _write_json_atomic_0600(summary_path, combined)
+    _assert_i8_d197_clean(combined, safe_summary_path.name)
+    _write_json_atomic_0600(safe_summary_path, combined)
     return combined
 
 
@@ -2141,6 +2241,27 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_PACING_ENVELOPE_ROLES,
         help="Role-aware pacing_envelope_roles.json for --d192-modernbert-profile.",
     )
+    parser.add_argument(
+        "--gpu-claim",
+        type=str,
+        default=None,
+        help="Optional gq GPU claim label (e.g. 'gpu.a2000:6GB') recorded in profile summary.",
+    )
+    parser.add_argument(
+        "--vram-budget-mb",
+        type=float,
+        default=VRAM_LIMIT_MB,
+        help="Peak CUDA VRAM budget in MB for --d192-modernbert-profile (default: 5500.0).",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=(
+            "Optional explicit output JSON path for --d192-modernbert-profile "
+            "(defaults to <out-dir>/d192_profile_summary.json)."
+        ),
+    )
     parser.add_argument("--_worker-scale", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--_worker-ood", action="store_true", default=False, help=argparse.SUPPRESS)
     parser.add_argument(
@@ -2183,7 +2304,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             public_jsonl=args.d192_public_jsonl,
             pacing_envelope_roles_path=args.d192_pacing_envelope_roles_json,
             out_dir=args.out_dir if args.out_dir is not None else DEFAULT_D192_PROFILE_OUT_DIR,
+            out_path=args.out,
             hf_model_dir=args.hf_model_dir,
+            gpu_claim=args.gpu_claim,
+            vram_budget_mb=args.vram_budget_mb,
             max_docs=args.ood_max_docs,
             max_sentences_per_doc=args.ood_max_sentences,
             warmup=args.warmup,
