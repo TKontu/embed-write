@@ -5,8 +5,8 @@ import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMo
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
-  buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals, filterSuppressedRedundancy,
-  makePairKey, renderPairedPanel } from './live-analysis.js';
+  buildPairedObservations, computeVisibleDocViewport, createLiveAnalysisClient, filterLiveNonMoveSignals,
+  filterSuppressedRedundancy, makePairKey, renderPairedPanel, viewportsEqual } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
@@ -431,28 +431,78 @@ function buildLiveMoveDecorations(doc) {
 }
 
 /**
- * LY-01 / RE-09 / RE-10 / RE-11 / RE-14: render normalized live signals as non-mutating
+ * LY-01 / RE-02 / RE-09 / RE-10 / RE-11 / RE-14: render normalized live signals as non-mutating
  * ProseMirror decorations (zero doc steps, I3/I8-clean), strictly obeying Overlay off,
- * Overlay selector, and Granularity selector.
+ * Overlay selector, Granularity selector, and visible viewport scoping when layout is available.
  */
 function liveAnalysisPlugin() {
-  /** @type {{ doc: any, signals: any, overlay: string, gran: string, set: DecorationSet } | null} */
+  /** @type {{ from: number, to: number, margin: number } | null} */
+  let liveViewport = null;
+  /** @type {{ doc: any, signals: any, overlay: string, gran: string, viewport: { from: number, to: number, margin: number } | null, set: DecorationSet } | null} */
   let nonMoveCache = null;
   return new Plugin({
     key: liveAnalysisKey,
     state: {
       init: () => DecorationSet.empty,
       apply: (tr, prev) => {
+        const nextViewport = tr.getMeta('demo:liveViewport');
+        if (nextViewport !== undefined) {
+          liveViewport = nextViewport;
+          nonMoveCache = null;
+          return prev;
+        }
         if (tr.getMeta(liveAnalysisKey) !== undefined || tr.getMeta('demo:corrected')) {
           nonMoveCache = null;
           return buildLiveMoveDecorations(tr.doc);
         }
         if (tr.docChanged) {
           nonMoveCache = null;
+          if (liveViewport !== null) {
+            const maxPos = tr.doc.content.size;
+            const mappedFrom = Math.max(0, Math.min(maxPos, tr.mapping.map(liveViewport.from, -1)));
+            const mappedTo = Math.max(mappedFrom, Math.min(maxPos, tr.mapping.map(liveViewport.to, 1)));
+            liveViewport = { from: mappedFrom, to: mappedTo, margin: liveViewport.margin };
+          }
           return prev.map(tr.mapping, tr.doc);
         }
         return prev;
       },
+    },
+    view: (editorView) => {
+      /** @type {number | null} */
+      let rafId = null;
+      let destroyed = false;
+      liveViewport = computeVisibleDocViewport(editorView, globalThis.window);
+      const syncViewport = () => {
+        rafId = null;
+        if (destroyed) return;
+        const next = computeVisibleDocViewport(editorView, globalThis.window);
+        if (viewportsEqual(liveViewport, next)) return;
+        editorView.dispatch(editorView.state.tr.setMeta('demo:liveViewport', next));
+      };
+      const scheduleSync = () => {
+        if (destroyed || rafId !== null) return;
+        const raf = globalThis.requestAnimationFrame;
+        if (typeof raf === 'function') {
+          rafId = raf(syncViewport);
+        } else {
+          syncViewport();
+        }
+      };
+      const win = globalThis.window;
+      win?.addEventListener?.('scroll', scheduleSync, { passive: true });
+      win?.addEventListener?.('resize', scheduleSync, { passive: true });
+      return {
+        destroy: () => {
+          destroyed = true;
+          if (rafId !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+            globalThis.cancelAnimationFrame(rafId);
+          }
+          rafId = null;
+          win?.removeEventListener?.('scroll', scheduleSync);
+          win?.removeEventListener?.('resize', scheduleSync);
+        },
+      };
     },
     props: {
       decorations: (editorState) => {
@@ -469,12 +519,15 @@ function liveAnalysisPlugin() {
           && nonMoveCache.signals === liveSignals
           && nonMoveCache.overlay === overlay
           && nonMoveCache.gran === gran
+          && viewportsEqual(nonMoveCache.viewport, liveViewport)
         ) {
           return nonMoveCache.set;
         }
         const filtered = filterLiveNonMoveSignals(liveSignals, { on: true, overlay, granularity: gran });
-        const set = filtered.length > 0 ? signalDecorations(editorState.doc, filtered) : DecorationSet.empty;
-        nonMoveCache = { doc: editorState.doc, signals: liveSignals, overlay, gran, set };
+        const set = filtered.length > 0
+          ? signalDecorations(editorState.doc, filtered, { viewport: liveViewport })
+          : DecorationSet.empty;
+        nonMoveCache = { doc: editorState.doc, signals: liveSignals, overlay, gran, viewport: liveViewport, set };
         return set;
       },
     },

@@ -11,7 +11,7 @@ const {
   DEFAULT_VIEWPORT_MARGIN, normalizeViewport, setSignalViewport, selectedSignalViewport,
 } = await import('../src/index.js');
 const { EditorState } = await import('@milkdown/prose/state');
-const { schema, parseMarkdown, assignIds } = await import('docmodel');
+const { schema } = await import('docmodel');
 
 // LLM-built synthetic multi-paragraph document (30 paragraphs).
 const makeSyntheticDoc = (count, wordsPerPara = 12) => {
@@ -310,4 +310,103 @@ test('viewport rebuild stays under 16 ms p95 on a synthetic ~100,000-word (~4,00
   times.sort((a, b) => a - b);
   const p95 = times[Math.min(times.length - 1, Math.ceil(times.length * 0.95) - 1)];
   assert.ok(p95 < 16, `expected viewport rebuild p95 < 16 ms, got ${p95.toFixed(2)} ms`);
+});
+
+test('opts.signalIndex validates Map instance (throws TypeError on non-Map, allows undefined/null)', () => {
+  const vp = { from: blocks30[2].pos, to: blocks30[4].end, margin: 0 };
+  const badIndices = [{}, [], 'not-a-map', 42, true, new Set()];
+  for (const bad of badIndices) {
+    assert.throws(
+      () => signalDecorations(doc30, signals30, { viewport: vp, signalIndex: /** @type {any} */ (bad) }),
+      TypeError,
+      `viewport mode should throw TypeError for signalIndex=${JSON.stringify(bad)}`,
+    );
+    assert.throws(
+      () => signalDecorations(doc30, signals30, { signalIndex: /** @type {any} */ (bad) }),
+      TypeError,
+      `whole-doc mode should throw TypeError for signalIndex=${JSON.stringify(bad)}`,
+    );
+  }
+
+  // undefined and null omit signalIndex cleanly and fall back to indexing signals.
+  const expected = signalDecorations(doc30, signals30, { viewport: vp }).find();
+  const withUndef = signalDecorations(doc30, signals30, { viewport: vp, signalIndex: undefined }).find();
+  const withNull = signalDecorations(doc30, signals30, { viewport: vp, signalIndex: /** @type {any} */ (null) }).find();
+  assert.equal(withUndef.length, expected.length);
+  assert.equal(withNull.length, expected.length);
+
+  // Valid Map is accepted and used directly.
+  const customIndex = new Map([[blocks30[3].id, [sig(blocks30[3].id, { kind: 'm9' })]]]);
+  const withMap = signalDecorations(doc30, [], { viewport: vp, signalIndex: customIndex }).find();
+  assert.equal(withMap.length, 1);
+  assert.equal(withMap[0].from, blocks30[3].pos);
+  assert.equal(withMap[0].type.attrs['data-signal-kind'], 'm9');
+});
+
+test('empty doc, zero-width viewport (from === to), and nested block decorations', () => {
+  // 1. Empty doc (single empty paragraph without id, plus zero-content empty doc if schema allows)
+  const emptyParaDoc = schema.node('doc', null, [schema.node('paragraph')]);
+  assert.deepEqual(normalizeViewport(emptyParaDoc, { from: 0, to: 0, margin: 0 }), { from: 0, to: 0, margin: 0 });
+  assert.deepEqual(normalizeViewport(emptyParaDoc, { from: 0, to: 0, margin: 100 }), {
+    from: 0,
+    to: emptyParaDoc.content.size,
+    margin: 100,
+  });
+  assert.equal(signalDecorations(emptyParaDoc, [], { viewport: { from: 0, to: 0, margin: 0 } }).find().length, 0);
+  assert.equal(signalDecorations(emptyParaDoc, signals30, { viewport: { from: 0, to: 0, margin: 100 } }).find().length, 0);
+
+  // 2. Zero-width viewport (from === to)
+  const b10 = blocks30[10];
+  assert.deepEqual(normalizeViewport(doc30, { from: b10.pos, to: b10.pos, margin: 0 }), {
+    from: b10.pos,
+    to: b10.pos,
+    margin: 0,
+  });
+  // Inside a block at pos + 2 with margin 0: ProseMirror nodesBetween(p, p) visits enclosing nodes
+  // covering p; must not throw and must only ever include blocks overlapping that point.
+  const zeroInside = signalDecorations(doc30, signals30, { viewport: { from: b10.pos + 2, to: b10.pos + 2, margin: 0 } }).find();
+  assert.ok(zeroInside.length <= 1);
+  for (const d of zeroInside) {
+    assert.equal(d.from, b10.pos);
+  }
+  // At doc boundaries (0, 0) and (size, size) with margin 0: never throws.
+  assert.doesNotThrow(() => signalDecorations(doc30, signals30, { viewport: { from: 0, to: 0, margin: 0 } }));
+  assert.doesNotThrow(() => signalDecorations(doc30, signals30, {
+    viewport: { from: doc30.content.size, to: doc30.content.size, margin: 0 },
+  }));
+
+  // 3. Nested block decorations (blockquote containing paragraphs with ids, surrounded by top-level paragraphs)
+  const nestedDoc = schema.node('doc', null, [
+    schema.node('paragraph', { id: 'top-before' }, [schema.text('Before nested block.')]),
+    schema.node('blockquote', { id: 'bq-outer' }, [
+      schema.node('paragraph', { id: 'bq-p1' }, [schema.text('First nested paragraph inside quote.')]),
+      schema.node('paragraph', { id: 'bq-p2' }, [schema.text('Second nested paragraph inside quote.')]),
+    ]),
+    schema.node('paragraph', { id: 'top-after' }, [schema.text('After nested block.')]),
+  ]);
+  const nestedBlocks = collectBlocks(nestedDoc);
+  const byId = new Map(nestedBlocks.map((b) => [b.id, b]));
+  const nestedSignals = [
+    sig('top-before', { kind: 'm0' }),
+    sig('bq-outer', { kind: 'm1' }),
+    sig('bq-p1', { kind: 'm2' }),
+    sig('bq-p2', { kind: 'm3' }),
+    sig('top-after', { kind: 'm4' }),
+  ];
+
+  // Viewport covering only the blockquote: decorates outer blockquote AND both inner paragraphs, omits top-before/top-after.
+  const bq = byId.get('bq-outer');
+  const bqDecos = signalDecorations(nestedDoc, nestedSignals, {
+    viewport: { from: bq.pos + 1, to: bq.end - 1, margin: 0 },
+  }).find();
+  const bqKinds = bqDecos.map((d) => d.type.attrs['data-signal-kind']).sort();
+  assert.deepEqual(bqKinds, ['m1', 'm2', 'm3']);
+
+  // Viewport covering only bq-p2: decorates outer blockquote (enclosing) and bq-p2, omits bq-p1, top-before, top-after.
+  const p2 = byId.get('bq-p2');
+  const p2Decos = signalDecorations(nestedDoc, nestedSignals, {
+    viewport: { from: p2.pos + 1, to: p2.end - 1, margin: 0 },
+  }).find();
+  const p2Kinds = p2Decos.map((d) => d.type.attrs['data-signal-kind']).sort();
+  assert.deepEqual(p2Kinds, ['m1', 'm3']);
 });
