@@ -95,3 +95,65 @@
 - **Existing defect uncovered in `analysis/live_slow_review.py` (`render_slow_review_prompt`):** An initial live probe (lease `83dc19bd06`, unloaded `c0.gemma-26b-gguf`) revealed that `render_slow_review_prompt` applies `lint_non_directive_label(prompt)` to the entire prompt string including author prose, rejecting `30` of `63` eligible held-out OOD-01 sections containing ordinary words (`keeps`, `score`, `correct`, etc.) before reaching the LLM. Per assignment scope (`analysis/live_slow_review.py` read-only), this pilot filtered out prose-lint-tripping sections and logged the count (`skipped_by_prompt_lint = 30`). Follow-up fix: lint only the static instruction template in `render_slow_review_prompt`, never the author's input sentences.
 - **First-submit thread-pool warm-up:** `SlowPath.submit` median latency is `0.4630 ms` (`< 5 ms`), while the first submission incurred `26.1016 ms` for lazy `ThreadPoolExecutor` worker creation.
 - **Unwired by design (`I6`) & scale bound:** Unwired in `service/live_analysis_server.py` and the Tauri app shell until `G-01` passes and `AP-01` lands; 100k-sentence / multi-session live LLM latency remains untested.
+
+---
+
+## 5. R313/A850 Upgrade: `D-206` `ModernBertFastPathScorer` (`bf16` SDPA) Two-Phase Live Pilot vs `R313/A802` ONNX MLP
+
+- **Round / Assignment:** R313 / A850 (`LY-02-modernbert-two-layer-ood-pilot`)
+- **Basis:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict)** — exact same `12` stratified held-out public OOD-01 sections (`92` sentences across `8` of `9` held-out documents; `0` train-doc overlap; `skipped_by_prompt_lint = 30`).
+- **Two-phase execution (`gq`, `D-069` / `D-081` / `D-089` / `D-196`):**
+  - **Step A (RTX 3090 fast-path scoring, zero LLM calls):**
+    - `gq` lease ID: `5347fea9a7` (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=1`, wall time `1m0s` of `10m` estimated)
+    - Math thread caps (`D-081`): `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`
+    - Fast model: `hf:strict_5pct:d191=1:308dd93d6b7733ea` (`/work/embed-write/output/hf-rhetorical-moves-v1/`, `bf16` SDPA, `role_accept_tau = 0.887082`, `model_load_seconds = 2.4946 s`, `peak_cuda_vram_mib = 792.2109 MiB`)
+  - **Step B (Live slow-path `llama-swap`, unloaded inside lease):**
+    - `gq` lease ID: `a6050d3696` (`llm=gemma-26b-gguf`, `$GQ_MODEL = gemma-26b-gguf`, wall time `1m43s` of `15m` estimated)
+    - Math thread caps (`D-081`): `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`
+    - Model unload (`D-089` / `D-196`): `unloaded: c0.gemma-26b-gguf` (via `python3 scripts/llm_unload.py "$GQ_MODEL" --own-leases 1` inside lease `a6050d3696`)
+- **Untracked artifacts (gitignored, `0o600` atomic counts/labels/confidences-only JSON, zero prose):**
+  - `/work/embed-write/output/ly02-ood-pilot-r313/modernbert/fast_scores.json` (`sha256`: `70c7eaabbc93e9996c6b83ecbe4f74ad3f890e252d2e9cc1a2e0c0b0109c1f17`)
+  - `/work/embed-write/output/ly02-ood-pilot-r313/modernbert/summary.json` (`sha256`: `4c31278bd44cba3b1cf4f35ba767ef056c13bee43ce3675eb147a173415d739c`)
+  - `/work/embed-write/output/ly02-ood-pilot-r313/modernbert/candidates.jsonl` (`92` stored `slow_layer` candidate records, `model_version_match = true`)
+
+### Side-by-Side Comparison: `R313/A802` (`DS-03` ONNX MLP) vs `R313/A850` (`D-206` ModernBERT `bf16` SDPA)
+
+| Metric / Component | `R313/A802` (`DS-03` CPU ONNX MLP) | `R313/A850` (`D-206` ModernBERT `bf16` SDPA) | Delta / Notes |
+| --- | --- | --- | --- |
+| Held-out workload (`PT-01`, `seed=0`) | `12` sections / `92` sentences (`8` docs) | `12` sections / `92` sentences (`8` docs) | Identical held-out selection (`train_doc_overlap = 0`) |
+| Fast-layer per-section latency (median / p95) | `8.7153 ms` / `12.2397 ms` (CPU) | `65.8224 ms` / `81.2285 ms` (RTX 3090 `bf16`) | Per-sentence median `8.4780 ms`, p95 `11.3839 ms` |
+| Fast-layer peak CUDA VRAM / load time | N/A (CPU ONNX) | `792.2109 MiB` / `2.4946 s` | Single RTX 3090 (`CUDA_VISIBLE_DEVICES=1`) |
+| `SlowPath.submit` (non-blocking median / p95) | `0.4630 ms` / `15.6987 ms` | `0.4717 ms` / `2.3171 ms` (max `3.2582 ms`) | Non-blocking submit confirmed |
+| Slow LLM (`gemma-26b-gguf`) accepted / parse errors | `12 / 12`, `0` errors (`13` calls) | `12 / 12`, `0` errors (`13` calls) | `confirmed_replaced_provisional = true`, `i4_fields_valid = true` |
+| Slow LLM cold first / warm median / warm p95 | `13779.88 ms` / `5126.77 ms` / `6111.38 ms` | `34557.29 ms` / `4999.91 ms` / `6028.15 ms` | Warm `n = 11` median `~5.0 s` |
+| `LY-06` `SlowLayerCache` hits / hit rate / extra calls | `12 / 12` / `100.0%` / `0` | `12 / 12` / `100.0%` / `0` | Zero extra LLM calls on warm replay |
+| `LY-05` `StalenessGuard` in-flight / status / discards | `true` / `"stale"` / `1` | `true` / `"stale"` / `1` | Stale edit-in-flight discarded cleanly |
+| `LY-08` overall fast-vs-slow disagreement | `60 / 92` (`65.22%`) | `35 / 92` (`38.04%`) | **`-27.17 pp` lower disagreement** |
+| `LY-08` `tau_5pct`-abstained (`tau >= 0.8871`) | Not applicable | `10 / 47` (`21.28%`) at `51.09%` coverage (`45` abstained) | Confident fast predictions agree `78.72%` with `gemma-26b-gguf` |
+| `DS-01` `CandidateLabelStore` stored / version match | `92` / `true` | `92` / `true` | `0` written by cached replay or stale discard |
+| `I6` default `move` flag OFF / visible moves | `true` / `0` | `true` / `0` | `G-01` gate preserved |
+| `I8` / `D-197` counts-only hygiene (`i8_d197_clean`) | `true` | `true` | Zero prose, zero secrets, zero banned words |
+
+### `LY-03` `TriageSession` 6-Cutoff Sweep Comparison (`92` Held-Out Sentences, `12` Sections)
+
+| Cutoff (`tau`) | `A802` ONNX Triaged / Skipped | `A802` Call Reduction | `A850` ModernBERT Triaged / Skipped | `A850` Call Reduction | `A850` Edited Section + Sentence Calls (vs `104`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `0.50` | `21` / `71` | `77.17%` | `14` / `78` | `84.78%` | `26` |
+| `0.6903` (`tau_10pct`) | — | — | `26` / `66` | `71.74%` | `38` |
+| `0.7302` (legacy default) | `63` / `29` | `31.52%` | `30` / `62` | `67.39%` | `42` |
+| `0.85` | `80` / `12` | `13.04%` | `42` / `50` | `54.35%` | `54` |
+| `0.8871` (`tau_5pct`) | — | — | `45` / `47` | `51.09%` | `57` |
+| `1.00` | `92` / `0` | `0.00%` | `92` / `0` | `0.00%` | `104` |
+
+### Role Distribution (`R313/A850`, `92` Sentences)
+
+- **Fast ModernBERT (`hf:strict_5pct:d191=1:308dd93d6b7733ea`):** `provide_background_or_context: 29`, `describe_method_or_procedure: 17`, `explain_mechanism_or_cause: 10`, `report_finding_or_observation: 10`, `compare_or_contrast: 7`, `define_or_classify: 7`, `propose_or_recommend: 5`, `state_limitation_or_caveat: 5`, `other: 2` (all 9 `D-161` roles represented, removing the ONNX MLP's `55/92` collapse onto `provide_background_or_context`).
+- **Slow LLM (`gemma-26b-gguf`):** `provide_background_or_context: 20`, `report_finding_or_observation: 15`, `describe_method_or_procedure: 13`, `compare_or_contrast: 12`, `explain_mechanism_or_cause: 11`, `define_or_classify: 10`, `other: 5`, `state_limitation_or_caveat: 5`, `propose_or_recommend: 1`.
+
+### R313/A850 Verification & Residuals
+
+- Targeted unit tests (`tests/test_live_two_layer_ood_pilot.py`): `10/10` passed (`0` skips; TDD red observed prior to implementation).
+- `I9` runtime import isolation in `.venv`: `"torch"`, `"transformers"`, `"numpy"`, `"onnxruntime"` all absent from `sys.modules` on `import analysis.live_two_layer_ood_pilot`.
+- Static lints: `analysis.signal_gates` (`0` violations), `scripts/lint_levels.py analysis service` (`0` violations), `scripts/lint_no_aggregate.py analysis service` (`0` violations).
+- Full offline Python gate (`gq` lease `54a72fbeaa`, `cpu:8`, `OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`, `--jobs 8`): `Ran 9433 tests in 725.4 s, skipped=64: OK` (`510` files, child math threads `1`, peak child RSS `2096 MiB`).
+- **Residuals:** Provisional LLM-built public-OOD basis (`expert_count = 0`, `$0.00` USD, not a gate verdict); `analysis/live_slow_review.py` `render_slow_review_prompt` prose-lint issue (`skipped_by_prompt_lint = 30`) remains out of scope for this assignment; module remains unwired in `service/live_analysis_server.py` and desktop app shell until `G-01` passes (`I6`) and `AP-01` lands.

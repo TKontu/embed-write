@@ -48,6 +48,7 @@ import math
 import os
 from pathlib import Path
 import statistics
+import sys
 import tempfile
 import threading
 import time
@@ -56,12 +57,6 @@ from typing import Any
 from analysis.disagreement_monitor import DisagreementMonitor, observe_before_reconcile
 from analysis.fast_path import DirtyNode, FastPath
 from analysis.label_store import CandidateLabelStore
-from analysis.live_distill import (
-    DEFAULT_PUBLIC_JSONL,
-    FORBIDDEN_PATH_TOKENS,
-    load_public_sentences,
-    validate_public_input_path,
-)
 from analysis.live_slow_review import (
     D161_ROLES,
     DEFAULT_GATEWAY_URL,
@@ -79,9 +74,28 @@ from analysis.slow_path import SlowPath
 from analysis.triage import Sentence, TriageSession
 from analysis.training_set import _held_out
 
+DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
+FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_ONNX_FILENAME = "r313-mlp-candidate.onnx"
+VALID_FAST_CLASSIFIERS: tuple[str, ...] = ("onnx", "modernbert-hf")
+VALID_DEVICES: tuple[str, ...] = ("cuda", "cpu")
 DEFAULT_TRIAGE_SWEEP_CUTOFFS: tuple[float, ...] = (0.50, 0.7302, 0.85, 1.00)
+MODERNBERT_TRIAGE_SWEEP_CUTOFFS: tuple[float, ...] = (0.50, 0.6903, 0.7302, 0.85, 0.8871, 1.00)
+MODERNBERT_TAU_5PCT: float = 0.8871
+_FORBIDDEN_FAST_SCORE_PROSE_KEYS: frozenset[str] = frozenset(
+    {"text", "sentence", "sentences", "passage", "content", "prompt", "raw_text"}
+)
 DEFAULT_N_SECTIONS = 12
 DEFAULT_MIN_SENTENCES = 4
 DEFAULT_MAX_SENTENCES = 10
@@ -332,6 +346,8 @@ def select_held_out_sections(
     if isinstance(max_sentences, bool) or not isinstance(max_sentences, int) or max_sentences < min_sentences:
         raise ValueError("max_sentences must be an int >= min_sentences")
 
+    from analysis.live_distill import load_public_sentences, validate_public_input_path
+
     resolved_distill = validate_distill_dir(distill_dir)
     resolved_public = validate_public_input_path(public_jsonl)
     documents_path = resolved_distill / "documents.jsonl"
@@ -485,6 +501,472 @@ def _load_default_onnx_classifier(onnx_path: Path) -> Any:
     return OnnxClassifier.load(onnx_path, intra_op_num_threads=1)
 
 
+def _load_modernbert_fast_scorer(hf_model_dir: Path, *, device: str = "cuda") -> Any:
+    """Lazily import and load ModernBertFastPathScorer (I9)."""
+    if device not in VALID_DEVICES:
+        raise ValueError(f"Unsupported device {device!r}; expected one of {VALID_DEVICES}")
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer
+
+    return ModernBertFastPathScorer(
+        hf_model_dir,
+        device=device,
+        operating_point="strict_5pct",
+        apply_d191_overrides=True,
+    )
+
+
+def _check_no_prose_keys(obj: Any) -> bool:
+    """Ensure no prose-carrying key names appear anywhere in a fast-scores payload."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() in _FORBIDDEN_FAST_SCORE_PROSE_KEYS:
+                return False
+            if not _check_no_prose_keys(v):
+                return False
+        return True
+    if isinstance(obj, list):
+        return all(_check_no_prose_keys(item) for item in obj)
+    return True
+
+
+def _cuda_reset_peak_memory(device: str) -> None:
+    if device != "cuda":
+        return
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+
+
+def _cuda_sync_if_needed(device: str) -> None:
+    if device != "cuda":
+        return
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+
+
+def _cuda_peak_vram_mib(device: str) -> float | None:
+    if device != "cuda":
+        return None
+    import torch
+
+    if not torch.cuda.is_available():
+        return None
+    torch.cuda.synchronize()
+    return round(float(torch.cuda.max_memory_allocated()) / (1024.0 * 1024.0), 4)
+
+
+def _score_sections_fast(
+    selection: HeldOutSelection,
+    *,
+    distill_dir: Path,
+    fast_classifier: str = "onnx",
+    classifier: Any | None = None,
+    onnx_path: str | Path | None = None,
+    fast_section_scorer: Any | None = None,
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+) -> dict[str, Any]:
+    """Score selected held-out sections using either legacy ONNX MLP or ModernBERT HF."""
+    if fast_classifier not in VALID_FAST_CLASSIFIERS:
+        raise ValueError(
+            f"Unsupported fast_classifier {fast_classifier!r}; expected one of {VALID_FAST_CLASSIFIERS}"
+        )
+    if device not in VALID_DEVICES:
+        raise ValueError(f"Unsupported device {device!r}; expected one of {VALID_DEVICES}")
+
+    fast_section_latencies_ms: list[float] = []
+    fast_per_sentence_latencies_ms: list[float] = []
+    fast_signals_by_section: dict[str, tuple[Signal, ...]] = {}
+    fast_role_counts: Counter[str] = Counter()
+    fast_i4_valid = True
+    peak_cuda_vram_mib: float | None = None
+    role_accept_tau: float | None = None
+    model_load_seconds: float | None = None
+    fast_device = "cpu"
+    fast_precision = "fp32"
+
+    if fast_classifier == "onnx":
+        if classifier is None:
+            resolved_onnx = (
+                Path(onnx_path)
+                if onnx_path is not None
+                else (distill_dir / DEFAULT_ONNX_FILENAME)
+            )
+            if not resolved_onnx.is_file():
+                raise ValueError(f"ONNX classifier not found: {resolved_onnx}")
+            classifier = _load_default_onnx_classifier(resolved_onnx)
+            fast_model_name = resolved_onnx.name
+        else:
+            fast_model_name = getattr(classifier, "kind", "injected")
+
+        labels = tuple(classifier.labels)
+        fast_method_ref = f"fast_onnx:{fast_model_name}"
+
+        for sec in selection.sections:
+            t0 = time.perf_counter()
+            probs_batch = classifier.predict_proba(sec.vectors, level="sentence")
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            fast_section_latencies_ms.append(elapsed_ms)
+            if sec.sentences:
+                fast_per_sentence_latencies_ms.append(elapsed_ms / len(sec.sentences))
+
+            now_iso = datetime.now(tz=timezone.utc).isoformat()
+            sec_sigs: list[Signal] = []
+            for sent, probs in zip(sec.sentences, probs_batch):
+                best_idx = max(range(len(probs)), key=probs.__getitem__)
+                role = str(labels[best_idx])
+                conf = float(probs[best_idx])
+                if not math.isfinite(conf) or not (0.0 <= conf <= 1.0):
+                    fast_i4_valid = False
+                fast_role_counts[role] += 1
+                sec_sigs.append(
+                    Signal(
+                        node_id=sent.node_id,
+                        level="sentence",
+                        kind="move",
+                        value=role,
+                        confidence=conf,
+                        method_ref=fast_method_ref,
+                        layer="provisional",
+                        computed_at=now_iso,
+                    )
+                )
+            fast_signals_by_section[sec.full_section_id] = tuple(sec_sigs)
+    else:
+        from analysis.modernbert_fast_path import SectionNode
+
+        if fast_section_scorer is None:
+            resolved_hf = Path(hf_model_dir).expanduser().resolve()
+            if not resolved_hf.is_dir():
+                raise ValueError(f"HF model directory not found: {resolved_hf}")
+            scorer = _load_modernbert_fast_scorer(resolved_hf, device=device)
+        else:
+            scorer = fast_section_scorer
+
+        fast_model_name = str(getattr(scorer, "model_version", "modernbert-hf"))
+        fast_method_ref = f"fast_modernbert_hf:{fast_model_name}"
+        fast_device = str(getattr(scorer, "device", device))
+        fast_precision = str(getattr(scorer, "precision", "bf16" if fast_device == "cuda" else "fp32"))
+        raw_tau = getattr(scorer, "role_accept_tau", None)
+        role_accept_tau = float(raw_tau) if raw_tau is not None else MODERNBERT_TAU_5PCT
+        raw_load_s = getattr(scorer, "model_load_seconds", None)
+        model_load_seconds = float(raw_load_s) if raw_load_s is not None else None
+
+        _cuda_reset_peak_memory(fast_device)
+        for sec in selection.sections:
+            sec_nodes = tuple(
+                SectionNode(
+                    node_id=s.node_id,
+                    text=s.text,
+                    content_hash=_sha256_text(s.text),
+                    paragraph_id=f"{sec.full_section_id}__p{s.paragraph_index:04d}",
+                    level="sentence",
+                )
+                for s in sec.sentences
+            )
+            t0 = time.perf_counter()
+            preds = scorer.score_section(
+                sec.full_section_id,
+                sec_nodes,
+                section_heading=sec.section_id,
+                live=False,
+            )
+            _cuda_sync_if_needed(fast_device)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            fast_section_latencies_ms.append(elapsed_ms)
+            if sec.sentences:
+                fast_per_sentence_latencies_ms.append(elapsed_ms / len(sec.sentences))
+
+            now_iso = datetime.now(tz=timezone.utc).isoformat()
+            sec_sigs = []
+            for sent in sec.sentences:
+                if sent.node_id not in preds:
+                    raise ValueError(
+                        f"Fast section scorer missing prediction for node_id {sent.node_id!r}"
+                    )
+                pred = preds[sent.node_id]
+                role = str(pred.role_label)
+                conf = float(pred.role_confidence)
+                if not math.isfinite(conf) or not (0.0 <= conf <= 1.0):
+                    fast_i4_valid = False
+                fast_role_counts[role] += 1
+                sec_sigs.append(
+                    Signal(
+                        node_id=sent.node_id,
+                        level="sentence",
+                        kind="move",
+                        value=role,
+                        confidence=conf,
+                        method_ref=fast_method_ref,
+                        layer="provisional",
+                        computed_at=now_iso,
+                    )
+                )
+            fast_signals_by_section[sec.full_section_id] = tuple(sec_sigs)
+        peak_cuda_vram_mib = _cuda_peak_vram_mib(fast_device)
+
+    return {
+        "fast_classifier": fast_classifier,
+        "fast_model_name": fast_model_name,
+        "fast_method_ref": fast_method_ref,
+        "fast_device": fast_device,
+        "fast_precision": fast_precision,
+        "role_accept_tau": role_accept_tau,
+        "model_load_seconds": model_load_seconds,
+        "peak_cuda_vram_mib": peak_cuda_vram_mib,
+        "fast_section_latencies_ms": fast_section_latencies_ms,
+        "fast_per_sentence_latencies_ms": fast_per_sentence_latencies_ms,
+        "fast_signals_by_section": fast_signals_by_section,
+        "fast_role_counts": fast_role_counts,
+        "fast_i4_valid": fast_i4_valid,
+    }
+
+
+def collect_fast_scores(
+    *,
+    distill_dir: str | Path = DEFAULT_DISTILL_DIR,
+    public_jsonl: str | Path = DEFAULT_PUBLIC_JSONL,
+    save_fast_scores: str | Path,
+    fast_classifier: str = "modernbert-hf",
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+    classifier: Any | None = None,
+    onnx_path: str | Path | None = None,
+    fast_section_scorer: Any | None = None,
+    n_sections: int = DEFAULT_N_SECTIONS,
+    min_sentences: int = DEFAULT_MIN_SENTENCES,
+    max_sentences: int = DEFAULT_MAX_SENTENCES,
+    seed: int = 0,
+    held_out_fraction: float = 0.2,
+) -> dict[str, Any]:
+    """Step A: score held-out public OOD-01 sections and persist counts/labels/confidences-only 0o600 JSON."""
+    resolved_distill = validate_distill_dir(distill_dir)
+    save_path = validate_pilot_output_dir(save_fast_scores)
+
+    selection = select_held_out_sections(
+        distill_dir=resolved_distill,
+        public_jsonl=public_jsonl,
+        n_sections=n_sections,
+        min_sentences=min_sentences,
+        max_sentences=max_sentences,
+        seed=seed,
+        held_out_fraction=held_out_fraction,
+    )
+    fast_res = _score_sections_fast(
+        selection,
+        distill_dir=resolved_distill,
+        fast_classifier=fast_classifier,
+        classifier=classifier,
+        onnx_path=onnx_path,
+        fast_section_scorer=fast_section_scorer,
+        hf_model_dir=hf_model_dir,
+        device=device,
+    )
+
+    sections_payload: list[dict[str, Any]] = []
+    for sec, lat_ms in zip(selection.sections, fast_res["fast_section_latencies_ms"], strict=True):
+        sigs = fast_res["fast_signals_by_section"][sec.full_section_id]
+        sections_payload.append(
+            {
+                "document_id": sec.document_id,
+                "section_id": sec.section_id,
+                "full_section_id": sec.full_section_id,
+                "latency_ms": round(float(lat_ms), 4),
+                "signals": [
+                    {
+                        "node_id": sig.node_id,
+                        "value": str(sig.value),
+                        "confidence": round(float(sig.confidence), 6),
+                        "method_ref": sig.method_ref,
+                        "computed_at": sig.computed_at,
+                    }
+                    for sig in sigs
+                ],
+            }
+        )
+
+    total_selected_sentences = sum(len(sec.sentences) for sec in selection.sections)
+    payload: dict[str, Any] = {
+        "schema": "ly02-live-two-layer-fast-signals/1",
+        "computed_at": datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+        "basis": PROVISIONAL_BASIS,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "not_a_gate_verdict": True,
+        "fast_classifier": fast_res["fast_classifier"],
+        "fast_model_name": fast_res["fast_model_name"],
+        "fast_method_ref": fast_res["fast_method_ref"],
+        "fast_device": fast_res["fast_device"],
+        "fast_precision": fast_res["fast_precision"],
+        "role_accept_tau": fast_res["role_accept_tau"],
+        "model_load_seconds": fast_res["model_load_seconds"],
+        "peak_cuda_vram_mib": fast_res["peak_cuda_vram_mib"],
+        "selection": {
+            "total_documents": selection.total_documents,
+            "train_documents": selection.train_documents,
+            "held_out_documents": selection.held_out_documents,
+            "represented_held_out_documents": selection.represented_held_out_documents,
+            "skipped_by_prompt_lint": selection.skipped_by_prompt_lint,
+            "train_doc_overlap": selection.train_doc_overlap,
+            "selected_sections": len(selection.sections),
+            "selected_sentences": total_selected_sentences,
+            "sentences_per_section": [len(sec.sentences) for sec in selection.sections],
+            "seed": seed,
+            "held_out_fraction": held_out_fraction,
+        },
+        "fast_latency_ms": {
+            **_latency_stats(fast_res["fast_section_latencies_ms"]),
+            "per_sentence_median_ms": _latency_stats(fast_res["fast_per_sentence_latencies_ms"])[
+                "median_ms"
+            ],
+            "per_sentence_p95_ms": _latency_stats(fast_res["fast_per_sentence_latencies_ms"])[
+                "p95_ms"
+            ],
+            "i4_fields_valid": fast_res["fast_i4_valid"],
+            "role_distribution": dict(sorted(fast_res["fast_role_counts"].items())),
+            "peak_cuda_vram_mib": fast_res["peak_cuda_vram_mib"],
+        },
+        "sections": sections_payload,
+        "i4_fields_valid": fast_res["fast_i4_valid"],
+        "i8_d197_clean": True,
+    }
+    if not _check_no_prose_keys(payload):
+        raise ValueError("Fast-scores payload failed zero-prose key check")
+    payload["i8_d197_clean"] = _check_summary_i8_d197(payload)
+    if not payload["i8_d197_clean"]:
+        raise ValueError("Fast-scores payload failed I8/D-197 hygiene check")
+
+    encoded = (
+        json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n"
+    ).encode("utf-8")
+    digest = _write_bytes_atomic_0600(save_path, encoded)
+    payload["fast_signals_sha256"] = digest
+    return payload
+
+
+def load_fast_scores(
+    fast_scores_json: str | Path,
+    selection: HeldOutSelection,
+) -> dict[str, Any]:
+    """Load and strictly validate saved Step-A fast scores against the held-out selection."""
+    path = Path(fast_scores_json).expanduser().resolve()
+    if not path.is_file():
+        raise ValueError(f"fast_scores_json does not exist: {path}")
+    raw_bytes = path.read_bytes()
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    try:
+        data = json.loads(raw_bytes.decode("utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"Invalid JSON in fast_scores_json {path}: {exc}") from None
+    if not isinstance(data, dict):
+        raise ValueError("fast_scores_json must be a JSON object")
+    if not _check_no_prose_keys(data):
+        raise ValueError("Refused fast_scores_json containing forbidden prose fields")
+    if not _check_summary_i8_d197(data):
+        raise ValueError("Refused fast_scores_json failing I8/D-197 hygiene check")
+
+    raw_sections = data.get("sections")
+    if not isinstance(raw_sections, list) or len(raw_sections) != len(selection.sections):
+        raise ValueError(
+            f"fast_scores_json section count mismatch: expected {len(selection.sections)}, "
+            f"got {len(raw_sections) if isinstance(raw_sections, list) else type(raw_sections).__name__}"
+        )
+
+    fast_section_latencies_ms: list[float] = []
+    fast_per_sentence_latencies_ms: list[float] = []
+    fast_signals_by_section: dict[str, tuple[Signal, ...]] = {}
+    fast_role_counts: Counter[str] = Counter()
+    fast_i4_valid = True
+
+    for expected_sec, rec_sec in zip(selection.sections, raw_sections, strict=True):
+        if not isinstance(rec_sec, dict):
+            raise ValueError("fast_scores_json section entry must be a JSON object")
+        got_full_id = rec_sec.get("full_section_id")
+        if got_full_id != expected_sec.full_section_id:
+            raise ValueError(
+                f"fast_scores_json section_id mismatch: expected {expected_sec.full_section_id!r}, "
+                f"got {got_full_id!r}"
+            )
+        lat_val = rec_sec.get("latency_ms", 0.0)
+        if isinstance(lat_val, bool) or not isinstance(lat_val, (int, float)) or not math.isfinite(lat_val) or lat_val < 0.0:
+            raise ValueError(f"Invalid latency_ms in fast_scores_json for {got_full_id!r}")
+        lat_ms = float(lat_val)
+        fast_section_latencies_ms.append(lat_ms)
+        if expected_sec.sentences:
+            fast_per_sentence_latencies_ms.append(lat_ms / len(expected_sec.sentences))
+
+        raw_sigs = rec_sec.get("signals")
+        if not isinstance(raw_sigs, list) or len(raw_sigs) != len(expected_sec.sentences):
+            raise ValueError(
+                f"fast_scores_json signal count mismatch in {got_full_id!r}: "
+                f"expected {len(expected_sec.sentences)}, got {len(raw_sigs) if isinstance(raw_sigs, list) else 'invalid'}"
+            )
+        sec_sigs: list[Signal] = []
+        for expected_sent, rec_sig in zip(expected_sec.sentences, raw_sigs, strict=True):
+            if not isinstance(rec_sig, dict):
+                raise ValueError(f"Invalid signal entry in {got_full_id!r}")
+            nid = rec_sig.get("node_id")
+            if nid != expected_sent.node_id:
+                raise ValueError(
+                    f"fast_scores_json node_id mismatch in {got_full_id!r}: "
+                    f"expected {expected_sent.node_id!r}, got {nid!r}"
+                )
+            role = rec_sig.get("value")
+            if not isinstance(role, str) or not role.strip():
+                raise ValueError(f"Invalid role value for {nid!r}")
+            conf = rec_sig.get("confidence")
+            if isinstance(conf, bool) or not isinstance(conf, (int, float)) or not math.isfinite(conf) or not (0.0 <= float(conf) <= 1.0):
+                raise ValueError(f"Invalid confidence {conf!r} for {nid!r}")
+            method_ref = rec_sig.get("method_ref")
+            if not isinstance(method_ref, str) or not method_ref.strip():
+                raise ValueError(f"Invalid method_ref for {nid!r}")
+            computed_at = rec_sig.get("computed_at") or datetime.now(tz=timezone.utc).isoformat()
+            if not isinstance(computed_at, str) or not computed_at.strip():
+                raise ValueError(f"Invalid computed_at for {nid!r}")
+            fast_role_counts[role] += 1
+            sec_sigs.append(
+                Signal(
+                    node_id=nid,
+                    level="sentence",
+                    kind="move",
+                    value=role,
+                    confidence=float(conf),
+                    method_ref=method_ref,
+                    layer="provisional",
+                    computed_at=computed_at,
+                )
+            )
+        fast_signals_by_section[expected_sec.full_section_id] = tuple(sec_sigs)
+
+    raw_tau = data.get("role_accept_tau")
+    role_accept_tau = float(raw_tau) if raw_tau is not None else MODERNBERT_TAU_5PCT
+    raw_vram = data.get("peak_cuda_vram_mib")
+    peak_cuda_vram_mib = float(raw_vram) if raw_vram is not None else None
+    raw_load_s = data.get("model_load_seconds")
+    model_load_seconds = float(raw_load_s) if raw_load_s is not None else None
+
+    return {
+        "fast_classifier": str(data.get("fast_classifier", "modernbert-hf")),
+        "fast_model_name": str(data.get("fast_model_name", "modernbert-hf")),
+        "fast_method_ref": str(data.get("fast_method_ref", "fast_modernbert_hf")),
+        "fast_device": str(data.get("fast_device", "cuda")),
+        "fast_precision": str(data.get("fast_precision", "bf16")),
+        "role_accept_tau": role_accept_tau,
+        "model_load_seconds": model_load_seconds,
+        "peak_cuda_vram_mib": peak_cuda_vram_mib,
+        "fast_section_latencies_ms": fast_section_latencies_ms,
+        "fast_per_sentence_latencies_ms": fast_per_sentence_latencies_ms,
+        "fast_signals_by_section": fast_signals_by_section,
+        "fast_role_counts": fast_role_counts,
+        "fast_i4_valid": fast_i4_valid,
+        "fast_signals_sha256": digest,
+    }
+
+
 def _run_triage_cutoff_sweep(
     sections: Sequence[SelectedSection],
     fast_signals_by_section: Mapping[str, tuple[Signal, ...]],
@@ -609,10 +1091,15 @@ def run_live_two_layer_ood_pilot(
     out_dir: str | Path,
     classifier: Any | None = None,
     onnx_path: str | Path | None = None,
+    fast_classifier: str = "onnx",
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+    fast_section_scorer: Any | None = None,
+    fast_scores_json: str | Path | None = None,
     n_sections: int = DEFAULT_N_SECTIONS,
     min_sentences: int = DEFAULT_MIN_SENTENCES,
     max_sentences: int = DEFAULT_MAX_SENTENCES,
-    triage_cutoffs: Sequence[float] = DEFAULT_TRIAGE_SWEEP_CUTOFFS,
+    triage_cutoffs: Sequence[float] | None = None,
     triage_cutoff: float = DEFAULT_TRIAGE_CUTOFF,
     seed: int = 0,
     held_out_fraction: float = 0.2,
@@ -623,6 +1110,10 @@ def run_live_two_layer_ood_pilot(
         raise TypeError("complete_fn must be callable")
     if not isinstance(model_version, str) or not model_version.strip():
         raise ValueError("model_version must be a non-empty string")
+    if fast_classifier not in VALID_FAST_CLASSIFIERS:
+        raise ValueError(
+            f"Unsupported fast_classifier {fast_classifier!r}; expected one of {VALID_FAST_CLASSIFIERS}"
+        )
 
     resolved_distill = validate_distill_dir(distill_dir)
     out_path = validate_pilot_output_dir(out_dir)
@@ -642,55 +1133,34 @@ def run_live_two_layer_ood_pilot(
         held_out_fraction=held_out_fraction,
     )
 
-    if classifier is None:
-        resolved_onnx = Path(onnx_path) if onnx_path is not None else (resolved_distill / DEFAULT_ONNX_FILENAME)
-        if not resolved_onnx.is_file():
-            raise ValueError(f"ONNX classifier not found: {resolved_onnx}")
-        classifier = _load_default_onnx_classifier(resolved_onnx)
-        onnx_model_name = resolved_onnx.name
+    # 1. Fast pass: load saved Step-A fast signals OR run fast classifier live.
+    if fast_scores_json is not None:
+        fast_res = load_fast_scores(fast_scores_json, selection)
+        fast_signals_source = "fast_signals_json"
+        fast_signals_sha256: str | None = fast_res["fast_signals_sha256"]
+        effective_fast_classifier = fast_res["fast_classifier"]
     else:
-        onnx_model_name = getattr(classifier, "kind", "injected")
+        fast_res = _score_sections_fast(
+            selection,
+            distill_dir=resolved_distill,
+            fast_classifier=fast_classifier,
+            classifier=classifier,
+            onnx_path=onnx_path,
+            fast_section_scorer=fast_section_scorer,
+            hf_model_dir=hf_model_dir,
+            device=device,
+        )
+        fast_signals_source = "live"
+        fast_signals_sha256 = None
+        effective_fast_classifier = fast_classifier
 
-    # 1. Fast ONNX pass over the 12 selected held-out sections.
-    fast_section_latencies_ms: list[float] = []
-    fast_per_sentence_latencies_ms: list[float] = []
-    fast_signals_by_section: dict[str, tuple[Signal, ...]] = {}
-    fast_role_counts: Counter[str] = Counter()
-    fast_i4_valid = True
-
-    labels = tuple(classifier.labels)
-    fast_method_ref = f"fast_onnx:{onnx_model_name}"
-
-    for sec in selection.sections:
-        t0 = time.perf_counter()
-        probs_batch = classifier.predict_proba(sec.vectors, level="sentence")
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        fast_section_latencies_ms.append(elapsed_ms)
-        if sec.sentences:
-            fast_per_sentence_latencies_ms.append(elapsed_ms / len(sec.sentences))
-
-        now_iso = datetime.now(tz=timezone.utc).isoformat()
-        sec_sigs: list[Signal] = []
-        for sent, probs in zip(sec.sentences, probs_batch):
-            best_idx = max(range(len(probs)), key=probs.__getitem__)
-            role = str(labels[best_idx])
-            conf = float(probs[best_idx])
-            if not math.isfinite(conf) or not (0.0 <= conf <= 1.0):
-                fast_i4_valid = False
-            fast_role_counts[role] += 1
-            sec_sigs.append(
-                Signal(
-                    node_id=sent.node_id,
-                    level="sentence",
-                    kind="move",
-                    value=role,
-                    confidence=conf,
-                    method_ref=fast_method_ref,
-                    layer="provisional",
-                    computed_at=now_iso,
-                )
-            )
-        fast_signals_by_section[sec.full_section_id] = tuple(sec_sigs)
+    fast_section_latencies_ms = fast_res["fast_section_latencies_ms"]
+    fast_per_sentence_latencies_ms = fast_res["fast_per_sentence_latencies_ms"]
+    fast_signals_by_section = fast_res["fast_signals_by_section"]
+    fast_role_counts = fast_res["fast_role_counts"]
+    fast_i4_valid = fast_res["fast_i4_valid"]
+    fast_model_name = fast_res["fast_model_name"]
+    onnx_model_name = fast_model_name
 
     # 2. I6 verification: default_flags() keeps move OFF and 0 default-visible moves.
     i6_move_off, i6_visible_moves = _verify_i6_default_flags_off(
@@ -702,7 +1172,18 @@ def run_live_two_layer_ood_pilot(
     custom_cutoff = float(triage_cutoff)
     if not math.isfinite(custom_cutoff) or not (0.0 <= custom_cutoff <= 1.0):
         raise ValueError("triage_cutoff must be a finite float in [0.0, 1.0]")
-    effective_cutoffs = [float(c) for c in triage_cutoffs]
+    if triage_cutoffs is None:
+        use_modernbert_sweep = (
+            effective_fast_classifier == "modernbert-hf" or fast_scores_json is not None
+        )
+        base_cutoffs = (
+            MODERNBERT_TRIAGE_SWEEP_CUTOFFS
+            if use_modernbert_sweep
+            else DEFAULT_TRIAGE_SWEEP_CUTOFFS
+        )
+    else:
+        base_cutoffs = tuple(float(c) for c in triage_cutoffs)
+    effective_cutoffs = [float(c) for c in base_cutoffs]
     if not any(math.isclose(c, custom_cutoff, rel_tol=0.0, abs_tol=1e-9) for c in effective_cutoffs):
         effective_cutoffs = sorted((*effective_cutoffs, custom_cutoff))
     triage_sweep = _run_triage_cutoff_sweep(
@@ -878,12 +1359,51 @@ def run_live_two_layer_ood_pilot(
             stale_status = "error"
         stale_discard_count = slow_path.discard_count
 
-        # 7. LY-08: DisagreementMonitor snapshot.
+        # 7. LY-08: DisagreementMonitor snapshot + tau_5pct-abstained secondary metric.
         disagreement_payload = monitor.debug_payload()
         move_stats = disagreement_payload["kinds"].get("move", {})
         disagreement_comparisons = int(move_stats.get("total", 0))
         disagreement_count = int(move_stats.get("disagreements", 0))
         disagreement_rate = move_stats.get("rate")
+
+        tau_5pct = (
+            float(fast_res["role_accept_tau"])
+            if fast_res.get("role_accept_tau") is not None
+            else MODERNBERT_TAU_5PCT
+        )
+        accepted_comparisons = 0
+        accepted_disagreements = 0
+        abstained_sentences = 0
+        for sec, _sec_text, _sec_ctx, _node_hashes in accepted_sections:
+            fast_by_node = {sig.node_id: sig for sig in fast_signals_by_section[sec.full_section_id]}
+            for s in sec.sentences:
+                fast_sig = fast_by_node.get(s.node_id)
+                slow_sig = reconciler.current(s.node_id, "sentence", "move")
+                if fast_sig is None or slow_sig is None or slow_sig.layer != "confirmed":
+                    continue
+                if fast_sig.confidence >= tau_5pct:
+                    accepted_comparisons += 1
+                    if str(fast_sig.value) != str(slow_sig.value):
+                        accepted_disagreements += 1
+                else:
+                    abstained_sentences += 1
+        total_abstained_eval = accepted_comparisons + abstained_sentences
+        tau_5pct_abstained = {
+            "tau_5pct": round(tau_5pct, 6),
+            "accepted_comparisons": accepted_comparisons,
+            "abstained_sentences": abstained_sentences,
+            "accepted_disagreements": accepted_disagreements,
+            "accepted_disagreement_rate": (
+                round(accepted_disagreements / accepted_comparisons, 6)
+                if accepted_comparisons > 0
+                else None
+            ),
+            "coverage": (
+                round(accepted_comparisons / total_abstained_eval, 6)
+                if total_abstained_eval > 0
+                else 0.0
+            ),
+        }
 
         # 8. DS-01: CandidateLabelStore readback.
         stored_records = list(label_store.iter_candidates())
@@ -905,6 +1425,18 @@ def run_live_two_layer_ood_pilot(
     cold_first_ms = round(slow_section_latencies_ms[0], 4) if slow_section_latencies_ms else None
 
     total_selected_sentences = sum(len(sec.sentences) for sec in selection.sections)
+    fast_latency_block: dict[str, Any] = {
+        **_latency_stats(fast_section_latencies_ms),
+        "per_sentence_median_ms": _latency_stats(fast_per_sentence_latencies_ms)["median_ms"],
+        "per_sentence_p95_ms": _latency_stats(fast_per_sentence_latencies_ms)["p95_ms"],
+        "i4_fields_valid": fast_i4_valid,
+        "role_distribution": dict(sorted(fast_role_counts.items())),
+        "device": fast_res["fast_device"],
+        "precision": fast_res["fast_precision"],
+        "model_load_seconds": fast_res["model_load_seconds"],
+        "role_accept_tau": fast_res["role_accept_tau"],
+        "peak_cuda_vram_mib": fast_res["peak_cuda_vram_mib"],
+    }
     summary: dict[str, Any] = {
         "schema": "ly02-live-two-layer-ood-pilot/1",
         "computed_at": datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -913,6 +1445,10 @@ def run_live_two_layer_ood_pilot(
         "cost_usd": 0.0,
         "not_a_gate_verdict": True,
         "model_version": model_version,
+        "fast_classifier": effective_fast_classifier,
+        "fast_model": fast_model_name,
+        "fast_signals_source": fast_signals_source,
+        "fast_signals_sha256": fast_signals_sha256,
         "onnx_model": onnx_model_name,
         "triage_default_cutoff": float(triage_cutoff),
         "i6_default_move_flag_off": i6_move_off,
@@ -937,6 +1473,7 @@ def run_live_two_layer_ood_pilot(
             "i4_fields_valid": fast_i4_valid,
             "role_distribution": dict(sorted(fast_role_counts.items())),
         },
+        "fast_latency_ms": fast_latency_block,
         "slow_submit_latency_ms": _latency_stats(submit_latencies_ms),
         "triage_cutoff_sweep": triage_sweep,
         "slow_llm": {
@@ -975,6 +1512,7 @@ def run_live_two_layer_ood_pilot(
             "comparisons": disagreement_comparisons,
             "disagreements": disagreement_count,
             "rate": round(float(disagreement_rate), 6) if disagreement_rate is not None else None,
+            "tau_5pct_abstained": tau_5pct_abstained,
             "debug_payload": disagreement_payload,
         },
         "ds01_candidate_store": {
@@ -996,71 +1534,140 @@ def run_live_two_layer_ood_pilot(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Preserve 100% backward compatibility with legacy `run` subcommand invocation.
+    if raw_argv and raw_argv[0] == "run":
+        raw_argv = raw_argv[1:]
+
     parser = argparse.ArgumentParser(
         prog="python3 -m analysis.live_two_layer_ood_pilot",
         description="Run the offline/local-only LY-02..LY-08 live two-layer public-OOD pilot.",
     )
-    sub = parser.add_subparsers(dest="command", required=True)
-    run_p = sub.add_parser("run", help="Run the live two-layer public-OOD pilot.")
-    run_p.add_argument(
+    parser.add_argument(
         "--distill-dir",
         type=Path,
         default=DEFAULT_DISTILL_DIR,
         help=f"Read-only distill directory (default: {DEFAULT_DISTILL_DIR}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--public-jsonl",
         type=Path,
         default=DEFAULT_PUBLIC_JSONL,
         help=f"Read-only public OOD JSONL (default: {DEFAULT_PUBLIC_JSONL}).",
     )
-    run_p.add_argument(
-        "--model",
-        required=True,
-        help="Local llama-swap model id (use $GQ_MODEL inside a gq lease).",
+    parser.add_argument(
+        "--fast-classifier",
+        choices=VALID_FAST_CLASSIFIERS,
+        default="onnx",
+        help="Fast-layer classifier backend: legacy 'onnx' (default) or 'modernbert-hf'.",
     )
-    run_p.add_argument(
-        "--out",
+    parser.add_argument(
+        "--hf-model-dir",
         type=Path,
-        required=True,
+        default=DEFAULT_HF_MODEL_DIR,
+        help=f"Local HuggingFace ModernBERT model directory (default: {DEFAULT_HF_MODEL_DIR}).",
+    )
+    parser.add_argument(
+        "--device",
+        choices=VALID_DEVICES,
+        default="cuda",
+        help="Device for ModernBERT fast-path scoring ('cuda' or 'cpu', default: cuda).",
+    )
+    parser.add_argument(
+        "--collect-fast-only",
+        action="store_true",
+        help="Step A: score held-out sections with fast classifier, save 0o600 JSON, and exit with zero LLM calls.",
+    )
+    parser.add_argument(
+        "--save-fast-scores",
+        type=Path,
+        default=None,
+        help="Output JSON path for Step A fast scores (required with --collect-fast-only).",
+    )
+    parser.add_argument(
+        "--fast-scores-json",
+        type=Path,
+        default=None,
+        help="Step B: load precomputed Step A fast scores JSON (mutually exclusive with --collect-fast-only).",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Local llama-swap model id (use $GQ_MODEL inside a gq lease; required unless --collect-fast-only).",
+    )
+    parser.add_argument(
+        "--out",
+        "--out-dir",
+        dest="out",
+        type=Path,
+        default=None,
         help="Output directory for untracked summary.json and candidates.jsonl.",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--base-url",
         default=DEFAULT_GATEWAY_URL,
         help=f"Local/LAN llama-swap gateway base URL (default: {DEFAULT_GATEWAY_URL}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT_S,
         help=f"Per-request timeout in seconds (default: {DEFAULT_TIMEOUT_S}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--n-sections",
         type=int,
         default=DEFAULT_N_SECTIONS,
         help=f"Number of stratified held-out sections (default: {DEFAULT_N_SECTIONS}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--min-sentences",
         type=int,
         default=DEFAULT_MIN_SENTENCES,
         help=f"Minimum sentences per section (default: {DEFAULT_MIN_SENTENCES}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--max-sentences",
         type=int,
         default=DEFAULT_MAX_SENTENCES,
         help=f"Maximum sentences per section (default: {DEFAULT_MAX_SENTENCES}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--triage-cutoff",
         type=float,
         default=DEFAULT_TRIAGE_CUTOFF,
         help=f"Default triage confidence cutoff (default: {DEFAULT_TRIAGE_CUTOFF}).",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
+
+    if args.collect_fast_only and args.fast_scores_json is not None:
+        parser.error("--collect-fast-only and --fast-scores-json are mutually exclusive")
+
+    if args.collect_fast_only:
+        save_path = args.save_fast_scores
+        if save_path is None:
+            if args.out is not None:
+                save_path = args.out / "fast_scores.json"
+            else:
+                parser.error("--collect-fast-only requires --save-fast-scores (or --out-dir)")
+        payload = collect_fast_scores(
+            distill_dir=args.distill_dir,
+            public_jsonl=args.public_jsonl,
+            save_fast_scores=save_path,
+            fast_classifier=args.fast_classifier,
+            hf_model_dir=args.hf_model_dir,
+            device=args.device,
+            n_sections=args.n_sections,
+            min_sentences=args.min_sentences,
+            max_sentences=args.max_sentences,
+        )
+        print(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
+        return 0
+
+    if not args.model:
+        parser.error("--model is required unless --collect-fast-only is set")
+    if args.out is None:
+        parser.error("--out / --out-dir is required")
 
     validate_gateway_url(args.base_url)
     client = LocalGatewayClient(
@@ -1074,6 +1681,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         complete_fn=client,
         model_version=args.model,
         out_dir=args.out,
+        fast_classifier=args.fast_classifier,
+        hf_model_dir=args.hf_model_dir,
+        device=args.device,
+        fast_scores_json=args.fast_scores_json,
         n_sections=args.n_sections,
         min_sentences=args.min_sentences,
         max_sentences=args.max_sentences,
