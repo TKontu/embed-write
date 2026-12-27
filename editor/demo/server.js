@@ -12,6 +12,7 @@
 // - CO-14 (D-015): with `--report`, `--sections <sections.json>` (intake output) serves that
 //   document's inferred sections; the page shows them as provisional markers (demo/sections.js).
 // No new dependency is used: the import map is generated from the installed module graph.
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { appendFile, chmod, lstat, mkdir, open as openFile, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
@@ -2318,6 +2319,207 @@ async function handle(req, res, ctx) {
     }));
   }
 
+/**
+ * UX-01 / I9: resolve local Python interpreter for `service.word_diff.word_diff`
+ * (works under both default `PYTHON_BIN` and `env -u PYTHON_BIN`).
+ * @returns {string}
+ */
+function resolveProposalPythonBin() {
+  const fromEnv = typeof process.env.PYTHON_BIN === 'string' ? process.env.PYTHON_BIN.trim() : '';
+  if (fromEnv) return fromEnv;
+  const localVenv = join(REPO_DIR, '.venv', 'bin', 'python');
+  if (existsSync(localVenv)) return localVenv;
+  const sharedVenv = '/work/embed-write/.venv/bin/python';
+  if (existsSync(sharedVenv)) return sharedVenv;
+  return 'python3';
+}
+
+const VALID_DIFF_KINDS = new Set(['equal', 'delete', 'insert', 'replace']);
+
+const WORD_DIFF_PY = [
+  'import json, sys',
+  'from service.word_diff import word_diff',
+  'data = json.load(sys.stdin)',
+  'ops = [{"kind": op.kind, "original_text": op.original_text, "candidate_text": op.candidate_text} for op in word_diff(data["original"], data["candidate"])]',
+  'json.dump(ops, sys.stdout, ensure_ascii=False)',
+].join('\n');
+
+/**
+ * UX-01: validate DiffOp rows returned by Python `service.word_diff` or an injected handler.
+ * @param {unknown} rawOps
+ * @returns {Array<{ kind: string, original_text: string, candidate_text: string }>}
+ */
+function validateProposalDiffOps(rawOps) {
+  if (!Array.isArray(rawOps)) throw new RangeError('ops must be an array');
+  /** @type {Array<{ kind: string, original_text: string, candidate_text: string }>} */
+  const out = [];
+  for (const op of rawOps) {
+    if (!isPlainObj(op)) throw new RangeError('each diff op must be an object');
+    if (typeof op.kind !== 'string' || !VALID_DIFF_KINDS.has(op.kind)) {
+      throw new RangeError(`invalid diff op kind: ${String(op.kind)}`);
+    }
+    if (typeof op.original_text !== 'string' || typeof op.candidate_text !== 'string') {
+      throw new RangeError('diff op texts must be strings');
+    }
+    out.push({
+      kind: op.kind,
+      original_text: op.original_text,
+      candidate_text: op.candidate_text,
+    });
+  }
+  return out;
+}
+
+/**
+ * UX-01 / I9: compute word-level diff ops via local Python `service.word_diff.word_diff`.
+ * Never implements a JS diff algorithm and never makes any network call.
+ * @param {string} original
+ * @param {string} candidate
+ * @returns {Promise<Array<{ kind: string, original_text: string, candidate_text: string }>>}
+ */
+function computePythonWordDiff(original, candidate) {
+  return new Promise((resolveOps, rejectOps) => {
+    const pyBin = resolveProposalPythonBin();
+    const env = { ...process.env };
+    env.PYTHONPATH = env.PYTHONPATH ? `${REPO_DIR}:${env.PYTHONPATH}` : REPO_DIR;
+    const child = spawn(pyBin, ['-c', WORD_DIFF_PY], {
+      cwd: REPO_DIR,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
+    child.on('error', rejectOps);
+    child.on('close', (code) => {
+      if (code !== 0) {
+        const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+        rejectOps(new Error(`service.word_diff exited with code ${code}${stderr ? `: ${stderr}` : ''}`));
+        return;
+      }
+      try {
+        const parsed = JSON.parse(Buffer.concat(stdoutChunks).toString('utf8'));
+        resolveOps(validateProposalDiffOps(parsed));
+      } catch (err) {
+        rejectOps(err);
+      }
+    });
+    child.stdin.end(JSON.stringify({ original, candidate }), 'utf8');
+  });
+}
+
+/**
+ * UX-01 / I9: deterministic offline synthetic candidate generator for Stage-1 local proposals
+ * when no `proposalHandler` is injected. Never makes network calls and emits zero I8 words.
+ * @param {string} original
+ * @returns {string}
+ */
+function deterministicOfflineCandidate(original) {
+  /** @type {Array<[RegExp, string]>} */
+  const replacements = [
+    [/\bInitial\b/, 'Revised'],
+    [/\bsynthetic\b/, 'updated'],
+    [/\bparagraph\b/, 'passage'],
+    [/\bin order to\b/i, 'to'],
+    [/\bvery\s+/i, ''],
+  ];
+  for (const [re, rep] of replacements) {
+    if (re.test(original)) {
+      const next = original.replace(re, rep);
+      if (next !== original) return next;
+    }
+  }
+  const wordMatch = /[A-Za-z]{2,}/.exec(original);
+  if (wordMatch) {
+    const w = wordMatch[0];
+    const replacement = w.toLowerCase() === 'revised' ? 'updated' : 'revised';
+    return original.slice(0, wordMatch.index) + replacement + original.slice(wordMatch.index + w.length);
+  }
+  return `${original} (revised)`;
+}
+
+  if (pathname === '/api/proposals/status') {
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.enableProposals) }));
+  }
+  if (pathname === '/api/proposals') {
+    if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
+    if (!ctx.enableProposals) {
+      return send(
+        res,
+        403,
+        MIME['.json'],
+        JSON.stringify({ enabled: false, error: 'proposals are disabled (gated behind G-02; pass --enable-proposals)' }),
+      );
+    }
+    const rawBody = await readBody(req);
+    let parsedBody;
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    if (!isPlainObj(parsedBody)) {
+      return sendError(res, 400, 'body must be a JSON object');
+    }
+    const { from, to, text } = parsedBody;
+    if (typeof text !== 'string' || !text.trim()) {
+      return sendError(res, 400, 'text must be a non-empty string');
+    }
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) {
+      return sendError(res, 400, 'from and to must be integers with 0 <= from < to');
+    }
+    /** @type {string} */
+    let candidate;
+    /** @type {Array<{ kind: string, original_text: string, candidate_text: string }> | null} */
+    let ops = null;
+    /** @type {string | null} */
+    let generationRunId = null;
+    try {
+      if (ctx.proposalHandler) {
+        const result = await ctx.proposalHandler({
+          from,
+          to,
+          text,
+          sample: typeof parsedBody.sample === 'string' ? parsedBody.sample : null,
+        });
+        if (typeof result === 'string') {
+          candidate = result;
+        } else if (isPlainObj(result) && typeof result.candidate === 'string') {
+          candidate = result.candidate;
+          if (result.ops !== undefined) ops = validateProposalDiffOps(result.ops);
+          if (typeof result.generation_run_id === 'string' && result.generation_run_id.trim()) {
+            generationRunId = result.generation_run_id.trim();
+          }
+        } else {
+          return sendError(res, 500, 'proposal handler returned an invalid payload');
+        }
+      } else {
+        candidate = deterministicOfflineCandidate(text);
+      }
+      if (ops === null) {
+        ops = await computePythonWordDiff(text, candidate);
+      }
+    } catch (err) {
+      return sendError(res, 500, `proposal generation failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const responsePayload = {
+      from,
+      to,
+      original: text,
+      candidate,
+      ops,
+      ...(generationRunId ? { generation_run_id: generationRunId } : {}),
+    };
+    try {
+      assertNoGenreAggregateKeys(responsePayload, 'proposal_response', new WeakSet());
+    } catch (err) {
+      return sendError(res, 500, err instanceof Error ? err.message : String(err));
+    }
+    return send(res, 200, MIME['.json'], JSON.stringify(responsePayload));
+  }
+
   if (pathname === '/api/analysis/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl }));
@@ -2683,8 +2885,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -2721,6 +2923,8 @@ export async function startServer(opts = {}) {
   const candidateLabelsFile = typeof rawCandidateLabelsFile === 'string' && rawCandidateLabelsFile.trim()
     ? resolve(rawCandidateLabelsFile.trim())
     : null;
+  const enableProposals = opts.enableProposals === true;
+  const proposalHandler = typeof opts.proposalHandler === 'function' ? opts.proposalHandler : null;
   const recentFilesMaxEntries = typeof opts.recentFilesMaxEntries === 'number' && Number.isInteger(opts.recentFilesMaxEntries) && opts.recentFilesMaxEntries >= 1
     ? opts.recentFilesMaxEntries
     : DEFAULT_RECENT_FILES_MAX;
@@ -2786,7 +2990,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalHandler, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -2816,6 +3020,7 @@ export async function startServer(opts = {}) {
     recentFilesFile,
     editLogFile,
     candidateLabelsFile,
+    enableProposals,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -2888,11 +3093,12 @@ if (isMain) {
   const recentFilesFile = argValue('--recent-files');
   const editLogFile = argValue('--edit-log');
   const candidateLabelsFile = argValue('--candidate-labels');
+  const enableProposals = process.argv.includes('--enable-proposals');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -2916,6 +3122,7 @@ if (isMain) {
   if (run.recentFilesFile) console.log(`Demo recent files: ${run.recentFilesFile}`);
   if (run.editLogFile) console.log(`Demo edit log: ${run.editLogFile}`);
   if (run.candidateLabelsFile) console.log(`Demo candidate labels: ${run.candidateLabelsFile}`);
+  if (run.enableProposals) console.log('Demo proposals: enabled (opt-in)');
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);

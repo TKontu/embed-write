@@ -1,6 +1,6 @@
 // @ts-check
 // DE-02: the thin demo page. One document at a time; no corpus loop.
-import { createEditor } from '../src/index.js';
+import { createEditor, showProposal } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
@@ -125,6 +125,8 @@ const ui = {
  *   acceptMachine: (ids: string[]) => boolean,
  *   rejectMachine: (ids: string[]) => boolean,
  *   readonly suppressedPairs: Array<[string, string]>,
+ *   readonly proposalsEnabled: boolean,
+ *   readonly activeProposalPanel: HTMLElement | null,
  * }} */
 const state = {
   editor: null,
@@ -155,6 +157,12 @@ const state = {
         const [first, second] = key.split('\0');
         return /** @type {[string, string]} */ ([first, second]);
       });
+  },
+  get proposalsEnabled() {
+    return proposalsEnabled && !STATIC && !placementActive;
+  },
+  get activeProposalPanel() {
+    return activeProposalPanel;
   },
 };
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
@@ -2128,9 +2136,200 @@ async function probeLiveAnalysis() {
   }
 }
 
+/** UX-01/02/03: opt-in proposal flow state (I6 default-OFF until G-02 passes; never active in STATIC or placement mode). */
+let proposalsEnabled = false;
+let proposalRequestToken = 0;
+/** @type {HTMLElement | null} */
+let activeProposalPanel = null;
+/** @type {HTMLElement | null} */
+let proposalMount = null;
+
+/** UX-01/02/03: dismiss any active proposal panel and invalidate in-flight proposal requests. */
+function dismissActiveProposal() {
+  proposalRequestToken += 1;
+  if (activeProposalPanel) {
+    activeProposalPanel.remove();
+    activeProposalPanel = null;
+  }
+  if (proposalMount) {
+    proposalMount.replaceChildren();
+    proposalMount.hidden = true;
+  }
+}
+
+/** Ensure the full-width proposal mount sits right above the editor (outside ui.root so textarea input does not trigger source-view autosave). */
+function ensureProposalMount() {
+  if (proposalMount && proposalMount.isConnected) return proposalMount;
+  proposalMount = document.createElement('div');
+  proposalMount.className = 'proposal-mount';
+  proposalMount.setAttribute('role', 'region');
+  proposalMount.setAttribute('aria-label', 'Rewrite proposal');
+  proposalMount.hidden = true;
+  ui.root.before(proposalMount);
+  return proposalMount;
+}
+
+/**
+ * I6: probe GET /api/proposals/status on startup. Proposals stay OFF unless the server explicitly
+ * advertises enabled: true (even if ?proposals=1 is present in the URL) and the page is live (not STATIC/placement).
+ */
+async function probeProposals() {
+  if (STATIC || placementActive) {
+    proposalsEnabled = false;
+    return;
+  }
+  try {
+    const res = await pageRequest('/api/proposals/status');
+    if (!res.ok) {
+      proposalsEnabled = false;
+      return;
+    }
+    const data = await res.json();
+    if (data && data.enabled === true && !STATIC && !placementActive) {
+      const q = new URLSearchParams(globalThis.location?.search ?? '').get('proposals');
+      proposalsEnabled = q !== '0';
+      return;
+    }
+    proposalsEnabled = false;
+  } catch {
+    proposalsEnabled = false;
+  }
+}
+
+/**
+ * UX-02 / I7 / UX-05: handle proposal accept / edit / reject without blocking or mutating the doc.
+ * @param {import('../src/proposal.js').ProposalAction} action
+ * @param {NonNullable<typeof state.editor>} editor
+ * @param {string} generationRunId
+ * @param {number} sessionToken
+ */
+function handleProposalAction(action, editor, generationRunId, sessionToken) {
+  activeProposalPanel = null;
+  if (proposalMount) {
+    proposalMount.replaceChildren();
+    proposalMount.hidden = true;
+  }
+  try { editor.view.focus(); } catch { /* jsdom */ }
+  const label = action.action === 'accept'
+    ? 'Proposal accepted'
+    : (action.action === 'edit' ? 'Proposal edited and accepted' : 'Proposal rejected');
+  setStatus(label);
+  if (editLogEnabled === 'enabled' && !STATIC && !placementActive && !editor.view?.isDestroyed) {
+    let nodeId = '';
+    try {
+      const doc = editor.view.state.doc;
+      const safePos = Math.max(0, Math.min(action.from, doc.content.size));
+      const $pos = doc.resolve(safePos);
+      if ($pos.depth >= 1) {
+        const id = $pos.node(1)?.attrs?.id;
+        if (typeof id === 'string') nodeId = id;
+      }
+    } catch { /* fallback to unknown context */ }
+    const ctx = editLogContextFor(nodeId, editor.view.state);
+    handleEditLogEntry({
+      genre: ctx.genre,
+      section_type: ctx.section_type,
+      move: ctx.move,
+      original_text: action.original,
+      candidate: action.candidate,
+      final_text: action.final ?? action.original,
+      action: action.action,
+      panel_values: ctx.panel_values,
+      generation_run_id: generationRunId,
+      timestamp: new Date().toISOString(),
+    }, editor, sessionToken);
+  }
+}
+
+/**
+ * UX-01/02/03: request a word-diff proposal for an explicit non-empty selection (Mod-Shift-P).
+ * Guards against stale/overlapping responses with a monotonic request token and never mutates the doc on open (I5).
+ * @param {{ from: number, to: number, text: string }} req
+ * @param {NonNullable<typeof state.editor>} editor
+ * @param {number} docLoadToken
+ */
+async function handleProposalRequest(req, editor, docLoadToken) {
+  if (!proposalsEnabled || STATIC || placementActive) return;
+  if (state.editor !== editor || docLoadToken !== loadToken || editor.view?.isDestroyed) return;
+  if (editor.readOnly || editor.isSourceView()) return;
+  if (!req || typeof req.text !== 'string' || !req.text.trim()) return;
+  if (!Number.isInteger(req.from) || !Number.isInteger(req.to) || req.from < 0 || req.to <= req.from) return;
+
+  dismissActiveProposal();
+  const reqToken = ++proposalRequestToken;
+  setStatus('Requesting proposal…');
+  try {
+    const res = await pageRequest('/api/proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: req.from, to: req.to, text: req.text, sample: state.sample }),
+    });
+    if (
+      reqToken !== proposalRequestToken
+      || docLoadToken !== loadToken
+      || state.editor !== editor
+      || editor.view?.isDestroyed
+      || !proposalsEnabled
+      || STATIC
+      || placementActive
+    ) return;
+    if (!res.ok) {
+      setStatus(`Proposal request failed: HTTP ${res.status}`, true);
+      return;
+    }
+    const data = await res.json();
+    if (
+      reqToken !== proposalRequestToken
+      || docLoadToken !== loadToken
+      || state.editor !== editor
+      || editor.view?.isDestroyed
+      || !proposalsEnabled
+      || STATIC
+      || placementActive
+    ) return;
+    if (!data || typeof data.candidate !== 'string' || !Array.isArray(data.ops)) {
+      setStatus('Proposal response was invalid', true);
+      return;
+    }
+    if (req.to > editor.view.state.doc.content.size) {
+      setStatus('Proposal range is no longer valid in the document', true);
+      return;
+    }
+    const sessionToken = editLogSessionToken;
+    const generationRunId = typeof data.generation_run_id === 'string' && data.generation_run_id.trim()
+      ? data.generation_run_id.trim()
+      : 'proposal-local';
+    const panel = showProposal(
+      editor,
+      {
+        from: req.from,
+        to: req.to,
+        original: typeof data.original === 'string' ? data.original : req.text,
+        text: data.candidate,
+        ops: data.ops,
+      },
+      {
+        doc: document,
+        onAction: (action) => handleProposalAction(action, editor, generationRunId, sessionToken),
+      },
+    );
+    const mount = ensureProposalMount();
+    mount.replaceChildren(panel);
+    mount.hidden = false;
+    activeProposalPanel = panel;
+    setStatus('Proposal ready (Escape to reject, Ctrl+Enter to accept)');
+    try { /** @type {HTMLElement | null} */ (panel.querySelector('textarea'))?.focus(); } catch { /* jsdom */ }
+  } catch (err) {
+    if (reqToken === proposalRequestToken && docLoadToken === loadToken) {
+      setStatus(`Proposal request failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
+  }
+}
+
 /** @param {string} name */
 async function load(name) {
   const token = ++loadToken;
+  dismissActiveProposal();
   liveAnalysisClient?.cancel();
   rawLiveSignals = [];
   liveSignals = [];
@@ -2252,7 +2451,19 @@ async function load(name) {
   }
   state.docDir = docDir ?? null;
   ui.root.replaceChildren();
-  const editor = await createEditor({ root: ui.root, markdown, sidecar: idFile.text, docDir, onLinkRequest: requestLink });
+  /** @type {Awaited<ReturnType<typeof createEditor>> | null} */
+  let createdEditor = null;
+  const editor = await createEditor({
+    root: ui.root,
+    markdown,
+    sidecar: idFile.text,
+    docDir,
+    onLinkRequest: requestLink,
+    ...(proposalsEnabled && !STATIC && !placement
+      ? { onRequest: (req) => { if (createdEditor) void handleProposalRequest(req, createdEditor, token); } }
+      : {}),
+  });
+  createdEditor = editor;
   if (token !== loadToken) { await editor.destroy(); return; }
   // AP-08: a source shown as plain text has no blocks, so no labels or section markers either.
   sidecarMoves = editor.parsed ? sidecar : [];
@@ -3622,6 +3833,7 @@ async function init() {
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await probeLiveAnalysis();
+    await probeProposals();
     void probeSettingsPanel();
     void probeEditLog();
     await load(ordered[0]);

@@ -1243,3 +1243,97 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/* UX-01/UX-02: opt-in diff-first proposal panel (light + dark safe via CSS custom properties
+   and currentColor, zero literal hex colours per I3/DE-17, 0px horizontal overflow at 390x844 and 1440x900). */
+:root {
+  --proposal-del-bg: color-mix(in srgb, currentColor 12%, transparent);
+  --proposal-ins-bg: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.proposal-mount[hidden] {
+  display: none;
+}
+
+.proposal-mount {
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line, currentColor);
+  border-left: 3px solid currentColor;
+  border-radius: 6px;
+  background: var(--panel-bg, color-mix(in srgb, currentColor 4%, transparent));
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.proposal .diff {
+  display: block;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.proposal .diff del {
+  background: var(--proposal-del-bg);
+  color: inherit;
+  opacity: 0.82;
+  text-decoration: line-through;
+  padding: 0 0.15em;
+  border-radius: 2px;
+}
+
+.proposal .diff ins {
+  background: var(--proposal-ins-bg);
+  color: inherit;
+  text-decoration: underline;
+  font-weight: 600;
+  padding: 0 0.15em;
+  border-radius: 2px;
+}
+
+.proposal textarea {
+  width: 100%;
+  min-height: 4rem;
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: var(--panel-bg, transparent);
+  color: inherit;
+  box-sizing: border-box;
+  resize: vertical;
+  max-width: 100%;
+}
+
+.proposal button {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.proposal button:focus-visible,
+.proposal textarea:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
