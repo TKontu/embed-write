@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -941,6 +941,213 @@ test('GE-03/04 local-LLM bridge round-trip: POST /api/proposals + app.js diff-fi
     ctx.cleanup();
     await srv.close();
     await fakeLlm.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 9. VF-08 / VF-09 multi-candidate payload validation & PR #2002 nit #2 stderr cap
+// ---------------------------------------------------------------------------
+test('VF-08/VF-09 local-LLM multi-candidate response: POST /api/proposals returns validated candidates[], hidden_count, and ordering_note alongside legacy fields', async () => {
+  const dir = makeTempSamplesDir('vf08-09-multi-rt-');
+  const fakeLlm = await startFakeLocalLlmServer();
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    proposalLlmUrl: fakeLlm.url,
+    proposalLlmModel: 'test-model',
+    proposalCandidates: 2,
+    proposalTimeoutMs: 15000,
+  });
+  try {
+    const original = 'Initial synthetic paragraph for testing proposals.';
+    const apiRes = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 16, to: 66, text: original }),
+    });
+    assert.equal(apiRes.status, 200);
+    const data = await apiRes.json();
+
+    assert.ok(Array.isArray(data.candidates), 'response must include candidates[]');
+    assert.ok(data.candidates.length >= 2, `expected >= 2 distinct candidates, got ${data.candidates.length}`);
+    assert.equal(data.candidates.length, data.candidates_count);
+    assert.equal(data.hidden_count, 0);
+    assert.equal(typeof data.ordering_note, 'string');
+    assert.match(data.ordering_note, /not a verdict/i);
+
+    for (let i = 0; i < data.candidates.length; i += 1) {
+      const c = data.candidates[i];
+      assert.equal(c.index, i);
+      assert.equal(typeof c.text, 'string');
+      assert.ok(c.text.trim().length > 0);
+      assert.equal(c.ops.map((o) => o.original_text).join(''), original);
+      assert.equal(c.ops.map((o) => o.candidate_text).join(''), c.text);
+      assert.equal(c.panel.axes.length, 6);
+      assert.equal(c.hidden, false);
+      assert.equal(c.filterReason, null);
+    }
+
+    // Top-level legacy fields match candidates[0]
+    assert.equal(data.candidate, data.candidates[0].text);
+    assert.deepEqual(data.ops, data.candidates[0].ops);
+    assert.deepEqual(data.panel, data.candidates[0].panel);
+    assert.equal(data.model, 'test-model');
+    assert.match(data.generation_run_id, /^[0-9a-f]{64}$/);
+    assert.equal(FORBIDDEN_I8_KEY_RE.test(JSON.stringify(data)), false);
+  } finally {
+    await srv.close();
+    await fakeLlm.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('VF-08/VF-09 server fail-closed validation: rejects malformed candidates (banned I8 aggregate key or invalid ops) with 500/502', async () => {
+  const validPanel = {
+    axes: [
+      { axis: 'Move preserved', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Meaning preserved', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Support preserved', status: 'ok', value: { preserved: true }, confidence: 'deterministic-literal', method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Register fit', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Grammar', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Length delta', status: 'ok', value: { word_delta: 0, char_delta: 0 }, confidence: 'deterministic', method_link: 'docs/architecture.md', implementation: null, note: '' },
+    ],
+    methods: ['docs/methods/llm-not-final-judge.md'],
+  };
+  const validOps = [
+    { kind: 'replace', original_text: 'Initial', candidate_text: 'Revised' },
+  ];
+
+  const badPayloads = [
+    {
+      label: 'banned I8 aggregate key inside candidate panel value',
+      payload: {
+        candidate: 'Revised',
+        ops: validOps,
+        panel: validPanel,
+        candidates: [
+          {
+            text: 'Revised',
+            ops: validOps,
+            panel: {
+              ...validPanel,
+              axes: validPanel.axes.map((a, idx) => (idx === 2 ? { ...a, value: { preserved: true, overall_score: 0.9 } } : a)),
+            },
+            hidden: false,
+            filterReason: null,
+            index: 0,
+          },
+        ],
+        hidden_count: 0,
+        ordering_note: 'Default order by move and register fit, not a verdict.',
+      },
+    },
+    {
+      label: 'invalid ops kind inside candidate',
+      payload: {
+        candidate: 'Revised',
+        ops: validOps,
+        panel: validPanel,
+        candidates: [
+          {
+            text: 'Revised',
+            ops: [{ kind: 'bogus_kind', original_text: 'Initial', candidate_text: 'Revised' }],
+            panel: validPanel,
+            hidden: false,
+            filterReason: null,
+            index: 0,
+          },
+        ],
+        hidden_count: 0,
+        ordering_note: 'Default order by move and register fit, not a verdict.',
+      },
+    },
+    {
+      label: 'banned I8 aggregate word inside ordering_note',
+      payload: {
+        candidate: 'Revised',
+        ops: validOps,
+        panel: validPanel,
+        candidates: [
+          {
+            text: 'Revised',
+            ops: validOps,
+            panel: validPanel,
+            hidden: false,
+            filterReason: null,
+            index: 0,
+          },
+        ],
+        hidden_count: 0,
+        ordering_note: 'Ranked by overall_score',
+      },
+    },
+  ];
+
+  for (const tc of badPayloads) {
+    const dir = makeTempSamplesDir('vf08-bad-cand-');
+    const srv = await startDemoServer({
+      dir,
+      port: 0,
+      enableProposals: true,
+      proposalHandler: () => tc.payload,
+    });
+    try {
+      const res = await REAL_FETCH(`${srv.url}api/proposals`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ from: 1, to: 8, text: 'Initial' }),
+      });
+      assert.ok(
+        res.status === 500 || res.status === 502,
+        `${tc.label}: expected 500 or 502, got ${res.status}`,
+      );
+    } finally {
+      await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('PR #2002 nit #2: invokePythonProposalBridge bounds stderrChunks to 64 KiB without crashing or hanging', async () => {
+  const dir = makeTempSamplesDir('vf08-stderr-cap-');
+  const noisyScript = join(dir, 'noisy-stderr.sh');
+  // Emit >128 KiB to stderr (150 * 1024 bytes) and exit 1
+  writeFileSync(
+    noisyScript,
+    '#!/usr/bin/env bash\nhead -c 153600 /dev/zero | tr "\\0" "E" >&2\nexit 1\n',
+    'utf8',
+  );
+  chmodSync(noisyScript, 0o755);
+
+  const prevPythonBin = process.env.PYTHON_BIN;
+  process.env.PYTHON_BIN = noisyScript;
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    proposalLlmUrl: 'http://127.0.0.1:9292/v1',
+    proposalLlmModel: 'test-model',
+    proposalTimeoutMs: 10000,
+  });
+  try {
+    const res = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 1, to: 10, text: 'Initial synthetic' }),
+    });
+    assert.equal(res.status, 500);
+    const body = await res.json();
+    assert.equal(typeof body.error, 'string');
+    assert.ok(
+      Buffer.byteLength(body.error, 'utf8') <= 65536 + 256,
+      `expected stderr error to be bounded to ~64 KiB, got ${Buffer.byteLength(body.error, 'utf8')} bytes`,
+    );
+  } finally {
+    if (prevPythonBin === undefined) delete process.env.PYTHON_BIN;
+    else process.env.PYTHON_BIN = prevPythonBin;
+    await srv.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -38,6 +38,8 @@ from generation.context import Passage, Section, build_context
 from generation.llm_client import LLMClient
 from generation.propose import propose
 from generation.run_record import SamplingParams
+from service.proposal_filter import filter_candidates
+from service.proposal_rerank import rerank_filtered
 from service.vectors import Level, LevelVector
 from service.word_diff import word_diff
 
@@ -62,6 +64,8 @@ DEFAULT_MAX_TOKENS = 512
 DEFAULT_TIMEOUT_S = 45.0
 DEFAULT_DEDUP_CUTOFF = 0.95
 DEFAULT_EMBED_DIM = 128
+DEFAULT_MEANING_THRESHOLD = 0.8
+DEFAULT_ORDERING_NOTE = "Default order by move and register fit, not a verdict."
 MAX_STDIN_BYTES = 2 * 1024 * 1024
 
 
@@ -329,24 +333,44 @@ def generate_proposal(
     if not proposal.candidates or not proposal.panels:
         raise ValueError("no proposal candidates were retained")
 
-    top_candidate = proposal.candidates[0]
-    top_panel = proposal.panels[0].to_dict()
-    diff_ops = [
+    filtered = filter_candidates(
+        proposal.candidates,
+        proposal.panels,
+        threshold=DEFAULT_MEANING_THRESHOLD,
+    )
+    reranked = rerank_filtered(filtered)
+    ordered = reranked.all_candidates(include_hidden=True)
+
+    candidates_payload = [
         {
-            "kind": op.kind,
-            "original_text": op.original_text,
-            "candidate_text": op.candidate_text,
+            "text": item.text,
+            "ops": [
+                {
+                    "kind": op.kind,
+                    "original_text": op.original_text,
+                    "candidate_text": op.candidate_text,
+                }
+                for op in word_diff(text, item.text)
+            ],
+            "panel": item.panel.to_dict(),
+            "hidden": item.hidden,
+            "filterReason": item.reason,
+            "index": idx,
         }
-        for op in word_diff(text, top_candidate)
+        for idx, item in enumerate(ordered)
     ]
+    top = candidates_payload[0]
 
     return {
         "original": text,
-        "candidate": top_candidate,
-        "ops": diff_ops,
-        "panel": top_panel,
+        "candidate": top["text"],
+        "ops": top["ops"],
+        "panel": top["panel"],
+        "candidates": candidates_payload,
+        "hidden_count": reranked.hidden_count,
+        "ordering_note": DEFAULT_ORDERING_NOTE,
         "generation_run_id": proposal.record.run_id,
-        "candidates_count": len(proposal.candidates),
+        "candidates_count": len(candidates_payload),
         "dropped_count": proposal.dropped_count,
         "model": proposal.record.model,
     }
