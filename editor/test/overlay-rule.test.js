@@ -415,6 +415,7 @@ test('neutral reads the first outline as sRGB against text or the theme’s stor
 
   const move = { overlay: 'moves', level: 'sentence' }; // The fixture’s kind here is finding.
   const coloured = copy(genre);
+  delete coloured.legend.dark;
   coloured.legend.colors.finding = '#336699';
   const mark = { outline, colour: 'rgb(0, 0, 0)' };
   for (const theme of ['light', 'dark']) assert.deepEqual(judgeNeutral(move, mark, coloured, theme), []);

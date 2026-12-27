@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "item": "LG-03-04-05-genre-palette-dark-and-gate",
+  "assignment": "R313/A877",
+  "invariants_checked": [
+    "I3",
+    "I6",
+    "I8",
+    "I9"
+  ],
+  "min_contrast_threshold": 4.5,
+  "case_count": 4,
+  "passed_count": 4,
+  "all_passed": true,
+  "cases": [
+    {
+      "case_id": "light_desktop",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": false,
+      "legend_style_has_dark_media": true,
+      "rendered_move_signal_count": 4,
+      "exact_signal_color_matches": 5,
+      "expected_signal_color_count": 5,
+      "min_live_contrast_ratio": 18.33,
+      "min_tint_18pct_contrast_ratio": 15.14,
+      "min_tint_20pct_contrast_ratio": 14.66,
+      "min_contrast_threshold": 4.5,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 4,
+      "horizontal_overflow_px": 0,
+      "doc_steps": 0,
+      "per_kind": {
+        "context": {
+          "expected_hex": "#003f8a",
+          "computed_signal_color": "#003f8a",
+          "exact_match": true,
+          "live_contrast_ratio": 18.33,
+          "tint_18pct_contrast_ratio": 15.14,
+          "tint_20pct_contrast_ratio": 14.66
+        },
+        "gap": {
+          "expected_hex": "#b83200",
+          "computed_signal_color": "#b83200",
+          "exact_match": true,
+          "live_contrast_ratio": 18.57,
+          "tint_18pct_contrast_ratio": 15.72,
+          "tint_20pct_contrast_ratio": 15.23
+        },
+        "method": {
+          "expected_hex": "#008c6e",
+          "computed_signal_color": "#008c6e",
+          "exact_match": true,
+          "live_contrast_ratio": 19.01,
+          "tint_18pct_contrast_ratio": 16.61,
+          "tint_20pct_contrast_ratio": 16.21
+        },
+        "finding": {
+          "expected_hex": "#e8b800",
+          "computed_signal_color": "#e8b800",
+          "exact_match": true,
+          "live_contrast_ratio": 19.93,
+          "tint_18pct_contrast_ratio": 18.72,
+          "tint_20pct_contrast_ratio": 18.52
+        },
+        "other": {
+          "expected_hex": "#c4c4c4",
+          "computed_signal_color": "#c4c4c4",
+          "exact_match": true,
+          "live_contrast_ratio": 19.09,
+          "tint_18pct_contrast_ratio": 19.09,
+          "tint_20pct_contrast_ratio": 18.93
+        }
+      },
+      "passed": true
+    },
+    {
+      "case_id": "light_mobile",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": false,
+      "legend_style_has_dark_media": true,
+      "rendered_move_signal_count": 4,
+      "exact_signal_color_matches": 5,
+      "expected_signal_color_count": 5,
+      "min_live_contrast_ratio": 18.33,
+      "min_tint_18pct_contrast_ratio": 15.14,
+      "min_tint_20pct_contrast_ratio": 14.66,
+      "min_contrast_threshold": 4.5,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 4,
+      "horizontal_overflow_px": 0,
+      "doc_steps": 0,
+      "per_kind": {
+        "context": {
+          "expected_hex": "#003f8a",
+          "computed_signal_color": "#003f8a",
+          "exact_match": true,
+          "live_contrast_ratio": 18.33,
+          "tint_18pct_contrast_ratio": 15.14,
+          "tint_20pct_contrast_ratio": 14.66
+        },
+        "gap": {
+          "expected_hex": "#b83200",
+          "computed_signal_color": "#b83200",
+          "exact_match": true,
+          "live_contrast_ratio": 18.57,
+          "tint_18pct_contrast_ratio": 15.72,
+          "tint_20pct_contrast_ratio": 15.23
+        },
+        "method": {
+          "expected_hex": "#008c6e",
+          "computed_signal_color": "#008c6e",
+          "exact_match": true,
+          "live_contrast_ratio": 19.01,
+          "tint_18pct_contrast_ratio": 16.61,
+          "tint_20pct_contrast_ratio": 16.21
+        },
+        "finding": {
+          "expected_hex": "#e8b800",
+          "computed_signal_color": "#e8b800",
+          "exact_match": true,
+          "live_contrast_ratio": 19.93,
+          "tint_18pct_contrast_ratio": 18.72,
+          "tint_20pct_contrast_ratio": 18.52
+        },
+        "other": {
+          "expected_hex": "#c4c4c4",
+          "computed_signal_color": "#c4c4c4",
+          "exact_match": true,
+          "live_contrast_ratio": 19.09,
+          "tint_18pct_contrast_ratio": 19.09,
+          "tint_20pct_contrast_ratio": 18.93
+        }
+      },
+      "passed": true
+    },
+    {
+      "case_id": "dark_desktop",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": true,
+      "legend_style_has_dark_media": true,
+      "rendered_move_signal_count": 4,
+      "exact_signal_color_matches": 5,
+      "expected_signal_color_count": 5,
+      "min_live_contrast_ratio": 16.12,
+      "min_tint_18pct_contrast_ratio": 12.44,
+      "min_tint_20pct_contrast_ratio": 11.74,
+      "min_contrast_threshold": 4.5,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 4,
+      "horizontal_overflow_px": 0,
+      "doc_steps": 0,
+      "per_kind": {
+        "context": {
+          "expected_hex": "#1a66cc",
+          "computed_signal_color": "#1a66cc",
+          "exact_match": true,
+          "live_contrast_ratio": 17.67,
+          "tint_18pct_contrast_ratio": 16.24,
+          "tint_20pct_contrast_ratio": 15.85
+        },
+        "gap": {
+          "expected_hex": "#e04224",
+          "computed_signal_color": "#e04224",
+          "exact_match": true,
+          "live_contrast_ratio": 17.61,
+          "tint_18pct_contrast_ratio": 15.79,
+          "tint_20pct_contrast_ratio": 15.4
+        },
+        "method": {
+          "expected_hex": "#18b58a",
+          "computed_signal_color": "#18b58a",
+          "exact_match": true,
+          "live_contrast_ratio": 16.96,
+          "tint_18pct_contrast_ratio": 14.34,
+          "tint_20pct_contrast_ratio": 13.68
+        },
+        "finding": {
+          "expected_hex": "#f5d027",
+          "computed_signal_color": "#f5d027",
+          "exact_match": true,
+          "live_contrast_ratio": 16.12,
+          "tint_18pct_contrast_ratio": 12.44,
+          "tint_20pct_contrast_ratio": 11.74
+        },
+        "other": {
+          "expected_hex": "#525252",
+          "computed_signal_color": "#525252",
+          "exact_match": true,
+          "live_contrast_ratio": 16.67,
+          "tint_18pct_contrast_ratio": 16.67,
+          "tint_20pct_contrast_ratio": 16.48
+        }
+      },
+      "passed": true
+    },
+    {
+      "case_id": "dark_mobile",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": true,
+      "legend_style_has_dark_media": true,
+      "rendered_move_signal_count": 4,
+      "exact_signal_color_matches": 5,
+      "expected_signal_color_count": 5,
+      "min_live_contrast_ratio": 16.12,
+      "min_tint_18pct_contrast_ratio": 12.44,
+      "min_tint_20pct_contrast_ratio": 11.74,
+      "min_contrast_threshold": 4.5,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 4,
+      "horizontal_overflow_px": 0,
+      "doc_steps": 0,
+      "per_kind": {
+        "context": {
+          "expected_hex": "#1a66cc",
+          "computed_signal_color": "#1a66cc",
+          "exact_match": true,
+          "live_contrast_ratio": 17.67,
+          "tint_18pct_contrast_ratio": 16.24,
+          "tint_20pct_contrast_ratio": 15.85
+        },
+        "gap": {
+          "expected_hex": "#e04224",
+          "computed_signal_color": "#e04224",
+          "exact_match": true,
+          "live_contrast_ratio": 17.61,
+          "tint_18pct_contrast_ratio": 15.79,
+          "tint_20pct_contrast_ratio": 15.4
+        },
+        "method": {
+          "expected_hex": "#18b58a",
+          "computed_signal_color": "#18b58a",
+          "exact_match": true,
+          "live_contrast_ratio": 16.96,
+          "tint_18pct_contrast_ratio": 14.34,
+          "tint_20pct_contrast_ratio": 13.68
+        },
+        "finding": {
+          "expected_hex": "#f5d027",
+          "computed_signal_color": "#f5d027",
+          "exact_match": true,
+          "live_contrast_ratio": 16.12,
+          "tint_18pct_contrast_ratio": 12.44,
+          "tint_20pct_contrast_ratio": 11.74
+        },
+        "other": {
+          "expected_hex": "#525252",
+          "computed_signal_color": "#525252",
+          "exact_match": true,
+          "live_contrast_ratio": 16.67,
+          "tint_18pct_contrast_ratio": 16.67,
+          "tint_20pct_contrast_ratio": 16.48
+        }
+      },
+      "passed": true
+    }
+  ]
+}

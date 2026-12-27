@@ -34,11 +34,20 @@
   ],
   "legend": {
     "colors": {
-      "context": "#4f7cac",
-      "gap": "#c0504d",
-      "method": "#4f9d69",
-      "finding": "#d08b2c"
+      "context": "#003f8a",
+      "gap": "#b83200",
+      "method": "#008c6e",
+      "finding": "#e8b800"
     },
-    "other": "#9a9a9a"
+    "other": "#c4c4c4",
+    "dark": {
+      "colors": {
+        "context": "#1a66cc",
+        "gap": "#e04224",
+        "method": "#18b58a",
+        "finding": "#f5d027"
+      },
+      "other": "#525252"
+    }
   }
 }
