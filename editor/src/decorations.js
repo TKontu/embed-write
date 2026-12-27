@@ -135,7 +135,7 @@ const makeDecoration = (pos, size, s, weakBelow, overlay, level, fit) => {
  * @typedef {{ node_id: string, kind: string, confidence: number, layer: string, overlay?: string, level?: string, fit?: string }} Signal
  * @param {import('prosemirror-model').Node} doc
  * @param {Signal[]} signals
- * @param {{ weakBelow?: number, overlay?: string, granularity?: string, viewport?: ViewportInput | null, signalIndex?: Map<string, Signal[]> }} [opts]
+ * @param {{ weakBelow?: number, overlay?: string, granularity?: string, viewport?: ViewportInput | null, signalIndex?: Map<string, Signal[]> | null }} [opts]
  *   overlay / granularity: decorate only that overlay's / level's signals (all when absent).
  *   viewport: RE-02 visible range `{ from, to, margin? }`; when provided, traverses only `[winFrom, winTo]`
  *   via `doc.nodesBetween` in O(visible nodes). Whole-document behavior is preserved when omitted or null.
@@ -148,9 +148,14 @@ export function signalDecorations(doc, signals, opts = {}) {
   }
   const only = opts.overlay === undefined ? undefined : checkOverlay(opts.overlay, 'overlay');
   const onlyLevel = opts.granularity === undefined ? undefined : checkGranularity(opts.granularity, 'granularity');
+  if (opts.signalIndex !== undefined && opts.signalIndex !== null && !(opts.signalIndex instanceof Map)) {
+    throw new TypeError(`signalIndex must be a Map: ${opts.signalIndex}`);
+  }
   if (opts.viewport !== undefined && opts.viewport !== null) {
     const { from: winFrom, to: winTo } = normalizeViewport(doc, opts.viewport);
-    const index = opts.signalIndex !== undefined ? opts.signalIndex : indexSignals(signals);
+    const index = opts.signalIndex !== undefined && opts.signalIndex !== null
+      ? opts.signalIndex
+      : indexSignals(signals);
     /** @type {Decoration[]} */
     const decos = [];
     /** @type {Set<string>} */

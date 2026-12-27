@@ -1778,3 +1778,100 @@ export function renderPairedPanel(mount, pairs, opts = {}) {
   mount.replaceChildren(heading, ...cards);
   mount.hidden = false;
 }
+
+// RE-02: default document-position margin around the visible viewport window (mirrors editor/src/decorations.js).
+const DEFAULT_LIVE_VIEWPORT_MARGIN = 2000;
+
+/**
+ * RE-02: structural equality for live viewport windows `{ from, to, margin } | null | undefined`.
+ * Production caller: `editor/demo/app.js`.
+ * @param {{ from: number, to: number, margin: number } | null | undefined} a
+ * @param {{ from: number, to: number, margin: number } | null | undefined} b
+ * @returns {boolean}
+ */
+export function viewportsEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.from === b.from && a.to === b.to && a.margin === b.margin;
+}
+
+/**
+ * RE-02: compute the visible ProseMirror document position range `{ from, to, margin }` for `view`
+ * bounded by `win.innerHeight` and `view.dom.getBoundingClientRect()`, clamped to `[0, doc.content.size]`.
+ * Returns `null` cleanly when layout or coordinates are unavailable (e.g. jsdom or zero-size rect)
+ * so non-layout callers seamlessly fall back to whole-document decorations.
+ * Production caller: `editor/demo/app.js`.
+ * @param {any} view
+ * @param {{ innerHeight?: number } | null | undefined} [win]
+ * @param {number} [margin]
+ * @returns {{ from: number, to: number, margin: number } | null}
+ */
+export function computeVisibleDocViewport(view, win = globalThis.window, margin = DEFAULT_LIVE_VIEWPORT_MARGIN) {
+  if (
+    !view
+    || !view.state
+    || !view.state.doc
+    || !view.state.doc.content
+    || !view.dom
+    || typeof view.posAtCoords !== 'function'
+    || typeof view.dom.getBoundingClientRect !== 'function'
+  ) {
+    return null;
+  }
+  const innerHeight = win && typeof win.innerHeight === 'number' && Number.isFinite(win.innerHeight)
+    ? win.innerHeight
+    : 0;
+  if (innerHeight <= 0) return null;
+
+  let rect;
+  try {
+    rect = view.dom.getBoundingClientRect();
+  } catch {
+    return null;
+  }
+  if (
+    !rect
+    || typeof rect.width !== 'number'
+    || typeof rect.height !== 'number'
+    || !Number.isFinite(rect.width)
+    || !Number.isFinite(rect.height)
+    || rect.width <= 0
+    || rect.height <= 0
+  ) {
+    return null;
+  }
+
+  const safeMargin = typeof margin === 'number' && Number.isInteger(margin) && margin >= 0
+    ? margin
+    : DEFAULT_LIVE_VIEWPORT_MARGIN;
+  const docSize = typeof view.state.doc.content.size === 'number' && Number.isFinite(view.state.doc.content.size)
+    ? Math.max(0, Math.trunc(view.state.doc.content.size))
+    : 0;
+
+  const visibleTop = Math.max(rect.top, 0);
+  const visibleBottom = Math.min(rect.bottom, innerHeight);
+  const minY = rect.top;
+  const maxY = Math.max(rect.top, rect.bottom - 1);
+  const topY = Math.min(Math.max(visibleTop + 1, minY), maxY);
+  const bottomY = Math.max(topY, Math.min(Math.max(visibleBottom - 1, minY), maxY));
+  const probeX = rect.left + Math.min(rect.width / 2, Math.max(1, rect.width - 1));
+
+  let topHit = null;
+  let bottomHit = null;
+  try {
+    topHit = view.posAtCoords({ left: probeX, top: topY });
+    bottomHit = view.posAtCoords({ left: probeX, top: bottomY });
+  } catch {
+    return null;
+  }
+
+  const topPos = topHit && typeof topHit.pos === 'number' && Number.isFinite(topHit.pos) ? topHit.pos : null;
+  const bottomPos = bottomHit && typeof bottomHit.pos === 'number' && Number.isFinite(bottomHit.pos) ? bottomHit.pos : null;
+  if (topPos === null && bottomPos === null) return null;
+
+  const rawFrom = topPos !== null ? topPos : /** @type {number} */ (bottomPos);
+  const rawTo = bottomPos !== null ? bottomPos : /** @type {number} */ (topPos);
+  const from = Math.max(0, Math.min(docSize, Math.trunc(Math.min(rawFrom, rawTo))));
+  const to = Math.max(from, Math.min(docSize, Math.trunc(Math.max(rawFrom, rawTo))));
+  return { from, to, margin: safeMargin };
+}

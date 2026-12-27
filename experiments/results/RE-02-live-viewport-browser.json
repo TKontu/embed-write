@@ -1,0 +1,159 @@
+{
+  "check": "RE-02-live-viewport-browser",
+  "item": "RE-02-viewport-decorations-live-wiring",
+  "assignment": "R313/A870",
+  "environment": "headless-chromium (1440x900)",
+  "document": "LLM-built synthetic (180 paragraphs, counts-only record)",
+  "all_passed": true,
+  "live": {
+    "passed": true,
+    "total_blocks": 181,
+    "total_signals": 181,
+    "scroll_height_px": 15358,
+    "viewport_height_px": 900,
+    "screens_tall": 17.06,
+    "viewport_dispatches": 14,
+    "decorated_nodes_min": 18,
+    "decorated_nodes_max": 29,
+    "scoping_active": true,
+    "median_ms": 2.1,
+    "p95_ms": 6.3,
+    "max_ms": 6.3,
+    "budget_ms": 16,
+    "doc_steps_total": 0,
+    "doc_unchanged": true,
+    "layout_shift_count": 0,
+    "layout_shift_score": 0,
+    "i3_violations": 0,
+    "i8_violations": 0,
+    "console_or_page_errors": [],
+    "stops": [
+      {
+        "region": "top",
+        "fraction": 0,
+        "scroll_y": 0,
+        "decorated_nodes": 18,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "top",
+        "fraction": 0.05,
+        "scroll_y": 723,
+        "decorated_nodes": 24,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "top",
+        "fraction": 0.1,
+        "scroll_y": 1446,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "top",
+        "fraction": 0.15,
+        "scroll_y": 2169,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "top",
+        "fraction": 0.2,
+        "scroll_y": 2892,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "middle",
+        "fraction": 0.4,
+        "scroll_y": 5783,
+        "decorated_nodes": 28,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "middle",
+        "fraction": 0.45,
+        "scroll_y": 6506,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "middle",
+        "fraction": 0.5,
+        "scroll_y": 7229,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "middle",
+        "fraction": 0.55,
+        "scroll_y": 7952,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "middle",
+        "fraction": 0.6,
+        "scroll_y": 8675,
+        "decorated_nodes": 28,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "end",
+        "fraction": 0.8,
+        "scroll_y": 11566,
+        "decorated_nodes": 28,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "end",
+        "fraction": 0.85,
+        "scroll_y": 12289,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "end",
+        "fraction": 0.9,
+        "scroll_y": 13012,
+        "decorated_nodes": 29,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "end",
+        "fraction": 0.95,
+        "scroll_y": 13735,
+        "decorated_nodes": 28,
+        "i3_violations": 0,
+        "i8_violations": 0
+      },
+      {
+        "region": "end",
+        "fraction": 1,
+        "scroll_y": 14458,
+        "decorated_nodes": 19,
+        "i3_violations": 0,
+        "i8_violations": 0
+      }
+    ]
+  },
+  "static_mode_i6": {
+    "passed": true,
+    "redundancy_marks": 0,
+    "static_move_marks": 2,
+    "console_or_page_errors": []
+  }
+}
