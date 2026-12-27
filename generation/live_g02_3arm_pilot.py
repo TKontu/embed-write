@@ -103,9 +103,12 @@ MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/g02-3arm-pilot-r313")
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_ONNX_NAME = "r313-mlp-candidate.onnx"
 DEDUP_EMBEDDER_CHOICES: tuple[str, ...] = ("hashed", "bge_m3")
+FAST_CLASSIFIER_CHOICES: tuple[str, ...] = ("onnx", "modernbert-hf")
+DEVICE_CHOICES: tuple[str, ...] = ("cuda", "cpu")
 DEFAULT_LOOPBACK_URL = "http://127.0.0.1:9292/v1"
 DEFAULT_LAN_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 MAIN_ENV_FILE = Path("/work/embed-write/.env")
@@ -268,6 +271,24 @@ def validate_public_input_path(path: Path | str) -> Path:
         )
     if not resolved.is_file():
         raise ValueError(f"Public input file does not exist: {resolved}")
+    return resolved
+
+
+def validate_public_dir_path(path: Path | str) -> Path:
+    """Refuse private paths or model directories outside an output/ directory (I9)."""
+    resolved = Path(path).resolve()
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"Refused public model dir {path}: contains forbidden private token {bad_tok!r}"
+        )
+    parts_lower = [p.lower() for p in resolved.parts]
+    if "output" not in parts_lower:
+        raise ValueError(
+            f"Refused public model dir {path}: directory must reside under an output/ directory"
+        )
+    if not resolved.is_dir():
+        raise ValueError(f"Public model directory does not exist: {resolved}")
     return resolved
 
 
@@ -802,6 +823,148 @@ def _build_onnx_sentence_move_predictor(
     return _predict
 
 
+def _build_modernbert_sentence_move_predictor(
+    hf_model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    *,
+    device: str = "cuda",
+    scorer: Any | None = None,
+    operating_point: str = "strict_5pct",
+) -> Callable[[str, str], MovePrediction]:
+    """Lazily load ModernBertFastPathScorer (bf16 SDPA) for sentence-level VF-01 moves (I9).
+
+    Imports ``ModernBertFastPathScorer``, ``SectionNode``, and ``torch`` ONLY inside
+    this function body so Gate Python module import remains strictly stdlib-only.
+    """
+    if device not in DEVICE_CHOICES:
+        raise ValueError(
+            f"Unsupported device {device!r}; expected one of {DEVICE_CHOICES!r}"
+        )
+
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer, SectionNode
+
+    owns_scorer = scorer is None
+    torch_mod: Any = None
+    resolved_dir: Path | None = None
+    if owns_scorer:
+        resolved_dir = validate_public_dir_path(hf_model_dir)
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        os.environ["USE_HUB_KERNELS"] = "NO"
+        import torch as torch_mod
+
+        if device == "cuda" and torch_mod.cuda.is_available():
+            torch_mod.cuda.empty_cache()
+            torch_mod.cuda.reset_peak_memory_stats()
+        precision = "bf16" if device == "cuda" else "fp32"
+        active_scorer: Any = ModernBertFastPathScorer(
+            resolved_dir,
+            device=device,
+            precision=precision,
+            operating_point=operating_point,
+            warmup_passes=1 if device == "cuda" else 0,
+        )
+    else:
+        active_scorer = scorer
+
+    model_version = str(getattr(active_scorer, "model_version", "modernbert-hf:stub"))
+    source_tag = f"modernbert-hf:{model_version}"
+    state: dict[str, Any] = {
+        "calls": 0,
+        "sentences_scored": 0,
+        "infer_s": 0.0,
+        "peak_vram_mb": 0.0,
+        "card": "",
+    }
+    if torch_mod is not None and device == "cuda" and torch_mod.cuda.is_available():
+        state["card"] = str(torch_mod.cuda.get_device_name(0))
+        state["peak_vram_mb"] = round(
+            float(torch_mod.cuda.max_memory_allocated()) / (1024.0**2), 2
+        )
+
+    def _predict(candidate_text: str, _intended_move: str) -> MovePrediction:
+        sentences = _segment_sentences_deterministic(candidate_text)
+        if not sentences:
+            sentences = [candidate_text]
+        call_idx = state["calls"]
+        nodes = [
+            SectionNode(
+                node_id=f"g02_mb_{call_idx}_s{i}",
+                text=sent,
+                paragraph_id="p0",
+            )
+            for i, sent in enumerate(sentences)
+        ]
+        t0 = time.perf_counter()
+        preds = active_scorer.score_section(
+            f"g02_mb_{call_idx}",
+            nodes,
+            section_heading="",
+            live=False,
+        )
+        if torch_mod is not None and device == "cuda" and torch_mod.cuda.is_available():
+            torch_mod.cuda.synchronize()
+            state["peak_vram_mb"] = round(
+                max(
+                    float(state["peak_vram_mb"]),
+                    float(torch_mod.cuda.max_memory_allocated()) / (1024.0**2),
+                ),
+                2,
+            )
+        state["infer_s"] = round(float(state["infer_s"]) + (time.perf_counter() - t0), 4)
+        state["calls"] = call_idx + 1
+        state["sentences_scored"] = int(state["sentences_scored"]) + len(sentences)
+
+        votes: Counter[str] = Counter()
+        confs_by_move: dict[str, list[float]] = {}
+        for node in nodes:
+            bp = preds.get(node.node_id)
+            if bp is None:
+                continue
+            label = str(bp.role_label)
+            conf = float(bp.role_confidence)
+            votes[label] += 1
+            confs_by_move.setdefault(label, []).append(conf)
+        if not votes:
+            raise ValueError("ModernBertFastPathScorer returned no sentence predictions")
+        winning_move = sorted(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        mean_conf = statistics.fmean(confs_by_move[winning_move])
+        return MovePrediction(
+            move=winning_move,
+            confidence=min(1.0, max(0.0, float(mean_conf))),
+            layer=LAYER_PROVISIONAL,
+            source=source_tag,
+        )
+
+    def _telemetry() -> dict[str, Any]:
+        return {
+            "fast_classifier": "modernbert-hf",
+            "model_dir": str(resolved_dir) if resolved_dir is not None else "injected_stub",
+            "model_version": model_version,
+            "operating_point": str(getattr(active_scorer, "operating_point", operating_point)),
+            "device": str(getattr(active_scorer, "device", device)),
+            "precision": str(getattr(active_scorer, "precision", "bf16" if device == "cuda" else "fp32")),
+            "card": state["card"],
+            "load_s": round(float(getattr(active_scorer, "model_load_seconds", 0.0)), 4),
+            "infer_s": state["infer_s"],
+            "peak_vram_mb": state["peak_vram_mb"],
+            "calls": state["calls"],
+            "sentences_scored": state["sentences_scored"],
+        }
+
+    def _close() -> None:
+        nonlocal active_scorer
+        if owns_scorer:
+            if hasattr(active_scorer, "clear_cache"):
+                active_scorer.clear_cache()
+            active_scorer = None
+            if torch_mod is not None and device == "cuda" and torch_mod.cuda.is_available():
+                torch_mod.cuda.empty_cache()
+
+    _predict.telemetry = _telemetry  # type: ignore[attr-defined]
+    _predict.close = _close  # type: ignore[attr-defined]
+    return _predict
+
+
 def run_provisional_critic_ablation(
     *,
     case_items: Sequence[Mapping[str, Any]],
@@ -866,9 +1029,14 @@ def run_provisional_critic_ablation(
 
     evaluated_requests = 0
     top_1_shifts = 0
+    multi_candidate_requests = 0
+    multi_candidate_top_1_shifts = 0
+    top_1_preserved_before_rerank = 0
+    top_1_preserved_after_rerank = 0
     gate_active_requests = 0
     hidden_candidates_total = 0
     rerank_overhead_ms: list[float] = []
+    classifier_latency_ms: list[float] = []
 
     vf01_evaluated = 0
     vf01_preserved = 0
@@ -907,8 +1075,11 @@ def run_provisional_critic_ablation(
 
         panels: list[VerificationPanel] = []
         cand_move_flags: list[bool | None] = []
+        cand_pred_moves: list[str | None] = []
+        cand_move_confs: list[float | None] = []
         cand_reg_dists: list[float | None] = []
         for idx, (cand, c_vec) in enumerate(zip(candidates, cand_vecs, strict=True)):
+            t_clf0 = time.perf_counter()
             move_entry = move_axis_entry(
                 cand,
                 intended_move=move,
@@ -916,6 +1087,7 @@ def run_provisional_critic_ablation(
                 results_dir=results_dir,
                 require_gate=False,
             )
+            classifier_latency_ms.append(round((time.perf_counter() - t_clf0) * 1000.0, 4))
             reg_entry = register_fit_axis_entry(
                 reg_profile,
                 level="block",
@@ -941,11 +1113,19 @@ def run_provisional_critic_ablation(
                 conf = move_entry.value.get("confidence")
                 if isinstance(conf, (int, float)) and not isinstance(conf, bool):
                     vf01_confidences.append(float(conf))
+                    cand_move_confs.append(round(float(conf), 6))
+                else:
+                    cand_move_confs.append(None)
                 pred_m = move_entry.value.get("predicted_move")
                 if isinstance(pred_m, str):
                     vf01_predicted_moves[pred_m] += 1
+                    cand_pred_moves.append(pred_m)
+                else:
+                    cand_pred_moves.append(None)
             else:
                 cand_move_flags.append(None)
+                cand_pred_moves.append(None)
+                cand_move_confs.append(None)
 
             if reg_entry.status == "ok" and isinstance(reg_entry.value, dict):
                 vf04_evaluated += 1
@@ -981,10 +1161,19 @@ def run_provisional_critic_ablation(
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
         _assert_no_i8_keys(reranked.to_dict(include_hidden=True))
 
-        shifted = bool(reranked.visible and reranked.visible[0].candidate.index != 0)
+        top_idx = reranked.visible[0].candidate.index if reranked.visible else 0
+        shifted = bool(reranked.visible and top_idx != 0)
         evaluated_requests += 1
         if shifted:
             top_1_shifts += 1
+        if len(candidates) >= 2:
+            multi_candidate_requests += 1
+            if shifted:
+                multi_candidate_top_1_shifts += 1
+        if cand_move_flags and cand_move_flags[0] is True:
+            top_1_preserved_before_rerank += 1
+        if 0 <= top_idx < len(cand_move_flags) and cand_move_flags[top_idx] is True:
+            top_1_preserved_after_rerank += 1
         if reranked.gate_active:
             gate_active_requests += 1
         hidden_candidates_total += reranked.hidden_count
@@ -999,6 +1188,8 @@ def run_provisional_critic_ablation(
                 "ordered_indices": [rc.candidate.index for rc in reranked.visible],
                 "top_1_shifted": shifted,
                 "candidate_move_preserved": cand_move_flags,
+                "candidate_predicted_moves": cand_pred_moves,
+                "candidate_move_confidences": cand_move_confs,
                 "candidate_register_distance_after": cand_reg_dists,
                 "rerank_overhead_ms": elapsed_ms,
             }
@@ -1024,6 +1215,13 @@ def run_provisional_critic_ablation(
                 if evaluated_requests > 0
                 else 0.0
             ),
+            "multi_candidate_requests": multi_candidate_requests,
+            "multi_candidate_top_1_shifts": multi_candidate_top_1_shifts,
+            "multi_candidate_top_1_shift_rate": (
+                round(multi_candidate_top_1_shifts / multi_candidate_requests, 4)
+                if multi_candidate_requests > 0
+                else 0.0
+            ),
             "gate_active_requests": gate_active_requests,
             "hidden_candidates_total": hidden_candidates_total,
             "rerank_overhead_ms": _summarize_latency(rerank_overhead_ms),
@@ -1038,7 +1236,20 @@ def run_provisional_critic_ablation(
                 if vf01_evaluated > 0
                 else None
             ),
+            "top_1_preserved_before_rerank": top_1_preserved_before_rerank,
+            "top_1_preserved_rate_before_rerank": (
+                round(top_1_preserved_before_rerank / evaluated_requests, 4)
+                if evaluated_requests > 0
+                else None
+            ),
+            "top_1_preserved_after_rerank": top_1_preserved_after_rerank,
+            "top_1_preserved_rate_after_rerank": (
+                round(top_1_preserved_after_rerank / evaluated_requests, 4)
+                if evaluated_requests > 0
+                else None
+            ),
             "confidence": _summarize_numbers(vf01_confidences),
+            "classifier_latency_ms": _summarize_latency(classifier_latency_ms),
             "predicted_move_counts": dict(sorted(vf01_predicted_moves.items())),
         },
         "vf04_register_fit": {
@@ -1055,6 +1266,363 @@ def run_provisional_critic_ablation(
             "improvement": _summarize_numbers(vf04_improvements),
         },
         "cases": ablation_cases,
+    }
+    _assert_no_i8_keys(payload)
+    return payload
+
+
+def _eval_arm_vf01_only(
+    case_items: Sequence[Mapping[str, Any]],
+    *,
+    move_predictor: Callable[[str, str], MovePrediction],
+    results_dir: Path = DEFAULT_RESULTS_DIR,
+) -> dict[str, Any]:
+    """Evaluate provisional VF-01 move preservation on one arm's kept candidates (counts-only)."""
+    evaluated_requests = 0
+    evaluated_candidates = 0
+    preserved_candidates = 0
+    top_1_preserved = 0
+    confidences: list[float] = []
+    latencies_ms: list[float] = []
+    predicted_moves: Counter[str] = Counter()
+    per_case: list[dict[str, Any]] = []
+
+    for item in case_items:
+        case_id = str(item["case_id"])
+        move = str(item["move"])
+        candidates = tuple(str(c) for c in item["candidates"])
+        if not candidates:
+            continue
+        evaluated_requests += 1
+        cand_flags: list[bool | None] = []
+        cand_preds: list[str | None] = []
+        cand_confs: list[float | None] = []
+        for cand in candidates:
+            t0 = time.perf_counter()
+            entry = move_axis_entry(
+                cand,
+                intended_move=move,
+                classifier_fn=lambda text, m=move: move_predictor(text, m),
+                results_dir=results_dir,
+                require_gate=False,
+            )
+            latencies_ms.append(round((time.perf_counter() - t0) * 1000.0, 4))
+            if entry.status == "ok" and isinstance(entry.value, dict):
+                evaluated_candidates += 1
+                pres = bool(entry.value.get("preserved"))
+                if pres:
+                    preserved_candidates += 1
+                cand_flags.append(pres)
+                conf = entry.value.get("confidence")
+                if isinstance(conf, (int, float)) and not isinstance(conf, bool):
+                    confidences.append(float(conf))
+                    cand_confs.append(round(float(conf), 6))
+                else:
+                    cand_confs.append(None)
+                pred_m = entry.value.get("predicted_move")
+                if isinstance(pred_m, str):
+                    predicted_moves[pred_m] += 1
+                    cand_preds.append(pred_m)
+                else:
+                    cand_preds.append(None)
+            else:
+                cand_flags.append(None)
+                cand_preds.append(None)
+                cand_confs.append(None)
+        if cand_flags and cand_flags[0] is True:
+            top_1_preserved += 1
+        per_case.append(
+            {
+                "case_id": case_id,
+                "move": move,
+                "kept_candidates": len(candidates),
+                "candidate_move_preserved": cand_flags,
+                "candidate_predicted_moves": cand_preds,
+                "candidate_move_confidences": cand_confs,
+            }
+        )
+
+    return {
+        "requests": evaluated_requests,
+        "evaluated_candidates": evaluated_candidates,
+        "preserved_candidates": preserved_candidates,
+        "preservation_rate": (
+            round(preserved_candidates / evaluated_candidates, 4)
+            if evaluated_candidates > 0
+            else None
+        ),
+        "top_1_preserved": top_1_preserved,
+        "top_1_preserved_rate": (
+            round(top_1_preserved / evaluated_requests, 4)
+            if evaluated_requests > 0
+            else None
+        ),
+        "confidence": _summarize_numbers(confidences),
+        "classifier_latency_ms": _summarize_latency(latencies_ms),
+        "predicted_move_counts": dict(sorted(predicted_moves.items())),
+        "cases": per_case,
+    }
+
+
+def _compute_classifier_agreement(
+    onnx_cases: Sequence[Mapping[str, Any]],
+    mb_cases: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Compute exact move & preservation agreement and confidence deltas between classifiers."""
+    evaluated = 0
+    exact_agree = 0
+    pres_agree = 0
+    both_pres = 0
+    onnx_only = 0
+    mb_only = 0
+    neither = 0
+    onnx_confs: list[float] = []
+    mb_confs: list[float] = []
+    conf_deltas: list[float] = []
+
+    for o_case, m_case in zip(onnx_cases, mb_cases, strict=True):
+        o_preds = o_case.get("candidate_predicted_moves") or []
+        m_preds = m_case.get("candidate_predicted_moves") or []
+        o_flags = o_case.get("candidate_move_preserved") or []
+        m_flags = m_case.get("candidate_move_preserved") or []
+        o_cs = o_case.get("candidate_move_confidences") or []
+        m_cs = m_case.get("candidate_move_confidences") or []
+        for op, mp, of, mf, oc, mc in zip(
+            o_preds, m_preds, o_flags, m_flags, o_cs, m_cs, strict=True
+        ):
+            if op is None or mp is None or of is None or mf is None:
+                continue
+            evaluated += 1
+            if op == mp:
+                exact_agree += 1
+            if bool(of) == bool(mf):
+                pres_agree += 1
+            if of and mf:
+                both_pres += 1
+            elif of and not mf:
+                onnx_only += 1
+            elif not of and mf:
+                mb_only += 1
+            else:
+                neither += 1
+            if isinstance(oc, (int, float)) and isinstance(mc, (int, float)):
+                onnx_confs.append(float(oc))
+                mb_confs.append(float(mc))
+                conf_deltas.append(round(float(mc) - float(oc), 6))
+
+    return {
+        "evaluated_candidates": evaluated,
+        "exact_move_agreements": exact_agree,
+        "exact_move_agreement_rate": (
+            round(exact_agree / evaluated, 4) if evaluated > 0 else None
+        ),
+        "preservation_agreements": pres_agree,
+        "preservation_agreement_rate": (
+            round(pres_agree / evaluated, 4) if evaluated > 0 else None
+        ),
+        "both_preserved": both_pres,
+        "onnx_only_preserved": onnx_only,
+        "modernbert_only_preserved": mb_only,
+        "neither_preserved": neither,
+        "onnx_confidence": _summarize_numbers(onnx_confs),
+        "modernbert_confidence": _summarize_numbers(mb_confs),
+        "confidence_delta_modernbert_minus_onnx": _summarize_numbers(conf_deltas),
+    }
+
+
+def _rate_delta(a: float | None, b: float | None) -> float | None:
+    if a is None or b is None:
+        return None
+    return round(float(a) - float(b), 4)
+
+
+def run_paired_classifier_ablation(
+    *,
+    plain_case_items: Sequence[Mapping[str, Any]],
+    exemplars_case_items: Sequence[Mapping[str, Any]],
+    block_embed: Callable[[list[str]], list[LevelVector]],
+    onnx_move_predictor: Callable[[str, str], MovePrediction],
+    modernbert_move_predictor: Callable[[str, str], MovePrediction] | None = None,
+    modernbert_scorer: Any | None = None,
+    hf_model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+    register_profiles: Mapping[str, GenreRegisterProfile],
+    meaning_threshold: float = 0.5,
+    results_dir: Path = DEFAULT_RESULTS_DIR,
+) -> dict[str, Any]:
+    """Compare ONNX MLP vs ModernBertFastPathScorer on identical 3-arm candidate sets (I6/I8)."""
+    flags = default_flags()
+    default_enabled_signals = sum(1 for f in flags.values() if f.enabled)
+    if default_enabled_signals != 0:
+        raise ValueError(
+            f"I6 violation: expected 0 default-enabled signals, got {default_enabled_signals}"
+        )
+
+    owns_mb_pred = modernbert_move_predictor is None
+    if owns_mb_pred:
+        mb_pred = _build_modernbert_sentence_move_predictor(
+            hf_model_dir=hf_model_dir,
+            device=device,
+            scorer=modernbert_scorer,
+        )
+    else:
+        mb_pred = modernbert_move_predictor
+
+    try:
+        onnx_plain = _eval_arm_vf01_only(
+            plain_case_items, move_predictor=onnx_move_predictor, results_dir=results_dir
+        )
+        onnx_ex_critic = run_provisional_critic_ablation(
+            case_items=exemplars_case_items,
+            block_embed=block_embed,
+            move_predictor=onnx_move_predictor,
+            register_profiles=register_profiles,
+            meaning_threshold=meaning_threshold,
+            results_dir=results_dir,
+        )
+
+        mb_plain = _eval_arm_vf01_only(
+            plain_case_items, move_predictor=mb_pred, results_dir=results_dir
+        )
+        mb_ex_critic = run_provisional_critic_ablation(
+            case_items=exemplars_case_items,
+            block_embed=block_embed,
+            move_predictor=mb_pred,
+            register_profiles=register_profiles,
+            meaning_threshold=meaning_threshold,
+            results_dir=results_dir,
+        )
+
+        mb_telemetry = mb_pred.telemetry() if hasattr(mb_pred, "telemetry") else {}
+    finally:
+        if owns_mb_pred and hasattr(mb_pred, "close"):
+            mb_pred.close()
+
+    def _build_vf01_by_arm(
+        plain_res: Mapping[str, Any], critic_res: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        vf01_ex = critic_res["vf01_move_preserved"]
+        n_req = critic_res["vf09_rerank"]["evaluated_requests"]
+        return {
+            "plain": {
+                "requests": plain_res["requests"],
+                "evaluated_candidates": plain_res["evaluated_candidates"],
+                "preserved_candidates": plain_res["preserved_candidates"],
+                "preservation_rate": plain_res["preservation_rate"],
+                "top_1_preserved": plain_res["top_1_preserved"],
+                "top_1_preserved_rate": plain_res["top_1_preserved_rate"],
+                "confidence": plain_res["confidence"],
+                "classifier_latency_ms": plain_res["classifier_latency_ms"],
+                "predicted_move_counts": plain_res["predicted_move_counts"],
+            },
+            "exemplars": {
+                "requests": n_req,
+                "evaluated_candidates": vf01_ex["evaluated_candidates"],
+                "preserved_candidates": vf01_ex["preserved_candidates"],
+                "preservation_rate": vf01_ex["preservation_rate"],
+                "top_1_preserved": vf01_ex["top_1_preserved_before_rerank"],
+                "top_1_preserved_rate": vf01_ex["top_1_preserved_rate_before_rerank"],
+                "confidence": vf01_ex["confidence"],
+                "classifier_latency_ms": vf01_ex["classifier_latency_ms"],
+                "predicted_move_counts": vf01_ex["predicted_move_counts"],
+            },
+            "exemplars_critic": {
+                "requests": n_req,
+                "top_1_preserved": vf01_ex["top_1_preserved_after_rerank"],
+                "top_1_preserved_rate": vf01_ex["top_1_preserved_rate_after_rerank"],
+            },
+        }
+
+    onnx_by_arm = _build_vf01_by_arm(onnx_plain, onnx_ex_critic)
+    mb_by_arm = _build_vf01_by_arm(mb_plain, mb_ex_critic)
+
+    agree_plain = _compute_classifier_agreement(onnx_plain["cases"], mb_plain["cases"])
+    agree_ex = _compute_classifier_agreement(onnx_ex_critic["cases"], mb_ex_critic["cases"])
+    agree_all = _compute_classifier_agreement(
+        list(onnx_plain["cases"]) + list(onnx_ex_critic["cases"]),
+        list(mb_plain["cases"]) + list(mb_ex_critic["cases"]),
+    )
+
+    choice_agree = 0
+    choice_total = 0
+    for oc, mc in zip(onnx_ex_critic["cases"], mb_ex_critic["cases"], strict=True):
+        oi = oc.get("ordered_indices") or []
+        mi = mc.get("ordered_indices") or []
+        if oi and mi:
+            choice_total += 1
+            if oi[0] == mi[0]:
+                choice_agree += 1
+
+    onnx_r = onnx_ex_critic["vf09_rerank"]
+    mb_r = mb_ex_critic["vf09_rerank"]
+    paired_deltas = {
+        "vf01_plain_preservation_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_by_arm["plain"]["preservation_rate"],
+            onnx_by_arm["plain"]["preservation_rate"],
+        ),
+        "vf01_plain_top_1_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_by_arm["plain"]["top_1_preserved_rate"],
+            onnx_by_arm["plain"]["top_1_preserved_rate"],
+        ),
+        "vf01_exemplars_preservation_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_by_arm["exemplars"]["preservation_rate"],
+            onnx_by_arm["exemplars"]["preservation_rate"],
+        ),
+        "vf01_exemplars_top_1_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_by_arm["exemplars"]["top_1_preserved_rate"],
+            onnx_by_arm["exemplars"]["top_1_preserved_rate"],
+        ),
+        "vf01_exemplars_critic_top_1_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_by_arm["exemplars_critic"]["top_1_preserved_rate"],
+            onnx_by_arm["exemplars_critic"]["top_1_preserved_rate"],
+        ),
+        "vf09_top_1_shift_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_r["top_1_shift_rate"],
+            onnx_r["top_1_shift_rate"],
+        ),
+        "vf09_multi_candidate_top_1_shift_rate_delta_modernbert_minus_onnx": _rate_delta(
+            mb_r["multi_candidate_top_1_shift_rate"],
+            onnx_r["multi_candidate_top_1_shift_rate"],
+        ),
+        "vf09_top_1_choice_agreements": choice_agree,
+        "vf09_top_1_choice_total": choice_total,
+        "vf09_top_1_choice_agreement_rate": (
+            round(choice_agree / choice_total, 4) if choice_total > 0 else None
+        ),
+    }
+
+    payload: dict[str, Any] = {
+        "not_a_gate_verdict": True,
+        "basis": (
+            "LLM-built / public-OOD provisional paired ONNX vs ModernBertFastPathScorer "
+            "ablation (expert_count=0; $0.00 USD; G-02/G-06/G-08 remain default-OFF)"
+        ),
+        "reference_provenance": "llm_built",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "i6_default_enabled_signals": default_enabled_signals,
+        "i6_default_gate_off_verified": bool(
+            onnx_ex_critic["i6_default_gate_off_verified"]
+            and mb_ex_critic["i6_default_gate_off_verified"]
+        ),
+        "i8_zero_aggregate_verified": True,
+        "modernbert_telemetry": mb_telemetry,
+        "classifiers": {
+            "onnx": {
+                "vf01_by_arm": onnx_by_arm,
+                "exemplars_critic": onnx_ex_critic,
+            },
+            "modernbert-hf": {
+                "vf01_by_arm": mb_by_arm,
+                "exemplars_critic": mb_ex_critic,
+            },
+        },
+        "classifier_agreement": {
+            "plain": agree_plain,
+            "exemplars": agree_ex,
+            "all_candidates": agree_all,
+        },
+        "paired_deltas": paired_deltas,
     }
     _assert_no_i8_keys(payload)
     return payload
@@ -1809,6 +2377,10 @@ def run_g02_3arm_pilot(
     ablation_move_predictor: Callable[[str, str], MovePrediction] | None = None,
     ablation_register_profiles: Mapping[str, GenreRegisterProfile] | None = None,
     onnx_path: Path | None = None,
+    fast_classifier: str = "onnx",
+    hf_model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    device: str = "cuda",
+    modernbert_scorer: Any | None = None,
     capture_candidates: bool = False,
 ) -> dict[str, Any]:
     """Execute Arm A (plain), Arm B (exemplars), and Arm C (exemplars_critic)."""
@@ -1820,6 +2392,15 @@ def run_g02_3arm_pilot(
         raise ValueError(
             f"Unsupported dedup_embedder {dedup_embedder!r}; "
             f"expected one of {DEDUP_EMBEDDER_CHOICES!r}"
+        )
+    if fast_classifier not in FAST_CLASSIFIER_CHOICES:
+        raise ValueError(
+            f"Unsupported fast_classifier {fast_classifier!r}; "
+            f"expected one of {FAST_CLASSIFIER_CHOICES!r}"
+        )
+    if device not in DEVICE_CHOICES:
+        raise ValueError(
+            f"Unsupported device {device!r}; expected one of {DEVICE_CHOICES!r}"
         )
 
     # Verify I6 default-OFF signal gating (0 default signals enabled).
@@ -2191,8 +2772,16 @@ def run_g02_3arm_pilot(
             else:
                 block_emb = embed_fn
 
+            owned_mb_pred: Any = None
             if ablation_move_predictor is not None:
                 move_pred = ablation_move_predictor
+            elif fast_classifier == "modernbert-hf":
+                move_pred = _build_modernbert_sentence_move_predictor(
+                    hf_model_dir=hf_model_dir,
+                    device=device,
+                    scorer=modernbert_scorer,
+                )
+                owned_mb_pred = move_pred
             else:
                 resolved_onnx = (
                     onnx_path
@@ -2213,14 +2802,18 @@ def run_g02_3arm_pilot(
                 move_pred = _build_onnx_sentence_move_predictor(
                     resolved_onnx, sentence_embed=sent_emb
                 )
-            ablation_result = run_provisional_critic_ablation(
-                case_items=ablation_items,
-                block_embed=block_emb,
-                move_predictor=move_pred,
-                register_profiles=reg_profiles,
-                meaning_threshold=meaning_threshold,
-                results_dir=results_dir,
-            )
+            try:
+                ablation_result = run_provisional_critic_ablation(
+                    case_items=ablation_items,
+                    block_embed=block_emb,
+                    move_predictor=move_pred,
+                    register_profiles=reg_profiles,
+                    meaning_threshold=meaning_threshold,
+                    results_dir=results_dir,
+                )
+            finally:
+                if owned_mb_pred is not None and hasattr(owned_mb_pred, "close"):
+                    owned_mb_pred.close()
     finally:
         for emb in owned_embedders:
             emb.close()
@@ -2253,6 +2846,7 @@ def run_g02_3arm_pilot(
             "max_per_document": max_per_document,
             "cutoff": cutoff,
             "dedup_embedder": dedup_embedder,
+            "fast_classifier": fast_classifier,
             "provisional_critic_ablation": provisional_critic_ablation,
             "meaning_threshold": meaning_threshold,
             "base_sampling": base_sampling.to_dict(),
@@ -2370,6 +2964,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Path to CPU ONNX move classifier (default: <distill-dir>/r313-mlp-candidate.onnx)",
     )
     run_p.add_argument(
+        "--fast-classifier",
+        choices=FAST_CLASSIFIER_CHOICES,
+        default="onnx",
+        help="Provisional VF-01 move classifier ('onnx' default or opt-in 'modernbert-hf')",
+    )
+    run_p.add_argument(
+        "--hf-model-dir",
+        type=Path,
+        default=DEFAULT_HF_MODEL_DIR,
+        help="Local HF release directory for ModernBertFastPathScorer",
+    )
+    run_p.add_argument(
+        "--device",
+        choices=DEVICE_CHOICES,
+        default="cuda",
+        help="Device for ModernBertFastPathScorer ('cuda' default or 'cpu')",
+    )
+    run_p.add_argument(
         "--save-candidates",
         type=Path,
         default=None,
@@ -2409,6 +3021,29 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Opt-in offline VF-01/VF-04/VF-09 critic-rerank ablation (not a gate verdict)",
     )
+    ablate_p.add_argument(
+        "--fast-classifier",
+        choices=FAST_CLASSIFIER_CHOICES,
+        default="onnx",
+        help="Provisional VF-01 move classifier ('onnx' default or opt-in 'modernbert-hf')",
+    )
+    ablate_p.add_argument(
+        "--hf-model-dir",
+        type=Path,
+        default=DEFAULT_HF_MODEL_DIR,
+        help="Local HF release directory for ModernBertFastPathScorer",
+    )
+    ablate_p.add_argument(
+        "--device",
+        choices=DEVICE_CHOICES,
+        default="cuda",
+        help="Device for ModernBertFastPathScorer ('cuda' default or 'cpu')",
+    )
+    ablate_p.add_argument(
+        "--paired-classifier-ablation",
+        action="store_true",
+        help="Run paired ONNX vs ModernBertFastPathScorer ablation on identical 3-arm candidates",
+    )
     return parser
 
 
@@ -2434,6 +3069,192 @@ def _run_ablate_command(args: argparse.Namespace) -> int:
         level=Level.BLOCK,
         precision=args.bge_precision,
     )
+
+    if args.paired_classifier_ablation:
+        block_cache: dict[str, LevelVector] = {}
+        sent_cache: dict[str, LevelVector] = {}
+
+        try:
+            plain_batches = [
+                c["plain_raw_candidates"]
+                for c in cases
+                if c.get("plain_raw_candidates")
+            ]
+            ex_batches = [
+                c["exemplars_raw_candidates"]
+                for c in cases
+                if c.get("exemplars_raw_candidates")
+            ]
+            dedup_plain = compare_dedup_embedders(
+                plain_batches, cutoff=args.cutoff, dense_embed=bge_embed
+            )
+            dedup_exemplars = compare_dedup_embedders(
+                ex_batches, cutoff=args.cutoff, dense_embed=bge_embed
+            )
+
+            plain_items: list[dict[str, Any]] = []
+            exemplars_items: list[dict[str, Any]] = []
+            all_block_texts: list[str] = []
+            all_sent_texts: list[str] = []
+
+            for c in cases:
+                orig = str(c["original_text"])
+                all_block_texts.append(orig)
+                p_raw = c.get("plain_raw_candidates") or []
+                p_rec = c.get("plain_record_json")
+                if p_raw and p_rec:
+                    p_vecs = bge_embed(list(p_raw))
+                    p_kept = remove_near_duplicates(list(p_raw), p_vecs, args.cutoff)
+                    plain_items.append(
+                        {
+                            "case_id": c["case_id"],
+                            "genre": c["genre"],
+                            "move": c["move"],
+                            "original_text": orig,
+                            "candidates": tuple(p_kept),
+                            "record": from_json(p_rec),
+                            "dropped_count": len(p_raw) - len(p_kept),
+                        }
+                    )
+                    for cand in p_kept:
+                        all_block_texts.append(cand)
+                        all_sent_texts.extend(
+                            _segment_sentences_deterministic(cand) or [cand]
+                        )
+
+                e_raw = c.get("exemplars_raw_candidates") or []
+                e_rec = c.get("exemplars_record_json")
+                if e_raw and e_rec:
+                    e_vecs = bge_embed(list(e_raw))
+                    e_kept = remove_near_duplicates(list(e_raw), e_vecs, args.cutoff)
+                    exemplars_items.append(
+                        {
+                            "case_id": c["case_id"],
+                            "genre": c["genre"],
+                            "move": c["move"],
+                            "original_text": orig,
+                            "candidates": tuple(e_kept),
+                            "record": from_json(e_rec),
+                            "dropped_count": len(e_raw) - len(e_kept),
+                        }
+                    )
+                    for cand in e_kept:
+                        all_block_texts.append(cand)
+                        all_sent_texts.extend(
+                            _segment_sentences_deterministic(cand) or [cand]
+                        )
+
+            unique_block = list(dict.fromkeys(all_block_texts))
+            if unique_block:
+                b_vecs = bge_embed.embed_with_level(unique_block, level=Level.BLOCK)
+                for txt, vec in zip(unique_block, b_vecs, strict=True):
+                    block_cache[txt] = vec
+
+            unique_sent = list(dict.fromkeys(all_sent_texts))
+            if unique_sent:
+                s_vecs = bge_embed.embed_with_level(unique_sent, level=Level.SENTENCE)
+                for txt, vec in zip(unique_sent, s_vecs, strict=True):
+                    sent_cache[txt] = vec
+
+            bge_telemetry = bge_embed.telemetry()
+        finally:
+            bge_embed.close()
+
+        onnx_file = (
+            args.onnx_path
+            if args.onnx_path is not None
+            else args.distill_dir / DEFAULT_ONNX_NAME
+        )
+        resolved_onnx = validate_public_input_path(onnx_file)
+        onnx_sha = _sha256_file(resolved_onnx)
+        resolved_hf = validate_public_dir_path(args.hf_model_dir)
+        hf_config_path = resolved_hf / "config.json"
+        hf_config_sha = _sha256_file(hf_config_path) if hf_config_path.is_file() else None
+
+        onnx_pred = _build_onnx_sentence_move_predictor(
+            resolved_onnx,
+            sentence_embed=lambda texts: [sent_cache[t] for t in texts],
+        )
+        paired_result = run_paired_classifier_ablation(
+            plain_case_items=plain_items,
+            exemplars_case_items=exemplars_items,
+            block_embed=lambda texts: [block_cache[t] for t in texts],
+            onnx_move_predictor=onnx_pred,
+            hf_model_dir=resolved_hf,
+            device=args.device,
+            register_profiles=dataset.train_register_profiles,
+        )
+
+        flags = default_flags()
+        default_enabled_signals = sum(1 for f in flags.values() if f.enabled)
+        summary: dict[str, Any] = {
+            "schema": "g02-paired-modernbert-critic-ablation/1",
+            "computed_at": _utc_now_iso(),
+            "basis": (
+                "LLM-built / public-OOD provisional paired ONNX vs ModernBertFastPathScorer "
+                "ablation (public open-license OOD-01 only; expert_count=0; $0.00 USD; "
+                "not a G-02/G-06/G-08 gate verdict)"
+            ),
+            "reference_provenance": "llm_built",
+            "expert_count": 0,
+            "cost_usd": 0.0,
+            "not_a_gate_verdict": True,
+            "offline_local_only": True,
+            "unwired_by_design": True,
+            "i6_default_enabled_signals": default_enabled_signals,
+            "i8_zero_aggregate_verified": True,
+            "source_model": payload.get("model"),
+            "step_a_candidates_sha256": _sha256_file(cand_path),
+            "onnx_sha256": onnx_sha,
+            "hf_model_dir": str(resolved_hf),
+            "hf_config_sha256": hf_config_sha,
+            "device": args.device,
+            "split": payload.get("split", {}),
+            "input_digests": dict(dataset.input_digests),
+            "bge_m3_telemetry": bge_telemetry,
+            "dedup_comparison": {
+                "plain": dedup_plain,
+                "exemplars": dedup_exemplars,
+            },
+            "paired_classifier_ablation": paired_result,
+            "total_wall_s": round(time.perf_counter() - t_wall_start, 4),
+        }
+        _assert_no_i8_keys(summary)
+
+        summary_bytes = (
+            json.dumps(
+                summary,
+                sort_keys=True,
+                indent=2,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        summary_path = out_dir / "paired_modernbert_ablation_summary.json"
+        summary_sha = _write_bytes_atomic(summary_path, summary_bytes)
+        print(
+            json.dumps(
+                {
+                    "summary_path": str(summary_path),
+                    "summary_sha256": summary_sha,
+                    "i6_default_enabled_signals": default_enabled_signals,
+                    "onnx_top_1_shift_rate": paired_result["classifiers"]["onnx"][
+                        "exemplars_critic"
+                    ]["vf09_rerank"]["top_1_shift_rate"],
+                    "modernbert_top_1_shift_rate": paired_result["classifiers"][
+                        "modernbert-hf"
+                    ]["exemplars_critic"]["vf09_rerank"]["top_1_shift_rate"],
+                    "agreement_all_exact_rate": paired_result["classifier_agreement"][
+                        "all_candidates"
+                    ]["exact_move_agreement_rate"],
+                    "total_wall_s": summary["total_wall_s"],
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
+
     try:
         plain_batches = [
             c["plain_raw_candidates"]
@@ -2454,20 +3275,29 @@ def _run_ablate_command(args: argparse.Namespace) -> int:
 
         ablation_result: dict[str, Any] | None = None
         onnx_sha: str | None = None
+        mb_telemetry: dict[str, Any] | None = None
+        owned_mb_pred: Any = None
         if args.provisional_critic_ablation:
-            onnx_file = (
-                args.onnx_path
-                if args.onnx_path is not None
-                else args.distill_dir / DEFAULT_ONNX_NAME
-            )
-            resolved_onnx = validate_public_input_path(onnx_file)
-            onnx_sha = _sha256_file(resolved_onnx)
-            move_pred = _build_onnx_sentence_move_predictor(
-                resolved_onnx,
-                sentence_embed=lambda texts: bge_embed.embed_with_level(
-                    texts, level=Level.SENTENCE
-                ),
-            )
+            if args.fast_classifier == "modernbert-hf":
+                move_pred = _build_modernbert_sentence_move_predictor(
+                    hf_model_dir=args.hf_model_dir,
+                    device=args.device,
+                )
+                owned_mb_pred = move_pred
+            else:
+                onnx_file = (
+                    args.onnx_path
+                    if args.onnx_path is not None
+                    else args.distill_dir / DEFAULT_ONNX_NAME
+                )
+                resolved_onnx = validate_public_input_path(onnx_file)
+                onnx_sha = _sha256_file(resolved_onnx)
+                move_pred = _build_onnx_sentence_move_predictor(
+                    resolved_onnx,
+                    sentence_embed=lambda texts: bge_embed.embed_with_level(
+                        texts, level=Level.SENTENCE
+                    ),
+                )
             ablation_items: list[dict[str, Any]] = []
             for c in cases:
                 raw_cands = c.get("exemplars_raw_candidates")
@@ -2487,12 +3317,18 @@ def _run_ablate_command(args: argparse.Namespace) -> int:
                         "dropped_count": len(raw_cands) - len(kept),
                     }
                 )
-            ablation_result = run_provisional_critic_ablation(
-                case_items=ablation_items,
-                block_embed=bge_embed,
-                move_predictor=move_pred,
-                register_profiles=dataset.train_register_profiles,
-            )
+            try:
+                ablation_result = run_provisional_critic_ablation(
+                    case_items=ablation_items,
+                    block_embed=bge_embed,
+                    move_predictor=move_pred,
+                    register_profiles=dataset.train_register_profiles,
+                )
+                if owned_mb_pred is not None and hasattr(owned_mb_pred, "telemetry"):
+                    mb_telemetry = owned_mb_pred.telemetry()
+            finally:
+                if owned_mb_pred is not None and hasattr(owned_mb_pred, "close"):
+                    owned_mb_pred.close()
 
         bge_telemetry = bge_embed.telemetry()
     finally:
@@ -2529,6 +3365,9 @@ def _run_ablate_command(args: argparse.Namespace) -> int:
     }
     if ablation_result is not None:
         summary["provisional_critic_ablation"] = ablation_result
+    if mb_telemetry is not None:
+        summary["modernbert_telemetry"] = mb_telemetry
+    summary["fast_classifier"] = args.fast_classifier
     _assert_no_i8_keys(summary)
 
     summary_bytes = (
@@ -2625,6 +3464,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         dedup_embedder=args.dedup_embedder,
         provisional_critic_ablation=args.provisional_critic_ablation,
         onnx_path=args.onnx_path,
+        fast_classifier=args.fast_classifier,
+        hf_model_dir=args.hf_model_dir,
+        device=args.device,
         capture_candidates=args.save_candidates is not None,
         continue_on_error=True,
         dry_run=args.dry_run,
