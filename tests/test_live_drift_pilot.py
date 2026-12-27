@@ -7,13 +7,21 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 
 from analysis.live_drift_pilot import (
     DEFAULT_GATEWAY_URL,
+    DEFAULT_HF_MODEL_DIR,
     LocalDriftGatewayClient,
+    SectionFastPrediction,
+    SectionScorerResult,
+    build_arg_parser,
     call_local_llm,
+    collect_slow_verdicts,
+    load_slow_verdicts,
     render_drift_review_prompt,
     run_pilot,
     sample_held_out_sections,
@@ -438,6 +446,351 @@ class TestLiveDriftPilotExecution(unittest.TestCase):
             self.assertEqual(summary["sections_reviewed"], 3)
             self.assertEqual(summary["parse_error_count"], 2)
             self.assertGreater(summary["sentences_evaluated"], 0)
+
+
+class TestLiveDriftPilotTwoPhaseAndModernBert(unittest.TestCase):
+    def test_i9_fresh_import_isolation(self) -> None:
+        code = (
+            "import sys, analysis.live_drift_pilot; "
+            "bad = [m for m in ('torch', 'transformers', 'numpy', 'onnxruntime') if m in sys.modules]; "
+            "assert not bad, f'forbidden modules loaded at import time: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_two_phase_save_and_load_slow_verdicts_zero_llm_in_step_b(self) -> None:
+        roles = (
+            "provide_background_or_context",
+            "describe_method_or_procedure",
+            "report_finding_or_observation",
+            "explain_mechanism_or_cause",
+        )
+
+        def _fake_slow_complete(prompt: str) -> str:
+            items = []
+            for line in prompt.splitlines():
+                if line.startswith("- [") and "] " in line:
+                    nid = line[3 : line.index("]")]
+                    s_idx = int(nid.rsplit("__s", 1)[1])
+                    items.append(
+                        {
+                            "node_id": nid,
+                            "role": roles[s_idx % 4],
+                            "confidence": 0.87,
+                        }
+                    )
+            return json.dumps(items)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl = _build_fixture(tmp_path)
+            out_dir = tmp_path / "output" / "two-phase"
+            verdicts_path = out_dir / "slow_verdicts.json"
+
+            # Step A: collect slow verdicts only
+            step_a = collect_slow_verdicts(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                save_path=verdicts_path,
+                model_version="fake-gemma-26b-gguf",
+                slow_complete_fn=_fake_slow_complete,
+                n_sections=6,
+                max_sentences_per_section=8,
+                held_out_fraction=0.5,
+                split_seed=0,
+                sample_seed=313,
+            )
+            self.assertEqual(step_a["sections_sampled"], 6)
+            self.assertEqual(step_a["sections_reviewed"], 6)
+            self.assertEqual(step_a["parse_error_count"], 0)
+            self.assertEqual(step_a["expert_count"], 0)
+            self.assertEqual(step_a["reference_provenance"], "llm_built")
+            self.assertTrue(verdicts_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(verdicts_path).st_mode), 0o600)
+
+            raw_verdicts = verdicts_path.read_text(encoding="utf-8")
+            self.assertNotIn("SYNTH_UNIQUE_TEXT_", raw_verdicts)
+            self.assertNotIn("Measured voltage", raw_verdicts)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, raw_verdicts.lower())
+
+            # Refuses saving verdicts to tracked repo path outside output/
+            repo_root = Path(__file__).resolve().parents[1]
+            with self.assertRaises(ValueError):
+                validate_output_path(repo_root / "docs" / "slow_verdicts.json", repo_root=repo_root)
+
+            # Step B: run_pilot loads saved slow verdicts with ZERO LLM calls
+            def _must_not_call(_prompt: str) -> str:
+                raise AssertionError("Step B must not invoke slow_complete_fn")
+
+            def _true_role(vec):
+                return roles[max(range(4), key=lambda i: vec[i])], 0.92
+
+            summary = run_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_dir=out_dir,
+                model_version="fake-gemma-26b-gguf",
+                before_classifier=lambda _v: (roles[0], 0.65),
+                after_classifier=_true_role,
+                slow_complete_fn=_must_not_call,
+                slow_verdicts_json=verdicts_path,
+                n_sections=6,
+                max_sentences_per_section=8,
+                held_out_fraction=0.5,
+                split_seed=0,
+                sample_seed=313,
+            )
+            self.assertEqual(summary["sections_sampled"], 6)
+            self.assertEqual(summary["sections_reviewed"], 6)
+            self.assertEqual(summary["sentences_evaluated"], step_a["sentences_evaluated"])
+            self.assertEqual(summary["reference_provenance"], "llm_built")
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertTrue(summary["adopted"])
+            self.assertTrue(summary["i8_d197_clean"])
+
+    def test_load_slow_verdicts_refuses_expert_empty_model_and_node_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl = _build_fixture(tmp_path)
+            sections, _ = sample_held_out_sections(
+                distill_dir,
+                public_jsonl,
+                n_sections=4,
+                max_sentences_per_section=8,
+                held_out_fraction=0.5,
+                split_seed=0,
+                sample_seed=313,
+            )
+            sampled_ids = [s.node_id for sec in sections for s in sec.sentences]
+            base_payload = {
+                "schema": "ds04-slow-verdicts/1",
+                "source": "slow_layer",
+                "reference_provenance": "llm_built",
+                "expert_count": 0,
+                "model_version": "gemma-26b-gguf",
+                "sections_sampled": len(sections),
+                "sections_reviewed": len(sections),
+                "parse_error_count": 0,
+                "slow_latencies_ms": [12.5] * len(sections),
+                "sampled_node_ids": sampled_ids,
+                "verdicts": [
+                    {
+                        "node_id": nid,
+                        "document_id": nid.split("__", 1)[0],
+                        "section_id": "sec",
+                        "role": "provide_background_or_context",
+                        "confidence": 0.85,
+                        "source": "slow_layer",
+                        "method_ref": "slow_llm:gemma-26b-gguf",
+                        "computed_at": "2026-12-27T00:00:00Z",
+                    }
+                    for nid in sampled_ids
+                ],
+            }
+
+            # 1. Top-level source="expert" refused (D-170)
+            p_expert_top = tmp_path / "output" / "expert_top.json"
+            p_expert_top.parent.mkdir(parents=True, exist_ok=True)
+            bad1 = dict(base_payload, source="expert")
+            p_expert_top.write_text(json.dumps(bad1), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_slow_verdicts(p_expert_top, expected_node_ids=frozenset(sampled_ids))
+
+            # 2. Per-verdict source="expert" refused (D-170)
+            p_expert_row = tmp_path / "output" / "expert_row.json"
+            bad2 = json.loads(json.dumps(base_payload))
+            bad2["verdicts"][0]["source"] = "expert"
+            p_expert_row.write_text(json.dumps(bad2), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_slow_verdicts(p_expert_row, expected_node_ids=frozenset(sampled_ids))
+
+            # 3. Empty model_version refused
+            p_empty_model = tmp_path / "output" / "empty_model.json"
+            bad3 = dict(base_payload, model_version="   ")
+            p_empty_model.write_text(json.dumps(bad3), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_slow_verdicts(p_empty_model, expected_node_ids=frozenset(sampled_ids))
+
+            # 4. Node-ID mismatch refused
+            p_mismatch = tmp_path / "output" / "mismatch.json"
+            bad4 = json.loads(json.dumps(base_payload))
+            bad4["verdicts"][0]["node_id"] = "wrong__node__id"
+            bad4["sampled_node_ids"][0] = "wrong__node__id"
+            p_mismatch.write_text(json.dumps(bad4), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_slow_verdicts(p_mismatch, expected_node_ids=frozenset(sampled_ids))
+
+    def test_modernbert_hf_section_classifier_hook_offline(self) -> None:
+        roles = (
+            "provide_background_or_context",
+            "describe_method_or_procedure",
+            "report_finding_or_observation",
+            "explain_mechanism_or_cause",
+        )
+
+        def _fake_slow_complete(prompt: str) -> str:
+            items = []
+            for line in prompt.splitlines():
+                if line.startswith("- [") and "] " in line:
+                    nid = line[3 : line.index("]")]
+                    s_idx = int(nid.rsplit("__s", 1)[1])
+                    items.append(
+                        {
+                            "node_id": nid,
+                            "role": roles[s_idx % 4],
+                            "confidence": 0.90,
+                        }
+                    )
+            return json.dumps(items)
+
+        # Fake ModernBERT section classifier: predicts exact encoded role for every sentence,
+        # marks half accepted (conf 0.95 >= tau) and half abstained (conf 0.70 < tau).
+        def _fake_modernbert_section(sec) -> SectionScorerResult:
+            preds = {}
+            for idx, sent in enumerate(sec.sentences):
+                true_role = roles[max(range(4), key=lambda i: sent.vector[i])]
+                accepted = (idx % 2 == 0)
+                preds[sent.node_id] = SectionFastPrediction(
+                    node_id=sent.node_id,
+                    label=true_role,
+                    confidence=0.95 if accepted else 0.70,
+                    accepted=accepted,
+                )
+            return SectionScorerResult(
+                predictions=preds,
+                latency_ms=14.2,
+                peak_vram_mb=1024.5,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            distill_dir, public_jsonl = _build_fixture(tmp_path)
+            out_dir = tmp_path / "output" / "modernbert-vs-onnx"
+
+            summary = run_pilot(
+                distill_dir=distill_dir,
+                public_jsonl=public_jsonl,
+                out_dir=out_dir,
+                model_version="fake-gemma-26b-gguf",
+                before_classifier=lambda _v: (roles[0], 0.65),
+                after_section_classifier=_fake_modernbert_section,
+                after_classifier_kind="modernbert-hf",
+                after_classifier_meta={
+                    "device": "cuda",
+                    "precision": "bf16",
+                    "model_version": "hf:strict_5pct:d191=1:fake",
+                    "role_accept_tau": 0.90,
+                },
+                before_model_label="r313-mlp-candidate.onnx",
+                after_model_label="hf-rhetorical-moves-v1",
+                retrain_id="r313-onnx-mlp-to-modernbert-hf-drift-pilot",
+                slow_complete_fn=_fake_slow_complete,
+                n_sections=6,
+                max_sentences_per_section=8,
+                held_out_fraction=0.5,
+                split_seed=0,
+                sample_seed=313,
+            )
+
+            self.assertEqual(summary["reference_provenance"], "llm_built")
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["cost_usd"], 0.0)
+            self.assertTrue(summary["adopted"])
+            self.assertGreater(summary["after_macro_f1"], summary["before_macro_f1"])
+            self.assertTrue(summary["i4_fields_valid"])
+            self.assertTrue(summary["i6_default_move_flag_off"])
+            self.assertFalse(default_flags()["move"].enabled)
+            self.assertTrue(summary["i8_d197_clean"])
+
+            drift_move = summary["drift_report"]["kinds"]["move"]
+            self.assertEqual(drift_move["before_rate"], summary["before_disagreement_rate"])
+            self.assertEqual(drift_move["after_rate"], summary["after_disagreement_rate"])
+            self.assertAlmostEqual(
+                drift_move["delta"],
+                summary["after_disagreement_rate"] - summary["before_disagreement_rate"],
+                places=9,
+            )
+
+            after_meta = summary["after_fast_layer"]
+            self.assertEqual(after_meta["classifier_kind"], "modernbert-hf")
+            self.assertEqual(after_meta["peak_vram_mb"], 1024.5)
+            self.assertEqual(after_meta["section_latency_ms"]["calls"], 6)
+            self.assertEqual(after_meta["full_coverage"]["evaluated_count"], summary["sentences_evaluated"])
+            tau_stats = after_meta["tau_5pct_abstained"]
+            self.assertGreater(tau_stats["accepted_count"], 0)
+            self.assertGreater(tau_stats["abstained_count"], 0)
+            self.assertEqual(
+                tau_stats["accepted_count"] + tau_stats["abstained_count"],
+                summary["sentences_evaluated"],
+            )
+
+            summary_path = out_dir / "summary.json"
+            self.assertEqual(stat.S_IMODE(os.stat(summary_path).st_mode), 0o600)
+            raw_json = summary_path.read_text(encoding="utf-8")
+            self.assertNotIn("SYNTH_UNIQUE_TEXT_", raw_json)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, raw_json.lower())
+
+    def test_cli_backward_compatible_and_two_phase_flags(self) -> None:
+        parser = build_arg_parser()
+        # Legacy default flags
+        a1 = parser.parse_args(["--model", "gemma-26b-gguf"])
+        self.assertEqual(a1.after_classifier, "onnx")
+        self.assertEqual(a1.n_sections, 12)
+        self.assertEqual(a1.max_sentences, 8)
+        self.assertEqual(a1.hf_model_dir, DEFAULT_HF_MODEL_DIR)
+        self.assertEqual(a1.device, "cuda")
+
+        # Step A flags
+        a2 = parser.parse_args(
+            [
+                "--model",
+                "gemma-26b-gguf",
+                "--n-sections",
+                "20",
+                "--max-sentences-per-section",
+                "8",
+                "--collect-slow-only",
+                "--save-slow-verdicts",
+                "/work/embed-write/output/ds04-drift-pilot-r313/modernbert-vs-onnx/slow_verdicts.json",
+                "--out-dir",
+                "/work/embed-write/output/ds04-drift-pilot-r313/modernbert-vs-onnx",
+            ]
+        )
+        self.assertTrue(a2.collect_slow_only)
+        self.assertEqual(a2.n_sections, 20)
+        self.assertEqual(a2.max_sentences, 8)
+
+        # Step B flags
+        a3 = parser.parse_args(
+            [
+                "--n-sections",
+                "20",
+                "--max-sentences-per-section",
+                "8",
+                "--before-onnx",
+                "/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx",
+                "--after-classifier",
+                "modernbert-hf",
+                "--hf-model-dir",
+                "/work/embed-write/output/hf-rhetorical-moves-v1",
+                "--device",
+                "cuda",
+                "--slow-verdicts-json",
+                "/work/embed-write/output/ds04-drift-pilot-r313/modernbert-vs-onnx/slow_verdicts.json",
+                "--out-dir",
+                "/work/embed-write/output/ds04-drift-pilot-r313/modernbert-vs-onnx",
+            ]
+        )
+        self.assertEqual(a3.after_classifier, "modernbert-hf")
+        self.assertEqual(a3.device, "cuda")
+        self.assertIsNone(a3.model)
 
 
 if __name__ == "__main__":
