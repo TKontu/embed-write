@@ -177,3 +177,84 @@ Unperturbed baseline (`n = 40` public OOD-01 excerpts) and Condition 4 (`40` neg
 ### Residual #2 Closure
 
 Residual #2 (lexical Jaccard prefilter passing only `12` baseline pairs without dense embeddings) is **closed** for provisional public-OOD evaluation: `analysis/live_consistency_pilot.py` now supports `--prefilter dense` (`BAAI/bge-m3`, `bf16`, `local_files_only=True`) with a `0.55`–`0.75` similarity threshold sweep while keeping `--prefilter lexical` 100% backward compatible. Residual #3 (synthetic perturbations, `expert_count = 0`; expert-judged calibration of the dense prefilter threshold `0.65`–`0.70` and NLI contradiction threshold) remains open.
+
+---
+
+## R313/A851 Paired Ablation — With vs Without `ModernBertFastPathScorer` Role Filtering (2026-12-27)
+
+> **Basis & Provenance:** **LLM-built / public-OOD synthetic-perturbation provisional (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict).** Run strictly offline (`local_files_only=True`, zero paid APIs, zero private corpus/annotations/`test_half`/edit-log access) on the exact same `40` public OOD-01 documents and seed (`192201`) via opt-in `--ablate-modernbert-roles`.
+
+### Run Identity, Runtime, VRAM & Artifact Provenance
+
+- **Round / Assignment:** `R313 / A851` (`D-192-consistency-modernbert-role-filter-ablation`, `D-192` P2 / `D-206` / `D-161` / `LY-01`)
+- **Pinned Base SHA:** `7adff566bc30d372dbcc39ec74e5f14dda5be107`
+- **GPU & Lease (`D-069` / `D-081`):** `NVIDIA GeForce RTX 3090` (`gq` lease `625eeb3944`, claim `gpu.3090:1` + `cpu:4`, thread caps `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, estimate `15m`, wall `2m21s` incl. queue wait, script `total_s = 63.9102 s`)
+- **ModernBERT Role Scorer (`/work/embed-write/output/hf-rhetorical-moves-v1`, `bf16`, `hf:strict_5pct:d191=1:308dd93d6b7733ea`):**
+  - Load time: `1.9998 s` · Sections evaluated: `379` (`12,210` sentences) · Scoring total: `28.2878 s` · Section latency median / p95 / max: `67.77 ms` / `138.63 ms` / `677.11 ms` · Peak VRAM: `914.40 MB`
+  - Freed cleanly (`gc.collect()` + `torch.cuda.empty_cache()`) before loading `BAAI/bge-m3`
+- **BGE-M3 Embedder (`BAAI/bge-m3`, `bf16`, `cls_l2_norm`, `1024`-dim, `batch_size=32`):**
+  - Unique sentences embedded: `602` · Load time: `3.5490 s` · Embed time: `1.5113 s` · Peak VRAM: `2440.49 MB`
+  - Freed cleanly before loading `DeBERTa-v3-large` NLI
+- **DeBERTa-NLI (`MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli`, `fp16`, `batch_size=32`):**
+  - Load time: `3.8120 s` · Directed pairs evaluated: `446` across `29` batches · Peak VRAM: `1874.17 MB` · Overall peak CUDA VRAM: **`2440.49 MB`** (~`2.38 GB` / `24 GB`)
+- **Counts-Only Output Artifact (gitignored, `0o600`, zero raw prose):**
+  - Path: `/work/embed-write/output/d192-consistency-modernbert-ablation-r313/summary.json`
+  - SHA-256: `3db0f3a438e4742dc3d890c228964488e068b05453dee5be00e1e942e7cc24d2`
+
+### Paired Comparison: `arm_no_roles` (Unfiltered Baseline) vs `arm_modernbert_roles` (`DEFAULT_TARGET_ROLES`)
+
+Both arms share identical `BAAI/bge-m3` embeddings and cached `DeBERTa-v3-large` NLI probabilities on overlapping pairs so paired deltas are unconfounded; uncached NLI batch latencies are timed directly on each arm's exact candidate pairs.
+
+#### 1. Condition 1 — `unperturbed_baseline` (`n = 40` public OOD-01 excerpts)
+
+| Mode | `arm_no_roles` Pairs | `arm_modernbert_roles` Pairs | Paired Delta (`%` Cut) | `arm_no_roles` Conflicts (Docs / Rate) | `arm_modernbert_roles` Conflicts (Docs / Rate) | Uncached NLI Latency (`no_roles` → `mb_roles`, Delta) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rule-only (`nli_fn=None`) | `638` num | `638` num | `0` (`0.0%`) | `63` (`5/40`, `0.1250`) | `63` (`5/40`, `0.1250`) | n/a (median `3.21 ms` → `1.30 ms`) |
+| Lexical Jaccard (`>= 0.25`) | `12` | `0` | **`-12` (`-100.0%`)** | `0` (`0/40`, `0.0000`) | `0` (`0/40`, `0.0000`) | `68.55 ms` → `0.00 ms` (`-68.55 ms`) |
+| Dense `BAAI/bge-m3` (`>= 0.65`) | `54` | `0` | **`-54` (`-100.0%`)** | `2` (`2/40`, `0.0500`) | `0` (`0/40`, `0.0000`) | `429.81 ms` → `0.00 ms` (`-429.81 ms`) |
+| Dense `BAAI/bge-m3` (`>= 0.70`) | `22` | `0` | **`-22` (`-100.0%`)** | `1` (`1/40`, `0.0250`) | `0` (`0/40`, `0.0000`) | `169.38 ms` → `0.00 ms` (`-169.38 ms`) |
+
+#### 2. Conditions 2 & 3 — `quantity_perturbed` & `date_perturbed` (`n = 40` pairs each)
+
+| Condition | `arm_no_roles` Recall (Det/Tot) | `arm_modernbert_roles` Recall (Det/Tot) | Recall Delta | `arm_no_roles` Control FP | `arm_modernbert_roles` Control FP | FP Delta |
+| --- | --- | --- | --- | --- | --- | --- |
+| `quantity_perturbed` | `1.0000` (`40/40`) | `1.0000` (`40/40`) | **`0.0000`** | `0 / 40` (`0.0000`) | `0 / 40` (`0.0000`) | `0` |
+| `date_perturbed` | `1.0000` (`40/40`) | `1.0000` (`40/40`) | **`0.0000`** | `0 / 40` (`0.0000`) | `0 / 40` (`0.0000`) | `0` |
+
+Role filtering drops **zero** perturbed numerical or date conflicts (`_scan_numerical_conflicts` evaluates all sentences regardless of `role`, even though `70.0%` of Condition 2 sentences and `91.25%` of Condition 3 sentences carry non-`DEFAULT_TARGET_ROLES` labels).
+
+#### 3. Condition 4 — `semantic_negation_perturbed` (`40` positive vs `40` control pairs)
+
+| Prefilter Mode | Arm | Pos Pass Rate | Ctrl Pass Rate | Exact AUROC | Precision @ `0.70` | Recall @ `0.70` | F1 @ `0.70` | TP / FP @ `0.70` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Role-gate only | `arm_no_roles` | `1.0000` (`40/40`) | `1.0000` (`40/40`) | `0.975625` | `0.926829` | `0.950000` | `0.938272` | `38 / 3` |
+| Role-gate only | `arm_modernbert_roles` | `0.1500` (`6/40`) | `0.0000` (`0/40`) | `0.575000` (`-0.400625`) | `1.000000` (`+0.073171`) | `0.150000` (`-0.800000`) | `0.260870` (`-0.677402`) | `6 / 0` (`-32 / -3`) |
+| Lexical (`>= 0.25`) | `arm_no_roles` | `1.0000` (`40/40`) | `0.0000` (`0/40`) | `1.000000` | `1.000000` | `0.950000` | `0.974359` | `38 / 0` |
+| Lexical (`>= 0.25`) | `arm_modernbert_roles` | `0.1500` (`6/40`) | `0.0000` (`0/40`) | `0.575000` (`-0.425000`) | `1.000000` (`0.000000`) | `0.150000` (`-0.800000`) | `0.260870` (`-0.713489`) | `6 / 0` (`-32 / 0`) |
+| Dense `0.65` | `arm_no_roles` | `1.0000` (`40/40`) | `0.0500` (`2/40`) | `1.000000` | `1.000000` | `0.950000` | `0.974359` | `38 / 0` |
+| Dense `0.65` | `arm_modernbert_roles` | `0.1500` (`6/40`) | `0.0000` (`0/40`) | `0.575000` (`-0.425000`) | `1.000000` (`0.000000`) | `0.150000` (`-0.800000`) | `0.260870` (`-0.713489`) | `6 / 0` (`-32 / 0`) |
+| Dense `0.70` | `arm_no_roles` | `1.0000` (`40/40`) | `0.0250` (`1/40`) | `1.000000` | `1.000000` | `0.950000` | `0.974359` | `38 / 0` |
+| Dense `0.70` | `arm_modernbert_roles` | `0.1500` (`6/40`) | `0.0000` (`0/40`) | `0.575000` (`-0.425000`) | `1.000000` (`0.000000`) | `0.150000` (`-0.800000`) | `0.260870` (`-0.713489`) | `6 / 0` (`-32 / 0`) |
+
+#### 4. `ModernBertFastPathScorer` Role-Retention Breakdown (`DEFAULT_TARGET_ROLES = ("report_finding_or_observation", "report_finding")`)
+
+| Population | Total Sentences | Retained (`report_finding_or_observation`) | Filtered Out | Top Filtered `ModernBERT` Roles |
+| --- | --- | --- | --- | --- |
+| Condition 1 (baseline excerpts) | `480` | `18` (`3.75%`) | `462` (`96.25%`) | `provide_background_or_context` (`236`), `describe_method_or_procedure` (`75`), `define_or_classify` (`56`), `explain_mechanism_or_cause` (`38`), `compare_or_contrast` (`21`), `state_limitation_or_caveat` (`21`), `propose_or_recommend` (`8`), `other` (`7`) |
+| Condition 2 (`quantity_perturbed`) | `80` | `24` (`30.00%`) | `56` (`70.00%`) | `provide_background_or_context` (`24`), `describe_method_or_procedure` (`12`), `compare_or_contrast` (`6`), `define_or_classify` (`6`), `explain_mechanism_or_cause` (`2`), `propose_or_recommend` (`2`), `state_limitation_or_caveat` (`2`), `other` (`2`) |
+| Condition 3 (`date_perturbed`) | `80` | `7` (`8.75%`) | `73` (`91.25%`) | `provide_background_or_context` (`42`), `describe_method_or_procedure` (`18`), `compare_or_contrast` (`10`), `propose_or_recommend` (`2`), `state_limitation_or_caveat` (`1`) |
+| Condition 4 positive sentences (`40` pairs) | `80` | `15` (`18.75%`; `6` both-retained, `3` one, `31` neither) | `65` (`81.25%`) | `provide_background_or_context` (`16`), `explain_mechanism_or_cause` (`15`), `state_limitation_or_caveat` (`11`), `propose_or_recommend` (`8`), `define_or_classify` (`7`), `describe_method_or_procedure` (`6`), `compare_or_contrast` (`2`) |
+| Condition 4 control sentences (`40` pairs) | `80` | `10` (`12.50%`; `0` both-retained, `10` one, `30` neither) | `70` (`87.50%`) | `provide_background_or_context` (`46`), `describe_method_or_procedure` (`7`), `explain_mechanism_or_cause` (`7`), `propose_or_recommend` (`3`), `other` (`3`), `define_or_classify` (`2`), `compare_or_contrast` (`1`), `state_limitation_or_caveat` (`1`) |
+
+### Key Provisional Findings & Follow-Up Signal
+
+1. **Numerical/date consistency is invariant to role filtering (`0` recall loss):** Conditions 2 & 3 stay at `40/40` (`1.0000`) recall and `0/40` control FP, and Condition 1 rule-only stays at `5/40` (`63` conflicts).
+2. **Strict `DEFAULT_TARGET_ROLES` filtering (`report_finding_or_observation` only) is ultra-conservative on public OOD-01:** It eliminates `100%` of Condition 1 unperturbed factual NLI candidates (`54 -> 0` at dense `0.65`, `22 -> 0` at dense `0.70`, `12 -> 0` lexical; `-429.81 ms` / `-169.38 ms` / `-68.55 ms` uncached NLI latency) and preserves `1.0000` precision on every retained Condition 4 pair (`6/6` detected at `0.70`, `0` FP), **but** drops Condition 4 overall recall from `0.9500` to `0.1500` (`-32` TP, F1 `-0.713489`, AUROC `-0.425000`) because `81.25%` of perturbed sentences carry non-finding claim roles (`explain_mechanism_or_cause`, `state_limitation_or_caveat`, `propose_or_recommend`, `define_or_classify`, `provide_background_or_context`). Note that this ablation passes `marks=()` to isolate `role_label` filtering; in wired production (`R313/A833`), `states_own_conclusion` is also unioned (`role_match or mark_match`). Future expert-calibrated work can weigh whether to keep finding-only filtering for ultra-low baseline NLI noise or expand `DEFAULT_TARGET_ROLES` to include claim-bearing roles such as `explain_mechanism_or_cause`, `state_limitation_or_caveat`, and `propose_or_recommend`.
+
+### Invariants Verified (`R313/A851`)
+
+- **I2 (same-level only):** Verified (`i2_sentence_level_only = true`, `lint_levels.py` clean).
+- **I4 / I6 (unwired & default-OFF):** Verified (`i4_unwired_by_design = true`, `i6_default_off_verified = true`, `signal_gates` 0 violations).
+- **I8 (no aggregate score / counts-only):** Verified (`i8_clean = true`, `lint_no_aggregate.py` clean, `0o600` counts-only `summary.json`, zero raw prose).
+- **I9 (offline & zero top-level ML imports):** Verified (`i9_offline_local_only = true`, `"torch"`/`"transformers"`/`"numpy"` absent from `sys.modules` in `.venv`, `local_files_only=True`, `$0.00` USD).
+- **D-197 (non-directive labels) & D-198 (symmetric pair structure):** Verified (`d197_violations = 0`, `d198_violations = 0`).

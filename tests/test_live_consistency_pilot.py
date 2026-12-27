@@ -608,5 +608,262 @@ class TestDensePrefilterAndSweep(unittest.TestCase):
             self.assertTrue(inv["i9_offline_local_only"])
 
 
+class _FakeRoleScorer:
+    """Deterministic offline ModernBERT role scorer stub for paired ablation tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int]] = []
+        self.model_version = "fake-modernbert-v1"
+        self.device = "cpu-fake"
+        self.precision = "fp32"
+        self.load_s = 0.01
+
+    def __call__(self, section_id: str, sentences: list[str]) -> list[str]:
+        self.calls.append((section_id, len(sentences)))
+        roles: list[str] = []
+        for sent in sentences:
+            low = sent.lower()
+            if "adaptive cache" in low or "calibration error" in low or "observed latency" in low:
+                roles.append("report_finding_or_observation")
+            elif "thermal drift" in low or "power consumption" in low:
+                roles.append("report_finding")
+            elif "field deployment" in low or "hardware revisions" in low:
+                roles.append("describe_method_or_procedure")
+            else:
+                roles.append("provide_background_or_context")
+        return roles
+
+
+class _FakeAblationEmbedder:
+    """Deterministic offline sentence embedder with controlled cosine similarities."""
+
+    def __init__(self) -> None:
+        self.calls: list[int] = []
+        self.model_id = "fake-bge-m3"
+        self.device_name = "cpu-fake"
+        self.load_s = 0.01
+
+    def _vec(self, text: str) -> tuple[float, float, float, float]:
+        low = text.lower()
+        if "adaptive cache" in low:
+            # High similarity (~0.95) across sections for adaptive cache sentences.
+            if " not " in f" {low} " or "cannot " in f" {low} ":
+                return (0.95, 0.31225, 0.0, 0.0)
+            return (1.0, 0.0, 0.0, 0.0)
+        if "calibration error" in low or "observed latency" in low:
+            return (0.0, 1.0, 0.0, 0.0)
+        if "field deployment" in low or "hardware revisions" in low:
+            # Non-target-role pair with cosine ~0.72 (passes 0.65 and 0.70 when unfiltered).
+            if "field deployment" in low:
+                return (0.0, 0.0, 1.0, 0.0)
+            return (0.0, 0.0, 0.72, 0.693974)
+        return (0.0, 0.0, 0.0, 1.0)
+
+    def __call__(self, texts: list[str]) -> list[tuple[float, ...]]:
+        self.calls.append(len(texts))
+        return [self._vec(t) for t in texts]
+
+
+class TestModernBertRoleFilteringAblation(unittest.TestCase):
+    def test_i9_import_isolation_in_sys_modules(self) -> None:
+        import subprocess
+        import sys
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys, analysis.live_consistency_pilot as m; "
+                    "assert hasattr(m, 'run_modernbert_roles_ablation'); "
+                    "assert hasattr(m, 'make_modernbert_role_scorer'); "
+                    "bad = [k for k in ('torch', 'transformers', 'numpy') if k in sys.modules]; "
+                    "assert not bad, f'Forbidden ML imports loaded: {bad}'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+
+    def test_run_modernbert_roles_ablation_paired_deltas_and_invariants(self) -> None:
+        from analysis.live_consistency_pilot import (
+            DEFAULT_HF_MODEL_DIR,
+            run_modernbert_roles_ablation,
+        )
+
+        self.assertEqual(
+            DEFAULT_HF_MODEL_DIR,
+            Path("/work/embed-write/output/hf-rhetorical-moves-v1"),
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            input_jsonl = td_path / "public.jsonl"
+            _make_synthetic_public_jsonl(input_jsonl, n_docs=8)
+            out_dir = td_path / "ablation-out"
+            fake_roles = _FakeRoleScorer()
+            fake_nli = _FakeBatchedNLI()
+            fake_emb = _FakeAblationEmbedder()
+
+            summary = run_modernbert_roles_ablation(
+                input_path=input_jsonl,
+                out_dir=out_dir,
+                n_excerpts=8,
+                n_quantity=8,
+                n_date=8,
+                n_negation=8,
+                seed=42,
+                role_scorer=fake_roles,
+                nli_scorer=fake_nli,
+                sentence_embedder=fake_emb,
+                distill_dir=None,
+            )
+
+            # Verify role scorer, embedder, and batched NLI were called.
+            self.assertGreater(len(fake_roles.calls), 0)
+            self.assertEqual(len(fake_emb.calls), 1)
+            self.assertGreater(len(fake_nli.batch_calls), 0)
+            self.assertEqual(fake_nli.single_calls, 0)
+
+            # Atomic 0o600 counts-only JSON written.
+            summary_file = out_dir / "summary.json"
+            self.assertTrue(summary_file.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_file).st_mode), 0o600)
+
+            raw_json = summary_file.read_text(encoding="utf-8")
+            parsed = json.loads(raw_json)
+
+            # Zero raw prose leaked into JSON (I8).
+            for snippet in (
+                "calibration error rate",
+                "adaptive cache",
+                "sustained thermal load",
+                "Field deployment",
+            ):
+                self.assertNotIn(snippet, raw_json)
+
+            # Provenance & spend checks.
+            self.assertEqual(parsed["expert_count"], 0)
+            self.assertEqual(parsed["spend_usd"], 0.0)
+            self.assertIs(parsed["is_gate_verdict"], False)
+            self.assertIn("provisional", parsed["basis"].lower())
+
+            # Both arms and paired deltas present.
+            arm_no = parsed["arm_no_roles"]
+            arm_mb = parsed["arm_modernbert_roles"]
+            delta = parsed["paired_delta"]
+
+            # Condition 1: rule-only conflicts preserved identically across arms.
+            self.assertEqual(
+                arm_no["condition1_unperturbed"]["rule_only"]["total_numerical_conflicts"],
+                arm_mb["condition1_unperturbed"]["rule_only"]["total_numerical_conflicts"],
+            )
+            self.assertEqual(
+                delta["condition1_unperturbed"]["rule_only"]["total_numerical_conflicts"],
+                0,
+            )
+
+            # Condition 1: dense@0.65 and dense@0.70 candidate pairs reduced by role filtering.
+            for key in ("lexical", "dense_0_65", "dense_0_70"):
+                no_pairs = arm_no["condition1_unperturbed"][key]["pairs_checked_factual"]
+                mb_pairs = arm_mb["condition1_unperturbed"][key]["pairs_checked_factual"]
+                self.assertLessEqual(mb_pairs, no_pairs)
+                self.assertEqual(
+                    delta["condition1_unperturbed"][key]["pairs_checked_factual"],
+                    mb_pairs - no_pairs,
+                )
+            self.assertLess(
+                arm_mb["condition1_unperturbed"]["dense_0_65"]["pairs_checked_factual"],
+                arm_no["condition1_unperturbed"]["dense_0_65"]["pairs_checked_factual"],
+            )
+
+            # Conditions 2 & 3: numerical/date perturbed recall preserved (zero dropped conflicts).
+            self.assertEqual(arm_no["condition2_quantity"]["recall"], 1.0)
+            self.assertEqual(arm_mb["condition2_quantity"]["recall"], 1.0)
+            self.assertEqual(delta["condition2_quantity"]["recall"], 0.0)
+            self.assertEqual(arm_no["condition2_quantity"]["control_false_positives"], 0)
+            self.assertEqual(arm_mb["condition2_quantity"]["control_false_positives"], 0)
+
+            self.assertEqual(arm_no["condition3_date"]["recall"], 1.0)
+            self.assertEqual(arm_mb["condition3_date"]["recall"], 1.0)
+            self.assertEqual(delta["condition3_date"]["recall"], 0.0)
+            self.assertEqual(arm_no["condition3_date"]["control_false_positives"], 0)
+            self.assertEqual(arm_mb["condition3_date"]["control_false_positives"], 0)
+
+            # Condition 4: metrics & paired deltas present.
+            c4_no = arm_no["condition4_negation"]
+            c4_mb = arm_mb["condition4_negation"]
+            self.assertEqual(c4_no["positive_pairs"], 8)
+            self.assertEqual(c4_no["control_pairs"], 8)
+            self.assertEqual(c4_mb["positive_pairs"], 8)
+            self.assertEqual(c4_mb["control_pairs"], 8)
+            for mode_key in ("role_gate_only", "lexical", "dense_0_65", "dense_0_70"):
+                self.assertIn(mode_key, c4_no)
+                self.assertIn(mode_key, c4_mb)
+                self.assertIn("auroc", c4_mb[mode_key])
+                self.assertIn("at_0_70", c4_mb[mode_key])
+                self.assertIn("pos_candidate_pass_rate", c4_mb[mode_key])
+                self.assertIn("ctrl_candidate_pass_rate", c4_mb[mode_key])
+
+            # Role retention breakdown includes D-161 "report_finding_or_observation".
+            ret = parsed["role_retention"]
+            c1_ret = ret["condition1_sentences"]
+            self.assertGreater(c1_ret["retained_count"], 0)
+            self.assertGreater(c1_ret["filtered_count"], 0)
+            self.assertEqual(
+                c1_ret["retained_count"] + c1_ret["filtered_count"],
+                c1_ret["total_sentences"],
+            )
+            self.assertIn("report_finding_or_observation", c1_ret["retained_by_role"])
+            self.assertIn("describe_method_or_procedure", c1_ret["filtered_by_role"])
+            self.assertIn("condition4_positive_sentences", ret)
+            self.assertIn("condition4_control_sentences", ret)
+
+            # Invariants I2, I4/I6, I8, I9, D-197, D-198 verified.
+            inv = parsed["invariants"]
+            self.assertEqual(inv["d197_violations"], 0)
+            self.assertEqual(inv["d198_violations"], 0)
+            self.assertTrue(inv["i2_sentence_level_only"])
+            self.assertTrue(inv["i6_default_off_verified"])
+            self.assertTrue(inv["i8_clean"])
+            self.assertTrue(inv["i9_offline_local_only"])
+
+    def test_ablation_cli_flags_and_fail_closed_output_path(self) -> None:
+        from analysis.live_consistency_pilot import _build_parser
+
+        parser = _build_parser()
+        args = parser.parse_args(
+            [
+                "--ablate-modernbert-roles",
+                "--hf-model-dir",
+                "/work/embed-write/output/hf-rhetorical-moves-v1",
+                "--device",
+                "cpu",
+                "--out-dir",
+                "/tmp/d192-ablation-test",
+            ]
+        )
+        self.assertTrue(args.ablate_modernbert_roles)
+        self.assertEqual(
+            args.hf_model_dir,
+            Path("/work/embed-write/output/hf-rhetorical-moves-v1"),
+        )
+        self.assertEqual(args.device, "cpu")
+        self.assertEqual(args.out_dir, Path("/tmp/d192-ablation-test"))
+
+        # Fail-closed output path refusal inside tracked repo outside output/.
+        repo_root = Path(__file__).resolve().parent.parent
+        rc = main(
+            [
+                "--ablate-modernbert-roles",
+                "--out-dir",
+                str(repo_root / "analysis" / "bad-ablation-out"),
+            ]
+        )
+        self.assertNotEqual(rc, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
