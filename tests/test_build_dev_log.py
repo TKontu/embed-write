@@ -663,6 +663,7 @@ _FIXTURE_ROWS = {
     "docs/todo-04-analysis.md": (
         "# Analysis rows (fixture)\n\n"
         "- [x] **LY-01** `[A]` Fast path.\n"
+        "  - done for Stage-1 browser Workbench (fixture; live `D-209` RTX A2000 `6 GB` 3-model profile bench `gq` `4d06db6b6e` `gpu.a2000:6GB cpu:4` `OPENBLAS/OMP/MKL=4` peak allocated `4,771.54 MiB`, peak reserved `5,248.00 MiB`, `gq` `5.3/6 GB`, `within_vram_budget=true`, `all_invariants_clean=true`, `total_errors=0`, confirmed cache-hit p50 `31.45–32.24 ms`, **LLM-built / public-OOD provisional**, `expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict): fixture.\n"
         "  - partial (fixture, PR #1796, merge `7b17067c`): `analysis/bundle_fast_path.py` + live RTX 3090 `bf16` bench (`35.65 ms/sent` `b=1`, `6.52 ms/sent` `b=16`, `1540.03 MB` VRAM). Stays partial: unwired in the editor by design until `G-04` passes (`I6`).\n"
         "  - partial (fixture, PR #1813, merge `df1da29c`): `service/analysis_handler.py` (`TwoLayerAnalysisHandler`, `create_analysis_service`).\n"
         "  - partial (fixture, PR #1820, merge `b2b4a9d5`): wired opt-in loopback live analysis bridge in `editor/demo/`.\n"
@@ -6392,8 +6393,8 @@ class TestBuildDevLog(unittest.TestCase):
                 " 0 expert, $0.00 USD, offline I9, not a gate verdict):"
                 " peak allocated 4,771.54 MiB, reserved 5,248.00 MiB (within 5,500 MB budget),"
                 " all invariants clean, 0 errors, cache-hit p50 31.45–32.24 ms;"
-                " D-210 enforces Stage-1 Workbench priority & closes 9 wired rows"
-                f" (ED-04, ED-05, AP-03, AP-04, AP-05, OV-01, OV-04, IN-01, LY-01) to {fx_ratio_str} active checkboxes in docs/todo-0*.md,"
+                " D-210 enforces Stage-1 Workbench priority & closes initial 9 wired rows"
+                f" (ED-04, ED-05, AP-03, AP-04, AP-05, OV-01, OV-04, IN-01, LY-01); active docs/todo-0*.md now {fx_ratio_str},"
                 " keeping backlog intact while deferring exploratory pilots until Stage-1 delivery finishes;"
                 " D-192/opt-in flags off, G-01 move off (I6)."
             )
@@ -11613,7 +11614,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0 errors",
                 "D-210",
                 "Stage-1 Workbench",
-                fx_ratio,
+                f"closes initial 9 wired rows (ED-04, ED-05, AP-03, AP-04, AP-05, OV-01, OV-04, IN-01, LY-01); active docs/todo-0*.md now {fx_ratio}",
                 "ED-04",
                 "ED-05",
                 "AP-03",
@@ -11658,13 +11659,55 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(res["report_css_sha256"], res2["report_css_sha256"])
             self.assertEqual(res["report_js_sha256"], res2["report_js_sha256"])
 
-            # Strict fail-closed: missing or invalid d209_a2000_profile_summary.json, missing D-209/D-210, or unchecked Stage-1 row stops the build.
+            # Fresh checkout fallback (no output/, no .git commondir): parses tracked LY-01 record in docs/todo-04-analysis.md fail-closed.
             json_rel = "output/ly01-modernbert-nli-bench-r313/d209_a2000_profile_summary.json"
-            repo_no_json = _copy_fixture(tmp_path / "repo-no-d209-json")
-            (repo_no_json / json_rel).unlink()
-            with self.assertRaises(SystemExit) as ctx:
-                self._build(repo_no_json, tmp_path / "out-no-d209-json")
-            self.assertIn("d209_a2000_profile_summary.json", str(ctx.exception))
+            repo_fresh = _copy_fixture(tmp_path / "repo-fresh-checkout")
+            shutil.rmtree(repo_fresh / "output")
+            self.assertFalse((repo_fresh / "output").exists())
+            self.assertFalse((repo_fresh / ".git").exists())
+            res_fresh, page_fresh = self._build(repo_fresh, tmp_path / "out-fresh-checkout")
+            build_dev_log.check_privacy(page_fresh)
+            counts_fresh = _page_counts(page_fresh)
+            self.assertLessEqual(counts_fresh["bytes"], 12400)
+            self.assertLessEqual(counts_fresh["words"], 1200)
+            self.assertLessEqual(counts_fresh["prose"], 500)
+            self.assertEqual(res_fresh["covers_through"], "D-210")
+            tldr_fresh = html.unescape(self._paragraph(page_fresh, "Newest results"))
+            for token in (
+                "D-209–D-210",
+                "RTX A2000",
+                "gpu.a2000:6GB",
+                "4,771.54",
+                "5,248.00",
+                "6 GB budget",
+                "31.45–32.24",
+                "0 errors",
+                "LLM-built / public-OOD provisional",
+                "0 expert",
+                "$0.00",
+                "offline I9",
+                "not a gate verdict",
+                f"closes initial 9 wired rows (ED-04, ED-05, AP-03, AP-04, AP-05, OV-01, OV-04, IN-01, LY-01); active docs/todo-0*.md now {fx_ratio}",
+            ):
+                self.assertIn(token, tldr_fresh, f"missing {token!r} in fresh-checkout D-210 TL;DR")
+
+            # Fail-closed in fresh checkout when tracked LY-01 figures or invariants are missing/malformed.
+            for label, old, new in (
+                ("fresh-bad-vram-budget", "`within_vram_budget=true`", "`within_vram_budget=false`"),
+                ("fresh-bad-invariants", "`all_invariants_clean=true`", "`all_invariants_clean=false`"),
+                ("fresh-bad-errors", "`total_errors=0`", "`total_errors=1`"),
+                ("fresh-bad-alloc", "`4,771.54 MiB`", "`bad MiB`"),
+                ("fresh-bad-expert", "`expert_count = 0`", "`expert_count = 1`"),
+            ):
+                with self.subTest(strict=label):
+                    repo_fb = _copy_fixture(tmp_path / f"repo-{label}")
+                    shutil.rmtree(repo_fb / "output")
+                    self._mutate(repo_fb, "docs/todo-04-analysis.md", ((old, new),))
+                    with self.assertRaises(SystemExit) as ctx:
+                        self._build(repo_fb, tmp_path / f"out-{label}")
+                    self.assertIn("docs/todo-04-analysis.md", str(ctx.exception))
+
+            # Strict fail-closed: invalid d209_a2000_profile_summary.json (when present), missing D-209/D-210, or unchecked Stage-1 row stops the build.
 
             for label, field, bad_val in (
                 ("bad-vram-budget", "within_vram_budget", False),

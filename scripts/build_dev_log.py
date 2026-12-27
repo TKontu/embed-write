@@ -1764,8 +1764,8 @@ _D210_CLOSED_ROWS: tuple[str, ...] = (
 _D209_PROFILE_REL = pathlib.Path("output") / "ly01-modernbert-nli-bench-r313" / "d209_a2000_profile_summary.json"
 
 
-def _resolve_d209_profile_json(repo_root: pathlib.Path) -> pathlib.Path:
-    """Resolve d209_a2000_profile_summary.json fail-closed from repo_root or its linked main worktree."""
+def _resolve_d209_profile_json(repo_root: pathlib.Path) -> pathlib.Path | None:
+    """Resolve d209_a2000_profile_summary.json from repo_root or its linked main worktree, or None if absent."""
     direct = repo_root / _D209_PROFILE_REL
     if direct.is_file():
         return direct
@@ -1779,10 +1779,7 @@ def _resolve_d209_profile_json(repo_root: pathlib.Path) -> pathlib.Path:
             linked = common.parent / _D209_PROFILE_REL
             if linked.is_file():
                 return linked
-    raise SystemExit(
-        "dev-log: d209_a2000_profile_summary.json: wanted the D-209 RTX A2000 profile summary JSON, "
-        "found no such file. The page claims to cover this record, so the build stops."
-    )
+    return None
 
 
 def parse_row_states(repo_root: pathlib.Path) -> dict[str, bool]:
@@ -10495,89 +10492,137 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         rec.fig(r"(?i)(keep valuable backlog items intact|do not remove valuable items from the backlog)", within=d210_sec)
 
         profile_path = _resolve_d209_profile_json(repo_root)
-        try:
-            summary = json.loads(profile_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise SystemExit(
-                f"dev-log: d209_a2000_profile_summary.json: wanted valid JSON, got error ({exc}). The build stops."
-            ) from exc
-
-        def _is_int(v: Any) -> bool:
-            return isinstance(v, int) and not isinstance(v, bool)
-
-        def _is_num(v: Any) -> bool:
-            return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-        if not isinstance(summary, dict):
-            raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted JSON object. The build stops.")
-        if summary.get("within_vram_budget") is not True or summary.get("all_vram_under_5500_mb") is not True:
-            raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted within_vram_budget=true. The build stops.")
-        if summary.get("all_invariants_clean") is not True:
-            raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted all_invariants_clean=true. The build stops.")
-        total_errors = summary.get("total_errors")
-        if not _is_int(total_errors) or total_errors != 0:
-            raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted total_errors=0. The build stops.")
-        expert_count = summary.get("expert_count")
-        if not _is_int(expert_count) or expert_count != 0:
-            raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted expert_count=0. The build stops.")
-        cost_usd = summary.get("cost_usd")
-        if not _is_num(cost_usd) or float(cost_usd) != 0.0:
-            raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted cost_usd=0.0. The build stops.")
-        if summary.get("offline") is not True or summary.get("basis") != "llm_built_public_ood_provisional":
-            raise SystemExit(
-                "dev-log: d209_a2000_profile_summary.json: wanted offline=true and basis='llm_built_public_ood_provisional'. The build stops."
-            )
-
-        cuda_device = summary.get("cuda_device_name")
-        gpu_claim = summary.get("gpu_claim")
-        doc_count = summary.get("doc_count")
-        alloc_raw = summary.get("max_peak_allocated_vram_mb")
-        res_raw = summary.get("max_peak_reserved_vram_mb")
-        budget_raw = summary.get("vram_budget_mb")
-        profiles = summary.get("profiles")
-        if (
-            not isinstance(cuda_device, str)
-            or "A2000" not in cuda_device
-            or not isinstance(gpu_claim, str)
-            or not gpu_claim.strip()
-            or not _is_int(doc_count)
-            or doc_count <= 0
-            or not _is_num(alloc_raw)
-            or not _is_num(res_raw)
-            or not _is_num(budget_raw)
-            or not isinstance(profiles, dict)
-        ):
-            raise SystemExit(
-                "dev-log: d209_a2000_profile_summary.json: wanted valid A2000 device, claim, VRAM, and profiles. The build stops."
-            )
-
-        hit_medians: list[Decimal] = []
-        for pname in ("baseline", "widened_claim_roles"):
-            pobj = profiles.get(pname)
-            if not isinstance(pobj, dict):
+        if profile_path is not None:
+            try:
+                summary = json.loads(profile_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
                 raise SystemExit(
-                    f"dev-log: d209_a2000_profile_summary.json: wanted profile {pname!r}. The build stops."
+                    f"dev-log: d209_a2000_profile_summary.json: wanted valid JSON, got error ({exc}). The build stops."
+                ) from exc
+
+            def _is_int(v: Any) -> bool:
+                return isinstance(v, int) and not isinstance(v, bool)
+
+            def _is_num(v: Any) -> bool:
+                return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+            if not isinstance(summary, dict):
+                raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted JSON object. The build stops.")
+            if summary.get("within_vram_budget") is not True or summary.get("all_vram_under_5500_mb") is not True:
+                raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted within_vram_budget=true. The build stops.")
+            if summary.get("all_invariants_clean") is not True:
+                raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted all_invariants_clean=true. The build stops.")
+            total_errors = summary.get("total_errors")
+            if not _is_int(total_errors) or total_errors != 0:
+                raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted total_errors=0. The build stops.")
+            expert_count = summary.get("expert_count")
+            if not _is_int(expert_count) or expert_count != 0:
+                raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted expert_count=0. The build stops.")
+            cost_usd = summary.get("cost_usd")
+            if not _is_num(cost_usd) or float(cost_usd) != 0.0:
+                raise SystemExit("dev-log: d209_a2000_profile_summary.json: wanted cost_usd=0.0. The build stops.")
+            if summary.get("offline") is not True or summary.get("basis") != "llm_built_public_ood_provisional":
+                raise SystemExit(
+                    "dev-log: d209_a2000_profile_summary.json: wanted offline=true and basis='llm_built_public_ood_provisional'. The build stops."
                 )
-            p_nli = pobj.get("async_nli_totals")
-            p_hit = pobj.get("confirmed_cache_hit_median_ms")
+
+            cuda_device = summary.get("cuda_device_name")
+            gpu_claim = summary.get("gpu_claim")
+            doc_count = summary.get("doc_count")
+            alloc_raw = summary.get("max_peak_allocated_vram_mb")
+            res_raw = summary.get("max_peak_reserved_vram_mb")
+            budget_raw = summary.get("vram_budget_mb")
+            profiles = summary.get("profiles")
             if (
-                pobj.get("within_vram_budget") is not True
-                or pobj.get("all_invariants_clean") is not True
-                or not isinstance(p_nli, dict)
-                or not _is_int(p_nli.get("errors"))
-                or p_nli.get("errors") != 0
-                or not _is_num(p_hit)
+                not isinstance(cuda_device, str)
+                or "A2000" not in cuda_device
+                or not isinstance(gpu_claim, str)
+                or not gpu_claim.strip()
+                or not _is_int(doc_count)
+                or doc_count <= 0
+                or not _is_num(alloc_raw)
+                or not _is_num(res_raw)
+                or not _is_num(budget_raw)
+                or not isinstance(profiles, dict)
             ):
                 raise SystemExit(
-                    f"dev-log: d209_a2000_profile_summary.json: invalid profile {pname!r} checks or latency. The build stops."
+                    "dev-log: d209_a2000_profile_summary.json: wanted valid A2000 device, claim, VRAM, and profiles. The build stops."
                 )
-            hit_medians.append(Decimal(str(p_hit)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
-        alloc_mb = f"{Decimal(str(alloc_raw)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,}"
-        res_mb = f"{Decimal(str(res_raw)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,}"
-        budget_mb = f"{Decimal(str(budget_raw)).quantize(Decimal('1'), rounding=ROUND_HALF_UP):,}"
-        hit_lo = str(min(hit_medians))
-        hit_hi = str(max(hit_medians))
+            hit_medians: list[Decimal] = []
+            for pname in ("baseline", "widened_claim_roles"):
+                pobj = profiles.get(pname)
+                if not isinstance(pobj, dict):
+                    raise SystemExit(
+                        f"dev-log: d209_a2000_profile_summary.json: wanted profile {pname!r}. The build stops."
+                    )
+                p_nli = pobj.get("async_nli_totals")
+                p_hit = pobj.get("confirmed_cache_hit_median_ms")
+                if (
+                    pobj.get("within_vram_budget") is not True
+                    or pobj.get("all_invariants_clean") is not True
+                    or not isinstance(p_nli, dict)
+                    or not _is_int(p_nli.get("errors"))
+                    or p_nli.get("errors") != 0
+                    or not _is_num(p_hit)
+                ):
+                    raise SystemExit(
+                        f"dev-log: d209_a2000_profile_summary.json: invalid profile {pname!r} checks or latency. The build stops."
+                    )
+                hit_medians.append(Decimal(str(p_hit)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+            alloc_mb = f"{Decimal(str(alloc_raw)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,}"
+            res_mb = f"{Decimal(str(res_raw)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,}"
+            budget_mb = f"{Decimal(str(budget_raw)).quantize(Decimal('1'), rounding=ROUND_HALF_UP):,}"
+            budget_phrase = f"{budget_mb} MB budget"
+            budget_cap = f"<={budget_mb} MB"
+            doc_clause = f"{doc_count} public OOD docs"
+            row_docs = f", {doc_count} OOD docs"
+            hit_lo = str(min(hit_medians))
+            hit_hi = str(max(hit_medians))
+        else:
+            # Fresh-checkout fallback (e.g. GitHub Actions nightly.yml without gitignored output/):
+            # parse the git-tracked LY-01 record in docs/todo-04-analysis.md fail-closed.
+            ly01_rel = "docs/todo-04-analysis.md"
+            ly01_path = repo_root / ly01_rel
+            if not ly01_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {ly01_rel}: wanted tracked LY-01 D-209 profile record (JSON absent), found no such file. The build stops."
+                )
+            ly01_match = re.search(
+                r"(?ms)^- \[[xX]\] \*\*LY-01\*\*.*?(?=^- \[|^#|\Z)",
+                ly01_path.read_text(encoding="utf-8"),
+            )
+            if not ly01_match:
+                raise SystemExit(
+                    f"dev-log: {ly01_rel}: wanted ticked LY-01 row with D-209 A2000 profile record. The build stops."
+                )
+            ly01_rec = _Record(ly01_rel, ly01_match.group(0))
+            cuda_device = ly01_rec.fig(r"live `D-209` (RTX A2000) `")
+            budget_gb = ly01_rec.fig(r"live `D-209` RTX A2000 `(\d+ GB)` 3-model profile bench")
+            gpu_claim = ly01_rec.fig(r"`(gpu\.a2000:[^\s`]+)(?:\s+cpu:\d+)?`")
+            alloc_num = Decimal(ly01_rec.fig(r"peak allocated `([0-9,]+\.\d+) MiB`").replace(",", ""))
+            res_num = Decimal(ly01_rec.fig(r"peak reserved `([0-9,]+\.\d+) MiB`").replace(",", ""))
+            ly01_rec.fig(r"`(within_vram_budget=true)`")
+            ly01_rec.fig(r"`(all_invariants_clean=true)`")
+            total_errors = int(ly01_rec.fig(r"`total_errors=(\d+)`"))
+            if total_errors != 0:
+                raise SystemExit(f"dev-log: {ly01_rel}: wanted total_errors=0 in LY-01 D-209 record. The build stops.")
+            hit_a = Decimal(ly01_rec.fig(r"confirmed cache-hit p50 `(\d+\.\d+)[–-](\d+\.\d+) ms`", 1))
+            hit_b = Decimal(ly01_rec.fig(r"confirmed cache-hit p50 `(\d+\.\d+)[–-](\d+\.\d+) ms`", 2))
+            ly01_rec.fig(r"(LLM-built / public-OOD provisional)")
+            ly01_rec.fig(r"`expert_count = (0)`")
+            ly01_rec.fig(r"`(\$0\.00)` USD")
+            ly01_rec.fig(r"offline `(I9)`")
+            ly01_rec.fig(r"(not a gate verdict)")
+            alloc_mb = f"{alloc_num.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,}"
+            res_mb = f"{res_num.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):,}"
+            budget_phrase = f"{budget_gb} budget"
+            budget_cap = f"<={budget_gb}"
+            doc_clause = "public OOD docs"
+            row_docs = ""
+            hit_lo = str(min(hit_a, hit_b).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            hit_hi = str(max(hit_a, hit_b).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
         # Dynamic checkbox counts across docs/todo-0*.md (never hard-coded) + verify all 9 D-210 closed rows.
         todo_files = sorted((repo_root / "docs").glob("todo-0*.md"))
@@ -10612,34 +10657,34 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "reading": (
                 f"{entry['scope']}: "
                 f"D-209 routes <10 GB GPU jobs to {gpu_claim} (reserving gpu.3090 for >10 GB training or explicit 3090 benchmarks); "
-                f"live {cuda_device} 3-model profile bench ({doc_count} public OOD docs; LLM-built / public-OOD provisional, "
+                f"live {cuda_device} 3-model profile bench ({doc_clause}; LLM-built / public-OOD provisional, "
                 f"expert_count = 0, $0.00 USD, offline I9, not a gate verdict): "
-                f"peak allocated VRAM {alloc_mb} MiB, peak reserved {res_mb} MiB (within {budget_mb} MB budget), "
+                f"peak allocated VRAM {alloc_mb} MiB, peak reserved {res_mb} MiB (within {budget_phrase}), "
                 f"all invariants clean, {total_errors} errors, cache-hit p50 {hit_lo}–{hit_hi} ms; "
-                f"D-210 enforces Stage-1 Workbench priority and closes {len(_D210_CLOSED_ROWS)} wired, Chromium-verified rows "
-                f"({closed_csv}) to {done_rows}/{active_total} active checkboxes in docs/todo-0*.md, "
+                f"D-210 enforces Stage-1 Workbench priority and closes initial {len(_D210_CLOSED_ROWS)} wired, Chromium-verified rows "
+                f"({closed_csv}); active docs/todo-0*.md now {done_rows}/{active_total}, "
                 f"keeping valuable backlog items intact while deferring exploratory pilots until Stage-1 Workbench delivery finishes."
             ),
-            "population": f"{doc_count} public OOD docs on {cuda_device} + {active_total} active backlog rows (0 expert labels)",
+            "population": f"{doc_clause} on {cuda_device} + {active_total} active backlog rows (0 expert labels)",
             "basis": "LLM-built / public-OOD provisional (expert_count = 0, $0.00 USD, offline I9, not a gate verdict) + D-209–D-210 rulings",
             "source": rel_path,
             "verdict": "LLM-built / public-OOD provisional (expert_count = 0, $0.00, offline I9, not a gate verdict) |",
             "gate": entry["gate"],
             "lead": entry["lead"],
             "row": (
-                f"D-209 {cuda_device} ({gpu_claim}, {doc_count} OOD docs): alloc {alloc_mb} / res {res_mb} MiB "
-                f"(<={budget_mb} MB), {total_errors} errors, cache-hit p50 {hit_lo}–{hit_hi} ms; "
+                f"D-209 {cuda_device} ({gpu_claim}{row_docs}): alloc {alloc_mb} / res {res_mb} MiB "
+                f"({budget_cap}), {total_errors} errors, cache-hit p50 {hit_lo}–{hit_hi} ms; "
                 f"D-210 Stage-1 Workbench {done_rows}/{active_total} (+{len(_D210_CLOSED_ROWS)} rows: {closed_slash}), "
                 f"backlog intact, pilots deferred"
             ),
             "tldr": (
                 f"D-209 routes <10 GB GPU jobs to {gpu_claim} (reserving gpu.3090 for >10 GB training/3090 benches); "
-                f"live {cuda_device} 3-model profile bench ({doc_count} public OOD docs, LLM-built / public-OOD provisional, "
+                f"live {cuda_device} 3-model profile bench ({doc_clause}, LLM-built / public-OOD provisional, "
                 f"0 expert, $0.00 USD, offline I9, not a gate verdict): "
-                f"peak allocated {alloc_mb} MiB, reserved {res_mb} MiB (within {budget_mb} MB budget), "
+                f"peak allocated {alloc_mb} MiB, reserved {res_mb} MiB (within {budget_phrase}), "
                 f"all invariants clean, {total_errors} errors, cache-hit p50 {hit_lo}–{hit_hi} ms; "
-                f"D-210 enforces Stage-1 Workbench priority & closes {len(_D210_CLOSED_ROWS)} wired rows "
-                f"({closed_csv}) to {done_rows}/{active_total} active checkboxes in docs/todo-0*.md, "
+                f"D-210 enforces Stage-1 Workbench priority & closes initial {len(_D210_CLOSED_ROWS)} wired rows "
+                f"({closed_csv}); active docs/todo-0*.md now {done_rows}/{active_total}, "
                 f"keeping backlog intact while deferring exploratory pilots until Stage-1 delivery finishes"
             ),
             "docs": "",
