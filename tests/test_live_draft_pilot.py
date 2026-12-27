@@ -24,6 +24,8 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -582,6 +584,306 @@ class LiveDraftPilotEndToEndTests(unittest.TestCase):
                 self.assertIsNone(
                     _BANNED_AGGREGATE_RE.search(key),
                     f"banned aggregate key found in summary: {key!r}",
+                )
+
+
+class ModernBertMoveFidelityTests(unittest.TestCase):
+    def test_runtime_i9_sys_modules_isolation(self):
+        code = (
+            "import sys, service.live_draft_pilot; "
+            "bad = [m for m in ('torch', 'transformers', 'numpy') if m in sys.modules]; "
+            "assert not bad, f'I9 violation: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"I9 subprocess check failed: stdout={proc.stdout!r} stderr={proc.stderr!r}",
+        )
+
+    def test_cli_score_modernbert_moves_defaults_and_arms_parsing(self):
+        parser = pilot._build_arg_parser()
+        args = parser.parse_args(["score-modernbert-moves"])
+        self.assertEqual(args.command, "score-modernbert-moves")
+        self.assertAlmostEqual(args.cautious_tau, 0.7302)
+        self.assertEqual(args.device, "cuda")
+        self.assertTrue(args.hf_model_dir.endswith("hf-rhetorical-moves-v1"))
+        self.assertTrue(args.out.endswith("ad03-draft-pilot-r313-modernbert"))
+        self.assertEqual(len(args.arms), 3)
+
+        parsed = pilot.parse_arm_specs(
+            ["lexical=/tmp/arm_lex", "embedding=/tmp/arm_emb", "coverage=/tmp/arm_cov"]
+        )
+        self.assertEqual([name for name, _ in parsed], ["lexical", "embedding", "coverage"])
+        with self.assertRaises(ValueError):
+            pilot.parse_arm_specs(["no_equals_sign"])
+        with self.assertRaises(ValueError):
+            pilot.parse_arm_specs(["dup=/tmp/a", "dup=/tmp/b"])
+        with self.assertRaises(ValueError):
+            pilot.parse_arm_specs(["=/tmp/a"])
+
+    def test_score_modernbert_moves_fail_closed_path_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ok_arm = root / "arm_ok"
+            ok_arm.mkdir()
+            (ok_arm / "drafts.jsonl").write_text("", encoding="utf-8")
+            repo_root = Path(pilot.__file__).resolve().parent.parent
+
+            # Private / test_half arm input path refused
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert_moves(
+                    arms=[("lexical", Path("/tmp/test_half/arm"))],
+                    out_dir=root / "out",
+                    scorer_fn=lambda sec, sents: {},
+                )
+            # Private hf_model_dir refused
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert_moves(
+                    arms=[("lexical", ok_arm)],
+                    hf_model_dir=Path("/tmp/private/hf-model"),
+                    out_dir=root / "out",
+                    scorer_fn=lambda sec, sents: {},
+                )
+            # Tracked repo output path refused
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert_moves(
+                    arms=[("lexical", ok_arm)],
+                    out_dir=repo_root / "docs" / "bad_out",
+                    scorer_fn=lambda sec, sents: {},
+                )
+            # Read-only distill-r313 output path refused
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert_moves(
+                    arms=[("lexical", ok_arm)],
+                    out_dir=Path("/work/embed-write/output/distill-r313/sub"),
+                    scorer_fn=lambda sec, sents: {},
+                )
+
+    def test_score_modernbert_moves_end_to_end_with_stub_scorer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "mb_out"
+
+            def _write_arm(arm_name: str, sentences: list[dict[str, str]]) -> Path:
+                arm_dir = root / f"arm_{arm_name}"
+                arm_dir.mkdir(parents=True, exist_ok=True)
+                rec = {
+                    "document_id": "arxiv_stat__synth_001",
+                    "status": "draft",
+                    "all_blocks_machine_provenance": True,
+                    "planned_moves": 4,
+                    "generated_moves": 4,
+                    "generated_sentence_count": len(sentences),
+                    "draft_sentences": sentences,
+                }
+                (arm_dir / "drafts.jsonl").write_text(
+                    json.dumps(rec) + "\n", encoding="utf-8"
+                )
+                return arm_dir
+
+            lex_dir = _write_arm(
+                "lexical",
+                [
+                    {
+                        "node_id": "lex_s0",
+                        "section_id": "Introduction",
+                        "move": "provide_background_or_context",
+                        "text": "UNIQUE_PROSE_LEX_0 prior studies established the baseline.",
+                    },
+                    {
+                        "node_id": "lex_s1",
+                        "section_id": "Results",
+                        "move": "report_finding_or_observation",
+                        "text": "UNIQUE_PROSE_LEX_1 latency decreased by 12 ms.",
+                    },
+                ],
+            )
+            emb_dir = _write_arm(
+                "embedding",
+                [
+                    {
+                        "node_id": "emb_s0",
+                        "section_id": "Introduction",
+                        "move": "provide_background_or_context",
+                        "text": "UNIQUE_PROSE_EMB_0 prior studies established the baseline.",
+                    },
+                    {
+                        "node_id": "emb_s1",
+                        "section_id": "Results",
+                        "move": "report_finding_or_observation",
+                        "text": "UNIQUE_PROSE_EMB_1 latency decreased by 15 ms.",
+                    },
+                ],
+            )
+            cov_dir = _write_arm(
+                "coverage",
+                [
+                    {
+                        "node_id": "cov_s0",
+                        "section_id": "Introduction",
+                        "move": "provide_background_or_context",
+                        "text": "UNIQUE_PROSE_COV_0 prior studies established the baseline.",
+                    },
+                    {
+                        "node_id": "cov_s1",
+                        "section_id": "Results",
+                        "move": "report_finding_or_observation",
+                        "text": "UNIQUE_PROSE_COV_1 latency decreased by 18 ms.",
+                    },
+                ],
+            )
+
+            # Deterministic stub predictions by node_id:
+            # lexical: 1/2 matched (lex_s0 wrong conf=0.60 < tau, lex_s1 right conf=0.80 >= tau)
+            #   -> unfiltered 0.50, cautious cov 0.50 (1/2), accepted match 1.00 (1/1)
+            # embedding: 2/2 matched (emb_s0 conf=0.85 >= tau, emb_s1 conf=0.70 < tau)
+            #   -> unfiltered 1.00, cautious cov 0.50 (1/2), accepted match 1.00 (1/1)
+            # coverage: 1/2 matched (cov_s0 right conf=0.90 >= tau, cov_s1 wrong conf=0.75 >= tau)
+            #   -> unfiltered 0.50, cautious cov 1.00 (2/2), accepted match 0.50 (1/2)
+            def _marks(cites: bool, quant: bool, concl: bool) -> dict[str, dict[str, object]]:
+                base = {
+                    m: {"p": 0.1, "positive": False, "threshold": 0.5}
+                    for m in pilot.D194_KEPT_MARKS
+                }
+                base["cites_source"] = {"p": 0.9 if cites else 0.1, "positive": cites, "threshold": 0.425}
+                base["quantified"] = {"p": 0.85 if quant else 0.1, "positive": quant, "threshold": 0.4}
+                base["states_own_conclusion"] = {"p": 0.7 if concl else 0.1, "positive": concl, "threshold": 0.5}
+                return base
+
+            pred_table = {
+                "lex_s0": {
+                    "role_label": "describe_method_or_procedure",
+                    "role_confidence": 0.60,
+                    "role_probs": {
+                        "describe_method_or_procedure": 0.60,
+                        "provide_background_or_context": 0.30,
+                    },
+                    "marks": _marks(True, False, False),
+                },
+                "lex_s1": {
+                    "role_label": "report_finding_or_observation",
+                    "role_confidence": 0.80,
+                    "role_probs": {"report_finding_or_observation": 0.80},
+                    "marks": _marks(False, True, True),
+                },
+                "emb_s0": {
+                    "role_label": "provide_background_or_context",
+                    "role_confidence": 0.85,
+                    "role_probs": {"provide_background_or_context": 0.85},
+                    "marks": _marks(True, False, False),
+                },
+                "emb_s1": {
+                    "role_label": "report_finding_or_observation",
+                    "role_confidence": 0.70,
+                    "role_probs": {"report_finding_or_observation": 0.70},
+                    "marks": _marks(False, True, False),
+                },
+                "cov_s0": {
+                    "role_label": "provide_background_or_context",
+                    "role_confidence": 0.90,
+                    "role_probs": {"provide_background_or_context": 0.90},
+                    "marks": _marks(True, False, False),
+                },
+                "cov_s1": {
+                    "role_label": "explain_mechanism_or_cause",
+                    "role_confidence": 0.75,
+                    "role_probs": {
+                        "explain_mechanism_or_cause": 0.75,
+                        "report_finding_or_observation": 0.20,
+                    },
+                    "marks": _marks(True, True, True),
+                },
+            }
+
+            grouped_calls: list[tuple[str, list[str]]] = []
+
+            def stub_scorer(section_id, sentences):
+                grouped_calls.append((section_id, [s["node_id"] for s in sentences]))
+                return {s["node_id"]: pred_table[s["node_id"]] for s in sentences}
+
+            summary = pilot.run_score_modernbert_moves(
+                arms=[("lexical", lex_dir), ("embedding", emb_dir), ("coverage", cov_dir)],
+                out_dir=out_dir,
+                cautious_tau=0.7302,
+                lease_id="test-lease-123",
+                scorer_fn=stub_scorer,
+            )
+
+            # Verify section_id grouping (2 sections * 3 arms = 6 grouped calls)
+            self.assertEqual(len(grouped_calls), 6)
+            self.assertEqual(grouped_calls[0], ("Introduction", ["lex_s0"]))
+            self.assertEqual(grouped_calls[1], ("Results", ["lex_s1"]))
+
+            # Verify lexical metrics
+            lex = summary["arms"]["lexical"]
+            self.assertEqual(lex["unfiltered"]["sentence_count"], 2)
+            self.assertEqual(lex["unfiltered"]["matched_count"], 1)
+            self.assertAlmostEqual(lex["unfiltered"]["match_rate"], 0.5)
+            self.assertAlmostEqual(lex["unfiltered"]["mean_planned_move_prob"], 0.55)
+            self.assertEqual(lex["cautious"]["confident_count"], 1)
+            self.assertAlmostEqual(lex["cautious"]["coverage_rate"], 0.5)
+            self.assertEqual(lex["cautious"]["confident_matched_count"], 1)
+            self.assertAlmostEqual(lex["cautious"]["accepted_match_rate"], 1.0)
+            self.assertEqual(
+                lex["confusion_matrix"]["provide_background_or_context"]["describe_method_or_procedure"],
+                1,
+            )
+            self.assertEqual(lex["epistemic_marks"]["cites_source"]["active_count"], 1)
+            self.assertEqual(lex["epistemic_marks"]["quantified"]["active_count"], 1)
+            self.assertEqual(lex["epistemic_marks"]["states_own_conclusion"]["active_count"], 1)
+
+            # Verify embedding metrics
+            emb = summary["arms"]["embedding"]
+            self.assertEqual(emb["unfiltered"]["matched_count"], 2)
+            self.assertAlmostEqual(emb["unfiltered"]["match_rate"], 1.0)
+            self.assertEqual(emb["cautious"]["confident_count"], 1)
+            self.assertAlmostEqual(emb["cautious"]["accepted_match_rate"], 1.0)
+
+            # Verify coverage metrics
+            cov = summary["arms"]["coverage"]
+            self.assertEqual(cov["unfiltered"]["matched_count"], 1)
+            self.assertEqual(cov["cautious"]["confident_count"], 2)
+            self.assertAlmostEqual(cov["cautious"]["coverage_rate"], 1.0)
+            self.assertEqual(cov["cautious"]["confident_matched_count"], 1)
+            self.assertAlmostEqual(cov["cautious"]["accepted_match_rate"], 0.5)
+            self.assertEqual(cov["epistemic_marks"]["cites_source"]["active_count"], 2)
+
+            # Verify cross-arm deltas
+            deltas = summary["cross_arm_deltas"]
+            self.assertAlmostEqual(deltas["embedding_minus_lexical"]["match_rate_delta"], 0.5)
+            self.assertAlmostEqual(deltas["coverage_minus_embedding"]["match_rate_delta"], -0.5)
+            self.assertAlmostEqual(deltas["coverage_minus_lexical"]["coverage_rate_delta"], 0.5)
+            self.assertAlmostEqual(deltas["coverage_minus_lexical"]["accepted_match_rate_delta"], -0.5)
+
+            # Verify invariants I5 / I6 / I8 / D-197
+            self.assertTrue(summary["all_drafts_status_draft"])
+            self.assertTrue(summary["all_blocks_machine_provenance"])
+            self.assertFalse(summary["stage2_wired_in_ui"])
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["cost_usd"], 0.0)
+            self.assertEqual(summary["gq_lease_id"], "test-lease-123")
+            self.assertTrue(summary["invariants"]["I5_all_drafts_status_draft"])
+            self.assertTrue(summary["invariants"]["I5_all_blocks_machine_provenance"])
+            self.assertFalse(summary["invariants"]["I6_stage2_wired_in_ui"])
+
+            # Verify atomic 0o600 zero-prose output and zero banned aggregate/directive terms
+            out_file = out_dir / "move_fidelity_summary.json"
+            self.assertTrue(out_file.is_file())
+            self.assertEqual(os.stat(out_file).st_mode & 0o777, 0o600)
+            raw = out_file.read_text(encoding="utf-8")
+            self.assertNotIn("UNIQUE_PROSE_", raw)
+            for banned_term in ("filler", "fluff", "cuttable", "rewrite"):
+                self.assertNotIn(banned_term, raw.lower())
+            for key in _collect_all_keys(json.loads(raw)):
+                self.assertIsNone(
+                    _BANNED_AGGREGATE_RE.search(key),
+                    f"banned aggregate key found in move_fidelity_summary: {key!r}",
                 )
 
 

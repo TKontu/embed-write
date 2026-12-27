@@ -185,3 +185,54 @@
 3. **Provisional OOD basis (`expert_count = 0`, `$0.00` USD):** Still public OOD-01 with `llm_consensus` move labels; not a `G-02`/`G-05` gate verdict.
 4. **Lease ID env propagation:** `gq run` does not export `GQ_LEASE_ID` into subprocesses, so `draft_pilot_summary.json` records `null` in `gq_leases`; actual lease IDs (`c450df3555`, `be055a820f`, reusing `61fbd11e53`) are documented above and in the round result JSON.
 5. **Scale bound:** Tested on `40` public OOD-01 documents (`31` train / `5` target drafts, `60` source facts); `select_sources(..., coverage_penalty>0)` bounds per-move candidate memory to `O(len(requests)^2 * k)`, while full-corpus `100k`-passage end-to-end throughput remains an untested residual.
+
+---
+
+## 3-Arm ModernBERT Planned-Move Fidelity & Epistemic Mark Replay (R313/A863, 2026-12-27)
+
+### Basis and Guardrails
+
+- **Basis:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, offline `I9`, not a `G-02`/`G-05` verdict).**
+- **Replay scope:** Zero LLM re-generation; replayed all `3` saved `drafts.jsonl` arms (`A778` lexical, `A794` embedding, `A804` coverage; `15` drafts / `90` planned moves / `186` generated sentences) grouped by `section_id` (`I2`) through `ModernBertFastPathScorer` (`/work/embed-write/output/hf-rhetorical-moves-v1/`, `bf16` SDPA, `model_version = hf:strict_5pct:d191=1:308dd93d6b7733ea`, `D-191` `states_own_conclusion >= 0.50` floor active).
+- **Invariants:** `I2` (`level="sentence"`, full-section context `live=False`), `I5` (`all_drafts_status_draft = true`, `all_blocks_machine_provenance = true`), `I6` (`stage2_wired_in_ui = false`), `I8`/`D-197` (counts-only, zero aggregate quality scores, zero directive terms, zero raw prose), `I9` (zero top-level `torch`/`transformers`/`numpy` imports in `service/live_draft_pilot.py`, `HF_HUB_OFFLINE=1`, `local_files_only=True`).
+
+### Compute Lease and Artifact (`output/ad03-draft-pilot-r313-modernbert/`)
+
+- **Resource / Claim:** `gpu.3090:1` + `cpu:4` (`CUDA_VISIBLE_DEVICES=0`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `/opt/venv/bin/python3`)
+- **`gq` Lease ID:** `b15dbeded9` (exit `0`; model load `2.7063 s`, total scoring `1.2173 s` across `3` arms: lexical `0.3769 s`, embedding `0.4266 s`, coverage `0.4097 s`; peak VRAM `814.31 MB`)
+- **Output artifact (gitignored, atomic `0o600`, counts-only, zero raw prose):** `/work/embed-write/output/ad03-draft-pilot-r313-modernbert/move_fidelity_summary.json`
+  - SHA-256: `fc0223f89aa4ea5876dec166b5678b6f72d8e9af87e8a54fa3c2659612be6b3b`
+
+### 3-Arm Aggregate Planned-Move Fidelity & `D-194` Epistemic Marks
+
+| Metric | `A778` Lexical (`pen=0.0`) | `A794` Embedding (`pen=0.0`) | `A804` Coverage (`pen=0.35`) | Delta (`A804 - A794` / `A804 - A778`) |
+|---|---:|---:|---:|---:|
+| Drafts / planned moves / sentences | `5 / 30 / 63` | `5 / 30 / 62` | `5 / 30 / 61` | `0 / 0 / -1` (`-2` vs `A778`) |
+| Unfiltered planned-move match (`matched / total`) | `32 / 63` (`50.79%`) | `33 / 62` (`53.23%`) | `26 / 61` (`42.62%`) | `-10.60 pp` / `-8.17 pp` |
+| Mean planned-move probability | `0.4857` | `0.4453` | `0.4063` | `-0.0390` / `-0.0794` |
+| `G-04` cautious (`tau = 0.7302`) coverage (`conf / total`) | `46 / 63` (`73.02%`) | `31 / 62` (`50.00%`) | `37 / 61` (`60.66%`) | `+10.66 pp` / `-12.36 pp` |
+| `G-04` cautious accepted match (`conf_match / conf`) | `26 / 46` (`56.52%`) | `19 / 31` (`61.29%`) | `18 / 37` (`48.65%`) | `-12.64 pp` / `-7.87 pp` |
+| Mark: `states_own_conclusion` (`tau >= 0.50`) | `12` (`19.05%`) | `11` (`17.74%`) | `17` (`27.87%`) | `+6` (`+10.13 pp`) / `+5` (`+8.82 pp`) |
+| Mark: `causal_or_explanatory` | `9` (`14.29%`) | `5` (`8.06%`) | `11` (`18.03%`) | `+6` (`+9.97 pp`) / `+2` (`+3.75 pp`) |
+| Mark: `cites_source` | `10` (`15.87%`) | `8` (`12.90%`) | `10` (`16.39%`) | `+2` (`+3.49 pp`) / `0` (`+0.52 pp`) |
+| Mark: `evaluative` | `13` (`20.63%`) | `2` (`3.23%`) | `8` (`13.11%`) | `+6` (`+9.89 pp`) / `-5` (`-7.52 pp`) |
+| Mark: `signposting_or_metadiscourse` | `6` (`9.52%`) | `4` (`6.45%`) | `4` (`6.56%`) | `0` (`+0.11 pp`) / `-2` (`-2.97 pp`) |
+| Mark: `quantified` | `0` (`0.00%`) | `2` (`3.23%`) | `3` (`4.92%`) | `+1` (`+1.69 pp`) / `+3` (`+4.92 pp`) |
+| Mark: `hedged` | `1` (`1.59%`) | `6` (`9.68%`) | `2` (`3.28%`) | `-4` (`-6.40 pp`) / `+1` (`+1.69 pp`) |
+| Mark: `comparative_or_contrastive` | `4` (`6.35%`) | `1` (`1.61%`) | `1` (`1.64%`) | `0` (`+0.03 pp`) / `-3` (`-4.71 pp`) |
+
+### Per-Move Breakdown Across Arms (Unfiltered Match / Cautious Accepted Match)
+
+| Planned Move | `A778` Lexical (Unf / Cautious) | `A794` Embedding (Unf / Cautious) | `A804` Coverage (Unf / Cautious) | Top Non-Matching Predictions (`A804`) |
+|---|---|---|---|---|
+| `provide_background_or_context` | `15/22` (`68.2%`) / `14/20` (`70.0%`) | `14/21` (`66.7%`) / `7/8` (`87.5%`) | `13/21` (`61.9%`) / `9/10` (`90.0%`) | `describe_method_or_procedure` (`3`), `define_or_classify` (`2`) |
+| `describe_method_or_procedure` | `10/21` (`47.6%`) / `7/13` (`53.8%`) | `12/21` (`57.1%`) / `8/13` (`61.5%`) | `9/20` (`45.0%`) / `6/14` (`42.9%`) | `define_or_classify` (`4`), `provide_background_or_context` (`3`) |
+| `report_finding_or_observation` | `3/10` (`30.0%`) / `2/6` (`33.3%`) | `4/10` (`40.0%`) / `3/7` (`42.9%`) | `3/10` (`30.0%`) / `2/5` (`40.0%`) | `state_limitation_or_caveat` (`4`), `provide_background_or_context` (`2`) |
+| `explain_mechanism_or_cause` | `4/10` (`40.0%`) / `3/7` (`42.9%`) | `3/10` (`30.0%`) / `1/3` (`33.3%`) | `1/10` (`10.0%`) / `1/8` (`12.5%`) | `state_limitation_or_caveat` (`4`), `provide_background_or_context` (`3`) |
+
+### Observations and Residuals
+
+1. **Source-coverage vs. planned-move fidelity trade-off:** `A794` (`embedding`, `pen=0.0`) achieved the highest unfiltered (`53.23%`) and `G-04` cautious (`61.29%`) planned-move fidelity. `A804` (`coverage_penalty=0.35`) achieved the highest `D-192` P3 addressed source coverage (`26/60`), but pushing previously unused source items into `explain_mechanism_or_cause` (`1/10`) and `report_finding_or_observation` (`3/10`) shifted predictions toward `state_limitation_or_caveat` (`4/10` each) and lowered overall planned-move match (`42.62%` unfiltered / `48.65%` cautious).
+2. **Provisional OOD basis (`expert_count = 0`, `$0.00` USD):** Scores come from `hf-rhetorical-moves-v1` on `5` public OOD-01 target documents (`186` sentences across `3` arms); not a `G-02`/`G-05` gate verdict.
+3. **Lease ID env propagation:** `gq run` does not export `GQ_LEASE_ID` into subprocesses, so `move_fidelity_summary.json` records `gq_lease_id: null`; actual lease ID `b15dbeded9` is recorded above and in the round result JSON.
+4. **Scale bound:** Streams `drafts.jsonl` one draft at a time (`O(sentences_per_draft)` memory); tested on `15` drafts (`186` sentences); `100k`-sentence corpus throughput remains an untested residual.

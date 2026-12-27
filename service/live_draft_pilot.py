@@ -85,6 +85,24 @@ from service.source_selection import lexical_score, make_embedding_scorer
 DEFAULT_PUBLIC_PATH = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/ad03-draft-pilot-r313")
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
+DEFAULT_MODERNBERT_OUT_DIR = Path("/work/embed-write/output/ad03-draft-pilot-r313-modernbert")
+DEFAULT_CAUTIOUS_TAU = 0.7302
+DEFAULT_REPLAY_ARMS: tuple[tuple[str, Path], ...] = (
+    ("lexical", Path("/work/embed-write/output/ad03-draft-pilot-r313")),
+    ("embedding", Path("/work/embed-write/output/ad03-draft-pilot-r313-emb")),
+    ("coverage", Path("/work/embed-write/output/ad03-draft-pilot-r313-cov")),
+)
+D194_KEPT_MARKS: tuple[str, ...] = (
+    "hedged",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse",
+    "states_own_conclusion",
+)
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
@@ -1777,6 +1795,570 @@ def run_verify(
     return summary
 
 
+def parse_arm_specs(arm_specs: Sequence[str]) -> tuple[tuple[str, Path], ...]:
+    """Parse ``name=dir`` arm specifications and enforce public input path guards."""
+    if not arm_specs:
+        raise ValueError("At least one arm specification (name=dir) is required")
+    parsed: list[tuple[str, Path]] = []
+    seen_names: set[str] = set()
+    for raw in arm_specs:
+        if "=" not in raw:
+            raise ValueError(f"Invalid arm spec {raw!r}: expected 'name=dir'")
+        name, _, dir_str = raw.partition("=")
+        name = name.strip()
+        dir_str = dir_str.strip()
+        if not name or not dir_str:
+            raise ValueError(f"Invalid arm spec {raw!r}: arm name and directory must be non-empty")
+        if name in seen_names:
+            raise ValueError(f"Duplicate arm name in --arms: {name!r}")
+        seen_names.add(name)
+        safe_dir = validate_public_input_path(dir_str)
+        parsed.append((name, safe_dir))
+    return tuple(parsed)
+
+
+def _extract_prediction_fields(
+    pred: Any,
+) -> tuple[str, float, Mapping[str, float], Mapping[str, Mapping[str, Any]]]:
+    """Normalize either a BundlePrediction or a stub dict into a uniform 4-tuple."""
+    if isinstance(pred, Mapping):
+        role_label = str(pred["role_label"])
+        role_conf = float(pred["role_confidence"])
+        role_probs = pred.get("role_probs") or {}
+        marks = pred.get("marks") or {}
+    else:
+        role_label = str(pred.role_label)
+        role_conf = float(pred.role_confidence)
+        role_probs = pred.role_probs
+        marks = pred.marks
+    return role_label, role_conf, role_probs, marks
+
+
+def _build_default_modernbert_scorer(
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    *,
+    device: str = "cuda",
+) -> tuple[
+    Callable[[str, Sequence[Mapping[str, Any]]], Mapping[str, Any]],
+    dict[str, Any],
+]:
+    """Lazy-load offline ModernBertFastPathScorer (bf16 SDPA on CUDA, I9)."""
+    safe_model_dir = validate_public_input_path(hf_model_dir)
+    if device not in ("cuda", "cpu"):
+        raise ValueError(f"device must be 'cuda' or 'cpu', got {device!r}")
+
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+    from analysis.modernbert_fast_path import (  # noqa: PLC0415
+        ModernBertFastPathScorer,
+        SectionNode,
+    )
+
+    torch_mod: Any = None
+    if device == "cuda":
+        import torch as _torch  # noqa: PLC0415
+
+        torch_mod = _torch
+        if _torch.cuda.is_available():
+            _torch.cuda.empty_cache()
+            _torch.cuda.reset_peak_memory_stats()
+
+    scorer = ModernBertFastPathScorer(
+        safe_model_dir,
+        device=device,
+        warmup_passes=1,
+    )
+
+    model_info: dict[str, Any] = {
+        "model_dir": str(safe_model_dir),
+        "model_version": scorer.model_version,
+        "operating_point": scorer.operating_point,
+        "device": scorer.device,
+        "precision": scorer.precision,
+        "apply_d191_overrides": scorer.apply_d191_overrides,
+        "applied_overrides": dict(scorer.metadata.applied_overrides),
+        "role_classes": list(scorer.metadata.role_classes),
+        "marks": list(scorer.metadata.marks),
+        "model_load_seconds": float(scorer.model_load_seconds),
+        "peak_vram_mb": 0.0,
+    }
+    if torch_mod is not None and torch_mod.cuda.is_available():
+        peak_mb = torch_mod.cuda.max_memory_allocated() / (1024 * 1024)
+        model_info["peak_vram_mb"] = round(peak_mb, 2)
+
+    def _score_section(
+        section_id: str,
+        sentences: Sequence[Mapping[str, Any]],
+    ) -> Mapping[str, Any]:
+        nodes = tuple(
+            SectionNode(
+                node_id=str(s["node_id"]),
+                text=str(s["text"]),
+                level="sentence",
+            )
+            for s in sentences
+        )
+        preds = scorer.score_section(
+            section_id,
+            nodes,
+            section_heading=section_id,
+            live=False,
+        )
+        if torch_mod is not None and torch_mod.cuda.is_available():
+            peak_mb = torch_mod.cuda.max_memory_allocated() / (1024 * 1024)
+            model_info["peak_vram_mb"] = round(
+                max(float(model_info["peak_vram_mb"]), peak_mb), 2
+            )
+        return preds
+
+    return _score_section, model_info
+
+
+def _group_sentences_by_section(
+    draft_sentences: Sequence[Mapping[str, Any]],
+) -> list[tuple[str, list[Mapping[str, Any]]]]:
+    """Group sentence dicts by section_id while preserving reading order (I2)."""
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for sent in draft_sentences:
+        sec_id = str(sent.get("section_id") or "__default__")
+        grouped.setdefault(sec_id, []).append(sent)
+    return list(grouped.items())
+
+
+def _safe_rate(num: int, den: int) -> float:
+    return round(num / den, 6) if den > 0 else 0.0
+
+
+def _compute_arm_delta(
+    arm_a: Mapping[str, Any],
+    arm_b: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compute counts-only descriptive deltas (arm_a - arm_b) without aggregate scores."""
+    unf_a, unf_b = arm_a["unfiltered"], arm_b["unfiltered"]
+    cau_a, cau_b = arm_a["cautious"], arm_b["cautious"]
+
+    acc_a = cau_a["accepted_match_rate"]
+    acc_b = cau_b["accepted_match_rate"]
+    acc_delta = (
+        round(float(acc_a) - float(acc_b), 6)
+        if (acc_a is not None and acc_b is not None)
+        else None
+    )
+
+    marks_a = arm_a["epistemic_marks"]
+    marks_b = arm_b["epistemic_marks"]
+    all_mark_names = sorted(set(marks_a.keys()) | set(marks_b.keys()))
+    mark_count_deltas: dict[str, int] = {}
+    mark_rate_deltas: dict[str, float] = {}
+    for m in all_mark_names:
+        ca = int(marks_a.get(m, {}).get("active_count", 0))
+        cb = int(marks_b.get(m, {}).get("active_count", 0))
+        ra = float(marks_a.get(m, {}).get("active_rate", 0.0))
+        rb = float(marks_b.get(m, {}).get("active_rate", 0.0))
+        mark_count_deltas[m] = ca - cb
+        mark_rate_deltas[m] = round(ra - rb, 6)
+
+    return {
+        "sentence_count_delta": int(unf_a["sentence_count"]) - int(unf_b["sentence_count"]),
+        "matched_count_delta": int(unf_a["matched_count"]) - int(unf_b["matched_count"]),
+        "match_rate_delta": round(float(unf_a["match_rate"]) - float(unf_b["match_rate"]), 6),
+        "mean_planned_move_prob_delta": round(
+            float(unf_a["mean_planned_move_prob"]) - float(unf_b["mean_planned_move_prob"]),
+            6,
+        ),
+        "confident_count_delta": int(cau_a["confident_count"]) - int(cau_b["confident_count"]),
+        "coverage_rate_delta": round(
+            float(cau_a["coverage_rate"]) - float(cau_b["coverage_rate"]), 6
+        ),
+        "confident_matched_count_delta": (
+            int(cau_a["confident_matched_count"]) - int(cau_b["confident_matched_count"])
+        ),
+        "accepted_match_rate_delta": acc_delta,
+        "epistemic_mark_count_deltas": mark_count_deltas,
+        "epistemic_mark_rate_deltas": mark_rate_deltas,
+    }
+
+
+def run_score_modernbert_moves(
+    *,
+    arms: Sequence[tuple[str, str | Path]] = DEFAULT_REPLAY_ARMS,
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    out_dir: str | Path = DEFAULT_MODERNBERT_OUT_DIR,
+    distill_dir: str | Path = DEFAULT_DISTILL_DIR,
+    device: str = "cuda",
+    cautious_tau: float = DEFAULT_CAUTIOUS_TAU,
+    lease_id: str | None = None,
+    scorer_fn: Callable[[str, Sequence[Mapping[str, Any]]], Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Replay saved Stage-2 drafts.jsonl arms through ModernBertFastPathScorer (I2/I5/I6/I8/I9).
+
+    Streams each arm's ``drafts.jsonl`` one draft at a time (bounded ``O(sentences_per_draft)``
+    memory) and writes an atomic ``0o600`` counts-only, zero-prose summary to
+    ``<out_dir>/move_fidelity_summary.json``.
+    """
+    if isinstance(cautious_tau, bool) or not isinstance(cautious_tau, (int, float)):
+        raise TypeError(f"cautious_tau must be a real number, got {type(cautious_tau).__name__}")
+    tau_f = float(cautious_tau)
+    if not math.isfinite(tau_f) or not (0.0 < tau_f <= 1.0):
+        raise ValueError(f"cautious_tau must be in (0, 1], got {cautious_tau!r}")
+
+    if not arms:
+        raise ValueError("At least one arm must be provided")
+
+    validated_arms: list[tuple[str, Path]] = []
+    seen_arm_names: set[str] = set()
+    for arm_name, arm_dir in arms:
+        clean_name = str(arm_name).strip()
+        if not clean_name:
+            raise ValueError("Arm name must be non-empty")
+        if clean_name in seen_arm_names:
+            raise ValueError(f"Duplicate arm name: {clean_name!r}")
+        seen_arm_names.add(clean_name)
+        safe_arm_dir = validate_public_input_path(arm_dir)
+        validated_arms.append((clean_name, safe_arm_dir))
+
+    safe_model_dir = validate_public_input_path(hf_model_dir)
+    safe_out = validate_safe_output_path(out_dir, distill_dir=distill_dir)
+
+    if scorer_fn is None:
+        active_scorer, model_info = _build_default_modernbert_scorer(
+            safe_model_dir, device=device
+        )
+    else:
+        active_scorer = scorer_fn
+        model_info = {
+            "model_dir": str(safe_model_dir),
+            "model_version": "injected_stub",
+            "operating_point": "injected",
+            "device": "injected",
+            "precision": "injected",
+            "apply_d191_overrides": True,
+            "applied_overrides": {},
+            "role_classes": [],
+            "marks": list(D194_KEPT_MARKS),
+            "model_load_seconds": 0.0,
+            "peak_vram_mb": 0.0,
+        }
+
+    arm_summaries: dict[str, dict[str, Any]] = {}
+    arm_order: list[str] = []
+    all_drafts_status_draft = True
+    all_blocks_machine_provenance = True
+    total_drafts = 0
+    total_planned_moves = 0
+    total_sentences = 0
+    t_all_start = time.perf_counter()
+
+    for arm_name, arm_dir in validated_arms:
+        drafts_path = validate_public_input_path(arm_dir / "drafts.jsonl")
+        if not drafts_path.is_file():
+            raise FileNotFoundError(f"Missing drafts.jsonl for arm {arm_name!r}: {drafts_path}")
+
+        arm_order.append(arm_name)
+        t_arm_start = time.perf_counter()
+        sha = hashlib.sha256()
+
+        arm_draft_count = 0
+        arm_planned_moves = 0
+        arm_generated_moves = 0
+        arm_sent_count = 0
+        arm_matched_count = 0
+        arm_planned_prob_sum = 0.0
+        arm_conf_count = 0
+        arm_conf_matched_count = 0
+        arm_status_ok = True
+        arm_prov_ok = True
+
+        confusion: dict[str, dict[str, int]] = {}
+        per_move_acc: dict[str, dict[str, Any]] = {}
+        mark_active_counts: dict[str, int] = {m: 0 for m in D194_KEPT_MARKS}
+        mark_prob_sums: dict[str, float] = {m: 0.0 for m in D194_KEPT_MARKS}
+        per_draft_rows: list[dict[str, Any]] = []
+
+        # Stream drafts.jsonl line-by-line (O(sentences_per_draft) memory).
+        with drafts_path.open("rb") as fh:
+            for raw_line in fh:
+                sha.update(raw_line)
+                if not raw_line.strip():
+                    continue
+                rec = json.loads(raw_line.decode("utf-8"))
+                arm_draft_count += 1
+                doc_id = str(rec["document_id"])
+                status_val = str(rec.get("status", ""))
+                prov_ok = bool(rec.get("all_blocks_machine_provenance", False))
+                status_ok = status_val == DRAFT
+                arm_status_ok = arm_status_ok and status_ok
+                arm_prov_ok = arm_prov_ok and prov_ok
+
+                planned_m = int(rec.get("planned_moves", 0))
+                generated_m = int(rec.get("generated_moves", 0))
+                arm_planned_moves += planned_m
+                arm_generated_moves += generated_m
+
+                draft_sents = list(rec.get("draft_sentences") or ())
+                grouped_secs = _group_sentences_by_section(draft_sents)
+
+                t_draft = time.perf_counter()
+                preds_by_id: dict[str, Any] = {}
+                for sec_id, sec_sents in grouped_secs:
+                    sec_preds = active_scorer(sec_id, sec_sents)
+                    preds_by_id.update(sec_preds)
+                draft_latency_s = round(time.perf_counter() - t_draft, 4)
+
+                d_sent_cnt = 0
+                d_matched = 0
+                d_prob_sum = 0.0
+                d_conf_cnt = 0
+                d_conf_matched = 0
+                d_mark_counts: dict[str, int] = {m: 0 for m in D194_KEPT_MARKS}
+
+                for sent in draft_sents:
+                    node_id = str(sent["node_id"])
+                    planned_move = str(sent["move"])
+                    if node_id not in preds_by_id:
+                        raise KeyError(
+                            f"Scorer did not return prediction for node_id={node_id!r} "
+                            f"in arm={arm_name!r}, document_id={doc_id!r}"
+                        )
+                    pred_role, pred_conf, role_probs, marks = _extract_prediction_fields(
+                        preds_by_id[node_id]
+                    )
+                    planned_prob = float(role_probs.get(planned_move, 0.0))
+                    is_match = pred_role == planned_move
+                    is_conf = pred_conf >= tau_f
+
+                    d_sent_cnt += 1
+                    d_prob_sum += planned_prob
+                    if is_match:
+                        d_matched += 1
+                    if is_conf:
+                        d_conf_cnt += 1
+                        if is_match:
+                            d_conf_matched += 1
+
+                    cm_row = confusion.setdefault(planned_move, {})
+                    cm_row[pred_role] = cm_row.get(pred_role, 0) + 1
+
+                    mv_row = per_move_acc.setdefault(
+                        planned_move,
+                        {
+                            "sentence_count": 0,
+                            "matched_count": 0,
+                            "planned_prob_sum": 0.0,
+                            "confident_count": 0,
+                            "confident_matched_count": 0,
+                            "predicted_counts": {},
+                        },
+                    )
+                    mv_row["sentence_count"] += 1
+                    mv_row["planned_prob_sum"] += planned_prob
+                    if is_match:
+                        mv_row["matched_count"] += 1
+                    if is_conf:
+                        mv_row["confident_count"] += 1
+                        if is_match:
+                            mv_row["confident_matched_count"] += 1
+                    mv_row["predicted_counts"][pred_role] = (
+                        mv_row["predicted_counts"].get(pred_role, 0) + 1
+                    )
+
+                    for m_name, m_entry in marks.items():
+                        m_key = str(m_name)
+                        if m_key not in mark_active_counts:
+                            mark_active_counts[m_key] = 0
+                            mark_prob_sums[m_key] = 0.0
+                        if m_key not in d_mark_counts:
+                            d_mark_counts[m_key] = 0
+                        m_pos = bool(m_entry.get("positive", False))
+                        m_prob = float(m_entry.get("p", 0.0))
+                        mark_prob_sums[m_key] += m_prob
+                        if m_pos:
+                            mark_active_counts[m_key] += 1
+                            d_mark_counts[m_key] += 1
+
+                arm_sent_count += d_sent_cnt
+                arm_matched_count += d_matched
+                arm_planned_prob_sum += d_prob_sum
+                arm_conf_count += d_conf_cnt
+                arm_conf_matched_count += d_conf_matched
+
+                # Counts-only per-draft row (zero raw prose).
+                per_draft_rows.append(
+                    {
+                        "document_id": doc_id,
+                        "status": status_val,
+                        "all_blocks_machine_provenance": prov_ok,
+                        "planned_moves": planned_m,
+                        "generated_moves": generated_m,
+                        "section_count": len(grouped_secs),
+                        "sentence_count": d_sent_cnt,
+                        "matched_count": d_matched,
+                        "match_rate": _safe_rate(d_matched, d_sent_cnt),
+                        "mean_planned_move_prob": (
+                            round(d_prob_sum / d_sent_cnt, 6) if d_sent_cnt > 0 else 0.0
+                        ),
+                        "confident_count": d_conf_cnt,
+                        "coverage_rate": _safe_rate(d_conf_cnt, d_sent_cnt),
+                        "confident_matched_count": d_conf_matched,
+                        "accepted_match_rate": (
+                            _safe_rate(d_conf_matched, d_conf_cnt) if d_conf_cnt > 0 else None
+                        ),
+                        "epistemic_marks_active_counts": dict(sorted(d_mark_counts.items())),
+                        "scoring_latency_s": draft_latency_s,
+                    }
+                )
+
+        if arm_draft_count == 0:
+            raise ValueError(f"No draft records found for arm {arm_name!r} in {drafts_path}")
+
+        arm_latency_s = round(time.perf_counter() - t_arm_start, 4)
+        all_drafts_status_draft = all_drafts_status_draft and arm_status_ok
+        all_blocks_machine_provenance = all_blocks_machine_provenance and arm_prov_ok
+        total_drafts += arm_draft_count
+        total_planned_moves += arm_planned_moves
+        total_sentences += arm_sent_count
+
+        per_move_final: dict[str, dict[str, Any]] = {}
+        for mv_name in sorted(per_move_acc):
+            mv = per_move_acc[mv_name]
+            sc = int(mv["sentence_count"])
+            mc = int(mv["matched_count"])
+            cc = int(mv["confident_count"])
+            cmc = int(mv["confident_matched_count"])
+            per_move_final[mv_name] = {
+                "sentence_count": sc,
+                "matched_count": mc,
+                "match_rate": _safe_rate(mc, sc),
+                "mean_planned_move_prob": round(float(mv["planned_prob_sum"]) / sc, 6) if sc > 0 else 0.0,
+                "confident_count": cc,
+                "coverage_rate": _safe_rate(cc, sc),
+                "confident_matched_count": cmc,
+                "accepted_match_rate": _safe_rate(cmc, cc) if cc > 0 else None,
+                "predicted_counts": dict(sorted(mv["predicted_counts"].items())),
+            }
+
+        epistemic_marks_final: dict[str, dict[str, Any]] = {}
+        for m_name in sorted(mark_active_counts):
+            ac = int(mark_active_counts[m_name])
+            epistemic_marks_final[m_name] = {
+                "active_count": ac,
+                "active_rate": _safe_rate(ac, arm_sent_count),
+                "mean_prob": (
+                    round(float(mark_prob_sums[m_name]) / arm_sent_count, 6)
+                    if arm_sent_count > 0
+                    else 0.0
+                ),
+            }
+
+        confusion_sorted = {
+            planned: dict(sorted(preds.items()))
+            for planned, preds in sorted(confusion.items())
+        }
+
+        arm_summaries[arm_name] = {
+            "arm_name": arm_name,
+            "draft_count": arm_draft_count,
+            "planned_moves": arm_planned_moves,
+            "generated_moves": arm_generated_moves,
+            "sentence_count": arm_sent_count,
+            "drafts_jsonl_sha256": sha.hexdigest(),
+            "all_drafts_status_draft": arm_status_ok,
+            "all_blocks_machine_provenance": arm_prov_ok,
+            "unfiltered": {
+                "sentence_count": arm_sent_count,
+                "matched_count": arm_matched_count,
+                "match_rate": _safe_rate(arm_matched_count, arm_sent_count),
+                "mean_planned_move_prob": (
+                    round(arm_planned_prob_sum / arm_sent_count, 6)
+                    if arm_sent_count > 0
+                    else 0.0
+                ),
+            },
+            "cautious": {
+                "tau": tau_f,
+                "confident_count": arm_conf_count,
+                "coverage_rate": _safe_rate(arm_conf_count, arm_sent_count),
+                "confident_matched_count": arm_conf_matched_count,
+                "accepted_match_rate": (
+                    _safe_rate(arm_conf_matched_count, arm_conf_count)
+                    if arm_conf_count > 0
+                    else None
+                ),
+            },
+            "per_move": per_move_final,
+            "confusion_matrix": confusion_sorted,
+            "epistemic_marks": epistemic_marks_final,
+            "per_draft": per_draft_rows,
+            "scoring_latency_s": arm_latency_s,
+        }
+
+    total_scoring_s = round(time.perf_counter() - t_all_start, 4)
+
+    cross_arm_deltas: dict[str, dict[str, Any]] = {}
+    for a_name, b_name in (
+        ("coverage", "embedding"),
+        ("coverage", "lexical"),
+        ("embedding", "lexical"),
+    ):
+        if a_name in arm_summaries and b_name in arm_summaries:
+            cross_arm_deltas[f"{a_name}_minus_{b_name}"] = _compute_arm_delta(
+                arm_summaries[a_name], arm_summaries[b_name]
+            )
+
+    resolved_lease = lease_id or os.environ.get("GQ_LEASE_ID", "").strip() or None
+    summary: dict[str, Any] = {
+        "scored_at": _utc_now_iso(),
+        "basis": PILOT_BASIS,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "g02_gate_passed": False,
+        "g05_gate_passed": False,
+        "stage2_wired_in_ui": False,
+        "all_drafts_status_draft": all_drafts_status_draft,
+        "all_blocks_machine_provenance": all_blocks_machine_provenance,
+        "cautious_tau": tau_f,
+        "arm_order": arm_order,
+        "total_drafts": total_drafts,
+        "total_planned_moves": total_planned_moves,
+        "total_sentences": total_sentences,
+        "model_info": model_info,
+        "arms": arm_summaries,
+        "cross_arm_deltas": cross_arm_deltas,
+        "invariants": {
+            "I2_level": "sentence",
+            "I5_all_drafts_status_draft": all_drafts_status_draft,
+            "I5_all_blocks_machine_provenance": all_blocks_machine_provenance,
+            "I6_stage2_wired_in_ui": False,
+            "I8_D197_counts_only": True,
+            "I8_D197_zero_directive_terms": True,
+            "I9_offline_only": True,
+            "zero_raw_prose": True,
+        },
+        "latency_s": {
+            "model_load_s": float(model_info.get("model_load_seconds", 0.0)),
+            "scoring_total_s": total_scoring_s,
+            "by_arm_s": {
+                name: float(arm_summaries[name]["scoring_latency_s"]) for name in arm_order
+            },
+        },
+        "peak_vram_mb": float(model_info.get("peak_vram_mb", 0.0)),
+        "gq_lease_id": resolved_lease,
+        "artifacts": {
+            "arms_drafts_jsonl_sha256": {
+                name: str(arm_summaries[name]["drafts_jsonl_sha256"]) for name in arm_order
+            },
+        },
+    }
+
+    summary_path = safe_out / "move_fidelity_summary.json"
+    summary_sha256 = write_json_atomic(summary_path, summary, distill_dir=distill_dir)
+    summary["artifacts"]["move_fidelity_summary_path"] = str(summary_path)
+    summary["artifacts"]["move_fidelity_summary_sha256"] = summary_sha256
+    return summary
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Live offline/local Stage-2 grounded drafting pilot (R313/A778)."
@@ -1842,6 +2424,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--top-k", type=int, default=3)
     p_ver.add_argument("--batch-size", type=int, default=32)
     p_ver.add_argument("--lease-id", default=None)
+
+    p_mb = sub.add_parser(
+        "score-modernbert-moves",
+        help="Replay saved drafts.jsonl arms through offline ModernBertFastPathScorer.",
+    )
+    p_mb.add_argument(
+        "--arms",
+        nargs="+",
+        default=[f"{name}={path}" for name, path in DEFAULT_REPLAY_ARMS],
+        help="Arm specifications as name=dir (default: lexical, embedding, coverage R313 arms).",
+    )
+    p_mb.add_argument("--hf-model-dir", default=str(DEFAULT_HF_MODEL_DIR))
+    p_mb.add_argument("--out", default=str(DEFAULT_MODERNBERT_OUT_DIR))
+    p_mb.add_argument("--distill-dir", default=str(DEFAULT_DISTILL_DIR))
+    p_mb.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    p_mb.add_argument("--cautious-tau", type=float, default=DEFAULT_CAUTIOUS_TAU)
+    p_mb.add_argument("--lease-id", default=None)
     return parser
 
 
@@ -1897,6 +2496,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             top_k=args.top_k,
             batch_size=args.batch_size,
             verify_lease_id=args.lease_id,
+        )
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return 0
+    if args.command == "score-modernbert-moves":
+        parsed_arms = parse_arm_specs(args.arms)
+        summary = run_score_modernbert_moves(
+            arms=parsed_arms,
+            hf_model_dir=args.hf_model_dir,
+            out_dir=args.out,
+            distill_dir=args.distill_dir,
+            device=args.device,
+            cautious_tau=args.cautious_tau,
+            lease_id=args.lease_id,
         )
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0
