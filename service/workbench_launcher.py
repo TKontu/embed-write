@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import http.client
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -45,6 +46,8 @@ import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
+
+from analysis.live_slow_review import validate_gateway_url
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
@@ -86,6 +89,9 @@ class LauncherConfig:
     enable_nli: bool = False
     enable_async_nli: bool = False
     enable_marks: bool = False
+    slow_llm_url: str | None = None
+    slow_llm_model: str | None = None
+    slow_triage_cutoff: float | None = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -188,6 +194,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--enable-nli", action="store_true", default=False)
     parser.add_argument("--enable-async-nli", action="store_true", default=False)
     parser.add_argument("--enable-marks", action="store_true", default=False)
+    parser.add_argument(
+        "--slow-llm-url",
+        default=None,
+        help="Opt-in local/LAN OpenAI-compatible gateway URL for LY-02 slow-layer review (default: off per I6).",
+    )
+    parser.add_argument(
+        "--slow-llm-model",
+        default=None,
+        help="Model identifier for --slow-llm-url (required when --slow-llm-url is set).",
+    )
+    parser.add_argument(
+        "--slow-triage-cutoff",
+        type=float,
+        default=None,
+        help="Optional LY-03 triage confidence cutoff in [0.0, 1.0].",
+    )
     return parser
 
 
@@ -219,6 +241,9 @@ def config_from_args(argv: Sequence[str] | None = None) -> LauncherConfig:
         enable_nli=ns.enable_nli,
         enable_async_nli=ns.enable_async_nli,
         enable_marks=ns.enable_marks,
+        slow_llm_url=ns.slow_llm_url,
+        slow_llm_model=ns.slow_llm_model,
+        slow_triage_cutoff=ns.slow_triage_cutoff,
     )
 
 
@@ -275,10 +300,27 @@ def validate_config(config: LauncherConfig, *, repo_root: Path = REPO_ROOT) -> L
                 f"--state-dir must reside under {output_root} or {temp_root} (fail-closed); got {config.state_dir}"
             )
 
+    if (config.slow_llm_url is None) != (config.slow_llm_model is None):
+        raise ValueError("--slow-llm-url and --slow-llm-model must either both be set or both be None")
+    if config.slow_llm_url is not None:
+        validate_gateway_url(config.slow_llm_url)
+        if not isinstance(config.slow_llm_model, str) or not config.slow_llm_model.strip():
+            raise ValueError("--slow-llm-model must be a non-empty string")
+    if config.slow_triage_cutoff is not None:
+        if (
+            isinstance(config.slow_triage_cutoff, bool)
+            or not isinstance(config.slow_triage_cutoff, (int, float))
+            or not math.isfinite(float(config.slow_triage_cutoff))
+            or not (0.0 <= float(config.slow_triage_cutoff) <= 1.0)
+        ):
+            raise ValueError(
+                f"--slow-triage-cutoff must be a finite number in [0.0, 1.0], got {config.slow_triage_cutoff!r}"
+            )
+
     return config
 
 
-def build_analysis_command(config: LauncherConfig) -> list[str]:
+def build_analysis_command(config: LauncherConfig, *, state_dir: Path | None = None) -> list[str]:
     """Build the exact argv list for ``service.live_analysis_server serve``."""
     cmd: list[str] = [
         config.python_bin,
@@ -339,6 +381,21 @@ def build_analysis_command(config: LauncherConfig) -> list[str]:
     for enabled, flag in opt_in_flags:
         if enabled:
             cmd.append(flag)
+
+    if config.slow_llm_url is not None:
+        assert config.slow_llm_model is not None
+        cmd.extend(
+            [
+                "--slow-llm-url",
+                config.slow_llm_url,
+                "--slow-llm-model",
+                config.slow_llm_model,
+            ]
+        )
+        if config.slow_triage_cutoff is not None:
+            cmd.extend(["--slow-triage-cutoff", str(config.slow_triage_cutoff)])
+        if state_dir is not None:
+            cmd.extend(["--candidate-labels", str(state_dir / "slow-candidate-labels.jsonl")])
     return cmd
 
 
@@ -533,7 +590,7 @@ class WorkbenchLauncher:
 
         try:
             # 1. Start local Python analysis server
-            a_cmd = build_analysis_command(self._config)
+            a_cmd = build_analysis_command(self._config, state_dir=state_dir)
             a_env = dict(os.environ)
             a_env["PYTHONUNBUFFERED"] = "1"
             a_env["HF_HUB_OFFLINE"] = "1"
@@ -643,7 +700,12 @@ class WorkbenchLauncher:
                 "edit_log_file": str(state_dir / "edit-log.jsonl"),
                 "mode": mode,
                 "target": target,
+                "slow_path_enabled": self._config.slow_llm_url is not None,
             }
+            if self._config.slow_llm_url is not None:
+                self._ready_info["slow_candidate_labels_path"] = str(
+                    state_dir / "slow-candidate-labels.jsonl"
+                )
             return dict(self._ready_info)
         except Exception:
             self.stop()
