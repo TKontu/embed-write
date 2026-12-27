@@ -246,3 +246,12 @@ export {
   renderGenreSelector,
   mountGenreSelector,
 } from './genre-selector.js';
+// AP-02: unwired from editor/demo/app.js by design until R313/A870 merges and a follow-up lane mounts #document-io-bar-host.
+export {
+  RECENT_FILES_SCHEMA_VERSION,
+  EXTERNAL_CHANGE_STATUSES,
+  validateRecentFiles,
+  validateExternalChange,
+  renderDocumentIoBar,
+  mountDocumentIoBar,
+} from './document-io-bar.js';

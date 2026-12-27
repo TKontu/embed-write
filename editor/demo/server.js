@@ -29,6 +29,10 @@ import {
   validateGenreCatalog,
   validateGenreCatalogEntry,
 } from '../src/genre-selector.js';
+import {
+  RECENT_FILES_SCHEMA_VERSION,
+  validateRecentFiles,
+} from '../src/document-io-bar.js';
 import { checkSectionCorrection, splitLines } from './sections.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -673,24 +677,206 @@ async function saveRefusal(file, text) {
 
 /** AP-11: strong version of file bytes, a quoted sha-256 hex. @param {string | Buffer} bytes */
 function versionOf(bytes) {
-  return `"${createHash('sha256').update(typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes).digest('hex')}"`;
+  return `"${sha256Hex(bytes)}"`;
+}
+
+/** AP-02: lowercase 64-hex SHA-256 of UTF-8 string or Buffer bytes. @param {string | Buffer} bytes */
+function sha256Hex(bytes) {
+  return createHash('sha256').update(typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes).digest('hex');
+}
+
+const SHA256_64_RE = /^[0-9a-fA-F]{64}$/;
+const DEFAULT_RECENT_FILES_MAX = 10;
+
+/**
+ * AP-02: Read `RECENT_FILES_SCHEMA_VERSION = 1` recent-files store compatible with
+ * `service.document_io.RecentFilesStore`. Refuses symlinks, non-regular files, and corrupt payloads.
+ * @param {string} storeFile
+ * @returns {Promise<{ schema_version: 1, entries: Array<{ path: string, opened_at: string, content_sha256: string | null }> }>}
+ */
+async function readRecentFilesStore(storeFile) {
+  let info = null;
+  try {
+    info = await lstat(storeFile);
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  if (info === null) return { schema_version: RECENT_FILES_SCHEMA_VERSION, entries: [] };
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error('refusing symlink or non-regular recent-files store');
+  }
+  const parsed = JSON.parse(await readFile(storeFile, 'utf8'));
+  return validateRecentFiles(parsed);
 }
 
 /**
- * AP-11: refuse a PUT whose If-Match is not the version of the file now on disk (another writer
- * changed it after the page read it). No If-Match: no check, as before. A missing file has no version.
- * @param {import('node:http').IncomingMessage} req @param {string} file @returns {Promise<string | null>}
+ * AP-02: Persist recent-files store atomically with `0o600` permissions, matching
+ * `service.document_io.RecentFilesStore._write_entries`.
+ * @param {string} storeFile
+ * @param {Array<{ path: string, opened_at: string, content_sha256: string | null }>} entries
+ * @param {number} maxEntries
  */
-async function versionRefusal(req, file) {
-  const want = req.headers['if-match'];
-  if (want === undefined) return null;
-  let now;
-  try { now = versionOf(await readFile(file)); } catch (err) {
+async function writeRecentFilesStore(storeFile, entries, maxEntries) {
+  try {
+    const existing = await lstat(storeFile);
+    if (existing.isSymbolicLink() || !existing.isFile()) {
+      throw new Error('refusing symlink or non-regular recent-files store');
+    }
+  } catch (err) {
     if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
-    now = null;
   }
-  if (now !== null && String(want).split(',').some((v) => v.trim() === now || v.trim() === '*')) return null;
-  return `not saved: ${basename(file)} changed on disk after this page opened it; reload it to see that change (your text is kept in the page)`;
+  const payload = {
+    entries: entries.slice(0, maxEntries).map((e) => ({
+      content_sha256: e.content_sha256 ?? null,
+      opened_at: e.opened_at,
+      path: e.path,
+    })),
+    schema_version: RECENT_FILES_SCHEMA_VERSION,
+  };
+  await mkdir(dirname(storeFile), { recursive: true });
+  await atomicWrite(storeFile, JSON.stringify(payload, null, 2) + '\n');
+  await chmod(storeFile, 0o600).catch(() => {});
+}
+
+/**
+ * AP-02: Record an opened or saved document in the recent-files store (newest-first, deduped, capped).
+ * Best-effort wrapper for GET/PUT /api/sample so a corrupt store never breaks document save/open,
+ * while never following symlinks.
+ * @param {{ recentFilesFile: string | null, recentFilesMaxEntries: number, serializeRecentFilesWrite: (fn: () => Promise<void>) => Promise<void> }} ctx
+ * @param {string} docFile
+ * @param {string} digest
+ */
+async function recordRecentFile(ctx, docFile, digest) {
+  if (!ctx.recentFilesFile) return;
+  const resolvedPath = await realpath(docFile).catch(() => resolve(docFile));
+  const opened_at = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  try {
+    await ctx.serializeRecentFilesWrite(async () => {
+      const store = await readRecentFilesStore(ctx.recentFilesFile);
+      const next = [
+        { path: resolvedPath, opened_at, content_sha256: digest },
+        ...store.entries.filter((e) => e.path !== resolvedPath),
+      ].slice(0, ctx.recentFilesMaxEntries);
+      await writeRecentFilesStore(ctx.recentFilesFile, next, ctx.recentFilesMaxEntries);
+    });
+  } catch {
+    // Do not break document open/save if the recent-files store is corrupt; GET /api/recent-files fails closed.
+  }
+}
+
+/**
+ * AP-02: Inspect a regular file's SHA-256 and mtime_ns on disk without mutating it.
+ * @param {string} file
+ * @returns {Promise<{ exists: boolean, sha256: string | null, mtime_ns: number | null }>}
+ */
+async function inspectDiskFile(file) {
+  let info;
+  try {
+    info = await lstat(file, { bigint: true });
+  } catch (err) {
+    if (/** @type {any} */ (err).code === 'ENOENT') {
+      return { exists: false, sha256: null, mtime_ns: null };
+    }
+    throw err;
+  }
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw Object.assign(new Error('refusing symlink or non-regular file'), { status: 400 });
+  }
+  const bytes = await readFile(file);
+  return {
+    exists: true,
+    sha256: sha256Hex(bytes),
+    mtime_ns: Number(info.mtimeNs),
+  };
+}
+
+/**
+ * AP-02 / AP-11: Check conflict guard on PUT /api/sample/<name> from either `?expected_sha256=<64-hex>`
+ * or `If-Match` header. Returns null if allowed, or `{ status, body }` to send as error.
+ * @param {import('node:http').IncomingMessage} req
+ * @param {URL} url
+ * @param {string} file
+ * @param {{ recentFilesFile: string | null }} ctx
+ * @returns {Promise<{ status: number, body: Record<string, unknown> } | null>}
+ */
+async function checkPutConflict(req, url, file, ctx) {
+  const querySha = url.searchParams.get('expected_sha256');
+  const ifMatch = req.headers['if-match'];
+  if (querySha === null && ifMatch === undefined) return null;
+
+  /** @type {string | null} */
+  let expectedSha = null;
+  let wildcard = false;
+
+  if (querySha !== null) {
+    if (!SHA256_64_RE.test(querySha)) {
+      return { status: 400, body: { error: 'invalid expected_sha256: must be 64 hex characters' } };
+    }
+    expectedSha = querySha.toLowerCase();
+  }
+
+  let disk;
+  try {
+    disk = await inspectDiskFile(file);
+  } catch (err) {
+    return { status: /** @type {any} */ (err).status ?? 500, body: { error: err instanceof Error ? err.message : String(err) } };
+  }
+
+  if (expectedSha !== null) {
+    if (disk.exists && disk.sha256 === expectedSha) return null;
+    return {
+      status: 409,
+      body: {
+        error: 'external_change',
+        expected_sha256: expectedSha,
+        current_sha256: disk.sha256,
+        mtime_ns: disk.mtime_ns,
+      },
+    };
+  }
+
+  // If-Match header path
+  const rawTokens = String(ifMatch).split(',').map((v) => v.trim()).filter(Boolean);
+  let matched = false;
+  let firstParsedSha = null;
+  for (const token of rawTokens) {
+    if (token === '*') {
+      wildcard = true;
+      if (disk.exists) matched = true;
+      continue;
+    }
+    const unquoted = token.startsWith('"') && token.endsWith('"') ? token.slice(1, -1) : token;
+    if (firstParsedSha === null && SHA256_64_RE.test(unquoted)) {
+      firstParsedSha = unquoted.toLowerCase();
+    }
+    if (disk.exists && disk.sha256 !== null && (token === `"${disk.sha256}"` || unquoted.toLowerCase() === disk.sha256)) {
+      matched = true;
+    }
+  }
+  if (matched) return null;
+
+  const expectedOut = firstParsedSha ?? (wildcard ? '*' : String(ifMatch).trim());
+  if (ctx.recentFilesFile) {
+    return {
+      status: 409,
+      body: {
+        error: 'external_change',
+        expected_sha256: expectedOut,
+        current_sha256: disk.sha256,
+        mtime_ns: disk.mtime_ns,
+      },
+    };
+  }
+  return {
+    status: 409,
+    body: {
+      error: `not saved: ${basename(file)} changed on disk after this page opened it; reload it to see that change (your text is kept in the page)`,
+      code: 'external_change',
+      expected_sha256: expectedOut,
+      current_sha256: disk.sha256,
+      mtime_ns: disk.mtime_ns,
+    },
+  };
 }
 
 /**
@@ -1122,10 +1308,29 @@ function send(res, status, type, body, headers = {}) {
   res.end(body);
 }
 
-/** A saved text: its name, size and (AP-11) its new version, also as ETag. @param {import('node:http').ServerResponse} res @param {string} name @param {string} text */
-function sendSaved(res, name, text) {
-  const version = versionOf(text);
-  send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ saved: name, bytes: Buffer.byteLength(text), version }), { etag: version });
+/** A saved text: its name, size and (AP-11) its new version, also as ETag.
+ * When `meta` is supplied (AP-02), includes `x-content-sha256`/`x-mtime-ns` headers and, when
+ * `includeMetaInBody` is true, `sha256` and `mtime_ns` in the JSON payload.
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} name
+ * @param {string} text
+ * @param {{ sha256: string, mtime_ns: number, includeMetaInBody?: boolean }} [meta]
+ */
+function sendSaved(res, name, text, meta) {
+  const digest = meta?.sha256 ?? sha256Hex(text);
+  const version = `"${digest}"`;
+  /** @type {Record<string, unknown>} */
+  const payload = { saved: name, bytes: Buffer.byteLength(text), version };
+  /** @type {Record<string, string>} */
+  const headers = { etag: version, 'x-content-sha256': digest };
+  if (meta !== undefined) {
+    headers['x-mtime-ns'] = String(meta.mtime_ns);
+    if (meta.includeMetaInBody) {
+      payload.sha256 = digest;
+      payload.mtime_ns = meta.mtime_ns;
+    }
+  }
+  send(res, 200, 'application/json; charset=utf-8', JSON.stringify(payload), headers);
 }
 
 /** @param {import('node:http').ServerResponse} res @param {number} status @param {string} message */
@@ -1361,6 +1566,69 @@ async function handle(req, res, ctx) {
   }
   if (pathname === '/favicon.ico') return send(res, 204, MIME['.ico'], '');
   if (pathname === EMPTY_URL) return send(res, 200, MIME['.js'], 'export {};\n');
+
+  if (pathname === '/api/recent-files') {
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    if (!ctx.recentFilesFile) {
+      return send(res, 503, MIME['.json'], JSON.stringify({ enabled: false, error: 'recent files store not configured' }));
+    }
+    try {
+      const store = await readRecentFilesStore(ctx.recentFilesFile);
+      return send(res, 200, MIME['.json'], JSON.stringify(store));
+    } catch {
+      return sendError(res, 500, 'recent files store is invalid or unreadable');
+    }
+  }
+
+  if (pathname === '/api/external-change') {
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    const nameParam = url.searchParams.get('name');
+    const shaParam = url.searchParams.get('sha256');
+    if (typeof nameParam !== 'string' || !nameParam.trim()) {
+      return sendError(res, 400, 'missing or invalid name query parameter');
+    }
+    if (typeof shaParam !== 'string' || !SHA256_64_RE.test(shaParam)) {
+      return sendError(res, 400, 'invalid sha256 query parameter: must be 64 hex characters');
+    }
+    const expected_sha256 = shaParam.toLowerCase();
+    /** @type {string} */
+    let targetFile;
+    if (ctx.report) {
+      if (nameParam !== ctx.report.name) {
+        return sendError(res, 400, `invalid report name: ${nameParam}`);
+      }
+      targetFile = ctx.report.file;
+    } else {
+      try {
+        checkSampleName(nameParam);
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : 'invalid sample name');
+      }
+      targetFile = join(ctx.dir, nameParam);
+    }
+    try {
+      const disk = await inspectDiskFile(targetFile);
+      if (!disk.exists) {
+        return send(res, 200, MIME['.json'], JSON.stringify({
+          name: nameParam,
+          status: 'missing',
+          expected_sha256,
+          current_sha256: null,
+          mtime_ns: null,
+        }));
+      }
+      const status = disk.sha256 === expected_sha256 ? 'unchanged' : 'changed';
+      return send(res, 200, MIME['.json'], JSON.stringify({
+        name: nameParam,
+        status,
+        expected_sha256,
+        current_sha256: disk.sha256,
+        mtime_ns: disk.mtime_ns,
+      }));
+    } catch (err) {
+      return sendError(res, /** @type {any} */ (err).status ?? 500, 'failed to inspect file');
+    }
+  }
 
   if (pathname === '/api/suppressions') {
     if (!ctx.suppressionStorePath) {
@@ -1685,14 +1953,32 @@ async function handle(req, res, ctx) {
     checkReportName(ctx.report, name);
     if (req.method === 'GET') {
       const bytes = await readFile(ctx.report.file);
-      return send(res, 200, MIME['.md'], bytes, { etag: versionOf(bytes) });
+      const st = await stat(ctx.report.file, { bigint: true });
+      const digest = sha256Hex(bytes);
+      const mtime_ns = Number(st.mtimeNs);
+      await recordRecentFile(ctx, ctx.report.file, digest);
+      return send(res, 200, MIME['.md'], bytes, {
+        etag: `"${digest}"`,
+        'x-content-sha256': digest,
+        'x-mtime-ns': String(mtime_ns),
+      });
     }
     if (req.method === 'PUT') {
       const text = await readBody(req);
-      const refused = await versionRefusal(req, ctx.report.file) ?? await saveRefusal(ctx.report.file, text);
+      const conflict = await checkPutConflict(req, url, ctx.report.file, ctx);
+      if (conflict) return send(res, conflict.status, MIME['.json'], JSON.stringify(conflict.body));
+      const refused = await saveRefusal(ctx.report.file, text);
       if (refused) return sendError(res, 409, refused);
       await atomicWrite(ctx.report.file, text);
-      return sendSaved(res, name, text);
+      const st = await stat(ctx.report.file, { bigint: true });
+      const digest = sha256Hex(text);
+      const mtime_ns = Number(st.mtimeNs);
+      await recordRecentFile(ctx, ctx.report.file, digest);
+      return sendSaved(res, name, text, {
+        sha256: digest,
+        mtime_ns,
+        includeMetaInBody: Boolean(ctx.recentFilesFile || url.searchParams.has('expected_sha256')),
+      });
     }
     return sendError(res, 405, 'method not allowed');
   }
@@ -1775,8 +2061,17 @@ async function handle(req, res, ctx) {
     const name = decodeURIComponent(pathname.slice('/api/sample/'.length));
     if (req.method === 'GET') {
       try {
-        const bytes = await readFile(join(ctx.dir, checkSampleName(name)));
-        return send(res, 200, MIME['.md'], bytes, { etag: versionOf(bytes) });
+        const file = join(ctx.dir, checkSampleName(name));
+        const bytes = await readFile(file);
+        const st = await stat(file, { bigint: true });
+        const digest = sha256Hex(bytes);
+        const mtime_ns = Number(st.mtimeNs);
+        await recordRecentFile(ctx, file, digest);
+        return send(res, 200, MIME['.md'], bytes, {
+          etag: `"${digest}"`,
+          'x-content-sha256': digest,
+          'x-mtime-ns': String(mtime_ns),
+        });
       } catch (err) {
         if (/** @type {any} */ (err).code === 'ENOENT') return sendError(res, 404, `${name} not found`);
         throw err;
@@ -1785,10 +2080,20 @@ async function handle(req, res, ctx) {
     if (req.method === 'PUT') {
       const text = await readBody(req);
       const file = join(ctx.dir, checkSampleName(name));
-      const refused = await versionRefusal(req, file) ?? await saveRefusal(file, text);
+      const conflict = await checkPutConflict(req, url, file, ctx);
+      if (conflict) return send(res, conflict.status, MIME['.json'], JSON.stringify(conflict.body));
+      const refused = await saveRefusal(file, text);
       if (refused) return sendError(res, 409, refused);
       await writeSampleText(ctx.dir, name, text);
-      return sendSaved(res, name, text);
+      const st = await stat(file, { bigint: true });
+      const digest = sha256Hex(text);
+      const mtime_ns = Number(st.mtimeNs);
+      await recordRecentFile(ctx, file, digest);
+      return sendSaved(res, name, text, {
+        sha256: digest,
+        mtime_ns,
+        includeMetaInBody: Boolean(ctx.recentFilesFile || url.searchParams.has('expected_sha256')),
+      });
     }
     return sendError(res, 405, 'method not allowed');
   }
@@ -1892,8 +2197,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -1922,6 +2227,11 @@ export async function startServer(opts = {}) {
   const genresDir = typeof rawGenresDir === 'string' && rawGenresDir.trim() ? resolve(rawGenresDir.trim()) : null;
   const rawGenreStoreFile = opts.genreStoreFile !== undefined ? opts.genreStoreFile : null;
   const genreStoreFile = typeof rawGenreStoreFile === 'string' && rawGenreStoreFile.trim() ? resolve(rawGenreStoreFile.trim()) : null;
+  const rawRecentFilesFile = opts.recentFilesFile !== undefined ? opts.recentFilesFile : null;
+  const recentFilesFile = typeof rawRecentFilesFile === 'string' && rawRecentFilesFile.trim() ? resolve(rawRecentFilesFile.trim()) : null;
+  const recentFilesMaxEntries = typeof opts.recentFilesMaxEntries === 'number' && Number.isInteger(opts.recentFilesMaxEntries) && opts.recentFilesMaxEntries >= 1
+    ? opts.recentFilesMaxEntries
+    : DEFAULT_RECENT_FILES_MAX;
   const sections = report && opts.sections !== undefined ? await resolveSections(opts.sections, report.file) : null;
   // In single-report mode the legend/genre lookup uses the report's folder (legend.json/genre.json there, else the demo's).
   const dir = report ? dirname(report.file) : resolve(opts.dir ?? DEFAULT_DIR);
@@ -1955,6 +2265,13 @@ export async function startServer(opts = {}) {
     suppressionWriteChain = next.catch(() => {});
     return next;
   };
+  let recentFilesWriteChain = Promise.resolve();
+  /** @param {() => Promise<void>} fn */
+  const serializeRecentFilesWrite = (fn) => {
+    const next = recentFilesWriteChain.then(fn, fn);
+    recentFilesWriteChain = next.catch(() => {});
+    return next;
+  };
   const server = createServer((req, res) => {
     const refused = refusalReason(req, listenPort);
     if (refused) {
@@ -1963,7 +2280,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -1990,13 +2307,14 @@ export async function startServer(opts = {}) {
     suppressionStorePath,
     genresDir,
     genreStoreFile,
+    recentFilesFile,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
 }
 
-/** Alias for `startServer` used by demo tests and AP-04 callers. */
-export { startServer as createDemoServer };
+/** Aliases for `startServer` used by demo tests and AP-02/AP-04 callers. */
+export { startServer as createDemoServer, startServer as startDemoServer };
 
 /** @param {string} flag @returns {string | undefined} */
 function argValue(flag) {
@@ -2038,6 +2356,10 @@ if (isMain) {
     console.error('usage error: --suppression-store requires a file path (e.g. --suppression-store /tmp/suppressions.jsonl)');
     process.exit(2);
   }
+  if (process.argv.includes('--recent-files') && argValue('--recent-files') === undefined) {
+    console.error('usage error: --recent-files requires a file path (e.g. --recent-files /tmp/recent-files.json)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
@@ -2047,11 +2369,12 @@ if (isMain) {
   const suppressionStorePath = argValue('--suppression-store');
   const genresDir = argValue('--genres-dir');
   const genreStoreFile = argValue('--genre-store');
+  const recentFilesFile = argValue('--recent-files');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -2072,6 +2395,7 @@ if (isMain) {
   if (run.suppressionStorePath) console.log(`Demo suppression store: ${run.suppressionStorePath}`);
   if (run.genresDir) console.log(`Demo genres dir: ${run.genresDir}`);
   if (run.genreStoreFile) console.log(`Demo genre store: ${run.genreStoreFile}`);
+  if (run.recentFilesFile) console.log(`Demo recent files: ${run.recentFilesFile}`);
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);

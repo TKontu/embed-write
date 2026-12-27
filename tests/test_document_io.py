@@ -346,6 +346,62 @@ class TestAtomicSaveAndExternalChangeGuard(unittest.TestCase):
             save_document(doc_path, "changed\n", sidecar={"bad": float("nan")})
         self.assertEqual(doc_path.read_text(encoding="utf-8"), "original\n")
 
+    def test_save_round_trips_frozen_opened_sidecar_raw_with_nested_mappings(self) -> None:
+        doc_path = self.root / "nested_sidecar.md"
+        doc_path.write_text("# Heading\n\nBody.\n", encoding="utf-8")
+        sc_path = sidecar_path(doc_path)
+        initial_sidecar = {
+            "schema_version": 1,
+            "meta": {"genre": "report", "nested": {"flags": [1, {"k": "v"}]}},
+            "blocks": [{"id": "b1", "attrs": {"level": 1}}],
+        }
+        sc_path.write_text(json.dumps(initial_sidecar), encoding="utf-8")
+
+        opened = open_document(doc_path)
+        self.assertEqual(opened.sidecar_status, "ok")
+        assert opened.sidecar_raw is not None
+
+        res = save_document(
+            doc_path,
+            "# Heading\n\nUpdated body.\n",
+            expected_sha256=opened.content_sha256,
+            sidecar=opened.sidecar_raw,
+        )
+        self.assertTrue(res.sidecar_written)
+        reloaded = json.loads(sc_path.read_text(encoding="utf-8"))
+        self.assertEqual(reloaded, initial_sidecar)
+
+    def test_save_and_atomic_write_text_catch_lone_utf16_surrogates_as_document_io_error(self) -> None:
+        doc_path = self.root / "surrogate.md"
+        doc_path.write_text("clean\n", encoding="utf-8")
+        bad_text = "SECRET_BEFORE\ud800SECRET_AFTER"
+
+        with self.assertRaises(DocumentIOError) as ctx1:
+            save_document(doc_path, bad_text)
+        self.assertNotIn("SECRET_BEFORE", str(ctx1.exception))
+        self.assertNotIn("SECRET_AFTER", str(ctx1.exception))
+        self.assertEqual(doc_path.read_text(encoding="utf-8"), "clean\n")
+
+        with self.assertRaises(DocumentIOError) as ctx2:
+            atomic_write_text(doc_path, bad_text)
+        self.assertNotIn("SECRET_BEFORE", str(ctx2.exception))
+        self.assertNotIn("SECRET_AFTER", str(ctx2.exception))
+        self.assertEqual(doc_path.read_text(encoding="utf-8"), "clean\n")
+
+    def test_save_refuses_non_dict_and_inf_sidecar_inputs_without_touching_markdown(self) -> None:
+        doc_path = self.root / "bad_sidecar_inputs.md"
+        doc_path.write_text("untouched\n", encoding="utf-8")
+
+        for bad_sidecar in (["not", "a", "dict"], "string-sidecar", 42, True):
+            with self.assertRaises(SidecarError):
+                save_document(doc_path, "changed\n", sidecar=bad_sidecar)  # type: ignore[arg-type]
+            self.assertEqual(doc_path.read_text(encoding="utf-8"), "untouched\n")
+
+        for bad_float in (float("inf"), float("-inf")):
+            with self.assertRaises(SidecarError):
+                save_document(doc_path, "changed\n", sidecar={"nested": {"val": bad_float}})
+            self.assertEqual(doc_path.read_text(encoding="utf-8"), "untouched\n")
+
 
 class TestCheckExternalChange(unittest.TestCase):
     def setUp(self) -> None:
@@ -518,6 +574,28 @@ class TestRecentFilesStore(unittest.TestCase):
             clean_store.record_open(sym_doc)
         with self.assertRaises(RecentFilesError):
             clean_store.record_open(f"{self.root}/bad\x00.md")
+
+    def test_recent_store_refuses_malformed_entry_items(self) -> None:
+        store = RecentFilesStore(self.store_path)
+        self.store_path.parent.mkdir(parents=True, exist_ok=True)
+
+        malformed_payloads = [
+            ["not-an-object-root"],
+            {"schema_version": 1, "entries": ["not-a-dict"]},
+            {"schema_version": 1, "entries": [123]},
+            {"schema_version": 1, "entries": [{"opened_at": "2026-12-27T00:00:00Z"}]},
+            {"schema_version": 1, "entries": [{"path": "   ", "opened_at": "2026-12-27T00:00:00Z"}]},
+            {"schema_version": 1, "entries": [{"path": "/tmp/a\x00b.md", "opened_at": "2026-12-27T00:00:00Z"}]},
+            {"schema_version": 1, "entries": [{"path": "/tmp/a.md"}]},
+            {"schema_version": 1, "entries": [{"path": "/tmp/a.md", "opened_at": "  "}]},
+            {"schema_version": 1, "entries": [{"path": "/tmp/a.md", "opened_at": 12345}]},
+            {"schema_version": 1, "entries": [{"path": "/tmp/a.md", "opened_at": "2026-12-27T00:00:00Z", "content_sha256": ""}]},
+            {"schema_version": 1, "entries": [{"path": "/tmp/a.md", "opened_at": "2026-12-27T00:00:00Z", "content_sha256": 999}]},
+        ]
+        for payload in malformed_payloads:
+            self.store_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(RecentFilesError):
+                store.list_recent()
 
 
 class TestInvariantsI8AndI9(unittest.TestCase):

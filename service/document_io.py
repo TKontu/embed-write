@@ -110,6 +110,15 @@ def _freeze_json_value(value: Any) -> Any:
     return value
 
 
+def _thaw_json_value(value: Any) -> Any:
+    """Recursively unwrap Mapping/tuple containers for JSON serialization."""
+    if isinstance(value, Mapping):
+        return {k: _thaw_json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw_json_value(item) for item in value]
+    return value
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -202,6 +211,21 @@ def _decode_utf8_strict(
     except UnicodeDecodeError as exc:
         raise error_cls(
             f"invalid UTF-8 in {label} {path}: {exc.reason} at byte {exc.start}"
+        ) from exc
+
+
+def _encode_utf8_strict(
+    text: str,
+    path: Path,
+    *,
+    error_cls: type[DocumentIOError] = DocumentIOError,
+    label: str = "file",
+) -> bytes:
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise error_cls(
+            f"invalid UTF-8 text for {label} {path}: {exc.reason} at position {exc.start}"
         ) from exc
 
 
@@ -350,9 +374,11 @@ def atomic_write_text(
     error_cls: type[DocumentIOError] = DocumentIOError,
 ) -> os.stat_result:
     """Atomically write UTF-8 ``text`` verbatim to ``target``."""
+    target_path = _coerce_path(target, error_cls=error_cls, label="target")
     if not isinstance(text, str):
         raise error_cls(f"text must be a str, got {type(text).__name__}")
-    return atomic_write_bytes(target, text.encode("utf-8"), error_cls=error_cls)
+    encoded = _encode_utf8_strict(text, target_path, error_cls=error_cls, label="target")
+    return atomic_write_bytes(target_path, encoded, error_cls=error_cls)
 
 
 def _serialize_sidecar(sidecar: Mapping[str, Any]) -> str:
@@ -360,7 +386,7 @@ def _serialize_sidecar(sidecar: Mapping[str, Any]) -> str:
         raise SidecarError(f"sidecar must be a mapping, got {type(sidecar).__name__}")
     try:
         return json.dumps(
-            dict(sidecar),
+            _thaw_json_value(sidecar),
             sort_keys=True,
             indent=2,
             ensure_ascii=False,
@@ -490,7 +516,9 @@ def save_document(
                 actual_sha256=actual_sha256,
             )
 
-    content_bytes = content.encode("utf-8")
+    content_bytes = _encode_utf8_strict(
+        content, doc_path, error_cls=DocumentIOError, label="document"
+    )
     new_sha256 = _sha256_bytes(content_bytes)
     st = atomic_write_bytes(doc_path, content_bytes, error_cls=DocumentIOError)
 
