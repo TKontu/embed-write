@@ -91,6 +91,21 @@ def _validate_nonempty_str(value: Any, name: str) -> str:
     return value
 
 
+def _validate_deleted_sections(deleted_sections: Iterable[str]) -> tuple[str, ...]:
+    if isinstance(deleted_sections, (str, bytes, bytearray)) or not isinstance(
+        deleted_sections, Iterable
+    ):
+        raise AnalysisHandlerError("deleted_sections must be an iterable of non-empty strings")
+    validated: list[str] = []
+    for idx, section_id in enumerate(deleted_sections):
+        if not isinstance(section_id, str) or not section_id.strip():
+            raise AnalysisHandlerError(
+                f"deleted_sections[{idx}] must be a non-empty string, got {section_id!r}"
+            )
+        validated.append(section_id)
+    return tuple(validated)
+
+
 def _validate_bool(value: Any, name: str) -> bool:
     if not isinstance(value, bool):
         raise AnalysisHandlerError(f"{name} must be a bool, got {value!r}")
@@ -264,6 +279,8 @@ class TwoLayerAnalysisHandler:
 
         self._lock = threading.Lock()
         self._closed = False
+        self._forgotten_sections_total = 0
+        self._section_nodes: dict[str, set[str]] = {}
         self._default_level = default_level
         self._triage_cutoff = resolved_triage_cutoff
         self._latency_tracker = latency_tracker
@@ -335,6 +352,20 @@ class TwoLayerAnalysisHandler:
     def triage_cutoff(self) -> float:
         return self._triage_cutoff
 
+    @property
+    def forgotten_sections_total(self) -> int:
+        with self._lock:
+            return self._forgotten_sections_total
+
+    def _forget_section_locked(self, section_id: str) -> None:
+        child_node_ids = self._section_nodes.pop(section_id, ())
+        if self._slow_path is not None:
+            self._slow_path.forget(section_id)
+            for node_id in child_node_ids:
+                if node_id != section_id:
+                    self._slow_path.forget(node_id)
+        self._forgotten_sections_total += 1
+
     def on_dirty(
         self,
         dirty_nodes: Iterable[DirtyNode],
@@ -343,14 +374,32 @@ class TwoLayerAnalysisHandler:
         edited_sections: Iterable[EditedSection | str] = (),
     ) -> dict[str, Any]:
         """Run one non-blocking fast-path pass and return JSON-serializable visible signals."""
+        validated_deleted = _validate_deleted_sections(deleted_sections)
+        nodes_tuple = tuple(dirty_nodes)
+        deleted_set = set(validated_deleted)
         with self._lock:
             if self._closed:
                 raise AnalysisHandlerError("TwoLayerAnalysisHandler is shut down")
             result = self._fast_path.on_dirty(
-                dirty_nodes,
-                deleted_sections=deleted_sections,
+                nodes_tuple,
+                deleted_sections=validated_deleted,
                 edited_sections=edited_sections,
             )
+            for sec_id in validated_deleted:
+                child_node_ids = self._section_nodes.pop(sec_id, ())
+                if self._slow_path is not None:
+                    for node_id in child_node_ids:
+                        if node_id != sec_id:
+                            self._slow_path.forget(node_id)
+            if validated_deleted:
+                self._forgotten_sections_total += len(validated_deleted)
+            for node in nodes_tuple:
+                if (
+                    isinstance(node, DirtyNode)
+                    and node.section_id is not None
+                    and node.section_id not in deleted_set
+                ):
+                    self._section_nodes.setdefault(node.section_id, set()).add(node.node_id)
             if self._latency_tracker is not None:
                 self._latency_tracker.record(self._latency_operation, result.elapsed_ms)
             return {
@@ -364,8 +413,8 @@ class TwoLayerAnalysisHandler:
     def forget_section(self, section_id: str) -> None:
         """Drop slow-path guard and owned signals for a deleted section (LY-09)."""
         _validate_nonempty_str(section_id, "section_id")
-        if self._slow_path is not None:
-            self._slow_path.forget(section_id)
+        with self._lock:
+            self._forget_section_locked(section_id)
 
     def current_signal(self, node_id: str, level: str, kind: str) -> dict[str, Any] | None:
         """Return the current reconciled signal dict for ``(node_id, level, kind)`` or None."""
@@ -385,6 +434,7 @@ class TwoLayerAnalysisHandler:
             },
             "enabled_kinds": sorted(k for k, f in self._flags.items() if f.enabled),
             "slow_path_active": self._slow_path is not None,
+            "forgotten_sections_total": self.forgotten_sections_total,
         }
         if self._triage is not None:
             payload["triage"] = {
@@ -488,16 +538,28 @@ class TwoLayerAnalysisHandler:
         ]
         return nodes, edited_sections
 
-    def __call__(self, items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        """Process one ``/v1/batch`` request and return one JSON-serializable dict per item."""
+    def handle_batch(
+        self,
+        items: Sequence[Mapping[str, Any]],
+        *,
+        deleted_sections: Iterable[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Process one ``/v1/batch`` request with optional ``deleted_sections`` (LY-09)."""
+        validated_deleted = _validate_deleted_sections(deleted_sections)
         nodes, edited_sections = self._parse_batch_items(items)
         if not nodes:
             with self._lock:
                 if self._closed:
                     raise AnalysisHandlerError("TwoLayerAnalysisHandler is shut down")
+                for sec_id in validated_deleted:
+                    self._forget_section_locked(sec_id)
             return []
 
-        outcome = self.on_dirty(nodes, edited_sections=edited_sections)
+        outcome = self.on_dirty(
+            nodes,
+            deleted_sections=validated_deleted,
+            edited_sections=edited_sections,
+        )
         visible_by_node: dict[str, list[dict[str, Any]]] = {}
         for sig in outcome["visible"]:
             visible_by_node.setdefault(sig["node_id"], []).append(sig)
@@ -510,6 +572,10 @@ class TwoLayerAnalysisHandler:
             }
             for node in nodes
         ]
+
+    def __call__(self, items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        """Process one ``/v1/batch`` request and return one JSON-serializable dict per item."""
+        return self.handle_batch(items)
 
 
 def create_analysis_service(

@@ -586,6 +586,93 @@ class MetadataAndTriageCutoffSyncTest(unittest.TestCase):
                 role_accept_tau=1.5,
             )
 
+    def test_handle_batch_deleted_sections_forgets_slow_signals_and_tracks_counter(self):
+        from service.contract import node_hash
+
+        def slow_review(text: str, context: dict) -> list[Signal]:
+            del context
+            out: list[Signal] = []
+            if "Alpha observation." in text:
+                out.append(
+                    _sig(
+                        "sec-1::s0",
+                        "move",
+                        value="report_finding_or_observation",
+                        confidence=0.94,
+                        method_ref="slow/llm-v1",
+                        layer="confirmed",
+                    )
+                )
+            if "Beta observation." in text:
+                out.append(
+                    _sig(
+                        "sec-2::s0",
+                        "move",
+                        value="explain_mechanism_or_cause",
+                        confidence=0.92,
+                        method_ref="slow/llm-v1",
+                        layer="confirmed",
+                    )
+                )
+            return out
+
+        flags = _enable_flags("move")
+        handler = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=slow_review,
+            signal_flags=flags,
+            enforce_gates=False,
+            triage_cutoff=0.99,
+        )
+        t1 = "Alpha observation."
+        t2 = "Beta observation."
+        item1 = {"id": "sec-1::s0", "section_id": "sec-1", "text": t1, "hash": node_hash(t1)}
+        item2 = {"id": "sec-2::s0", "section_id": "sec-2", "text": t2, "hash": node_hash(t2)}
+        try:
+            self.assertEqual(handler.debug_payload()["forgotten_sections_total"], 0)
+            out = handler.handle_batch([item1, item2])
+            self.assertEqual(len(out), 2)
+
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                s1 = handler.current_signal("sec-1::s0", "sentence", "move")
+                s2 = handler.current_signal("sec-2::s0", "sentence", "move")
+                if (
+                    s1 is not None
+                    and s1["layer"] == "confirmed"
+                    and s2 is not None
+                    and s2["layer"] == "confirmed"
+                ):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(handler.current_signal("sec-1::s0", "sentence", "move")["layer"], "confirmed")
+            self.assertEqual(handler.current_signal("sec-2::s0", "sentence", "move")["layer"], "confirmed")
+
+            # Deleting sec-2 with non-empty items drops sec-2 confirmed signal while keeping sec-1
+            out_after = handler.handle_batch([item1], deleted_sections=["sec-2"])
+            self.assertEqual(len(out_after), 1)
+            self.assertIsNone(handler.current_signal("sec-2::s0", "sentence", "move"))
+            self.assertEqual(handler.current_signal("sec-1::s0", "sentence", "move")["layer"], "confirmed")
+            self.assertEqual(handler.debug_payload()["forgotten_sections_total"], 1)
+
+            # Deleting sec-1 with empty items still forgets sec-1 and returns []
+            out_empty = handler.handle_batch([], deleted_sections=["sec-1"])
+            self.assertEqual(out_empty, [])
+            self.assertIsNone(handler.current_signal("sec-1::s0", "sentence", "move"))
+            self.assertEqual(handler.debug_payload()["forgotten_sections_total"], 2)
+
+            # Invalid deleted_sections raises AnalysisHandlerError
+            for bad in ("sec-1", [""], ["   "], [123], [None]):
+                with self.subTest(bad=bad):
+                    with self.assertRaises(AnalysisHandlerError):
+                        handler.handle_batch([], deleted_sections=bad)  # type: ignore[arg-type]
+        finally:
+            handler.shutdown(wait=True)
+
+        with self.assertRaises(AnalysisHandlerError):
+            handler.handle_batch([], deleted_sections=["sec-3"])
+
 
 if __name__ == "__main__":
     unittest.main()
