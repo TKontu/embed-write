@@ -204,13 +204,15 @@ export function normalizeAnalysisSignals(batchResponse) {
 }
 
 /**
- * Debounced, race-safe, error-isolated live analysis client (LY-01, LY-05).
+ * Debounced, race-safe, error-isolated live analysis client (LY-01, LY-04, LY-05).
  * @param {{
  *   fetchImpl?: typeof fetch,
  *   onSignals?: (signals: ReturnType<typeof normalizeAnalysisSignals>, meta: { items: number }) => void,
  *   onError?: (err: Error) => void,
  *   debounceMs?: number,
  *   endpoint?: string,
+ *   confirmPollIntervalMs?: number,
+ *   confirmPollMaxAttempts?: number,
  * }} [opts]
  */
 export function createLiveAnalysisClient(opts = {}) {
@@ -219,10 +221,22 @@ export function createLiveAnalysisClient(opts = {}) {
   const onError = opts.onError;
   const debounceMs = typeof opts.debounceMs === 'number' && opts.debounceMs >= 0 ? opts.debounceMs : 150;
   const endpoint = opts.endpoint ?? '/api/analysis/batch';
+  const confirmPollIntervalMs = typeof opts.confirmPollIntervalMs === 'number'
+    && Number.isFinite(opts.confirmPollIntervalMs)
+    && opts.confirmPollIntervalMs > 0
+    ? opts.confirmPollIntervalMs
+    : 0;
+  const confirmPollMaxAttempts = typeof opts.confirmPollMaxAttempts === 'number'
+    && Number.isFinite(opts.confirmPollMaxAttempts)
+    && opts.confirmPollMaxAttempts >= 0
+    ? Math.floor(opts.confirmPollMaxAttempts)
+    : 8;
 
   let seq = 0;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let confirmTimer = null;
 
   function clearTimer() {
     if (timer !== null) {
@@ -231,13 +245,88 @@ export function createLiveAnalysisClient(opts = {}) {
     }
   }
 
+  function clearConfirmTimer() {
+    if (confirmTimer !== null) {
+      clearTimeout(confirmTimer);
+      confirmTimer = null;
+    }
+  }
+
   /**
-   * Immediately analyze `doc` (cancels pending debounce timer and supersedes earlier in-flight requests).
+   * @param {string} body
+   * @param {number} mySeq
+   */
+  async function postBatch(body, mySeq) {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    if (mySeq !== seq) return null;
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson && typeof errJson.error === 'string') detail = `${detail}: ${errJson.error}`;
+      } catch { /* non-JSON error body */ }
+      throw new Error(`live analysis failed (${detail})`);
+    }
+    const payload = await res.json();
+    if (mySeq !== seq) return null;
+    const signals = normalizeAnalysisSignals(payload);
+    if (mySeq !== seq) return null;
+    return signals;
+  }
+
+  /**
+   * Schedule one bounded follow-up confirmation poll for an unchanged document revision (`mySeq`).
+   * @param {number} mySeq
+   * @param {string} body
+   * @param {number} itemCount
+   * @param {number} attempt
+   */
+  function scheduleConfirmPoll(mySeq, body, itemCount, attempt) {
+    clearConfirmTimer();
+    if (mySeq !== seq || confirmPollIntervalMs <= 0 || attempt > confirmPollMaxAttempts) return;
+    confirmTimer = setTimeout(() => {
+      confirmTimer = null;
+      void runConfirmPoll(mySeq, body, itemCount, attempt);
+    }, confirmPollIntervalMs);
+    /** @type {any} */ (confirmTimer)?.unref?.();
+  }
+
+  /**
+   * Execute one confirmation poll; stops on confirmation, empty signals, max attempts, supersession, or error.
+   * @param {number} mySeq
+   * @param {string} body
+   * @param {number} itemCount
+   * @param {number} attempt
+   */
+  async function runConfirmPoll(mySeq, body, itemCount, attempt) {
+    if (mySeq !== seq) return;
+    try {
+      const signals = await postBatch(body, mySeq);
+      if (signals === null || mySeq !== seq) return;
+      onSignals?.(signals, { items: itemCount });
+      if (mySeq !== seq) return;
+      if (attempt < confirmPollMaxAttempts && signals.some((s) => s.layer === 'provisional')) {
+        scheduleConfirmPoll(mySeq, body, itemCount, attempt + 1);
+      }
+    } catch (err) {
+      if (mySeq === seq) {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  }
+
+  /**
+   * Immediately analyze `doc` (cancels pending debounce/poll timers and supersedes earlier in-flight requests).
    * Never throws; errors route to `onError`.
    * @param {import('prosemirror-model').Node} doc
    */
   async function analyzeNow(doc) {
     clearTimer();
+    clearConfirmTimer();
     const mySeq = ++seq;
     try {
       const items = await extractBatchItems(doc);
@@ -246,25 +335,18 @@ export function createLiveAnalysisClient(opts = {}) {
         onSignals?.([], { items: 0 });
         return [];
       }
-      const res = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(items),
-      });
-      if (mySeq !== seq) return null;
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try {
-          const errJson = await res.json();
-          if (errJson && typeof errJson.error === 'string') detail = `${detail}: ${errJson.error}`;
-        } catch { /* non-JSON error body */ }
-        throw new Error(`live analysis failed (${detail})`);
-      }
-      const payload = await res.json();
-      if (mySeq !== seq) return null;
-      const signals = normalizeAnalysisSignals(payload);
-      if (mySeq !== seq) return null;
+      const body = JSON.stringify(items);
+      const signals = await postBatch(body, mySeq);
+      if (signals === null || mySeq !== seq) return null;
       onSignals?.(signals, { items: items.length });
+      if (
+        mySeq === seq
+        && confirmPollIntervalMs > 0
+        && confirmPollMaxAttempts > 0
+        && signals.some((s) => s.layer === 'provisional')
+      ) {
+        scheduleConfirmPoll(mySeq, body, items.length, 1);
+      }
       return signals;
     } catch (err) {
       if (mySeq === seq) {
@@ -275,11 +357,13 @@ export function createLiveAnalysisClient(opts = {}) {
   }
 
   /**
-   * Schedule debounced analysis for `doc`.
+   * Schedule debounced analysis for `doc` (clears pending timers and supersedes any in-flight poll/request).
    * @param {import('prosemirror-model').Node} doc
    */
   function schedule(doc) {
     clearTimer();
+    clearConfirmTimer();
+    seq += 1;
     timer = setTimeout(() => {
       timer = null;
       void analyzeNow(doc);
@@ -287,9 +371,10 @@ export function createLiveAnalysisClient(opts = {}) {
     /** @type {any} */ (timer)?.unref?.();
   }
 
-  /** Cancel any pending timer and invalidate any in-flight response. */
+  /** Cancel any pending timers and invalidate any in-flight response. */
   function cancel() {
     clearTimer();
+    clearConfirmTimer();
     seq += 1;
   }
 
