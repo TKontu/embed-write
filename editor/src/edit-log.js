@@ -47,7 +47,7 @@ const EL01_TEXT_FIELDS = /** @type {const} */ ([
   'final_text',
   'generation_run_id',
 ]);
-const UTC_ISO_8601_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]00:00)$/;
+const UTC_ISO_8601_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]00:00)$/;
 
 /** @param {PMNode} node */
 const idOf = (node) => (node.type.spec.attrs && 'id' in node.type.spec.attrs ? node.attrs.id ?? null : null);
@@ -91,7 +91,63 @@ const optStr = (value) => (typeof value === 'string' ? value : undefined);
 
 /** @param {unknown} ts @returns {boolean} */
 function isValidUtcIso8601(ts) {
-  return typeof ts === 'string' && UTC_ISO_8601_RE.test(ts) && !Number.isNaN(Date.parse(ts));
+  if (typeof ts !== 'string') return false;
+  const match = UTC_ISO_8601_RE.exec(ts);
+  if (!match) return false;
+  const ms = Date.parse(ts);
+  if (Number.isNaN(ms)) return false;
+  const d = new Date(ms);
+  return (
+    d.getUTCFullYear() === Number(match[1]) &&
+    d.getUTCMonth() + 1 === Number(match[2]) &&
+    d.getUTCDate() === Number(match[3]) &&
+    d.getUTCHours() === Number(match[4]) &&
+    d.getUTCMinutes() === Number(match[5]) &&
+    d.getUTCSeconds() === Number(match[6])
+  );
+}
+
+/**
+ * Recursively validate that `value` contains only finite JSON-serializable values
+ * (matching Python `editlog/schema.py` `json.dumps(panel_values, allow_nan=False)`)
+ * and contains no cyclic references.
+ * @param {unknown} value
+ * @param {Set<object>} ancestors
+ * @returns {boolean}
+ */
+function isFiniteJsonValue(value, ancestors) {
+  if (value === null) return true;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return true;
+  if (t === 'number') return Number.isFinite(value);
+  if (t !== 'object') return false;
+  const obj = /** @type {object} */ (value);
+  if (ancestors.has(obj)) return false;
+  if (Array.isArray(obj)) {
+    ancestors.add(obj);
+    try {
+      for (let i = 0; i < obj.length; i += 1) {
+        if (!Object.prototype.hasOwnProperty.call(obj, i)) return false;
+        if (!isFiniteJsonValue(obj[i], ancestors)) return false;
+      }
+      return true;
+    } finally {
+      ancestors.delete(obj);
+    }
+  }
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null) return false;
+  ancestors.add(obj);
+  try {
+    for (const key of Object.keys(obj)) {
+      if (!isFiniteJsonValue(/** @type {Record<string, unknown>} */ (obj)[key], ancestors)) {
+        return false;
+      }
+    }
+    return true;
+  } finally {
+    ancestors.delete(obj);
+  }
 }
 
 /** @param {unknown} entry @returns {boolean} */
@@ -105,6 +161,7 @@ function isValidEl01Entry(entry) {
   if (!obj.panel_values || typeof obj.panel_values !== 'object' || Array.isArray(obj.panel_values)) {
     return false;
   }
+  if (!isFiniteJsonValue(obj.panel_values, new Set())) return false;
   if (!isValidUtcIso8601(obj.timestamp)) return false;
   return true;
 }
@@ -168,15 +225,20 @@ export function editLogHookPlugin(opts) {
     }
   };
 
-  /** @returns {string} */
-  const timestamp = () => {
+  /** @returns {string | null} */
+  const readTimestamp = () => {
+    let ts;
     try {
-      const ts = now();
-      return typeof ts === 'string' ? ts : new Date().toISOString();
+      ts = now();
     } catch (error) {
       reportError(error);
-      return new Date().toISOString();
+      return null;
     }
+    if (!isValidUtcIso8601(ts)) {
+      reportError(new Error('editLogHookPlugin: now() returned an invalid UTC ISO-8601 timestamp'));
+      return null;
+    }
+    return /** @type {string} */ (ts);
   };
 
   /**
@@ -189,24 +251,31 @@ export function editLogHookPlugin(opts) {
    * @param {NodeSnapshot | undefined} snap
    * @param {EditLogContext} ctx
    * @param {string} defaultCandidate
-   * @returns {EditLogHookEntry}
+   * @returns {{ entry: EditLogHookEntry | null, candidate: string, original_text: string }}
    */
-  const buildEntry = (action, nodeId, fromKind, toKind, runId, finalText, snap, ctx, defaultCandidate) => ({
-    genre: optStr(ctx.genre) ?? '',
-    section_type: optStr(ctx.section_type) ?? '',
-    move: optStr(ctx.move) ?? '',
-    original_text: optStr(ctx.original_text) ?? snap?.originalText ?? '',
-    candidate: optStr(ctx.candidate) ?? snap?.candidate ?? defaultCandidate,
-    final_text: finalText,
-    action,
-    panel_values: normalizePanelValues(ctx.panel_values),
-    generation_run_id: runId,
-    timestamp: timestamp(),
-    node_id: nodeId,
-    from_kind: fromKind,
-    to_kind: toKind,
-    cause: action,
-  });
+  const buildEntry = (action, nodeId, fromKind, toKind, runId, finalText, snap, ctx, defaultCandidate) => {
+    const original_text = optStr(ctx.original_text) ?? snap?.originalText ?? '';
+    const candidate = optStr(ctx.candidate) ?? snap?.candidate ?? defaultCandidate;
+    const ts = readTimestamp();
+    /** @type {EditLogHookEntry | null} */
+    const entry = ts === null ? null : {
+      genre: optStr(ctx.genre) ?? '',
+      section_type: optStr(ctx.section_type) ?? '',
+      move: optStr(ctx.move) ?? '',
+      original_text,
+      candidate,
+      final_text: finalText,
+      action,
+      panel_values: normalizePanelValues(ctx.panel_values),
+      generation_run_id: runId,
+      timestamp: ts,
+      node_id: nodeId,
+      from_kind: fromKind,
+      to_kind: toKind,
+      cause: action,
+    };
+    return { entry, candidate, original_text };
+  };
 
   return new Plugin({
     key: editLogHookKey,
@@ -286,19 +355,19 @@ export function editLogHookPlugin(opts) {
             const snap = next.get(change.node);
             const ctx = readContext(change.node, newState);
             const runId = change.run ?? snap?.run ?? '';
-            const entry = buildEntry('accept', change.node, change.from, change.to, runId, finalText, snap, ctx, finalText);
+            const built = buildEntry('accept', change.node, change.from, change.to, runId, finalText, snap, ctx, finalText);
             if (change.to === 'machine' || change.to === 'machine-edited') {
               next.set(change.node, {
                 text: finalText,
-                candidate: entry.candidate,
-                originalText: entry.original_text,
+                candidate: built.candidate,
+                originalText: built.original_text,
                 run: runId,
                 kind: change.to,
               });
             } else {
               next.delete(change.node);
             }
-            emitEntry(entry);
+            if (built.entry) emitEntry(built.entry);
             emittedNodes.add(change.node);
             continue;
           }
@@ -308,9 +377,9 @@ export function editLogHookPlugin(opts) {
             const snap = next.get(change.node);
             const ctx = readContext(change.node, newState);
             const runId = change.run ?? snap?.run ?? '';
-            const entry = buildEntry('reject', change.node, change.from, change.to, runId, finalText, snap, ctx, '');
+            const built = buildEntry('reject', change.node, change.from, change.to, runId, finalText, snap, ctx, '');
             next.delete(change.node);
-            emitEntry(entry);
+            if (built.entry) emitEntry(built.entry);
             emittedNodes.add(change.node);
             continue;
           }
@@ -320,19 +389,19 @@ export function editLogHookPlugin(opts) {
             const snap = next.get(change.node);
             const ctx = readContext(change.node, newState);
             const runId = change.run ?? snap?.run ?? '';
-            const entry = buildEntry('edit', change.node, change.from, change.to, runId, finalText, snap, ctx, '');
+            const built = buildEntry('edit', change.node, change.from, change.to, runId, finalText, snap, ctx, '');
             if (change.to === 'machine' || change.to === 'machine-edited') {
               next.set(change.node, {
                 text: finalText,
-                candidate: entry.candidate,
-                originalText: entry.original_text,
+                candidate: built.candidate,
+                originalText: built.original_text,
                 run: runId,
                 kind: change.to,
               });
             } else {
               next.delete(change.node);
             }
-            emitEntry(entry);
+            if (built.entry) emitEntry(built.entry);
             emittedNodes.add(change.node);
           }
         }
@@ -351,7 +420,7 @@ export function editLogHookPlugin(opts) {
             if (currentText !== snap.text) {
               if (snap.kind === 'machine-edited') {
                 const ctx = readContext(nodeId, newState);
-                const entry = buildEntry(
+                const built = buildEntry(
                   'edit',
                   nodeId,
                   'machine-edited',
@@ -365,10 +434,10 @@ export function editLogHookPlugin(opts) {
                 next.set(nodeId, {
                   ...snap,
                   text: currentText,
-                  candidate: entry.candidate,
-                  originalText: entry.original_text,
+                  candidate: built.candidate,
+                  originalText: built.original_text,
                 });
-                emitEntry(entry);
+                if (built.entry) emitEntry(built.entry);
               } else {
                 // Structural split kept this node as 'machine'; refresh its snapshot text.
                 next.set(nodeId, { ...snap, text: currentText });
