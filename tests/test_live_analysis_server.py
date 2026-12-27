@@ -4778,6 +4778,86 @@ class TestLiveSlowLlmServerWiring(unittest.TestCase):
                         candidate_labels_path=bad_path,
                     )
 
+    def test_candidate_labels_path_refuses_intra_tempdir_symlink_before_resolve(self) -> None:
+        from service.live_analysis_server import _validate_candidate_labels_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            target = tmp_path / "real-labels.jsonl"
+            target.write_text("", encoding="utf-8")
+            link = tmp_path / "symlink-labels.jsonl"
+            link.symlink_to(target)
+
+            with self.assertRaises(ValueError):
+                _validate_candidate_labels_path(link)
+
+            dangling = tmp_path / "dangling-labels.jsonl"
+            dangling.symlink_to(tmp_path / "nonexistent-labels.jsonl")
+            with self.assertRaises(ValueError):
+                _validate_candidate_labels_path(dangling)
+
+    def test_restricted_candidate_label_store_validates_before_touching_disk(self) -> None:
+        from service.live_analysis_server import _RestrictedCandidateLabelStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            labels_path = tmp_path / "nested" / "invalid-write.jsonl"
+            store = _RestrictedCandidateLabelStore(labels_path)
+
+            invalid_calls = [
+                ("", "report_finding_or_observation", "m1", 1.0),
+                ("sec1::s0", "", "m1", 1.0),
+                ("sec1::s0", "report_finding_or_observation", "", 1.0),
+                ("sec1::s0", "report_finding_or_observation", "m1", float("nan")),
+                ("sec1::s0", "report_finding_or_observation", "m1", float("inf")),
+                ("sec1::s0", "report_finding_or_observation", "m1", True),
+                (None, "report_finding_or_observation", "m1", 1.0),
+            ]
+            for args in invalid_calls:
+                with self.assertRaises((ValueError, TypeError), msg=f"should reject {args!r}"):
+                    store.append(*args)
+                self.assertFalse(
+                    labels_path.exists(),
+                    msg=f"invalid append {args!r} must not create empty file on disk",
+                )
+
+    def test_rfc1918_slow_llm_url_opts_in_only_that_lan_host_while_keeping_bind_loopback(self) -> None:
+        from service.network_guard import check_host
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            # Non-loopback bind host must still be refused even when slow_llm_url is RFC1918
+            with self.assertRaises(NetworkGuardError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    host="192.168.0.94",
+                    slow_llm_url="http://192.168.0.94:9292/v1",
+                    slow_llm_model="test-slow-model",
+                )
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                host="127.0.0.1",
+                port=0,
+                slow_llm_url="http://192.168.0.94:9292/v1",
+                slow_llm_model="test-slow-model",
+            )
+            try:
+                # Outbound policy allows loopback + ONLY the validated RFC1918 slow-LLM host
+                check_host("127.0.0.1", 9292, service._policy)
+                check_host("192.168.0.94", 9292, service._policy)
+                with self.assertRaises(NetworkGuardError):
+                    check_host("192.168.0.95", 9292, service._policy)
+                with self.assertRaises(NetworkGuardError):
+                    check_host("8.8.8.8", 443, service._policy)
+            finally:
+                service.stop()
+                handler.shutdown()
+
     def test_loopback_two_layer_slow_llm_end_to_end(self) -> None:
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         import re
