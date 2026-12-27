@@ -6,21 +6,26 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from analysis.fast_path import DirtyNode
-from analysis.fluff_pacing import SectionProfile
+from analysis.fluff_pacing import SectionProfile, assess_section_pacing
 from analysis.live_context_ablation import normalize_section_type
 from analysis.live_pacing_envelope import (
     REPO_ROOT,
     build_length_only_pacing_envelope,
+    build_role_aware_pacing_envelope,
     iter_public_section_profiles,
     main,
+    make_modernbert_role_scorer,
     validate_public_input_path,
     validate_safe_out_dir,
     verify_live_pacing_detector,
+    verify_role_aware_pacing_detector,
     write_pacing_envelope_artifacts,
 )
 from analysis.signals import BANNED_WORDS, LAYERS, lint_non_directive_label
@@ -362,7 +367,208 @@ class TestRoundTripAndCLI(unittest.TestCase):
             self.assertEqual(parsed["schema"], "d192-live-pacing-envelope/1")
             self.assertTrue((out_dir / "pacing_envelope.json").is_file())
             self.assertTrue((out_dir / "summary.json").is_file())
+            self.assertEqual(stat.S_IMODE((out_dir / "pacing_envelope.json").stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE((out_dir / "summary.json").stat().st_mode), 0o600)
             self.assertNotIn(_PASSAGE_SENTINEL, stdout_buf.getvalue())
+
+
+def _deterministic_role_scorer(heading: str, sentences: list[str] | tuple[str, ...]) -> list[str]:
+    """Deterministic offline scorer that creates varied role shares across docs."""
+    low = heading.lower()
+    if "intro" in low:
+        # Vary role mix based on sentence count so empirical quantiles have spread and outliers trigger role_share:* hints.
+        n = len(sentences)
+        if n <= 2:
+            return ["claim"] * n
+        if n >= 9:
+            return ["background"] * (n - 1) + ["contribution"]
+        return [
+            "background" if i % 2 == 0 else ("gap" if i % 4 == 1 else "contribution")
+            for i in range(n)
+        ]
+    if "method" in low:
+        return ["method" if i % 3 != 0 else "evidence" for i in range(len(sentences))]
+    return ["summary" for _ in sentences]
+
+
+class TestRoleAwarePacingEnvelope(unittest.TestCase):
+    def test_i9_import_isolation_with_modernbert_helper_imported(self) -> None:
+        self.assertTrue(callable(make_modernbert_role_scorer))
+        self.assertNotIn("torch", sys.modules)
+        self.assertNotIn("transformers", sys.modules)
+
+    def test_build_role_aware_envelope_populates_role_shares_and_suppresses_unsupported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            public_path = _make_synthetic_public_jsonl(Path(tmp), n_docs=10)
+            envelope, stats = build_role_aware_pacing_envelope(
+                public_path,
+                role_scorer=_deterministic_role_scorer,
+                min_support=5,
+                role_mode="top1_role_label",
+            )
+
+            self.assertEqual(envelope.min_support, 5)
+            self.assertTrue(envelope.is_supported("introduction"))
+            self.assertTrue(envelope.is_supported("methods"))
+            self.assertFalse(envelope.is_supported("conclusion"))
+            self.assertFalse(stats["role_shares_empty_all"])
+            self.assertEqual(stats["role_mode"], "top1_role_label")
+            self.assertGreater(stats["n_sentences"], 0)
+            self.assertGreater(len(stats["role_totals"]), 0)
+
+            # Supported section types have populated role_shares
+            self.assertGreater(len(envelope.sections["introduction"].role_shares), 0)
+            self.assertGreater(len(envelope.sections["methods"].role_shares), 0)
+
+            # Unsupported section type emits zero hints even with role_counts
+            unsupported_prof = SectionProfile(
+                doc_id="d_test",
+                section_id="sec-c",
+                section_type="conclusion",
+                word_count=9999,
+                sentence_count=200,
+                role_counts={"summary": 200},
+            )
+            self.assertEqual(assess_section_pacing(unsupported_prof, envelope), ())
+            self.assertNotIn(_PASSAGE_SENTINEL, json.dumps(stats))
+
+    def test_role_scorer_length_mismatch_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            public_path = _make_synthetic_public_jsonl(Path(tmp), n_docs=5)
+            with self.assertRaises(ValueError):
+                build_role_aware_pacing_envelope(
+                    public_path,
+                    role_scorer=lambda _h, _sents: ["only_one"],
+                    min_support=5,
+                )
+
+    def test_write_role_aware_artifacts_0600_out_prefix_and_verify_detector(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path = _make_synthetic_public_jsonl(root, n_docs=10)
+            out_dir = root / "output" / "d192-roles-synth"
+
+            envelope, build_stats = build_role_aware_pacing_envelope(
+                public_path,
+                role_scorer=_deterministic_role_scorer,
+                min_support=5,
+            )
+
+            # Default write_pacing_envelope_artifacts still refuses non-empty role_shares (I6 backward-compat)
+            with self.assertRaises(ValueError):
+                write_pacing_envelope_artifacts(envelope, {"build": build_stats}, out_dir)
+
+            # Unsafe out_prefix rejected fail-closed
+            with self.assertRaises(ValueError):
+                write_pacing_envelope_artifacts(
+                    envelope,
+                    {"build": build_stats},
+                    out_dir,
+                    allow_role_shares=True,
+                    out_prefix="../escape",
+                )
+
+            env_path, summary_path = write_pacing_envelope_artifacts(
+                envelope,
+                {"build": build_stats},
+                out_dir,
+                allow_role_shares=True,
+                out_prefix="_roles",
+            )
+            self.assertEqual(env_path.name, "pacing_envelope_roles.json")
+            self.assertEqual(summary_path.name, "summary_roles.json")
+            self.assertEqual(stat.S_IMODE(env_path.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(summary_path.stat().st_mode), 0o600)
+
+            # Zero leaked prose and zero I8 banned keys
+            env_raw = env_path.read_text(encoding="utf-8")
+            sum_raw = summary_path.read_text(encoding="utf-8")
+            self.assertNotIn(_PASSAGE_SENTINEL, env_raw)
+            self.assertNotIn(_PASSAGE_SENTINEL, sum_raw)
+            for payload in (json.loads(env_raw), json.loads(sum_raw)):
+                for key in _iter_all_keys(payload):
+                    for banned in BANNED_WORDS:
+                        self.assertNotIn(banned, key.lower())
+
+            verify_stats = verify_role_aware_pacing_detector(
+                env_path,
+                public_path,
+                role_scorer=_deterministic_role_scorer,
+                max_sections=50,
+            )
+            self.assertEqual(verify_stats["sections_tested"], 22)
+            self.assertGreater(verify_stats["signals_emitted"], 0)
+            self.assertGreater(verify_stats["role_share_hints_emitted"], 0)
+            self.assertTrue(verify_stats["i4_all_valid"])
+            self.assertTrue(verify_stats["i8_d197_all_clean"])
+            self.assertTrue(
+                any(m.startswith("role_share:") for m in verify_stats["by_metric"])
+            )
+            # Empty role_counts fallback check is also executed and clean
+            empty_check = verify_stats["empty_role_counts_check"]
+            self.assertEqual(empty_check["sections_tested"], 22)
+            self.assertTrue(empty_check["i4_all_valid"])
+            self.assertTrue(empty_check["i8_d197_all_clean"])
+            self.assertNotIn(_PASSAGE_SENTINEL, json.dumps(verify_stats))
+
+    def test_cli_include_role_shares_and_fail_closed_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path = _make_synthetic_public_jsonl(root, n_docs=10)
+            out_dir = root / "output" / "cli-roles-smoke"
+            fake_model_dir = root / "output" / "fake-hf-model"
+            fake_model_dir.mkdir(parents=True, exist_ok=True)
+
+            stdout_buf = io.StringIO()
+            with mock.patch(
+                "analysis.live_pacing_envelope.make_modernbert_role_scorer",
+                return_value=_deterministic_role_scorer,
+            ) as mocked_factory:
+                with contextlib.redirect_stdout(stdout_buf):
+                    rc = main(
+                        [
+                            "--public-jsonl",
+                            str(public_path),
+                            "--out-dir",
+                            str(out_dir),
+                            "--out-prefix",
+                            "_roles",
+                            "--min-support",
+                            "5",
+                            "--max-verify-sections",
+                            "50",
+                            "--include-role-shares",
+                            "--hf-model-dir",
+                            str(fake_model_dir),
+                            "--device",
+                            "cpu",
+                        ]
+                    )
+            self.assertEqual(rc, 0)
+            mocked_factory.assert_called_once()
+            parsed = json.loads(stdout_buf.getvalue())
+            self.assertEqual(parsed["mode"], "role_aware")
+            self.assertTrue((out_dir / "pacing_envelope_roles.json").is_file())
+            self.assertTrue((out_dir / "summary_roles.json").is_file())
+            self.assertFalse((out_dir / "pacing_envelope.json").exists())
+            self.assertNotIn(_PASSAGE_SENTINEL, stdout_buf.getvalue())
+
+            # Fail-closed refusal of tracked repo output path
+            stderr_buf = io.StringIO()
+            with contextlib.redirect_stderr(stderr_buf):
+                rc_bad = main(
+                    [
+                        "--public-jsonl",
+                        str(public_path),
+                        "--out-dir",
+                        str(REPO_ROOT / "docs"),
+                        "--include-role-shares",
+                        "--out-prefix",
+                        "_roles",
+                    ]
+                )
+            self.assertEqual(rc_bad, 2)
+            self.assertIn("error:", stderr_buf.getvalue())
 
 
 if __name__ == "__main__":
