@@ -35,6 +35,7 @@ import { characterisationPlugin, checkCharacterisation, renderCharacterisationLe
   setDimension } from '../src/characterisation.js';
 import { currentProvenance, parseMarkdown, parseSidecar, provenanceKey, provenancePlugin } from 'docmodel';
 import { editLogHookPlugin } from '../src/edit-log.js';
+import { computeAcceptanceStats, renderAcceptanceStats } from '../src/acceptance-stats.js';
 import { selectionHookKey, selectionHookPlugin } from '../src/selection.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -115,6 +116,8 @@ const ui = {
  *   editLogEntries: Array<Record<string, unknown>>,
  *   editLogErrors: string[],
  *   flushEditLog: () => Promise<void>,
+ *   lastAcceptanceStats: import('../src/acceptance-stats.js').AcceptanceStats | null,
+ *   refreshAcceptanceStats: () => Promise<import('../src/acceptance-stats.js').AcceptanceStats | null>,
  *   provenance: () => import('docmodel').SidecarProvenance[],
  *   markMachine: (run: string, ids: string[]) => boolean,
  *   acceptMachine: (ids: string[]) => boolean,
@@ -133,6 +136,8 @@ const state = {
   editLogEntries: [],
   editLogErrors: [],
   flushEditLog: () => flushEditLog(),
+  lastAcceptanceStats: null,
+  refreshAcceptanceStats: () => refreshAcceptanceStats(),
   provenance: () => (state.editor && !STATIC && !placementActive ? currentProvenance(state.editor.view.state) : []),
   markMachine: (run, ids) => dispatchProvenanceMeta({ machine: { run, ids } }),
   acceptMachine: (ids) => dispatchProvenanceMeta({ accept: ids }),
@@ -570,25 +575,206 @@ function recordEditLogError(err, sessionToken) {
   state.editLogErrors.push(msg);
 }
 
+/** UX-05: read-only collapsible local acceptance statistics panel backed by GET /api/edit-log. */
+const ACCEPTANCE_STATS_CSS = `
+.acceptance-stats-panel {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.76rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.acceptance-stats-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.15rem 0;
+}
+.acceptance-stats-host {
+  margin-top: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.acceptance-stats {
+  min-width: 0;
+  max-width: 100%;
+}
+.acceptance-stats h3 {
+  font-size: 0.8rem;
+  margin: 0 0 0.25rem;
+}
+.acceptance-stats-empty,
+.acceptance-stats-caption {
+  margin: 0.25rem 0;
+  font-size: 0.72rem;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.acceptance-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.7rem;
+  margin: 0.25rem 0;
+}
+.acceptance-stats-table th,
+.acceptance-stats-table td {
+  border: 1px solid var(--line, currentColor);
+  padding: 0.18rem 0.24rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.acceptance-stats-table th {
+  font-weight: 600;
+}
+.acceptance-stats-all td {
+  font-weight: 600;
+}
+`;
+
+/** @type {{ details: HTMLDetailsElement, host: HTMLElement } | null} */
+let acceptanceStatsPanel = null;
+let acceptanceStatsToken = 0;
+
+/** Unmount the collapsible acceptance-stats panel and reset diagnostic state. */
+function unmountAcceptanceStatsPanel() {
+  acceptanceStatsToken += 1;
+  if (acceptanceStatsPanel) {
+    acceptanceStatsPanel.details.remove();
+    acceptanceStatsPanel = null;
+  }
+  state.lastAcceptanceStats = null;
+}
+
+/** Ensure the stylesheet and collapsed-by-default <details> container exist inside ui.aside. */
+function ensureAcceptanceStatsPanel() {
+  if (STATIC || placementActive || !ui.aside) return null;
+  if (!document.getElementById('acceptance-stats-css')) {
+    const style = document.createElement('style');
+    style.id = 'acceptance-stats-css';
+    style.textContent = ACCEPTANCE_STATS_CSS;
+    document.head.append(style);
+  }
+  if (acceptanceStatsPanel && acceptanceStatsPanel.details.isConnected) {
+    return acceptanceStatsPanel;
+  }
+  const details = document.createElement('details');
+  details.className = 'acceptance-stats-panel';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Acceptance statistics';
+  const host = document.createElement('div');
+  host.className = 'acceptance-stats-host';
+  details.append(summary, host);
+  if (ui.debugPanelHost && ui.debugPanelHost.parentElement === ui.aside) {
+    ui.debugPanelHost.after(details);
+  } else {
+    ui.aside.append(details);
+  }
+  acceptanceStatsPanel = { details, host };
+  return acceptanceStatsPanel;
+}
+
 /**
- * IA-05: non-blocking startup probe of GET /api/edit-log.
- * Treats 503/404 gracefully as disabled with zero console errors (I6 opt-in, IA-03 non-blocking).
+ * Compute and render acceptance statistics from a GET /api/edit-log JSON payload.
+ * Preserves the user's open/closed <details> toggle state across refreshes.
+ * @param {any} data
+ * @returns {import('../src/acceptance-stats.js').AcceptanceStats | null}
+ */
+function applyAcceptanceStatsPayload(data) {
+  if (STATIC || placementActive || !data || !Array.isArray(data.entries)) {
+    unmountAcceptanceStatsPanel();
+    return null;
+  }
+  try {
+    const stats = computeAcceptanceStats(data.entries);
+    const panel = ensureAcceptanceStatsPanel();
+    if (!panel) {
+      state.lastAcceptanceStats = null;
+      return null;
+    }
+    panel.host.replaceChildren(renderAcceptanceStats(document, stats));
+    state.lastAcceptanceStats = stats;
+    return stats;
+  } catch {
+    unmountAcceptanceStatsPanel();
+    return null;
+  }
+}
+
+/**
+ * UX-05: fetch GET /api/edit-log and update the local read-only acceptance statistics panel.
+ * No-ops cleanly with 0 network calls in static or placement mode, and hides cleanly on 503/404.
+ * @returns {Promise<import('../src/acceptance-stats.js').AcceptanceStats | null>}
+ */
+async function refreshAcceptanceStats() {
+  if (STATIC || placementActive) {
+    unmountAcceptanceStatsPanel();
+    return null;
+  }
+  const reqToken = ++acceptanceStatsToken;
+  try {
+    const res = await pageRequest('/api/edit-log');
+    if (reqToken !== acceptanceStatsToken) return null;
+    if (STATIC || placementActive) {
+      unmountAcceptanceStatsPanel();
+      return null;
+    }
+    if (res.status === 503 || res.status === 404) {
+      editLogEnabled = 'disabled';
+      unmountAcceptanceStatsPanel();
+      return null;
+    }
+    if (!res.ok) {
+      unmountAcceptanceStatsPanel();
+      return null;
+    }
+    editLogEnabled = 'enabled';
+    const data = await res.json();
+    if (reqToken !== acceptanceStatsToken) return null;
+    if (STATIC || placementActive) {
+      unmountAcceptanceStatsPanel();
+      return null;
+    }
+    return applyAcceptanceStatsPayload(data);
+  } catch {
+    if (reqToken === acceptanceStatsToken) unmountAcceptanceStatsPanel();
+    return null;
+  }
+}
+
+/**
+ * IA-05 / UX-05: non-blocking startup probe of GET /api/edit-log.
+ * Treats 503/404 gracefully as disabled with zero console errors (I6 opt-in, IA-03 non-blocking),
+ * and populates the local acceptance-stats panel on 200.
  */
 function probeEditLog() {
-  if (STATIC) {
+  if (STATIC || placementActive) {
     editLogEnabled = 'disabled';
+    unmountAcceptanceStatsPanel();
     return Promise.resolve();
   }
+  const reqToken = ++acceptanceStatsToken;
   const run = (async () => {
     try {
       const res = await pageRequest('/api/edit-log');
       if (res.status === 503 || res.status === 404) {
         editLogEnabled = 'disabled';
+        if (reqToken === acceptanceStatsToken) unmountAcceptanceStatsPanel();
         return;
       }
-      editLogEnabled = res.ok ? 'enabled' : 'disabled';
+      if (!res.ok) {
+        editLogEnabled = 'disabled';
+        if (reqToken === acceptanceStatsToken) unmountAcceptanceStatsPanel();
+        return;
+      }
+      editLogEnabled = 'enabled';
+      const data = await res.json();
+      if (reqToken === acceptanceStatsToken) applyAcceptanceStatsPayload(data);
     } catch {
       editLogEnabled = 'disabled';
+      if (reqToken === acceptanceStatsToken) unmountAcceptanceStatsPanel();
     } finally {
       if (editLogProbePromise === run) editLogProbePromise = null;
     }
@@ -697,11 +883,14 @@ function handleEditLogEntry(entry, editor, sessionToken) {
       });
       if (res.status === 503 || res.status === 404) {
         editLogEnabled = 'disabled';
+        unmountAcceptanceStatsPanel();
         return;
       }
       if (!res.ok) {
         recordEditLogError(`HTTP ${res.status}`, sessionToken);
+        return;
       }
+      await refreshAcceptanceStats();
     } catch (err) {
       recordEditLogError(err, sessionToken);
     }
@@ -1985,8 +2174,13 @@ async function load(name) {
   // DE-17: the placement page takes its background and text from the palette; other pages keep the system's.
   document.body.classList.toggle('placement-page', Boolean(shown));
   mountPlacement(editor, placement, shown);
-  if (!STATIC && !shown) mountSelectionHookPanel();
-  else resetSelectionHookPanel();
+  if (!STATIC && !shown) {
+    mountSelectionHookPanel();
+    if (editLogEnabled === 'enabled' && !acceptanceStatsPanel) void refreshAcceptanceStats();
+  } else {
+    resetSelectionHookPanel();
+    unmountAcceptanceStatsPanel();
+  }
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
   // DE-20/21: the zone legend names order only when at least one order mark is drawn in the text shown.
   const placedOrder = orderPlacement(editor.parsed ? editor.view.state.doc : null, order);
@@ -2320,7 +2514,10 @@ function setMoveUiHidden(hidden) {
     ...ui.aside.querySelectorAll(':scope > h2, :scope > .provisional, :scope > .note'), ui.legendMount,
     inspectorEl, methodTextsEl];
   for (const el of els) if (el) /** @type {HTMLElement} */ (el).hidden = hidden;
-  if (hidden) resetSelectionHookPanel();
+  if (hidden) {
+    resetSelectionHookPanel();
+    unmountAcceptanceStatsPanel();
+  }
   ui.aside.classList.toggle('placement-side', hidden);
   ui.aside.setAttribute('aria-label', hidden ? 'Machine suggestions' : 'Provisional move legend');
 }
