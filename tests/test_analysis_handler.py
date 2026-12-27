@@ -674,5 +674,318 @@ class MetadataAndTriageCutoffSyncTest(unittest.TestCase):
             handler.handle_batch([], deleted_sections=["sec-3"])
 
 
+class FastPathForgetWiringAndChurnTest(unittest.TestCase):
+    def test_empty_items_handle_batch_and_direct_forget_section_clear_fast_path_state(self):
+        from service.contract import node_hash
+
+        handler = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=lambda text, ctx: [],
+            signal_flags=_enable_flags("move"),
+            enforce_gates=False,
+            triage_cutoff=0.99,
+        )
+        t1 = "First section synthetic sentence."
+        t2 = "Second section synthetic sentence."
+        item1 = {"id": "sec-1::s0", "section_id": "sec-1", "text": t1, "hash": node_hash(t1)}
+        item2 = {"id": "sec-2::s0", "section_id": "sec-2", "text": t2, "hash": node_hash(t2)}
+        try:
+            handler.handle_batch([item1, item2])
+            self.assertIn("sec-1", handler._fast_path._section_nodes)
+            self.assertIn("sec-2", handler._fast_path._section_nodes)
+            self.assertEqual(handler._fast_path._node_section.get("sec-1::s0"), "sec-1")
+            self.assertEqual(handler._fast_path._node_section.get("sec-2::s0"), "sec-2")
+
+            assert handler.slow_path is not None
+            forget_calls: list[str] = []
+            lock_violations: list[str] = []
+            orig_forget = handler.slow_path.forget
+
+            def spy_forget(target_id: str) -> None:
+                if handler._fast_path._state_lock.locked():
+                    lock_violations.append(f"fast_path._state_lock held for {target_id}")
+                if handler._reconciler._lock.locked():
+                    lock_violations.append(f"reconciler._lock held for {target_id}")
+                forget_calls.append(target_id)
+                orig_forget(target_id)
+
+            handler.slow_path.forget = spy_forget  # type: ignore[method-assign]
+
+            # Empty-items /v1/batch deletion must clear FastPath + Handler + SlowPath without duplicate forgets
+            out = handler.handle_batch([], deleted_sections=["sec-1"])
+            self.assertEqual(out, [])
+            self.assertNotIn("sec-1", handler._section_nodes)
+            self.assertNotIn("sec-1", handler._fast_path._section_nodes)
+            self.assertNotIn("sec-1::s0", handler._fast_path._node_section)
+            self.assertEqual(forget_calls.count("sec-1"), 1)
+            self.assertEqual(forget_calls.count("sec-1::s0"), 1)
+            self.assertIn("sec-2", handler._fast_path._section_nodes)
+            self.assertEqual(handler._fast_path._node_section.get("sec-2::s0"), "sec-2")
+
+            # Direct forget_section must clear remaining FastPath + Handler + SlowPath state
+            forget_calls.clear()
+            handler.forget_section("sec-2")
+            self.assertEqual(len(handler._section_nodes), 0)
+            self.assertEqual(len(handler._fast_path._section_nodes), 0)
+            self.assertEqual(len(handler._fast_path._node_section), 0)
+            self.assertEqual(forget_calls.count("sec-2"), 1)
+            self.assertEqual(forget_calls.count("sec-2::s0"), 1)
+            self.assertEqual(lock_violations, [])
+        finally:
+            handler.shutdown(wait=True)
+
+        assert handler.slow_path is not None
+        self.assertEqual(len(handler.slow_path._guard._current), 0)
+        self.assertEqual(len(handler.slow_path._held), 0)
+        self.assertEqual(len(handler.slow_path._owner), 0)
+
+    def test_duplicate_deleted_sections_deduplicated_and_atomically_validated(self):
+        from service.contract import node_hash
+
+        handler = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=lambda text, ctx: [],
+            signal_flags=_enable_flags("move"),
+            enforce_gates=False,
+        )
+        t1 = "Synthetic one."
+        t2 = "Synthetic two."
+        t3 = "Synthetic three."
+        t4 = "Synthetic four."
+        try:
+            handler.handle_batch(
+                [
+                    {"id": "sec-1::s0", "section_id": "sec-1", "text": t1, "hash": node_hash(t1)},
+                    {"id": "sec-2::s0", "section_id": "sec-2", "text": t2, "hash": node_hash(t2)},
+                    {"id": "sec-3::s0", "section_id": "sec-3", "text": t3, "hash": node_hash(t3)},
+                    {"id": "sec-4::s0", "section_id": "sec-4", "text": t4, "hash": node_hash(t4)},
+                ]
+            )
+            # Duplicate section IDs in empty-items handle_batch increment counter by 1, not 2
+            self.assertEqual(handler.handle_batch([], deleted_sections=["sec-1", "sec-1"]), [])
+            self.assertEqual(handler.forgotten_sections_total, 1)
+            self.assertEqual(handler.debug_payload()["forgotten_sections_total"], 1)
+
+            # Duplicate section IDs in on_dirty preserve first-seen order and deduplicate count
+            res = handler.on_dirty(
+                [DirtyNode(node_id="sec-4::s0", text=t4, section_id="sec-4")],
+                deleted_sections=["sec-3", "sec-2", "sec-3"],
+            )
+            self.assertEqual(res["forgotten_sections"], ["sec-3", "sec-2"])
+            self.assertEqual(handler.forgotten_sections_total, 3)
+
+            # Atomic validation: invalid later element fails before any mutation
+            with self.assertRaises(AnalysisHandlerError):
+                handler.handle_batch([], deleted_sections=["sec-4", "sec-4", ""])
+            self.assertEqual(handler.forgotten_sections_total, 3)
+            self.assertIn("sec-4", handler._fast_path._section_nodes)
+
+            # Raw str/bytes rejected
+            for bad in ("sec-4", b"sec-4"):
+                with self.assertRaises(AnalysisHandlerError):
+                    handler.handle_batch([], deleted_sections=bad)  # type: ignore[arg-type]
+        finally:
+            handler.shutdown(wait=True)
+
+    def test_same_section_in_dirty_and_deleted_and_moved_sentence_survives_old_delete(self):
+        def slow_review(text: str, context: dict) -> list[Signal]:
+            out: list[Signal] = []
+            if "Moving sentence." in text:
+                sec_tag = context.get("section", "default")
+                out.append(
+                    _sig(
+                        "s-move",
+                        "move",
+                        value="explain_mechanism_or_cause",
+                        confidence=0.95,
+                        method_ref=f"slow/{sec_tag}",
+                        layer="confirmed",
+                    )
+                )
+            return out
+
+        handler = TwoLayerAnalysisHandler(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=slow_review,
+            signal_flags=_enable_flags("move"),
+            enforce_gates=False,
+            triage_cutoff=0.99,
+        )
+        try:
+            # 1. Section ID appears in both dirty_nodes and deleted_sections -> 0 leaks
+            n_del = DirtyNode(node_id="sec-del::s0", text="Deleted text.", section_id="sec-del")
+            handler.on_dirty([n_del])
+            handler.on_dirty(
+                [DirtyNode(node_id="sec-del::s0", text="Updated before delete.", section_id="sec-del")],
+                deleted_sections=["sec-del"],
+            )
+            self.assertNotIn("sec-del", handler._section_nodes)
+            self.assertNotIn("sec-del", handler._fast_path._section_nodes)
+            self.assertNotIn("sec-del::s0", handler._fast_path._node_section)
+            assert handler.slow_path is not None
+            self.assertNotIn("sec-del", handler.slow_path._guard._current)
+            self.assertNotIn("sec-del::s0", handler.slow_path._guard._current)
+
+            # 2. Sentence moves from sec-old to sec-new, then sec-old is deleted -> s-move survives
+            n_old = DirtyNode(node_id="s-move", text="Moving sentence.", section_id="sec-old")
+            handler.on_dirty(
+                [n_old],
+                edited_sections=[
+                    EditedSection(
+                        "sec-old",
+                        "Moving sentence.",
+                        context={"section": "sec-old"},
+                        sentence_hashes={"s-move": n_old.resolved_hash()},
+                    )
+                ],
+            )
+
+            n_new = DirtyNode(node_id="s-move", text="Moving sentence.", section_id="sec-new")
+            handler.on_dirty(
+                [n_new],
+                edited_sections=[
+                    EditedSection(
+                        "sec-new",
+                        "Moving sentence.",
+                        context={"section": "sec-new"},
+                        sentence_hashes={"s-move": n_new.resolved_hash()},
+                    )
+                ],
+            )
+
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                cur = handler.current_signal("s-move", "sentence", "move")
+                if cur is not None and cur["layer"] == "confirmed" and cur["method_ref"] == "slow/sec-new":
+                    break
+                time.sleep(0.02)
+            cur_before = handler.current_signal("s-move", "sentence", "move")
+            self.assertIsNotNone(cur_before)
+            self.assertEqual(cur_before["layer"], "confirmed")
+            self.assertEqual(cur_before["method_ref"], "slow/sec-new")
+
+            # Delete sec-old via empty-items handle_batch
+            handler.handle_batch([], deleted_sections=["sec-old"])
+            self.assertNotIn("sec-old", handler._section_nodes)
+            self.assertNotIn("sec-old", handler._fast_path._section_nodes)
+            self.assertEqual(handler._fast_path._node_section.get("s-move"), "sec-new")
+            self.assertIn("s-move", handler._fast_path._section_nodes.get("sec-new", set()))
+            self.assertIn("s-move", handler._section_nodes.get("sec-new", set()))
+            self.assertIn("s-move", handler.slow_path._guard._current)
+            cur_after = handler.current_signal("s-move", "sentence", "move")
+            self.assertIsNotNone(cur_after)
+            self.assertEqual(cur_after["layer"], "confirmed")
+            self.assertEqual(cur_after["method_ref"], "slow/sec-new")
+        finally:
+            handler.shutdown(wait=True)
+
+    def test_2000_section_loopback_http_churn_bounded_memory_and_debug_endpoint(self):
+        import urllib.request
+        from service.contract import node_hash
+
+        def _http_json(url: str, method: str, payload: dict | None = None) -> tuple[int, dict]:
+            data = json.dumps(payload).encode("utf-8") if payload is not None else None
+            req = urllib.request.Request(url, data=data, method=method)
+            if data is not None:
+                req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+
+        service, handler = create_analysis_service(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            slow_review_fn=lambda text, ctx: [],
+            signal_flags=_enable_flags("move"),
+            enforce_gates=False,
+            triage_cutoff=0.99,
+            max_workers=2,
+            max_pending=32,
+            cache_entries=64,
+            max_batch=64,
+        )
+        total_sections = 2000
+        chunk_size = 20
+        try:
+            with service:
+                host, port = service.address
+                base_url = f"http://{host}:{port}"
+                prev_ids: list[str] = []
+
+                for chunk_idx, start in enumerate(range(0, total_sections, chunk_size)):
+                    batch_sec_ids = [f"sec-{i}" for i in range(start, start + chunk_size)]
+                    items = []
+                    for sec_id in batch_sec_ids:
+                        text = f"Synthetic sentence for {sec_id}."
+                        items.append(
+                            {
+                                "id": f"{sec_id}::s0",
+                                "section_id": sec_id,
+                                "text": text,
+                                "hash": node_hash(text),
+                            }
+                        )
+
+                    if prev_ids and chunk_idx % 2 == 1:
+                        # Non-empty items + deleted_sections (with intentional duplicate to test dedup)
+                        del_payload = list(prev_ids) + [prev_ids[0]]
+                        status, body = _http_json(
+                            f"{base_url}/v1/batch",
+                            "POST",
+                            {"items": items, "deleted_sections": del_payload},
+                        )
+                        self.assertEqual(status, 200)
+                        self.assertEqual(len(body["results"]), chunk_size)
+                    else:
+                        if prev_ids:
+                            # Empty items: [] + deleted_sections (with intentional duplicate)
+                            del_payload = list(prev_ids) + [prev_ids[-1]]
+                            status_del, body_del = _http_json(
+                                f"{base_url}/v1/batch",
+                                "POST",
+                                {"items": [], "deleted_sections": del_payload},
+                            )
+                            self.assertEqual(status_del, 200)
+                            self.assertEqual(body_del, {"results": []})
+                        status, body = _http_json(
+                            f"{base_url}/v1/batch",
+                            "POST",
+                            {"items": items},
+                        )
+                        self.assertEqual(status, 200)
+                        self.assertEqual(len(body["results"]), chunk_size)
+
+                    prev_ids = batch_sec_ids
+
+                # Delete final chunk with empty items: []
+                status_final, body_final = _http_json(
+                    f"{base_url}/v1/batch",
+                    "POST",
+                    {"items": [], "deleted_sections": list(prev_ids) + [prev_ids[0]]},
+                )
+                self.assertEqual(status_final, 200)
+                self.assertEqual(body_final, {"results": []})
+
+                # GET /v1/debug must report exact deduplicated count and 0 I8 forbidden keys
+                dbg_status, dbg_body = _http_json(f"{base_url}/v1/debug", "GET")
+                self.assertEqual(dbg_status, 200)
+                self.assertEqual(dbg_body["forgotten_sections_total"], total_sections)
+                serialized = json.dumps(dbg_body).lower()
+                for banned in BANNED_WORDS:
+                    self.assertNotIn(banned, serialized)
+        finally:
+            handler.shutdown(wait=True)
+
+        self.assertEqual(len(handler._section_nodes), 0)
+        self.assertEqual(len(handler._fast_path._section_nodes), 0)
+        self.assertEqual(len(handler._fast_path._node_section), 0)
+        assert handler.slow_path is not None
+        self.assertEqual(len(handler.slow_path._guard._current), 0)
+        self.assertEqual(len(handler.slow_path._held), 0)
+        self.assertEqual(len(handler.slow_path._owner), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
