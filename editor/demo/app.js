@@ -31,6 +31,7 @@ import { paletteCss, themeFromSearch } from '../src/palette.js';
 import { createAutosave } from '../src/autosave-core.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
   setDimension } from '../src/characterisation.js';
+import { selectionHookKey, selectionHookPlugin } from '../src/selection.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -84,6 +85,7 @@ const ui = {
   root: byId('editor'),
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
+  selectionHookPanel: /** @type {HTMLElement | null} */ (document.getElementById('selection-hook-panel')),
   pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
   suppressedPairsStatus: /** @type {HTMLElement | null} */ (document.getElementById('suppressed-pairs-status')),
   descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
@@ -95,8 +97,8 @@ const ui = {
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
 };
 
-/** @type {{ editor: Awaited<ReturnType<typeof createEditor>> | null, sample: string | null }} */
-const state = { editor: null, sample: null };
+/** @type {{ editor: Awaited<ReturnType<typeof createEditor>> | null, sample: string | null, selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null }} */
+const state = { editor: null, sample: null, selectionSnapshot: null };
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
 export const demoState = state;
 /** BH-08 slice 1: the insert bar above the editor; served demo only, never on the static page (DE-11). */
@@ -319,6 +321,185 @@ function rememberRecent(name) {
 const liveAnalysisKey = new PluginKey('demoLiveAnalysis');
 /** D-199: transient, non-mutating dual-block ProseMirror highlight when inspecting a paired card. */
 const pairedHighlightKey = new PluginKey('demoPairedHighlight');
+/** IA-04: I8 safety filter for selection signal labels (zero aggregate score wording). */
+const SELECTION_FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
+/** @type {{ btn: HTMLButtonElement, status: HTMLElement, list: HTMLElement, empty: HTMLElement } | null} */
+let selectionHookUi = null;
+
+/**
+ * IA-04: active signals for selectionHookPlugin — live signals when live analysis is enabled,
+ * otherwise static overlay moves mapped to their block node_id. Returns [] on static/placement pages.
+ * @param {import('prosemirror-state').EditorState} editorState
+ */
+function activeSelectionSignals(editorState) {
+  if (STATIC || placementActive) return [];
+  if (liveAnalysisEnabled) return liveSignals;
+  const doc = editorState.doc;
+  /** @type {Array<{ node_id: string, kind: string, level: string, layer: string, overlay: string, method_ref?: string }>} */
+  const out = [];
+  for (const entry of moves) {
+    if (!entry || !Number.isInteger(entry.block) || entry.block < 0 || entry.block >= doc.childCount) continue;
+    const node = doc.child(entry.block);
+    const nodeId = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+    if (!nodeId) continue;
+    const e = /** @type {any} */ (entry);
+    out.push({
+      node_id: nodeId,
+      kind: typeof entry.move === 'string' && entry.move ? entry.move : 'move',
+      level: typeof e.level === 'string' && e.level ? e.level : 'paragraph',
+      layer: typeof e.layer === 'string' && e.layer ? e.layer : 'provisional',
+      overlay: typeof e.overlay === 'string' && e.overlay ? e.overlay : DEFAULT_OVERLAY,
+      ...(typeof e.method_ref === 'string' && e.method_ref ? { method_ref: e.method_ref } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * IA-04 / D-197 / I8: format one overlapping signal as a plain descriptive label.
+ * @param {import('../src/selection.js').SelectionSignal} sig
+ * @returns {{ kind: string, layer: string, level: string, text: string }}
+ */
+function formatSelectionSignal(sig) {
+  const s = /** @type {any} */ (sig);
+  const kind = typeof s.kind === 'string' && s.kind.trim() ? s.kind.trim() : 'signal';
+  const layer = typeof s.layer === 'string' && s.layer.trim() ? s.layer.trim() : 'provisional';
+  const level = typeof s.level === 'string' && s.level.trim() ? s.level.trim() : 'paragraph';
+  let detail = '';
+  if (typeof s.value === 'string' && s.value.trim()) {
+    detail = s.value.trim();
+  } else if (s.value && typeof s.value === 'object') {
+    if (typeof s.value.feature === 'string' && s.value.feature.trim()) {
+      detail = s.value.feature.trim();
+    } else if (typeof s.value.label === 'string' && s.value.label.trim()) {
+      detail = s.value.label.trim();
+    } else if (kind === 'redundancy') {
+      detail = 'repeated content';
+    } else if (kind === 'support' && Array.isArray(s.value.candidates)) {
+      detail = s.value.candidates.length === 0
+        ? 'no candidate evidence found'
+        : `${s.value.candidates.length} candidate evidence passage${s.value.candidates.length === 1 ? '' : 's'}`;
+    }
+  }
+  if (detail && SELECTION_FORBIDDEN_I8_RE.test(detail)) detail = '';
+  const text = detail ? `${kind} (${level}, ${layer}) — ${detail}` : `${kind} (${level}, ${layer})`;
+  return { kind, layer, level, text };
+}
+
+/** IA-04: reset and hide the selection hook panel (used on sample switch, destroy, and static/placement pages). */
+function resetSelectionHookPanel() {
+  state.selectionSnapshot = null;
+  selectionHookUi = null;
+  const host = ui.selectionHookPanel;
+  if (!host) return;
+  host.replaceChildren();
+  host.hidden = true;
+}
+
+/**
+ * IA-04: mount the selection hook panel inside `#selection-hook-panel` using strictly createElement/textContent
+ * (zero innerHTML, XSS-safe, I9 offline-only). Never mounts on static or placement pages.
+ */
+function mountSelectionHookPanel() {
+  const host = ui.selectionHookPanel;
+  if (!host || STATIC || placementActive) {
+    resetSelectionHookPanel();
+    return;
+  }
+  const heading = document.createElement('h3');
+  heading.className = 'selection-hook-heading';
+  heading.textContent = 'Selected passage';
+
+  const actions = document.createElement('div');
+  actions.className = 'selection-hook-actions';
+  const btn = document.createElement('button');
+  btn.id = 'propose-rewrite-btn';
+  btn.type = 'button';
+  btn.className = 'propose-rewrite-btn';
+  btn.textContent = 'Propose rewrite';
+  btn.disabled = true;
+  btn.addEventListener('click', () => {
+    const snap = state.selectionSnapshot;
+    if (!snap || !snap.canProposeRewrite || !selectionHookUi) return;
+    const blockCount = snap.nodeIds.length;
+    const signalCount = snap.signals.length;
+    selectionHookUi.status.textContent =
+      `Proposals for this passage are gated behind G-02 (default-OFF). Selection spans ${blockCount} block${blockCount === 1 ? '' : 's'} with ${signalCount} signal${signalCount === 1 ? '' : 's'}; document unchanged and no network request sent.`;
+    selectionHookUi.status.hidden = false;
+  });
+  actions.append(btn);
+
+  const status = document.createElement('p');
+  status.id = 'selection-rewrite-status';
+  status.className = 'selection-rewrite-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.hidden = true;
+
+  const list = document.createElement('ul');
+  list.id = 'selection-signals-list';
+  list.className = 'selection-signals-list';
+  list.setAttribute('aria-label', 'Signals for selected passage');
+  list.hidden = true;
+
+  const empty = document.createElement('p');
+  empty.id = 'selection-signals-empty';
+  empty.className = 'selection-signals-empty';
+  empty.textContent = 'Select a passage in the editor to inspect its signals.';
+  empty.hidden = false;
+
+  host.replaceChildren(heading, actions, status, list, empty);
+  host.hidden = false;
+  selectionHookUi = { btn, status, list, empty };
+}
+
+/**
+ * IA-04: update the selection hook panel from a frozen SelectionSnapshot (0 doc steps, 0 network calls).
+ * @param {import('../src/selection.js').SelectionSnapshot | null} snapshot
+ */
+function renderSelectionHookSnapshot(snapshot) {
+  state.selectionSnapshot = snapshot;
+  if (!selectionHookUi) return;
+  const { btn, status, list, empty } = selectionHookUi;
+  status.textContent = '';
+  status.hidden = true;
+  if (!snapshot) {
+    btn.disabled = true;
+    list.replaceChildren();
+    list.hidden = true;
+    empty.textContent = 'Select a passage in the editor to inspect its signals.';
+    empty.hidden = false;
+    return;
+  }
+  btn.disabled = !snapshot.canProposeRewrite;
+  const hasPassage = !snapshot.empty && snapshot.text.trim().length > 0;
+  if (!hasPassage) {
+    list.replaceChildren();
+    list.hidden = true;
+    empty.textContent = 'Select a passage in the editor to inspect its signals.';
+    empty.hidden = false;
+    return;
+  }
+  if (snapshot.signals.length === 0) {
+    list.replaceChildren();
+    list.hidden = true;
+    empty.textContent = 'No signals overlap the selected passage.';
+    empty.hidden = false;
+    return;
+  }
+  const items = snapshot.signals.map((sig) => {
+    const formatted = formatSelectionSignal(sig);
+    const li = document.createElement('li');
+    li.dataset.signalKind = formatted.kind;
+    li.dataset.signalLayer = formatted.layer;
+    li.dataset.signalLevel = formatted.level;
+    li.textContent = formatted.text;
+    return li;
+  });
+  list.replaceChildren(...items);
+  list.hidden = false;
+  empty.hidden = true;
+}
 let liveAnalysisEnabled = false;
 /** @type {ReturnType<typeof createLiveAnalysisClient> | null} */
 let liveAnalysisClient = null;
@@ -1250,6 +1431,7 @@ async function load(name) {
   suppressedPairKeys = new Set();
   suppressionLoadToken += 1;
   placementActive = false;
+  resetSelectionHookPanel();
   renderPairedSignalsPanel([], null);
   updateSuppressedPairsStatus();
   renderDescriptiveSignalsPanel([], null);
@@ -1368,6 +1550,8 @@ async function load(name) {
   // DE-17: the placement page takes its background and text from the palette; other pages keep the system's.
   document.body.classList.toggle('placement-page', Boolean(shown));
   mountPlacement(editor, placement, shown);
+  if (!STATIC && !shown) mountSelectionHookPanel();
+  else resetSelectionHookPanel();
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
   // DE-20/21: the zone legend names order only when at least one order mark is drawn in the text shown.
   const placedOrder = orderPlacement(editor.parsed ? editor.view.state.doc : null, order);
@@ -1400,6 +1584,19 @@ async function load(name) {
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
       ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
+      // IA-04: selection hook observes selection & signal changes without mutating the document.
+      ...(!STATIC && !shown
+        ? [selectionHookPlugin({
+            getSignals: (editorState) => activeSelectionSignals(editorState),
+            isReadOnly: () => Boolean(editor.readOnly || !editor.view.editable),
+            isSourceView: () => editor.isSourceView(),
+            onSelectionChange: (snapshot) => {
+              if (state.editor === editor || state.editor === null) {
+                renderSelectionHookSnapshot(snapshot);
+              }
+            },
+          })]
+        : []),
       ...(liveAnalysisEnabled && editor.parsed ? [liveAnalysisPlugin(), pairedHighlightPlugin()] : []),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(editor.parsed && order.marks.length ? [orderPlugin(order.marks)] : []),
@@ -1410,6 +1607,9 @@ async function load(name) {
   // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
+  if (!STATIC && !shown) {
+    renderSelectionHookSnapshot(selectionHookKey.getState(editor.view.state) ?? null);
+  }
   insertBar?.refresh();
   if (version) versions.set(editor, version);
   cleanText.set(editor, editor.getMarkdown());
@@ -1646,6 +1846,7 @@ function setMoveUiHidden(hidden) {
     ...ui.aside.querySelectorAll(':scope > h2, :scope > .provisional, :scope > .note'), ui.legendMount,
     inspectorEl, methodTextsEl];
   for (const el of els) if (el) /** @type {HTMLElement} */ (el).hidden = hidden;
+  if (hidden) resetSelectionHookPanel();
   ui.aside.classList.toggle('placement-side', hidden);
   ui.aside.setAttribute('aria-label', hidden ? 'Machine suggestions' : 'Provisional move legend');
 }
@@ -2220,6 +2421,9 @@ function toggleSource() {
       setStatus('Source view (raw Markdown, byte-for-byte)');
     }
     updateSourceButton();
+    if (!STATIC && !placementActive && state.editor.view) {
+      state.editor.view.dispatch(state.editor.view.state.tr.setMeta('demo:sourceView', state.editor.isSourceView()));
+    }
   } catch (err) {
     setStatus(`Cannot leave source view: ${err instanceof Error ? err.message : String(err)}`, true);
   }

@@ -945,3 +945,87 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 .genre-selector-feedback[data-error="1"] {
   font-weight: 600;
 }
+
+/* IA-04: selection hook panel (light + dark safe, I3 zero invented legend colours, 0px horizontal overflow). */
+.selection-hook-panel[hidden],
+.selection-rewrite-status[hidden],
+.selection-signals-list[hidden],
+.selection-signals-empty[hidden] {
+  display: none;
+}
+
+.selection-hook-panel {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.78rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.selection-hook-heading {
+  font-size: 0.86rem;
+  margin: 0 0 0.4rem;
+}
+
+.selection-hook-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.propose-rewrite-btn {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.propose-rewrite-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.propose-rewrite-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.selection-rewrite-status {
+  margin: 0 0 0.45rem;
+  padding: 0.35rem 0.45rem;
+  border-left: 3px solid var(--line, currentColor);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.legend .selection-signals-list {
+  list-style: disc;
+  margin: 0;
+  padding-left: 1.1rem;
+  display: block;
+}
+
+.legend .selection-signals-list li {
+  display: list-item;
+  margin-bottom: 0.2rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.selection-signals-empty {
+  margin: 0;
+  font-size: 0.74rem;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
