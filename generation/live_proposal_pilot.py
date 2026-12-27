@@ -102,6 +102,17 @@ DEFAULT_REPLAY_GENRE = "public_ood_01"
 DEFAULT_REGISTER_ALPHA = 0.25
 DEFAULT_MIN_SUPPORT = 5
 DEFAULT_DEDUP_CUTOFFS: tuple[float, ...] = (0.95, 0.90)
+DEFAULT_CALIBRATION_CUTOFFS: tuple[float, ...] = (
+    0.90,
+    0.95,
+    0.96,
+    0.97,
+    0.98,
+    0.985,
+    0.99,
+    0.995,
+)
+DEFAULT_CALIBRATION_FILTER_THRESHOLD: float = 0.70
 DEFAULT_FILTER_THRESHOLDS: tuple[float, ...] = (0.50, 0.70, 0.85)
 DEFAULT_LOOPBACK_URL = "http://127.0.0.1:9292/v1"
 DEFAULT_LAN_GATEWAY_URL = "http://192.168.0.94:9292/v1"
@@ -1029,6 +1040,61 @@ def _thread_caps_env() -> dict[str, str | None]:
     }
 
 
+def _kept_indices(kept_texts: Sequence[str], raw: Sequence[str]) -> list[int]:
+    """Recover first-occurrence indices of kept texts in the raw candidate sequence."""
+    idxs: list[int] = []
+    used: set[int] = set()
+    for kt in kept_texts:
+        for idx_c, rc in enumerate(raw):
+            if rc == kt and idx_c not in used:
+                idxs.append(idx_c)
+                used.add(idx_c)
+                break
+    return idxs
+
+
+def _quantile(sorted_vals: Sequence[float], q: float) -> float:
+    """Linear-interpolated quantile over a non-empty sorted float sequence (stdlib-only)."""
+    if not sorted_vals:
+        raise ValueError("sorted_vals must be non-empty")
+    if len(sorted_vals) == 1:
+        return float(sorted_vals[0])
+    pos = q * (len(sorted_vals) - 1)
+    lo = int(math.floor(pos))
+    hi = int(math.ceil(pos))
+    if lo == hi:
+        return float(sorted_vals[lo])
+    frac = pos - lo
+    return float(sorted_vals[lo]) + frac * (float(sorted_vals[hi]) - float(sorted_vals[lo]))
+
+
+def _summarize_distribution(values: Sequence[float]) -> dict[str, Any]:
+    if not values:
+        return {
+            "count": 0,
+            "min": None,
+            "p10": None,
+            "p25": None,
+            "median": None,
+            "mean": None,
+            "p75": None,
+            "p90": None,
+            "max": None,
+        }
+    ordered = sorted(float(v) for v in values)
+    return {
+        "count": len(ordered),
+        "min": round(ordered[0], 6),
+        "p10": round(_quantile(ordered, 0.10), 6),
+        "p25": round(_quantile(ordered, 0.25), 6),
+        "median": round(statistics.median(ordered), 6),
+        "mean": round(statistics.fmean(ordered), 6),
+        "p75": round(_quantile(ordered, 0.75), 6),
+        "p90": round(_quantile(ordered, 0.90), 6),
+        "max": round(ordered[-1], 6),
+    }
+
+
 def _summarize_floats(values: Sequence[float]) -> dict[str, Any]:
     if not values:
         return {
@@ -1628,18 +1694,6 @@ def run_full_panel_replay(
                 h_kept_texts = remove_near_duplicates(cands, record_hashed_vecs[r_idx], cutoff)
                 d_kept_texts = remove_near_duplicates(cands, record_dense_vecs[r_idx], cutoff)
 
-                # Recover first-occurrence indices of kept texts
-                def _kept_indices(kept_texts: Sequence[str], raw: Sequence[str]) -> list[int]:
-                    idxs: list[int] = []
-                    used: set[int] = set()
-                    for kt in kept_texts:
-                        for idx_c, rc in enumerate(raw):
-                            if rc == kt and idx_c not in used:
-                                idxs.append(idx_c)
-                                used.add(idx_c)
-                                break
-                    return idxs
-
                 h_idxs = _kept_indices(h_kept_texts, cands)
                 d_idxs = _kept_indices(d_kept_texts, cands)
                 if cutoff == primary_cutoff:
@@ -1747,15 +1801,24 @@ def run_full_panel_replay(
 
         # Verify I2: CrossLevelError on block-level register_fit query against sentence profile
         i2_verified = False
-        first_c_idx = dense_primary_kept_indices[0][0]
+        first_pair: tuple[int, int] | None = None
+        for r_idx, kept_idxs in enumerate(dense_primary_kept_indices):
+            if kept_idxs:
+                first_pair = (r_idx, kept_idxs[0])
+                break
+        if first_pair is None:
+            raise ValueError(
+                "Cannot verify I2: no kept candidates across any replayed record"
+            )
+        first_r_idx, first_c_idx = first_pair
         try:
             compare_register_fit(
                 profile,
                 level="block",
-                move=parsed_meta[0]["move"],
-                original_vector=pilot_orig_fused[0],
-                candidate_vector=pilot_cand_fused[(0, first_c_idx)],
-                node_id=f"{parsed_meta[0]['case_id']}:i2check",
+                move=parsed_meta[first_r_idx]["move"],
+                original_vector=pilot_orig_fused[first_r_idx],
+                candidate_vector=pilot_cand_fused[(first_r_idx, first_c_idx)],
+                node_id=f"{parsed_meta[first_r_idx]['case_id']}:i2check",
             )
         except CrossLevelError:
             i2_verified = True
@@ -2002,6 +2065,7 @@ def run_full_panel_replay(
                 eval_props = 0
                 multi_cand_props = 0
                 shift_count = 0
+                gate_active_observed = False
                 for kept_cands, prov_panels in zip(
                     kept_cands_by_rec, prov_panels_by_rec, strict=True
                 ):
@@ -2011,6 +2075,8 @@ def run_full_panel_replay(
                         threshold=float(thresh),
                         results_dir=tmp_res_path,
                     )
+                    if filt.gate_active:
+                        gate_active_observed = True
                     vis_total += len(filt.visible)
                     hid_total += filt.hidden_count
                     if not filt.visible:
@@ -2030,7 +2096,7 @@ def run_full_panel_replay(
                 total_cands_t = vis_total + hid_total
                 provisional_filter_sweep[t_key] = {
                     "threshold": float(thresh),
-                    "gate_active": True,
+                    "gate_active": gate_active_observed,
                     "visible_count": vis_total,
                     "hidden_count": hid_total,
                     "hidden_rate": (
@@ -2277,6 +2343,786 @@ def run_full_panel_replay(
     return summary
 
 
+def run_dedup_cutoff_calibration(
+    *,
+    run_records_path: Path | str,
+    distill_dir: Path | str = DEFAULT_DISTILL_DIR,
+    public_jsonl: Path | str = DEFAULT_PUBLIC_JSONL,
+    hf_model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    out_dir: Path | str = DEFAULT_OUT_DIR / "dedup-calibration",
+    device: str = "cuda",
+    bge_model_id: str = DEFAULT_BGE_M3_MODEL_ID,
+    nli_model_id: str = DEFAULT_NLI_MODEL_ID,
+    register_alpha: float = DEFAULT_REGISTER_ALPHA,
+    min_support: int = DEFAULT_MIN_SUPPORT,
+    dedup_cutoffs: Sequence[float] = DEFAULT_CALIBRATION_CUTOFFS,
+    provisional_filter_threshold: float = DEFAULT_CALIBRATION_FILTER_THRESHOLD,
+    gq_lease_id: str | None = None,
+    bge_embed_fn: Callable[[list[str]], list[list[float]]] | None = None,
+    modernbert_score_fn: Callable[[Sequence[tuple[str, str]]], dict[str, dict[str, Any]]]
+    | None = None,
+    nli_fn: Callable[[str, str], EntailmentResult] | None = None,
+) -> dict[str, Any]:
+    """Score all raw saved GE-03 candidates once and calibrate dense BGE-M3 dedup cutoffs."""
+    resolved_records = validate_public_input_path(run_records_path)
+    resolved_public = validate_public_input_path(public_jsonl)
+    resolved_distill = _validate_public_dir(distill_dir, name="distill_dir")
+    resolved_hf = _validate_public_dir(hf_model_dir, name="hf_model_dir")
+    safe_out = validate_safe_out_dir(out_dir)
+
+    if safe_out.resolve() == resolved_records.parent.resolve():
+        raise ValueError(
+            f"Refused out_dir {safe_out}: must not overwrite existing run_records directory "
+            f"{resolved_records.parent}"
+        )
+    for ro in (resolved_distill, resolved_hf):
+        if safe_out.resolve() == ro or safe_out.resolve().is_relative_to(ro):
+            raise ValueError(f"Refused out_dir {safe_out}: targets read-only directory {ro}")
+
+    cutoffs_tuple = tuple(float(c) for c in dedup_cutoffs)
+    if not cutoffs_tuple:
+        raise ValueError("dedup_cutoffs must be non-empty")
+
+    docs_path = resolved_distill / "documents.jsonl"
+    labels_path = resolved_distill / "labels.jsonl"
+    vectors_path = resolved_distill / "vectors.jsonl"
+    for req in (docs_path, labels_path, vectors_path):
+        if not req.is_file():
+            raise ValueError(f"Required distill file missing: {req}")
+
+    t_total_0 = time.perf_counter()
+
+    # Load saved GenerationRunRecords (zero LLM re-generation)
+    records: list[GenerationRunRecord] = []
+    parsed_meta: list[dict[str, str]] = []
+    all_run_ids_valid = True
+    with resolved_records.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            rec = from_json(stripped)
+            if rec.run_id != compute_run_id(rec):
+                all_run_ids_valid = False
+            records.append(rec)
+            parsed_meta.append(parse_run_record_passage(rec))
+    if not records:
+        raise ValueError(f"No GenerationRunRecord entries found in {resolved_records}")
+
+    # Load distill metadata + public sentence texts for train-only RG-01 profile
+    doc_map = load_document_map(str(docs_path))
+    labels = _stream_distill_labels(labels_path)
+    public_texts = _load_public_sentence_texts(resolved_public)
+
+    pilot_docs = {m["document_id"] for m in parsed_meta}
+    all_distill_docs = sorted(set(doc_map.values()))
+    train_docs = {d for d in all_distill_docs if d not in pilot_docs}
+    zero_doc_leakage = train_docs.isdisjoint(pilot_docs)
+    if not zero_doc_leakage or not train_docs:
+        raise AssertionError(
+            f"Invalid train/pilot split: train_docs={len(train_docs)}, pilot_docs={len(pilot_docs)}"
+        )
+
+    train_items: list[tuple[str, str]] = []
+    for node_id in sorted(doc_map):
+        doc_id = doc_map[node_id]
+        if doc_id not in train_docs:
+            continue
+        if node_id not in labels:
+            continue
+        txt = public_texts.get(node_id)
+        if not txt:
+            continue
+        train_items.append((node_id, txt))
+    if not train_items:
+        raise ValueError("No train sentences matched between distill_dir and public_jsonl")
+
+    models: _CoResidentReplayModels | None = None
+    if bge_embed_fn is None or modernbert_score_fn is None or nli_fn is None:
+        models = _CoResidentReplayModels(
+            hf_model_dir=resolved_hf,
+            bge_model_id=bge_model_id,
+            nli_model_id=nli_model_id,
+            device=device,
+        )
+
+    try:
+        active_bge = bge_embed_fn if bge_embed_fn is not None else models.embed_bge  # type: ignore[union-attr]
+        active_mb = (
+            modernbert_score_fn
+            if modernbert_score_fn is not None
+            else models.score_modernbert  # type: ignore[union-attr]
+        )
+        active_nli = nli_fn if nli_fn is not None else models.check_nli  # type: ignore[union-attr]
+
+        # Step 1: Embed all pilot originals + ALL raw candidates once with BAAI/bge-m3
+        pilot_texts: list[str] = []
+        orig_text_idx: list[int] = []
+        cand_text_indices: list[list[int]] = []
+        for rec, meta in zip(records, parsed_meta, strict=True):
+            orig_text_idx.append(len(pilot_texts))
+            pilot_texts.append(meta["original_text"])
+            c_idxs: list[int] = []
+            for cand in rec.candidates:
+                c_idxs.append(len(pilot_texts))
+                pilot_texts.append(cand)
+            cand_text_indices.append(c_idxs)
+
+        t_bge_0 = time.perf_counter()
+        pilot_bge_vecs = [[float(x) for x in v] for v in active_bge(pilot_texts)]
+        bge_pilot_s = round(time.perf_counter() - t_bge_0, 4)
+        if len(pilot_bge_vecs) != len(pilot_texts):
+            raise ValueError("BGE-M3 embedding count mismatch")
+
+        # Compute exact within-request dense BAAI/bge-m3 pairwise cosines
+        record_dense_vecs: list[list[LevelVector]] = []
+        dense_pair_cosines: list[float] = []
+        per_record_pairwise_cosine: list[dict[str, Any]] = []
+        for r_idx, (rec, meta) in enumerate(zip(records, parsed_meta, strict=True)):
+            d_vecs = [
+                LevelVector(Level.BLOCK, tuple(pilot_bge_vecs[ci]))
+                for ci in cand_text_indices[r_idx]
+            ]
+            record_dense_vecs.append(d_vecs)
+            rec_pairs: list[float] = []
+            for i in range(len(d_vecs)):
+                for j in range(i + 1, len(d_vecs)):
+                    c_val = float(cosine(d_vecs[i], d_vecs[j]))
+                    rec_pairs.append(c_val)
+                    dense_pair_cosines.append(c_val)
+            per_record_pairwise_cosine.append(
+                {
+                    "case_id": meta["case_id"],
+                    "document_id": meta["document_id"],
+                    "section_type": meta["section_type"],
+                    "move": meta["move"],
+                    "raw_candidates": len(d_vecs),
+                    "pair_count": len(rec_pairs),
+                    "min_cosine": round(min(rec_pairs), 6) if rec_pairs else None,
+                    "max_cosine": round(max(rec_pairs), 6) if rec_pairs else None,
+                    "pair_cosines": [round(v, 6) for v in rec_pairs],
+                }
+            )
+
+        # Step 2: Score train sentences + pilot originals + ALL raw candidates once with ModernBERT
+        pilot_mb_items: list[tuple[str, str]] = []
+        for r_idx, (rec, meta) in enumerate(zip(records, parsed_meta, strict=True)):
+            pilot_mb_items.append((f"pilot_orig::{r_idx}", meta["original_text"]))
+            for c_idx, cand in enumerate(rec.candidates):
+                pilot_mb_items.append((f"pilot_cand::{r_idx}::{c_idx}", cand))
+
+        t_mb_0 = time.perf_counter()
+        mb_all = active_mb(train_items + pilot_mb_items)
+        mb_total_s = round(time.perf_counter() - t_mb_0, 4)
+
+        # Fit train-only StyleFeatureScaler and stream vectors.jsonl into RG-01 GenreRegisterProfile
+        train_combo_raw: list[tuple[str, tuple[float, ...]]] = []
+        for node_id, txt in train_items:
+            mb_entry = mb_all.get(node_id)
+            if mb_entry is None:
+                raise RuntimeError(f"Missing ModernBERT prediction for train node {node_id!r}")
+            sty = _style_vec(txt)
+            epi = _pack_epistemic_vec(mb_entry)
+            train_combo_raw.append((node_id, sty + epi))
+
+        combo_scaler = StyleFeatureScaler().fit([vec for _nid, vec in train_combo_raw])
+        train_aux_scaled: dict[str, tuple[float, ...]] = {
+            nid: combo_scaler.transform(vec) for nid, vec in train_combo_raw
+        }
+
+        t_prof_0 = time.perf_counter()
+        profile: GenreRegisterProfile = build_genre_profile(
+            _iter_train_fused_style_samples(
+                vectors_path=vectors_path,
+                doc_map=doc_map,
+                labels=labels,
+                train_docs=train_docs,
+                aux_scaled=train_aux_scaled,
+                genre=DEFAULT_REPLAY_GENRE,
+                alpha=register_alpha,
+            ),
+            genre=DEFAULT_REPLAY_GENRE,
+            level="sentence",
+            min_support=min_support,
+        )
+        profile_fit_s = round(time.perf_counter() - t_prof_0, 4)
+        train_samples_total = sum(mp.sample_count for mp in profile.profiles.values())
+
+        # Compute fused sentence-level vectors for all pilot originals + ALL raw candidates
+        pilot_orig_fused: list[tuple[float, ...]] = []
+        pilot_cand_fused: dict[tuple[int, int], tuple[float, ...]] = {}
+        first_raw_pair: tuple[int, int] | None = None
+        for r_idx, (rec, meta) in enumerate(zip(records, parsed_meta, strict=True)):
+            orig_bge = tuple(pilot_bge_vecs[orig_text_idx[r_idx]])
+            orig_aux = combo_scaler.transform(
+                _style_vec(meta["original_text"])
+                + _pack_epistemic_vec(mb_all[f"pilot_orig::{r_idx}"])
+            )
+            pilot_orig_fused.append(
+                arm_d_block_l2_combined(
+                    orig_bge, orig_aux, alpha=register_alpha, level="sentence"
+                )
+            )
+            for c_idx, cand in enumerate(rec.candidates):
+                if first_raw_pair is None:
+                    first_raw_pair = (r_idx, c_idx)
+                c_bge = tuple(pilot_bge_vecs[cand_text_indices[r_idx][c_idx]])
+                c_aux = combo_scaler.transform(
+                    _style_vec(cand)
+                    + _pack_epistemic_vec(mb_all[f"pilot_cand::{r_idx}::{c_idx}"])
+                )
+                pilot_cand_fused[(r_idx, c_idx)] = arm_d_block_l2_combined(
+                    c_bge, c_aux, alpha=register_alpha, level="sentence"
+                )
+
+        if first_raw_pair is None:
+            raise ValueError("Cannot verify I2: no candidates across any replayed record")
+
+        # Verify I2: CrossLevelError on block-level register_fit query against sentence profile
+        i2_verified = False
+        first_r_idx, first_c_idx = first_raw_pair
+        try:
+            compare_register_fit(
+                profile,
+                level="block",
+                move=parsed_meta[first_r_idx]["move"],
+                original_vector=pilot_orig_fused[first_r_idx],
+                candidate_vector=pilot_cand_fused[(first_r_idx, first_c_idx)],
+                node_id=f"{parsed_meta[first_r_idx]['case_id']}:i2check",
+            )
+        except CrossLevelError:
+            i2_verified = True
+        if not i2_verified:
+            raise AssertionError("I2 CrossLevelError check did not raise as expected")
+
+        # Step 3: Score ALL raw candidates ONCE through gated (I6) & provisional VF-07 panels
+        gated_move_calls = 0
+        gated_nli_calls = 0
+        gated_active_axes = 0
+        gated_panels_all: list[list[Any]] = []
+        prov_panels_all: list[list[Any]] = []
+
+        t_vf_0 = time.perf_counter()
+        for r_idx, (rec, meta) in enumerate(zip(records, parsed_meta, strict=True)):
+            case_id = meta["case_id"]
+            orig_text = meta["original_text"]
+            intended_move = meta["move"]
+            rec_gated_panels: list[Any] = []
+            rec_prov_panels: list[Any] = []
+
+            for c_idx, cand_text in enumerate(rec.candidates):
+                mb_entry = mb_all[f"pilot_cand::{r_idx}::{c_idx}"]
+
+                def _gated_move_fn(
+                    _text: str, _entry: Mapping[str, Any] = mb_entry
+                ) -> MovePrediction:
+                    nonlocal gated_move_calls
+                    gated_move_calls += 1
+                    return MovePrediction(
+                        move=str(_entry["role_label"]),
+                        confidence=float(_entry["role_confidence"]),
+                        layer=LAYER_PROVISIONAL,
+                        source="modernbert_fast_path",
+                    )
+
+                def _gated_nli_fn(prem: str, hyp: str) -> EntailmentResult:
+                    nonlocal gated_nli_calls
+                    gated_nli_calls += 1
+                    return active_nli(prem, hyp)
+
+                gated_panel = build_full_panel(
+                    orig_text,
+                    cand_text,
+                    move_kwargs={
+                        "intended_move": intended_move,
+                        "classifier_fn": _gated_move_fn,
+                    },
+                    meaning_kwargs={"entailment_fn": _gated_nli_fn},
+                    register_kwargs={
+                        "profile": profile,
+                        "level": "sentence",
+                        "move": intended_move,
+                        "original_vector": pilot_orig_fused[r_idx],
+                        "candidate_vector": pilot_cand_fused[(r_idx, c_idx)],
+                        "node_id": f"{case_id}:cand{c_idx}:gated",
+                    },
+                    require_gate=True,
+                )
+                for gated_axis in (
+                    "Move preserved",
+                    "Meaning preserved",
+                    "Register fit",
+                    "Grammar",
+                ):
+                    entry = gated_panel.entry(gated_axis)
+                    if entry.status != "not_available" or entry.value is not None:
+                        gated_active_axes += 1
+                rec_gated_panels.append(gated_panel)
+
+                def _prov_move_fn(
+                    _text: str, _entry: Mapping[str, Any] = mb_entry
+                ) -> MovePrediction:
+                    return MovePrediction(
+                        move=str(_entry["role_label"]),
+                        confidence=float(_entry["role_confidence"]),
+                        layer=LAYER_PROVISIONAL,
+                        source="modernbert_fast_path",
+                    )
+
+                prov_panel = build_full_panel(
+                    orig_text,
+                    cand_text,
+                    move_kwargs={
+                        "intended_move": intended_move,
+                        "classifier_fn": _prov_move_fn,
+                    },
+                    meaning_kwargs={"entailment_fn": active_nli},
+                    register_kwargs={
+                        "profile": profile,
+                        "level": "sentence",
+                        "move": intended_move,
+                        "original_vector": pilot_orig_fused[r_idx],
+                        "candidate_vector": pilot_cand_fused[(r_idx, c_idx)],
+                        "node_id": f"{case_id}:cand{c_idx}",
+                    },
+                    require_gate=False,
+                )
+                if tuple(a.axis for a in prov_panel.axes) != AXIS_ORDER:
+                    raise ValueError("VerificationPanel axes deviated from AXIS_ORDER")
+                _assert_no_i8_keys(prov_panel.to_dict())
+                rec_prov_panels.append(prov_panel)
+
+            gated_panels_all.append(rec_gated_panels)
+            prov_panels_all.append(rec_prov_panels)
+
+        vf_score_all_s = round(time.perf_counter() - t_vf_0, 4)
+
+        def _axis_counts(panels_iter: Iterable[Any]) -> dict[str, Any]:
+            mv_chk = mv_ok = 0
+            mn_chk = mn_ok = mn_con = 0
+            sp_chk = sp_ok = 0
+            rg_chk = rg_imp = 0
+            for panel in panels_iter:
+                mv_ax = panel.entry("Move preserved")
+                if mv_ax.status == "ok" and isinstance(mv_ax.value, dict):
+                    mv_chk += 1
+                    if mv_ax.value.get("preserved") is True:
+                        mv_ok += 1
+                mn_ax = panel.entry("Meaning preserved")
+                if mn_ax.status == "ok" and isinstance(mn_ax.value, dict):
+                    mn_chk += 1
+                    if mn_ax.value.get("preserved") is True:
+                        mn_ok += 1
+                    if mn_ax.value.get("contradicted") is True:
+                        mn_con += 1
+                sp_ax = panel.entry("Support preserved")
+                if sp_ax.status == "ok" and isinstance(sp_ax.value, dict):
+                    sp_chk += 1
+                    if sp_ax.value.get("preserved") is True:
+                        sp_ok += 1
+                rg_ax = panel.entry("Register fit")
+                if rg_ax.status == "ok" and isinstance(rg_ax.value, dict):
+                    rg_chk += 1
+                    if float(rg_ax.value.get("improvement", 0.0)) > 0.0:
+                        rg_imp += 1
+            return {
+                "vf01_move_preserved": {
+                    "checked": mv_chk,
+                    "preserved": mv_ok,
+                    "preserved_rate": round(mv_ok / mv_chk, 6) if mv_chk else 0.0,
+                },
+                "vf02_meaning_preserved": {
+                    "checked": mn_chk,
+                    "preserved": mn_ok,
+                    "preserved_rate": round(mn_ok / mn_chk, 6) if mn_chk else 0.0,
+                    "contradicted": mn_con,
+                },
+                "vf03_support_preserved": {
+                    "checked": sp_chk,
+                    "preserved": sp_ok,
+                    "preserved_rate": round(sp_ok / sp_chk, 6) if sp_chk else 0.0,
+                },
+                "vf04_register_fit": {
+                    "checked": rg_chk,
+                    "improved_count": rg_imp,
+                    "improved_rate": round(rg_imp / rg_chk, 6) if rg_chk else 0.0,
+                },
+            }
+
+        all_raw_axis_summary = _axis_counts(
+            panel for rec_panels in prov_panels_all for panel in rec_panels
+        )
+
+        # Step 4: Evaluate each dense dedup cutoff purely in memory (zero redundant model calls)
+        t_sweep_0 = time.perf_counter()
+        cutoffs_report: dict[str, dict[str, Any]] = {}
+        total_raw_cands = sum(len(r.candidates) for r in records)
+        all_ordering_default = True
+        default_off_gate_active_any = False
+        default_off_hidden_total_all = 0
+        default_off_rerank_shifts_all = 0
+
+        with tempfile.TemporaryDirectory(prefix="ge03_cal_provisional_g08_") as tmp_res:
+            tmp_res_path = Path(tmp_res)
+            (tmp_res_path / "G-08.md").write_text(
+                "# Provisional calibration harness only\n\n## Verdict\npassed\n",
+                encoding="utf-8",
+            )
+            for cutoff in cutoffs_tuple:
+                c_key = f"{cutoff:.3f}"
+                kept_total = 0
+                multi_cand_records = 0
+                per_rec_retention: list[dict[str, Any]] = []
+                kept_prov_flat: list[Any] = []
+
+                def_vis_total = 0
+                def_hid_total = 0
+                def_zero_vis = 0
+                def_gate_active = False
+                def_eval_props = 0
+                def_multi_props = 0
+                def_shift_count = 0
+                def_multi_shift_count = 0
+
+                prov_vis_total = 0
+                prov_hid_total = 0
+                prov_zero_vis = 0
+                prov_gate_active = False
+                prov_eval_props = 0
+                prov_multi_props = 0
+                prov_shift_count = 0
+                prov_multi_shift_count = 0
+
+                for r_idx, (rec, meta) in enumerate(zip(records, parsed_meta, strict=True)):
+                    cands = list(rec.candidates)
+                    kept_texts = remove_near_duplicates(cands, record_dense_vecs[r_idx], cutoff)
+                    kept_idxs = _kept_indices(kept_texts, cands)
+                    kept_cands = [cands[ci] for ci in kept_idxs]
+                    kept_gated = [gated_panels_all[r_idx][ci] for ci in kept_idxs]
+                    kept_prov = [prov_panels_all[r_idx][ci] for ci in kept_idxs]
+
+                    kept_total += len(kept_idxs)
+                    if len(kept_idxs) >= 2:
+                        multi_cand_records += 1
+                    kept_prov_flat.extend(kept_prov)
+                    per_rec_retention.append(
+                        {
+                            "case_id": meta["case_id"],
+                            "raw": len(cands),
+                            "kept": len(kept_idxs),
+                            "dropped": len(cands) - len(kept_idxs),
+                            "kept_indices": kept_idxs,
+                        }
+                    )
+
+                    # Default-OFF I6 filter + rerank (real repo DEFAULT_RESULTS_DIR)
+                    def_filt = filter_candidates(
+                        kept_cands,
+                        kept_gated,
+                        threshold=float(provisional_filter_threshold),
+                    )
+                    if def_filt.gate_active:
+                        def_gate_active = True
+                        default_off_gate_active_any = True
+                    def_vis_total += len(def_filt.visible)
+                    def_hid_total += def_filt.hidden_count
+                    default_off_hidden_total_all += def_filt.hidden_count
+                    if not def_filt.visible:
+                        def_zero_vis += 1
+                    def_rr = rerank_filtered(def_filt)
+                    if def_rr.ordering_kind != ORDERING_KIND:
+                        all_ordering_default = False
+                    if def_filt.visible:
+                        def_eval_props += 1
+                        is_multi_def = len(def_filt.visible) >= 2
+                        if is_multi_def:
+                            def_multi_props += 1
+                        if def_rr.visible[0].candidate.index != def_filt.visible[0].index:
+                            def_shift_count += 1
+                            default_off_rerank_shifts_all += 1
+                            if is_multi_def:
+                                def_multi_shift_count += 1
+
+                    # Provisional VF-08 (threshold 0.70) + VF-09 rerank
+                    prov_filt = filter_candidates(
+                        kept_cands,
+                        kept_prov,
+                        threshold=float(provisional_filter_threshold),
+                        results_dir=tmp_res_path,
+                    )
+                    if prov_filt.gate_active:
+                        prov_gate_active = True
+                    prov_vis_total += len(prov_filt.visible)
+                    prov_hid_total += prov_filt.hidden_count
+                    if not prov_filt.visible:
+                        prov_zero_vis += 1
+                    prov_rr = rerank_filtered(prov_filt)
+                    if prov_rr.ordering_kind != ORDERING_KIND:
+                        all_ordering_default = False
+                    if prov_filt.visible:
+                        prov_eval_props += 1
+                        is_multi_prov = len(prov_filt.visible) >= 2
+                        if is_multi_prov:
+                            prov_multi_props += 1
+                        if prov_rr.visible[0].candidate.index != prov_filt.visible[0].index:
+                            prov_shift_count += 1
+                            if is_multi_prov:
+                                prov_multi_shift_count += 1
+
+                dropped_total = total_raw_cands - kept_total
+                def_total_c = def_vis_total + def_hid_total
+                prov_total_c = prov_vis_total + prov_hid_total
+
+                cutoffs_report[c_key] = {
+                    "cutoff": cutoff,
+                    "retention": {
+                        "raw": total_raw_cands,
+                        "kept": kept_total,
+                        "dropped": dropped_total,
+                        "retention_rate": (
+                            round(kept_total / total_raw_cands, 6) if total_raw_cands else 0.0
+                        ),
+                        "multi_candidate_records": multi_cand_records,
+                        "records_total": len(records),
+                        "per_record": per_rec_retention,
+                    },
+                    "provisional_axes": _axis_counts(kept_prov_flat),
+                    "vf08_filter": {
+                        "default_off": {
+                            "threshold": float(provisional_filter_threshold),
+                            "gate_active": def_gate_active,
+                            "visible_count": def_vis_total,
+                            "hidden_count": def_hid_total,
+                            "hidden_rate": (
+                                round(def_hid_total / def_total_c, 6) if def_total_c else 0.0
+                            ),
+                            "proposals_with_zero_visible": def_zero_vis,
+                        },
+                        "provisional_0_70": {
+                            "threshold": float(provisional_filter_threshold),
+                            "gate_active": prov_gate_active,
+                            "visible_count": prov_vis_total,
+                            "hidden_count": prov_hid_total,
+                            "hidden_rate": (
+                                round(prov_hid_total / prov_total_c, 6) if prov_total_c else 0.0
+                            ),
+                            "proposals_with_zero_visible": prov_zero_vis,
+                        },
+                    },
+                    "vf09_rerank": {
+                        "default_off": {
+                            "ordering_kind": ORDERING_KIND,
+                            "evaluated_proposals": def_eval_props,
+                            "multi_candidate_proposals": def_multi_props,
+                            "top_1_shift_count": def_shift_count,
+                            "top_1_shift_rate": (
+                                round(def_shift_count / def_eval_props, 6)
+                                if def_eval_props
+                                else 0.0
+                            ),
+                            "multi_candidate_top_1_shift_count": def_multi_shift_count,
+                            "multi_candidate_top_1_shift_rate": (
+                                round(def_multi_shift_count / def_multi_props, 6)
+                                if def_multi_props
+                                else 0.0
+                            ),
+                        },
+                        "provisional_0_70": {
+                            "threshold": float(provisional_filter_threshold),
+                            "ordering_kind": ORDERING_KIND,
+                            "evaluated_proposals": prov_eval_props,
+                            "multi_candidate_proposals": prov_multi_props,
+                            "top_1_shift_count": prov_shift_count,
+                            "top_1_shift_rate": (
+                                round(prov_shift_count / prov_eval_props, 6)
+                                if prov_eval_props
+                                else 0.0
+                            ),
+                            "multi_candidate_top_1_shift_count": prov_multi_shift_count,
+                            "multi_candidate_top_1_shift_rate": (
+                                round(prov_multi_shift_count / prov_multi_props, 6)
+                                if prov_multi_props
+                                else 0.0
+                            ),
+                        },
+                    },
+                }
+
+        cutoff_sweep_s = round(time.perf_counter() - t_sweep_0, 4)
+
+        peak_vram_mb = models.peak_vram_mb() if models is not None else 0.0
+        models_meta: dict[str, Any] = (
+            {
+                "co_resident": True,
+                "device": device,
+                "card": models.card_name,
+                "co_resident_loaded_vram_mb": models.co_resident_loaded_vram_mb,
+                "peak_vram_mb": peak_vram_mb,
+                "vram_within_6gb_budget": (
+                    peak_vram_mb <= 6000.0 if peak_vram_mb is not None else True
+                ),
+                "bge_m3": {
+                    "model_id": bge_model_id,
+                    "precision": "bf16" if device == "cuda" else "fp32",
+                    "load_s": models.bge_load_s,
+                    "infer_s": round(models.bge_infer_s, 4),
+                },
+                "modernbert": {
+                    "hf_model_dir": str(resolved_hf),
+                    "precision": "bf16" if device == "cuda" else "fp32",
+                    "load_s": models.mb_load_s,
+                    "infer_s": round(models.mb_infer_s, 4),
+                },
+                "deberta_nli": {
+                    "model_id": nli_model_id,
+                    "precision": "fp16" if device == "cuda" else "fp32",
+                    "load_s": models.nli_load_s,
+                    "infer_s": round(models.nli_infer_s, 4),
+                    "calls": models.nli_calls,
+                },
+            }
+            if models is not None
+            else {
+                "co_resident": False,
+                "device": device,
+                "card": "injected",
+                "co_resident_loaded_vram_mb": 0.0,
+                "peak_vram_mb": 0.0,
+                "vram_within_6gb_budget": True,
+                "bge_m3": {
+                    "model_id": bge_model_id,
+                    "precision": "injected",
+                    "infer_s": bge_pilot_s,
+                },
+                "modernbert": {
+                    "hf_model_dir": str(resolved_hf),
+                    "precision": "injected",
+                    "infer_s": mb_total_s,
+                },
+                "deberta_nli": {"model_id": nli_model_id, "precision": "injected"},
+            }
+        )
+    finally:
+        if models is not None:
+            models.close()
+
+    total_wall_s = round(time.perf_counter() - t_total_0, 4)
+    resolved_lease = gq_lease_id or _current_gq_lease_id()
+
+    summary: dict[str, Any] = {
+        "schema": "ge03-dense-dedup-cutoff-calibration/1",
+        "computed_at": _utc_now_iso(),
+        "basis": (
+            "LLM-built / public-OOD provisional dense BAAI/bge-m3 dedup cutoff calibration "
+            "over R313/A776 saved run_records (expert_count = 0; $0.00 USD; offline "
+            "local_files_only=True; G-02/G-06/G-08 remain default-OFF; not a gate verdict)"
+        ),
+        "reference_provenance": "llm_built",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "offline_local_only": True,
+        "local_files_only": True,
+        "unwired_by_design": True,
+        "gq_lease_id": resolved_lease,
+        "thread_caps": _thread_caps_env(),
+        "records_replayed": len(records),
+        "run_ids_reproducible": all_run_ids_valid,
+        "total_raw_candidates": total_raw_cands,
+        "dedup_level": Level.BLOCK.value,
+        "provisional_filter_threshold": float(provisional_filter_threshold),
+        "dense_pairwise_cosine_distribution": _summarize_distribution(dense_pair_cosines),
+        "per_record_pairwise_cosine": per_record_pairwise_cosine,
+        "register_profile": {
+            "genre": DEFAULT_REPLAY_GENRE,
+            "level": "sentence",
+            "fusion": "block_l2",
+            "alpha": register_alpha,
+            "min_support": min_support,
+            "dimension": profile.dimension,
+            "train_documents": len(train_docs),
+            "pilot_documents": len(pilot_docs),
+            "zero_doc_leakage": zero_doc_leakage,
+            "train_samples": train_samples_total,
+            "moves_in_profile": len(profile.profiles),
+            "scaler_train_only": True,
+            "fit_s": profile_fit_s,
+        },
+        "all_raw_axis_summary": all_raw_axis_summary,
+        "cutoffs": cutoffs_report,
+        "invariants": {
+            "i2_cross_level_error_verified": i2_verified,
+            "i4_signal_contracts_preserved": True,
+            "i5_ordering_default_zero_edits": all_ordering_default,
+            "i6_gates_default_off_verified": (
+                gated_move_calls == 0
+                and gated_nli_calls == 0
+                and gated_active_axes == 0
+                and not default_off_gate_active_any
+                and default_off_hidden_total_all == 0
+                and default_off_rerank_shifts_all == 0
+            ),
+            "i6_gated_model_calls": gated_move_calls + gated_nli_calls,
+            "i6_gated_active_axes": gated_active_axes,
+            "i6_default_hidden_candidates": default_off_hidden_total_all,
+            "i6_default_rerank_shifts": default_off_rerank_shifts_all,
+            "i8_d197_no_aggregate_verified": True,
+            "i9_local_only_zero_top_level_ml": True,
+        },
+        "models": models_meta,
+        "timings_s": {
+            "bge_pilot_s": bge_pilot_s,
+            "modernbert_total_s": mb_total_s,
+            "profile_fit_s": profile_fit_s,
+            "vf_eval_all_s": vf_score_all_s,
+            "cutoff_sweep_s": cutoff_sweep_s,
+            "total_wall_s": total_wall_s,
+        },
+        "inputs": {
+            "run_records_jsonl": {
+                "path": str(resolved_records),
+                "sha256": _sha256_file(resolved_records),
+                "bytes": resolved_records.stat().st_size,
+            },
+            "public_jsonl": {
+                "path": str(resolved_public),
+                "sha256": _sha256_file(resolved_public),
+                "bytes": resolved_public.stat().st_size,
+            },
+            "distill_documents_jsonl": {
+                "path": str(docs_path),
+                "sha256": _sha256_file(docs_path),
+                "bytes": docs_path.stat().st_size,
+            },
+            "distill_labels_jsonl": {
+                "path": str(labels_path),
+                "sha256": _sha256_file(labels_path),
+                "bytes": labels_path.stat().st_size,
+            },
+            "distill_vectors_jsonl": {
+                "path": str(vectors_path),
+                "sha256": _sha256_file(vectors_path),
+                "bytes": vectors_path.stat().st_size,
+            },
+            "hf_model_dir": str(resolved_hf),
+        },
+    }
+    _assert_no_i8_keys(summary)
+
+    out_path = safe_out / "dedup_cutoff_calibration_summary.json"
+    summary_bytes = (
+        json.dumps(summary, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False)
+        + "\n"
+    ).encode("utf-8")
+    summary_sha = _write_bytes_atomic(out_path, summary_bytes)
+    summary["output_artifact"] = {
+        "path": str(out_path),
+        "sha256": summary_sha,
+        "bytes": len(summary_bytes),
+        "mode": "0o600",
+    }
+    return summary
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="GE-03 / VF-01..VF-10 live local-LLM proposal & verification pilot."
@@ -2285,6 +3131,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--replay-full-panel",
         action="store_true",
         help="Replay saved run_records through dense dedup + 3-model VF-07/VF-08/VF-09 stack",
+    )
+    parser.add_argument(
+        "--calibrate-dedup-cutoffs",
+        action="store_true",
+        help="Score all raw saved candidates once and calibrate dense BGE-M3 dedup cutoffs",
+    )
+    parser.add_argument(
+        "--calibration-cutoffs",
+        type=str,
+        default="",
+        help="Comma-separated dense dedup cutoffs for --calibrate-dedup-cutoffs",
+    )
+    parser.add_argument(
+        "--provisional-filter-threshold",
+        type=float,
+        default=DEFAULT_CALIBRATION_FILTER_THRESHOLD,
+        help="Provisional VF-08 entailment filter threshold for --calibrate-dedup-cutoffs",
     )
     parser.add_argument(
         "--run-records",
@@ -2347,6 +3210,44 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
+
+    if args.calibrate_dedup_cutoffs:
+        cal_cutoffs: tuple[float, ...] = (
+            tuple(float(tok.strip()) for tok in args.calibration_cutoffs.split(",") if tok.strip())
+            if args.calibration_cutoffs.strip()
+            else DEFAULT_CALIBRATION_CUTOFFS
+        )
+        summary = run_dedup_cutoff_calibration(
+            run_records_path=args.run_records,
+            distill_dir=args.distill_dir,
+            public_jsonl=args.public_jsonl,
+            hf_model_dir=args.hf_model_dir,
+            out_dir=args.out,
+            device=args.device,
+            bge_model_id=args.bge_model_id,
+            nli_model_id=args.nli_model_id,
+            register_alpha=args.register_alpha,
+            min_support=args.min_support,
+            dedup_cutoffs=cal_cutoffs,
+            provisional_filter_threshold=args.provisional_filter_threshold,
+        )
+        art = summary["output_artifact"]
+        print(
+            json.dumps(
+                {
+                    "summary_path": art["path"],
+                    "summary_sha256": art["sha256"],
+                    "records_replayed": summary["records_replayed"],
+                    "total_raw_candidates": summary["total_raw_candidates"],
+                    "cutoffs_evaluated": len(summary["cutoffs"]),
+                    "peak_vram_mb": summary["models"].get("peak_vram_mb"),
+                    "total_wall_s": summary["timings_s"]["total_wall_s"],
+                    "gq_lease_id": summary["gq_lease_id"],
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
 
     if args.replay_full_panel:
         summary = run_full_panel_replay(

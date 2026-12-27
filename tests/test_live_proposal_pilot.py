@@ -28,13 +28,16 @@ from analysis.live_register_style_pilot import (
 from generation.context import Passage, Section, build_context
 from generation.exemplars import Exemplar, render_prompt
 from generation.live_proposal_pilot import (
+    DEFAULT_CALIBRATION_CUTOFFS,
     HashedVectorEmbedder,
     LlamaSwapProposalClient,
     PilotCase,
+    _kept_indices,
     build_synthetic_pilot_cases,
     load_public_ood_pilot_cases,
     main,
     parse_run_record_passage,
+    run_dedup_cutoff_calibration,
     run_full_panel_replay,
     run_live_proposal_pilot,
     validate_proposal_gateway_url,
@@ -685,6 +688,404 @@ class TestFullPanelReplayMode(unittest.TestCase):
             self.assertEqual(parsed["section_type"], "introduction")
             self.assertEqual(parsed["move"], "provide_background_or_context")
             self.assertIn("UNIQUE_ORIG_PROSE_0", parsed["original_text"])
+
+
+class TestPR1955NitsAndDedupCalibration(unittest.TestCase):
+    def test_kept_indices_hoisted_handles_duplicates(self) -> None:
+        raw = ["alpha", "beta", "alpha", "gamma"]
+        self.assertEqual(_kept_indices(["alpha", "gamma"], raw), [0, 3])
+        self.assertEqual(_kept_indices(["alpha", "alpha"], raw), [0, 2])
+        self.assertEqual(_kept_indices([], raw), [])
+
+    def test_replay_full_panel_empty_first_record_guard(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_replay_fixture(Path(td))
+            moves = (
+                "provide_background_or_context",
+                "describe_method_or_procedure",
+                "report_finding_or_observation",
+            )
+
+            def mock_bge(texts: list[str]) -> list[list[float]]:
+                return [[1.0 if i == 0 else 0.0 for i in range(8)] for _ in texts]
+
+            def mock_mb(items: list[tuple[str, str]]) -> dict[str, dict]:
+                role_probs = {r: 0.02 for r in MODERNBERT_ROLE_NAMES}
+                role_probs[moves[0]] = 0.90
+                mark_probs = {m: 0.1 for m in MODERNBERT_MARK_NAMES}
+                return {
+                    k: {
+                        "role_label": moves[0],
+                        "role_confidence": 0.90,
+                        "role_accepted": True,
+                        "role_probs": role_probs,
+                        "mark_probs": mark_probs,
+                    }
+                    for k, _ in items
+                }
+
+            def mock_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                return EntailmentResult(
+                    label=LABEL_ENTAILS,
+                    entailment_prob=0.90,
+                    neutral_prob=0.07,
+                    contradiction_prob=0.03,
+                )
+
+            def drop_first_record_dedup(cands, vecs, cutoff):
+                if cands and "UNIQUE_CAND_0_" in cands[0]:
+                    return []
+                return list(cands[:1])
+
+            with mock.patch(
+                "generation.live_proposal_pilot.remove_near_duplicates",
+                side_effect=drop_first_record_dedup,
+            ):
+                summary = run_full_panel_replay(
+                    run_records_path=fx["run_records"],
+                    distill_dir=fx["distill_dir"],
+                    public_jsonl=fx["public_jsonl"],
+                    hf_model_dir=fx["hf_model_dir"],
+                    out_dir=fx["out_dir"],
+                    device="cpu",
+                    bge_embed_fn=mock_bge,
+                    modernbert_score_fn=mock_mb,
+                    nli_fn=mock_nli,
+                )
+            self.assertTrue(summary["invariants"]["i2_cross_level_error_verified"])
+            self.assertEqual(summary["per_record"][0]["dense_kept_candidates"], 0)
+
+            # If ALL records have zero kept candidates, raise a clear ValueError (not IndexError)
+            with (
+                mock.patch(
+                    "generation.live_proposal_pilot.remove_near_duplicates",
+                    return_value=[],
+                ),
+                self.assertRaises(ValueError),
+            ):
+                run_full_panel_replay(
+                    run_records_path=fx["run_records"],
+                    distill_dir=fx["distill_dir"],
+                    public_jsonl=fx["public_jsonl"],
+                    hf_model_dir=fx["hf_model_dir"],
+                    out_dir=fx["out_dir"] / "all_empty",
+                    device="cpu",
+                    bge_embed_fn=mock_bge,
+                    modernbert_score_fn=mock_mb,
+                    nli_fn=mock_nli,
+                )
+
+    def test_replay_full_panel_records_observed_gate_active(self) -> None:
+        from unittest import mock
+
+        from service.proposal_filter import FilteredProposal
+
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_replay_fixture(Path(td))
+            moves = (
+                "provide_background_or_context",
+                "describe_method_or_procedure",
+                "report_finding_or_observation",
+            )
+
+            def mock_bge(texts: list[str]) -> list[list[float]]:
+                return [[1.0 if i == 0 else 0.0 for i in range(8)] for _ in texts]
+
+            def mock_mb(items: list[tuple[str, str]]) -> dict[str, dict]:
+                role_probs = {r: 0.02 for r in MODERNBERT_ROLE_NAMES}
+                role_probs[moves[0]] = 0.90
+                mark_probs = {m: 0.1 for m in MODERNBERT_MARK_NAMES}
+                return {
+                    k: {
+                        "role_label": moves[0],
+                        "role_confidence": 0.90,
+                        "role_accepted": True,
+                        "role_probs": role_probs,
+                        "mark_probs": mark_probs,
+                    }
+                    for k, _ in items
+                }
+
+            def mock_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                return EntailmentResult(
+                    label=LABEL_ENTAILS,
+                    entailment_prob=0.90,
+                    neutral_prob=0.07,
+                    contradiction_prob=0.03,
+                )
+
+            def fake_filter(cands, panels, *, threshold=0.5, results_dir=None):
+                return FilteredProposal(
+                    visible=(),
+                    hidden=(),
+                    hidden_count=0,
+                    threshold=threshold,
+                    gate_active=False,
+                )
+
+            with mock.patch("generation.live_proposal_pilot.filter_candidates", side_effect=fake_filter):
+                summary = run_full_panel_replay(
+                    run_records_path=fx["run_records"],
+                    distill_dir=fx["distill_dir"],
+                    public_jsonl=fx["public_jsonl"],
+                    hf_model_dir=fx["hf_model_dir"],
+                    out_dir=fx["out_dir"],
+                    device="cpu",
+                    bge_embed_fn=mock_bge,
+                    modernbert_score_fn=mock_mb,
+                    nli_fn=mock_nli,
+                )
+            for t_entry in summary["vf08_filter_sweep"]["provisional_thresholds"].values():
+                self.assertFalse(t_entry["gate_active"])
+
+    def test_dedup_cutoff_calibration_end_to_end_with_mocks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_replay_fixture(Path(td))
+            cal_out = fx["run_records"].parent / "dedup-calibration"
+            moves = (
+                "provide_background_or_context",
+                "describe_method_or_procedure",
+                "report_finding_or_observation",
+            )
+            call_counts = {"bge": 0, "mb": 0, "nli": 0}
+
+            # Design candidate embeddings so pairwise cosines span ~0.96..0.992:
+            # cand 0: [1, 0, 0, ...]
+            # cand 1: cos(0, 1) = 0.965 -> dropped at <=0.960, kept at >=0.970
+            # cand 2: cos(0, 2) = 0.992, cos(1, 2) = 0.990 -> dropped at <=0.990, kept at 0.995
+            import math
+
+            def _unit_2d(cos_val: float, dim_a: int, dim_b: int) -> list[float]:
+                v = [0.0] * 8
+                v[dim_a] = cos_val
+                v[dim_b] = math.sqrt(max(0.0, 1.0 - cos_val * cos_val))
+                return v
+
+            def mock_bge(texts: list[str]) -> list[list[float]]:
+                call_counts["bge"] += 1
+                out: list[list[float]] = []
+                for txt in texts:
+                    if "UNIQUE_CAND_" in txt:
+                        idx = int(txt.split("UNIQUE_CAND_")[1].split("_")[0])
+                        c_idx = int(txt.split("UNIQUE_CAND_")[1].split("_")[1].split(":")[0])
+                        if c_idx == 0:
+                            out.append(_unit_2d(1.0, idx, 7))
+                        elif c_idx == 1:
+                            out.append(_unit_2d(0.965, idx, 7))
+                        else:
+                            out.append(_unit_2d(0.992, idx, 7))
+                    elif "UNIQUE_ORIG_PROSE_" in txt:
+                        idx = int(txt.split("UNIQUE_ORIG_PROSE_")[1].split(":")[0])
+                        out.append(_unit_2d(0.7, idx, 6))
+                    else:
+                        out.append(_unit_2d(1.0, 0, 7))
+                return out
+
+            def mock_mb(items: list[tuple[str, str]]) -> dict[str, dict]:
+                call_counts["mb"] += 1
+                res: dict[str, dict] = {}
+                for key, txt in items:
+                    role_probs = {r: 0.02 for r in MODERNBERT_ROLE_NAMES}
+                    mark_probs = {m: 0.1 for m in MODERNBERT_MARK_NAMES}
+                    if "UNIQUE_CAND_" in txt:
+                        idx = int(txt.split("UNIQUE_CAND_")[1].split("_")[0])
+                        c_idx = int(txt.split("UNIQUE_CAND_")[1].split("_")[1].split(":")[0])
+                        if c_idx == 0:
+                            # Weaker move (not preserved) so cand 1 is promoted by VF-09!
+                            role = "other"
+                            conf = 0.52
+                        else:
+                            role = moves[idx]
+                            conf = 0.93
+                    else:
+                        role = moves[0]
+                        for mv in moves:
+                            if mv in txt:
+                                role = mv
+                                break
+                        conf = 0.88
+                    role_probs[role] = conf
+                    res[key] = {
+                        "role_label": role,
+                        "role_confidence": conf,
+                        "role_accepted": True,
+                        "role_probs": role_probs,
+                        "mark_probs": mark_probs,
+                    }
+                return res
+
+            def mock_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                call_counts["nli"] += 1
+                combined = premise + " || " + hypothesis
+                if any(f"UNIQUE_CAND_{i}_0:" in combined for i in range(3)):
+                    return EntailmentResult(
+                        label=LABEL_ENTAILS,
+                        entailment_prob=0.75,
+                        neutral_prob=0.20,
+                        contradiction_prob=0.05,
+                    )
+                return EntailmentResult(
+                    label=LABEL_ENTAILS,
+                    entailment_prob=0.95,
+                    neutral_prob=0.03,
+                    contradiction_prob=0.02,
+                )
+
+            summary = run_dedup_cutoff_calibration(
+                run_records_path=fx["run_records"],
+                distill_dir=fx["distill_dir"],
+                public_jsonl=fx["public_jsonl"],
+                hf_model_dir=fx["hf_model_dir"],
+                out_dir=cal_out,
+                device="cpu",
+                register_alpha=0.25,
+                min_support=5,
+                gq_lease_id="test-a2000-lease",
+                bge_embed_fn=mock_bge,
+                modernbert_score_fn=mock_mb,
+                nli_fn=mock_nli,
+            )
+
+            # Single-pass scoring: no redundant model calls across 8 cutoffs!
+            self.assertEqual(call_counts["bge"], 1)
+            self.assertEqual(call_counts["mb"], 1)
+            # 9 raw candidates * 2 directions = 18 NLI calls total
+            self.assertEqual(call_counts["nli"], 18)
+
+            out_json = cal_out / "dedup_cutoff_calibration_summary.json"
+            self.assertTrue(out_json.is_file())
+            self.assertEqual(stat.S_IMODE(out_json.stat().st_mode), 0o600)
+            raw_json = out_json.read_text(encoding="utf-8")
+            for marker in fx["secret_markers"]:
+                self.assertNotIn(marker, raw_json)
+
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["cost_usd"], 0.0)
+            self.assertTrue(summary["local_files_only"])
+            self.assertEqual(summary["gq_lease_id"], "test-a2000-lease")
+            self.assertEqual(summary["records_replayed"], 3)
+            self.assertEqual(summary["total_raw_candidates"], 9)
+
+            # Pairwise cosine distribution with quantiles
+            dist = summary["dense_pairwise_cosine_distribution"]
+            for field in ("count", "min", "p10", "p25", "median", "p75", "p90", "max"):
+                self.assertIn(field, dist)
+            self.assertEqual(dist["count"], 9)
+            self.assertEqual(len(summary["per_record_pairwise_cosine"]), 3)
+            for rec_cos in summary["per_record_pairwise_cosine"]:
+                self.assertEqual(rec_cos["pair_count"], 3)
+                self.assertLessEqual(rec_cos["min_cosine"], rec_cos["max_cosine"])
+
+            # All 8 default cutoffs unambiguously keyed as f"{c:.3f}"
+            by_cutoff = summary["cutoffs"]
+            expected_keys = [f"{c:.3f}" for c in DEFAULT_CALIBRATION_CUTOFFS]
+            self.assertEqual(list(by_cutoff.keys()), expected_keys)
+
+            # At 0.950, all 3 records collapse to 1 candidate (cos >= 0.965) -> 0 shifts
+            c095 = by_cutoff["0.950"]
+            self.assertEqual(c095["retention"]["kept"], 3)
+            self.assertEqual(c095["retention"]["multi_candidate_records"], 0)
+            self.assertEqual(c095["vf09_rerank"]["provisional_0_70"]["top_1_shift_count"], 0)
+
+            # At 0.970, cand 0 and cand 1 survive (cos(0,1)=0.965 < 0.970) -> 3 multi-cand, 3 VF-09 shifts!
+            c097 = by_cutoff["0.970"]
+            self.assertEqual(c097["retention"]["kept"], 6)
+            self.assertEqual(c097["retention"]["multi_candidate_records"], 3)
+            self.assertEqual(c097["vf09_rerank"]["provisional_0_70"]["ordering_kind"], "default")
+            self.assertEqual(c097["vf09_rerank"]["provisional_0_70"]["top_1_shift_count"], 3)
+            self.assertAlmostEqual(c097["vf09_rerank"]["provisional_0_70"]["top_1_shift_rate"], 1.0)
+            self.assertAlmostEqual(
+                c097["vf09_rerank"]["provisional_0_70"]["multi_candidate_top_1_shift_rate"], 1.0
+            )
+            self.assertTrue(c097["vf08_filter"]["provisional_0_70"]["gate_active"])
+            self.assertFalse(c097["vf08_filter"]["default_off"]["gate_active"])
+            self.assertEqual(c097["vf08_filter"]["default_off"]["hidden_count"], 0)
+            self.assertEqual(c097["vf09_rerank"]["default_off"]["top_1_shift_count"], 0)
+
+            # At 0.995, all 9 candidates survive
+            c0995 = by_cutoff["0.995"]
+            self.assertEqual(c0995["retention"]["kept"], 9)
+            self.assertAlmostEqual(c0995["retention"]["retention_rate"], 1.0)
+
+            # Invariants
+            inv = summary["invariants"]
+            self.assertTrue(inv["i2_cross_level_error_verified"])
+            self.assertTrue(inv["i4_signal_contracts_preserved"])
+            self.assertTrue(inv["i5_ordering_default_zero_edits"])
+            self.assertTrue(inv["i6_gates_default_off_verified"])
+            self.assertEqual(inv["i6_gated_model_calls"], 0)
+            self.assertEqual(inv["i6_default_hidden_candidates"], 0)
+            self.assertEqual(inv["i6_default_rerank_shifts"], 0)
+            self.assertTrue(inv["i8_d197_no_aggregate_verified"])
+            self.assertTrue(inv["i9_local_only_zero_top_level_ml"])
+
+    def test_dedup_cutoff_calibration_path_guards_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_replay_fixture(Path(td))
+            with self.assertRaises(ValueError):
+                run_dedup_cutoff_calibration(
+                    run_records_path=fx["run_records"],
+                    distill_dir=fx["distill_dir"],
+                    public_jsonl=fx["public_jsonl"],
+                    hf_model_dir=fx["hf_model_dir"],
+                    out_dir=fx["run_records"].parent,
+                    device="cpu",
+                )
+            bad_dir = Path(td) / "output" / "private_corpus"
+            bad_dir.mkdir(parents=True)
+            bad_file = bad_dir / "run_records.jsonl"
+            bad_file.write_text("{}\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                run_dedup_cutoff_calibration(
+                    run_records_path=bad_file,
+                    distill_dir=fx["distill_dir"],
+                    public_jsonl=fx["public_jsonl"],
+                    hf_model_dir=fx["hf_model_dir"],
+                    out_dir=fx["run_records"].parent / "cal",
+                    device="cpu",
+                )
+
+    def test_cli_calibrate_dedup_cutoffs_dispatch(self) -> None:
+        from unittest import mock
+
+        fake_summary = {
+            "output_artifact": {
+                "path": "/tmp/out/dedup_cutoff_calibration_summary.json",
+                "sha256": "abc123",
+            },
+            "records_replayed": 8,
+            "total_raw_candidates": 24,
+            "cutoffs": {f"{c:.3f}": {} for c in DEFAULT_CALIBRATION_CUTOFFS},
+            "models": {"peak_vram_mb": 4012.5},
+            "timings_s": {"total_wall_s": 55.2},
+            "gq_lease_id": "lease-xyz",
+        }
+        buf = io.StringIO()
+        with (
+            mock.patch(
+                "generation.live_proposal_pilot.run_dedup_cutoff_calibration",
+                return_value=fake_summary,
+            ) as mocked,
+            mock.patch("sys.stdout", buf),
+        ):
+            rc = main(
+                [
+                    "--calibrate-dedup-cutoffs",
+                    "--run-records",
+                    "/tmp/output/run_records.jsonl",
+                    "--out",
+                    "/tmp/output/dedup-calibration",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        self.assertTrue(mocked.called)
+        printed = json.loads(buf.getvalue())
+        self.assertEqual(printed["records_replayed"], 8)
+        self.assertEqual(printed["total_raw_candidates"], 24)
+        self.assertEqual(printed["peak_vram_mb"], 4012.5)
+        self.assertEqual(printed["gq_lease_id"], "lease-xyz")
 
 
 if __name__ == "__main__":
