@@ -261,6 +261,47 @@
 
 - **Takeaway:** Bucketed `torch.compile` (`mode="default"`, `(256, 512, 1024)`) works cleanly on RTX 3090 with zero extra VRAM (`2,972.37 MB <= 4,200 MB`), but incurs `49–225 s` startup compile warmup, introduces `0.39%` `bf16` role drift (`max_role_prob_diff = 0.0471`), and only trims uncontended dirty-section minimum latency by `~3 ms` (`31.93 ms` vs `34.91 ms`). Keeping `compile_model=False` as the default (per `D-206`/`I6`) is confirmed as the right default; `--compile-modernbert` remains available opt-in.
 
+## Live HTTP Stage-1 Workbench 100k-Word Keystroke Latency (`IR-04`, `R313/A902`)
+
+- **Basis & Provenance:** `LLM-built / synthetic 100k-word scale verification (provisional)`, `expert_count = 0`, `$0.00` USD cloud spend, strictly offline loopback HTTP (`127.0.0.1`, `I9`), zero private corpus text, **not a gate verdict**. Exercises `service.live_analysis_server.build_live_analysis_service` over real loopback `POST /v1/batch` with `ModernBertFastPathScorer` eager `bf16` + `BAAI/bge-m3` `CachedEmbedder` + `TwoLayerAnalysisHandler` (`enforce_gates=True` default preserved; `default_flags()` untouched per `I6`).
+
+### Environment, Stack & Resource Usage
+
+| Field | Value |
+| --- | --- |
+| Lease ID (`gq`) | `49a688982b` |
+| Raw JSON SHA-256 | `d61266095da3fa28b574e7b3f9a7587999db0bc516e1ee12654bd60394006838` |
+| Device / Precision | `NVIDIA GeForce RTX 3090` / `bfloat16` |
+| Platform | `Linux-7.0.0-48-generic-x86_64-with-glibc2.39` |
+| Python / PyTorch | `3.12.3` / `2.11.0+cu128` |
+| Thread caps (`D-081` BLAS/OMP/MKL) | `4` / `4` / `4` |
+| Warmup / Timed edits | `5` / `30` |
+| Embedder | `BAAI/bge-m3` (`CachedEmbedder`, `local_files_only=True`) |
+| Fast classifier | `ModernBertFastPathScorer` (`model_version=hf:strict_5pct:d191=1:308dd93d6b7733ea`, `operating_point=strict_5pct`, `max_live_tokens=1024`) |
+| Document scale | `100,013` words, `131` sections, `656` blocks, `4,302` sentences (mean dirty section sent: `32.93` sentences) |
+| HTTP status OK / Errors / Signals returned | `30` / `0` / `384` |
+| Peak PyTorch VRAM (MB) | `2989.73` |
+| Peak RSS (MB) | `4232.73` |
+
+### Live Loopback HTTP `POST /v1/batch` Latency (`NVIDIA GeForce RTX 3090`, `bfloat16`)
+
+| Metric | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Client segment + IR-02 dirty set (`SegmentationCache` + `dirty_set`) | 8.28 | 11.25 | 5.39 | 8.20 | 11.67 |
+| Server-side `_run_batch` (`batch_total`) | 59.14 | 71.51 | 47.94 | 60.77 | 81.91 |
+| Loopback HTTP + JSON round-trip overhead (`e2e_http_ms - server_batch_ms`) | 2.48 | 2.89 | 2.17 | 2.55 | 3.61 |
+| **E2E Loopback HTTP `POST /v1/batch` (`e2e_http_ms`)** | **61.50** | **74.23** | 50.42 | 63.32 | 84.39 |
+
+### Comparison vs `R313/A830` In-Process RTX 3090 Baseline (< 100 ms Target)
+
+| Path | p50 (ms) | p95 (ms) | p50 vs 100 ms | p95 vs 100 ms | Target (`passes_100ms_target`) | Peak VRAM (MB) |
+| --- | ---: | ---: | :---: | :---: | :---: | ---: |
+| In-process `R313/A830` (`ModernBertFastPathScorer` eager `bf16` + `BGE-M3`) | 74.42 | 92.23 | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | 2978.24 |
+| Live HTTP `R313/A902` (`POST /v1/batch` loopback `127.0.0.1`) | 61.50 | 74.23 | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | 2989.73 |
+
+- **Delta vs `A830` in-process baseline:** `p50` `-12.92 ms`, `p95` `-18.00 ms`.
+- **Invariants verified:** `I2` sentence-only=`True`, `I4` signals-valid=`True`, `I6` enforce_gates=`True` & default_flags_untouched=`True`, `I8` no-aggregate-keys=`True`, `I9` loopback-only=`True`.
+
 ## Residuals & Open Items
 
 - **`ModernBertFastPathScorer` dirty-section latency vs stretch target (`R313/A830`):** Eager uncompiled PyTorch `bf16` + SDPA on RTX 3090 with `max_live_tokens=1024` achieved `39.56 ms` p50 / `50.01 ms` p95 (`17/35` edits triggered paragraph-aligned live windowing; cold per-section sentence tokenization on 35 distinct sections), which exceeds the `<= 25 ms` p50 / `<= 35 ms` p95 classifier stretch target while still passing the `< 100 ms` E2E fast-path budget (`74.42 ms` p50 / `92.23 ms` p95 / `99.45 ms` max), unchanged-section cache hit (`0.0934 ms` p50 / `0.1208 ms` p95 `<= 0.2 ms`), and co-resident VRAM (`2,978.24 MB <= 4,200 MB`). Optional bucketed `torch.compile` (`--compile-modernbert`) or `max_live_tokens=512` remains available in Wave 2 (`R313/A833`) if tighter classifier p95 is desired.
