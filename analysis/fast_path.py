@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
+from threading import Lock
 import time
 from typing import Any, Callable, Iterable, Mapping
 
@@ -171,6 +172,82 @@ class FastPath:
             load_visibility_policy() if visibility is None else visibility
         )
         self._show_cautious = bool(show_cautious)
+        self._state_lock = Lock()
+        self._section_nodes: dict[str, set[str]] = {}
+        self._node_section: dict[str, str] = {}
+
+    def _track_node_locked(self, section_id: str, node_id: str | None = None) -> None:
+        members = self._section_nodes.setdefault(section_id, set())
+        if node_id is None or node_id == section_id:
+            return
+        prev = self._node_section.get(node_id)
+        if prev is not None and prev != section_id:
+            prev_members = self._section_nodes.get(prev)
+            if prev_members is not None:
+                prev_members.discard(node_id)
+        members.add(node_id)
+        self._node_section[node_id] = section_id
+
+    def forget_sections(self, section_ids: Iterable[str]) -> int:
+        """Drop deleted sections and their tracked sentence staleness entries (LY-11 Residual #3).
+
+        Production callers: ``FastPath.on_dirty(..., deleted_sections=...)`` and
+        ``service/analysis_handler.py`` when ``LY-09`` wires deleted sections.
+        Validates all IDs before mutating state; idempotent on unknown IDs; never
+        holds any lock while calling ``SlowPath.forget`` (preserves LY-10 lock order).
+        """
+        if isinstance(section_ids, (str, bytes)):
+            raise TypeError("section_ids must be an iterable of nonempty section_id strings")
+        validated: list[str] = []
+        seen: set[str] = set()
+        for section_id in section_ids:
+            if not isinstance(section_id, str) or not section_id:
+                raise ValueError("section_ids must contain nonempty strings")
+            if section_id not in seen:
+                seen.add(section_id)
+                validated.append(section_id)
+        if not validated:
+            return 0
+
+        forgotten_count = 0
+        nodes_to_forget: list[str] = []
+        with self._state_lock:
+            for section_id in validated:
+                members = self._section_nodes.pop(section_id, None)
+                if members is not None:
+                    forgotten_count += 1
+                    for node_id in members:
+                        if self._node_section.get(node_id) == section_id:
+                            del self._node_section[node_id]
+                        nodes_to_forget.append(node_id)
+
+        if self._slow_path is not None:
+            for node_id in nodes_to_forget:
+                self._slow_path.forget(node_id)
+            for section_id in validated:
+                self._slow_path.forget(section_id)
+        return forgotten_count
+
+    def forget_node(self, node_id: str) -> bool:
+        """Drop a single tracked node's staleness entry (LY-11 Residual #3).
+
+        Idempotent on unknown IDs; never holds any lock while calling
+        ``SlowPath.forget`` (preserves LY-10 lock order).
+        """
+        if not isinstance(node_id, str) or not node_id:
+            raise ValueError("node_id must be a nonempty string")
+        with self._state_lock:
+            section_id = self._node_section.pop(node_id, None)
+            if section_id is not None:
+                members = self._section_nodes.get(section_id)
+                if members is not None:
+                    members.discard(node_id)
+                tracked = True
+            else:
+                tracked = False
+        if self._slow_path is not None:
+            self._slow_path.forget(node_id)
+        return tracked
 
     def _is_enabled(self, kind: str) -> bool:
         flag = self._flags.get(kind)
@@ -216,19 +293,17 @@ class FastPath:
             if not isinstance(node, DirtyNode):
                 raise TypeError(f"dirty_nodes must contain DirtyNode, got {type(node).__name__}")
 
-        # 1. Drop deleted sections cleanly via SlowPath.forget (LY-09 production caller).
+        # 1. Drop deleted sections and their tracked sentence entries cleanly
+        #    via forget_sections (LY-09, LY-11 Residual #3).
         deleted_list: list[str] = []
         for section_id in deleted_sections:
             if not isinstance(section_id, str) or not section_id:
                 raise ValueError("deleted_sections must contain nonempty strings")
             deleted_list.append(section_id)
         deleted_set = set(deleted_list)
-        if self._slow_path is not None:
-            for section_id in deleted_list:
-                self._slow_path.forget(section_id)
-            forgotten_sections = tuple(deleted_list)
-        else:
-            forgotten_sections = ()
+        if deleted_list:
+            self.forget_sections(deleted_list)
+        forgotten_sections = tuple(deleted_list) if self._slow_path is not None else ()
 
         # 2. Normalize edited_sections for section hash fallback and triage.
         normalized_edited: list[EditedSection] = []
@@ -273,6 +348,15 @@ class FastPath:
             for sec in normalized_edited:
                 if sec.edited:
                     self._slow_path.note_edit(sec.section_id, sec.text, sec.context)
+
+        with self._state_lock:
+            for sec in normalized_edited:
+                self._track_node_locked(sec.section_id)
+                for nid in sec.sentence_hashes:
+                    self._track_node_locked(sec.section_id, nid)
+            for node in nodes:
+                if node.section_id is not None and node.section_id not in deleted_set:
+                    self._track_node_locked(node.section_id, node.node_id)
 
         # 4. Run fast-path hooks: embed -> classify -> optional sequence, register & redundancy.
         raw_signals: list[Signal] = []
