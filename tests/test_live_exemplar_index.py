@@ -6,18 +6,24 @@ import contextlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import random
+import stat
+import subprocess
 import sys
 import tempfile
 import unittest
 
 from analysis.exemplar_index import DEFAULT_PCA_DIMS
 from analysis.live_exemplar_index import (
+    DEFAULT_CAUTIOUS_TAU,
     FORBIDDEN_I8_KEY_TOKENS,
+    ablate_modernbert_exemplar_index,
     build_and_benchmark_exemplar_index,
     main,
     normalize_section_type,
+    score_modernbert_public_ood,
     validate_public_input_path,
     validate_safe_out_dir,
 )
@@ -319,6 +325,369 @@ class TestBuildAndBenchmark(unittest.TestCase):
                         n_components=4,
                         n_queries=5,
                     )
+
+
+class _DeterministicMockPrediction:
+    def __init__(self, role_label: str, role_confidence: float, active_marks: list[str]) -> None:
+        self.role_label = role_label
+        self.role_confidence = role_confidence
+        self.marks = {
+            m: {"active": True, "prob": 0.9} for m in active_marks
+        }
+
+
+class _DeterministicMockScorer:
+    """Offline zero-torch stand-in for ModernBertFastPathScorer."""
+
+    def __init__(self, label_map: dict[str, tuple[str, float, list[str]]] | None = None) -> None:
+        self.model_version = "mock-modernbert:v1"
+        self.device = "cpu"
+        self.precision = "fp32"
+        self.model_load_seconds = 0.01
+        self.operating_point = "strict_5pct"
+        self.calls: list[tuple[str, str, int, bool]] = []
+        self._label_map = label_map or {}
+
+    def score_section(
+        self,
+        section_id: str,
+        nodes: list[object],
+        *,
+        section_heading: str = "",
+        dirty_node_ids: object = None,
+        live: bool = True,
+    ) -> dict[str, _DeterministicMockPrediction]:
+        del dirty_node_ids
+        self.calls.append((section_id, section_heading, len(nodes), live))
+        out: dict[str, _DeterministicMockPrediction] = {}
+        for idx, node in enumerate(nodes):
+            nid = getattr(node, "node_id")
+            if nid in self._label_map:
+                lbl, conf, marks = self._label_map[nid]
+            else:
+                lbl = (
+                    "provide_background_or_context"
+                    if idx % 2 == 0
+                    else "report_finding_or_observation"
+                )
+                conf = 0.91 if idx % 2 == 0 else 0.62
+                marks = ["cites_source"] if idx % 2 == 0 else []
+            out[nid] = _DeterministicMockPrediction(lbl, conf, marks)
+        return out
+
+
+class TestModernBertScoreAndAblation(unittest.TestCase):
+    def test_fresh_process_i9_import_isolation(self) -> None:
+        code = (
+            "import sys, analysis.live_exemplar_index; "
+            "bad = [m for m in ('torch', 'transformers', 'onnxruntime', 'numpy') "
+            "if m in sys.modules]; "
+            "assert not bad, bad; "
+            "print('I9_OK')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
+        self.assertIn("I9_OK", proc.stdout)
+
+    def test_score_modernbert_atomic_0600_zero_prose_and_tracked_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, public_path = _make_synthetic_dataset(
+                root, n_docs=4, sents_per_doc=4, dim=8, seed=13
+            )
+            # Add multi-sentence frame on paragraph so node_id generation matches distill-r313
+            rows = [
+                json.loads(line)
+                for line in public_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            for r_i, row in enumerate(rows):
+                row["paragraphs"] = [
+                    {
+                        "frame": [
+                            f"UNIQUE_PROSE_SENT_A_{r_i}.",
+                            f"UNIQUE_PROSE_SENT_B_{r_i}.",
+                        ],
+                        "text": f"UNIQUE_PROSE_SENT_A_{r_i}. UNIQUE_PROSE_SENT_B_{r_i}.",
+                    }
+                ]
+            _write_jsonl(public_path, rows)
+
+            out_dir = root / "output" / "ex01-mb-score"
+            mock_scorer = _DeterministicMockScorer()
+            payload = score_modernbert_public_ood(
+                public_jsonl=public_path,
+                out_dir=out_dir,
+                scorer=mock_scorer,
+                gq_lease_id="lease-test-gpu",
+            )
+
+            out_file = out_dir / "modernbert_predictions.json"
+            self.assertTrue(out_file.is_file())
+            self.assertEqual(stat.S_IMODE(out_file.stat().st_mode), 0o600)
+
+            raw = out_file.read_text(encoding="utf-8")
+            self.assertNotIn("UNIQUE_PROSE_SENT", raw)
+            loaded = json.loads(raw)
+            self.assertEqual(loaded, payload)
+
+            # Deterministic key sorting and exact counts (4 docs * 2 sections * 2 sents = 16)
+            preds = payload["predictions"]
+            self.assertEqual(len(preds), 16)
+            self.assertEqual(list(preds.keys()), sorted(preds.keys()))
+            for entry in preds.values():
+                self.assertEqual(
+                    set(entry.keys()),
+                    {"role_label", "role_confidence", "active_marks"},
+                )
+
+            # Full-section scoring (live=False) called for every section
+            self.assertEqual(len(mock_scorer.calls), 8)
+            self.assertTrue(all(live is False for _, _, _, live in mock_scorer.calls))
+
+            self.assertEqual(payload["gq_lease_id"], "lease-test-gpu")
+            self.assertEqual(payload["documents"], 4)
+            self.assertEqual(payload["sentences"], 16)
+            self.assertIn("input_sha256", payload)
+            self.assertIn("throughput_s_per_1k_sentences", payload)
+            self.assertIn("section_latency_ms", payload)
+
+            # I8 key check
+            for key in _iter_all_keys(payload):
+                for bad in FORBIDDEN_I8_KEY_TOKENS:
+                    self.assertNotIn(bad, key.lower(), f"Forbidden I8 token {bad!r} in {key!r}")
+
+            # Fail-closed tracked-repo output path guard
+            repo_root = Path(__file__).resolve().parents[1]
+            with self.assertRaises(ValueError):
+                score_modernbert_public_ood(
+                    public_jsonl=public_path,
+                    out_dir=repo_root / "analysis",
+                    scorer=mock_scorer,
+                )
+
+    def test_ablate_modernbert_4_arms_exact_precision_tau_and_invariants(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            distill_dir, public_path = _make_synthetic_dataset(
+                root, n_docs=15, sents_per_doc=8, dim=16, seed=99
+            )
+            out_dir = root / "output" / "ex01-mb-ablate"
+
+            # Read ground-truth teacher labels & doc map from synthetic distill_dir
+            teacher_by_id: dict[str, str] = {}
+            for line in (distill_dir / "labels.jsonl").read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    teacher_by_id[rec["node_id"]] = rec["label"]
+            doc_by_id: dict[str, str] = {}
+            for line in (distill_dir / "documents.jsonl").read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    doc_by_id[rec["node_id"]] = rec["document_id"]
+
+            other_move = {
+                "provide_background_or_context": "report_finding_or_observation",
+                "report_finding_or_observation": "provide_background_or_context",
+            }
+
+            # Deterministic ONNX predictor: flips every label -> exact 0.0 teacher-move precision
+            sorted_ids = sorted(teacher_by_id.keys())
+            onnx_pred_map = {
+                nid: other_move[teacher_by_id[nid]]
+                for nid in sorted_ids
+            }
+
+            def mock_onnx_predictor(node_ids: list[str], vectors: list[tuple[float, ...]]) -> dict[str, str]:
+                self.assertEqual(len(node_ids), len(vectors))
+                return {nid: onnx_pred_map[nid] for nid in node_ids}
+
+            # Deterministic ModernBERT predictions:
+            # Keep exact teacher labels (high conf 0.90 >= 0.7302) on exactly 2 train documents,
+            # and flip labels (low conf 0.50 < 0.7302) on all remaining documents.
+            # With limit=3 and max_per_document=1:
+            #   - arm_teacher_labels:          precision == 1.0, hit_rate_full_k == 1.0
+            #   - arm_onnx_fast_labels:        precision == 0.0
+            #   - arm_modernbert_fast_labels:  2 true-move docs + 1 flipped doc -> exact precision == 2/3
+            #   - arm_modernbert_cautious_tau: only the 2 high-conf true-move docs kept ->
+            #                                  exact precision == 1.0, hit_rate_at_least_1 == 1.0,
+            #                                  hit_rate_full_k == 0.0 (precision/coverage trade-off)
+            from analysis.training_set import build_training_set
+
+            split_check = build_training_set(
+                [
+                    {
+                        "node_id": nid,
+                        "label": lbl,
+                        "source": "slow_layer",
+                        "model_version": "synth:1",
+                        "timestamp": 1700000000.0,
+                    }
+                    for nid, lbl in teacher_by_id.items()
+                ],
+                doc_by_id,
+                held_out_fraction=0.2,
+                seed=0,
+            )
+            train_doc_ids = sorted({row[1] for row in split_check["train"]})
+            good_train_docs = set(train_doc_ids[:2])
+
+            mb_preds: dict[str, dict[str, object]] = {}
+            for nid in sorted_ids:
+                if doc_by_id[nid] in good_train_docs:
+                    mb_preds[nid] = {
+                        "role_label": teacher_by_id[nid],
+                        "role_confidence": 0.90,
+                        "active_marks": ["cites_source"],
+                    }
+                else:
+                    mb_preds[nid] = {
+                        "role_label": other_move[teacher_by_id[nid]],
+                        "role_confidence": 0.50,
+                        "active_marks": [],
+                    }
+
+            preds_path = out_dir / "modernbert_predictions.json"
+            preds_path.parent.mkdir(parents=True, exist_ok=True)
+            preds_path.write_text(
+                json.dumps(
+                    {
+                        "basis": "LLM-built synthetic",
+                        "predictions": mb_preds,
+                    },
+                    sort_keys=True,
+                ),
+                encoding="utf-8",
+            )
+            os.chmod(preds_path, 0o600)
+
+            summary = ablate_modernbert_exemplar_index(
+                distill_dir=distill_dir,
+                public_jsonl=public_path,
+                predictions_path=preds_path,
+                out_dir=out_dir,
+                n_components=8,
+                limit=3,
+                max_per_document=1,
+                tau=DEFAULT_CAUTIOUS_TAU,
+                held_out_fraction=0.2,
+                seed=0,
+                onnx_predictor=mock_onnx_predictor,
+                gq_lease_id="lease-test-cpu",
+            )
+
+            out_file = out_dir / "ablation_summary.json"
+            self.assertTrue(out_file.is_file())
+            self.assertEqual(stat.S_IMODE(out_file.stat().st_mode), 0o600)
+            raw = out_file.read_text(encoding="utf-8")
+            self.assertNotIn("Synthetic placeholder", raw)
+            self.assertEqual(json.loads(raw), summary)
+
+            # I8 / D-197 check
+            for key in _iter_all_keys(summary):
+                for bad in FORBIDDEN_I8_KEY_TOKENS:
+                    self.assertNotIn(bad, key.lower(), f"Forbidden I8 token {bad!r} in {key!r}")
+
+            # Split & invariants
+            self.assertEqual(summary["dataset"]["train_held_out_doc_overlap"], 0)
+            self.assertEqual(summary["dataset"]["id_alignment_exact"], True)
+            self.assertEqual(summary["reference_provenance"], "llm_built")
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["tau"], DEFAULT_CAUTIOUS_TAU)
+            self.assertTrue(summary["invariants"]["i2_cross_level_error_verified"])
+            self.assertTrue(summary["invariants"]["i6_move_default_off"])
+            self.assertTrue(summary["invariants"]["i6_all_flags_default_off"])
+            self.assertTrue(summary["invariants"]["i8_no_aggregate_keys_verified"])
+
+            arms = summary["arms"]
+            self.assertEqual(
+                set(arms.keys()),
+                {
+                    "arm_teacher_labels",
+                    "arm_onnx_fast_labels",
+                    "arm_modernbert_fast_labels",
+                    "arm_modernbert_cautious_tau",
+                },
+            )
+
+            n_train = summary["dataset"]["train_passages"]
+            n_held = summary["dataset"]["held_out_passages"]
+            for arm_name, arm in arms.items():
+                self.assertEqual(arm["queries_evaluated"], n_held, arm_name)
+                self.assertEqual(arm["same_document_leaks"], 0, arm_name)
+                self.assertEqual(arm["max_per_document_violations"], 0, arm_name)
+                self.assertGreater(arm["unique_moves_indexed"], 0, arm_name)
+                self.assertGreater(arm["hit_rate_at_least_1"], 0.0, arm_name)
+                self.assertGreaterEqual(arm["latency_ms"]["median_ms"], 0.0)
+                self.assertGreaterEqual(arm["latency_ms"]["p95_ms"], arm["latency_ms"]["median_ms"])
+
+            # Exact precision & cautious filtering verification
+            self.assertAlmostEqual(
+                arms["arm_teacher_labels"]["top3_teacher_move_precision"], 1.0, places=6
+            )
+            self.assertAlmostEqual(
+                arms["arm_onnx_fast_labels"]["top3_teacher_move_precision"], 0.0, places=6
+            )
+            self.assertAlmostEqual(
+                arms["arm_modernbert_fast_labels"]["top3_teacher_move_precision"],
+                2.0 / 3.0,
+                places=5,
+            )
+            self.assertAlmostEqual(
+                arms["arm_modernbert_cautious_tau"]["top3_teacher_move_precision"], 1.0, places=6
+            )
+            self.assertAlmostEqual(
+                arms["arm_modernbert_cautious_tau"]["hit_rate_at_least_1"], 1.0, places=6
+            )
+            self.assertAlmostEqual(
+                arms["arm_modernbert_cautious_tau"]["hit_rate_full_k"], 0.0, places=6
+            )
+            self.assertAlmostEqual(
+                arms["arm_modernbert_fast_labels"]["hit_rate_full_k"], 1.0, places=6
+            )
+            self.assertLess(
+                arms["arm_modernbert_cautious_tau"]["indexed_passages"],
+                arms["arm_modernbert_fast_labels"]["indexed_passages"],
+            )
+            self.assertEqual(arms["arm_teacher_labels"]["indexed_passages"], n_train)
+            self.assertEqual(arms["arm_onnx_fast_labels"]["indexed_passages"], n_train)
+            self.assertEqual(arms["arm_modernbert_fast_labels"]["indexed_passages"], n_train)
+            self.assertGreater(
+                arms["arm_modernbert_fast_labels"]["top3_teacher_move_precision"],
+                arms["arm_onnx_fast_labels"]["top3_teacher_move_precision"],
+            )
+
+            # Fail-closed ID alignment mismatch check
+            bad_preds_path = out_dir / "bad_predictions.json"
+            bad_preds = dict(mb_preds)
+            bad_preds.pop(sorted_ids[0])
+            bad_preds_path.write_text(json.dumps({"predictions": bad_preds}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ablate_modernbert_exemplar_index(
+                    distill_dir=distill_dir,
+                    public_jsonl=public_path,
+                    predictions_path=bad_preds_path,
+                    out_dir=out_dir,
+                    n_components=8,
+                    onnx_predictor=mock_onnx_predictor,
+                )
+
+            # Fail-closed tracked-repo output guard
+            repo_root = Path(__file__).resolve().parents[1]
+            with self.assertRaises(ValueError):
+                ablate_modernbert_exemplar_index(
+                    distill_dir=distill_dir,
+                    public_jsonl=public_path,
+                    predictions_path=preds_path,
+                    out_dir=repo_root / "docs" / "discovery",
+                    n_components=8,
+                    onnx_predictor=mock_onnx_predictor,
+                )
 
 
 if __name__ == "__main__":

@@ -113,3 +113,48 @@ Lazy-imported NumPy vectorization (with pure-stdlib fallback preserving stdlib-o
 - **Median `overlap@5`:** `0.6000` (exact match to prior `0.6000`).
 - **Exact top-1 agreement rate:** `0.3900` (exact match to prior `0.3900`).
 - **Residual:** `100k`-passage memory and latency bound (`O(N * d)` float64 during `from_passages` batch projection, `O(B * d)` cached per bucket) remains untested (`scale_bound_100k_tested = false`).
+
+---
+
+## ModernBERT Fast-Path Exemplar Index Ablation (R313 / A857)
+
+### Basis and provenance
+
+- **Attribution:** **LLM-built / public-OOD provisional** (`reference_provenance = "llm_built"`, `expert_count = 0`, `$0.00` USD, offline `I9`, unwired by design, **not a gate verdict**).
+- **Population:** All `40` public open-license OOD-01 documents (`259` sections, `7,581` sentences; exact `node_id` alignment verified) from read-only `/work/embed-write/output/distill-r313/` and `/work/embed-write/output/moves/mv136-r313/public.jsonl`. Zero private corpus text, zero private corpus document IDs, zero `test_half`, zero `MV-33`.
+- **PT-01 whole-document split (`seed=0`, `held_out_fraction=0.2`):** `31` train documents (`5,694` sentences) indexed and `9` held-out documents (`1,887` sentences) queried with `0` document overlap. A single **train-only** `128`-dim document-centered PCA projection (`D-193`, `fit_seconds = 5.7242 s`) is shared across all 4 arms.
+- **Models compared:**
+  - Teacher reference (`arm_teacher_labels`): `distill-r313` LLM-built teacher move labels (`mv135p-r313/bundle`).
+  - CPU ONNX MLP (`arm_onnx_fast_labels`): `DS-03` `r313-mlp-candidate.onnx` (`CPUExecutionProvider`, `intra_op_num_threads=1`). *Methodological caveat:* `r313-mlp-candidate.onnx` was distilled on the `31` `distill-r313` train documents, giving `arm_onnx_fast_labels` an in-sample advantage on the indexed train passages, whereas `ModernBertFastPathScorer` is evaluated completely out-of-sample on `public.jsonl`.
+  - ModernBERT fast-path (`arm_modernbert_fast_labels` and `arm_modernbert_cautious_tau`): `ModernBertFastPathScorer` (`/work/embed-write/output/hf-rhetorical-moves-v1/`, `bf16` SDPA, `model_version = hf:strict_5pct:d191=1:308dd93d6b7733ea`), unfiltered and filtered at `G-04` cautious threshold `tau = 0.7302` (`D-194`).
+- **Invariants verified in-run:** `I2` (`CrossLevelError` raised on `query_level="paragraph"`), `I6` (`default_flags()` unchanged, all flags OFF including `move`), `I8`/`D-197` (zero aggregate quality/coherence/score keys), `I9` (strictly offline, zero top-level `torch`/`transformers`/`onnxruntime`/`numpy` imports), fail-closed tracked-repo output guard, atomic `0o600` zero-prose JSON artifacts.
+
+### Execution environment, `gq` leases, and artifact digests
+
+| Stage | Lease ID | Claim | Thread Caps (D-081) | Runtime / Device | Wall Time / Footprint |
+|---|---|---|---|---|---|
+| `score-modernbert` | `5462b01cf2` | `gpu.3090:1 cpu:4` | `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` | `/opt/venv/bin/python3` on NVIDIA GeForce RTX 3090 (`CUDA_VISIBLE_DEVICES=1`, `bf16` SDPA) | `16.0732 s` inference (`31.1867 s` total, `2.4813 s` model load), `2.1202 s/1k sents` (`471.66 sents/s`), section latency median `55.1861 ms` / p95 `102.7684 ms`, peak VRAM `909.624 MiB` |
+| `ablate-modernbert` | `a344f34fde` | `cpu:4` | `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` | Gate Python (`/work/embed-write/.venv/bin/python`, CPU) | `49.1583 s` total (`5.7242 s` train-only PCA SVD fit; `gq` reported 0.9 avg / 1.7 peak threads) |
+
+- **Gitignored `0o600` output artifacts (zero raw text):**
+  - `/work/embed-write/output/ex01-exemplar-index-r313/modernbert/modernbert_predictions.json` (`1,323,256` B, mode `0o600`): `sha256 = f8b2071abcdf68756cf7579fb50fed9e5f93a4f272722a5a91465882bd67d0b1`
+  - `/work/embed-write/output/ex01-exemplar-index-r313/modernbert/ablation_summary.json` (`6,525` B, mode `0o600`): `sha256 = 1ef2b08ea2072ddfdb0756300615bb9960362ddd3ec57bbb4e1d67c9f39e4139`
+- **Additional input digest:**
+  - `r313-mlp-candidate.onnx` (`67,062` B): `a1d84197fe4b57b05b650d22b5b3753804e0f10c07b0bd809df5ea8f92d91fd7`
+
+### 4-Arm EX-01 / EX-02 Retrieval Ablation (`1,887` held-out queries, `k = 3`, `max_per_document = 1`, `level = "sentence"`)
+
+| Arm | Indexed Passages | Moves / Buckets | Train Teacher Agreement | Hit Rate (`>=1`) | Hit Rate (`==3`) | Top-3 Teacher-Move Precision (Micro) | Macro Query Precision | Same-Doc Leaks / Div. Viol. | Median / P95 Latency (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `arm_teacher_labels` (upper bound) | `5,694` (`100.0%`) | `9` / `83` | `1.000000` | `0.977213` (`1,844/1,887`) | `0.969793` (`1,830/1,887`) | `1.000000` (`5,518/5,518`) | `1.000000` | `0` / `0` | `1.4212` / `4.4570` |
+| `arm_onnx_fast_labels` (DS-03 ONNX MLP, in-sample train) | `5,694` (`100.0%`) | `9` / `77` | `0.690025` | `0.976153` (`1,842/1,887`) | `0.959194` (`1,810/1,887`) | `0.779543` (`4,268/5,475`) | `0.781488` | `0` / `0` | `1.3481` / `2.6505` |
+| `arm_modernbert_fast_labels` (ModernBERT unfiltered, OOD) | `5,694` (`100.0%`) | `9` / `81` | `0.638743` | `0.977213` (`1,844/1,887`) | `0.973503` (`1,837/1,887`) | `0.731703` (`4,039/5,520`) | `0.732195` | `0` / `0` | `1.5399` / `5.3661` |
+| `arm_modernbert_cautious_tau` (ModernBERT `tau = 0.7302`, OOD) | `3,671` (`64.47%`; `2,023` filtered) | `9` / `79` | `0.754018` | `0.977213` (`1,844/1,887`) | `0.961844` (`1,815/1,887`) | `0.810530` (`4,449/5,489`) | `0.808659` | `0` / `0` | `1.3139` / `3.6210` |
+
+### Key findings and precision / coverage trade-off
+
+1. **Cautious `G-04` filtering (`tau = 0.7302`, `D-194`) delivers the best fast-path purity and outperforms in-sample ONNX MLP:** Filtering out the `2,023` low-confidence ModernBERT predictions (`35.53%` of train passages) raises top-3 teacher-move precision by **+7.88 pp** (`0.731703 -> 0.810530`), beating `arm_onnx_fast_labels` by **+3.10 pp** (`0.810530` vs `0.779543`) even though ONNX was trained in-sample on those `31` documents.
+2. **Minimal coverage cost:** Cautious filtering retains **100%** of `>=1` query hits (`0.977213`, `1,844/1,887`, `0.00 pp` delta vs unfiltered and teacher) and reduces `==3` full-k hit rate by only `-1.17 pp` (`0.973503 -> 0.961844`), remaining `+0.27 pp` above `arm_onnx_fast_labels` (`0.959194`), while keeping all `9` moves indexed across `79` buckets and trimming index size by `35.53%` (`5,694 -> 3,671`).
+3. **Unfiltered ModernBERT vs. in-sample ONNX MLP:** Unfiltered ModernBERT achieves higher `==3` coverage (`+1.43 pp`, `0.973503` vs `0.959194`) and `>=1` coverage (`+0.11 pp`) than ONNX, but lower top-3 teacher-move precision (`-4.78 pp`, `0.731703` vs `0.779543`) on the `distill-r313` train split where ONNX was fit.
+4. **Invariants & latency:** All 4 arms achieved `0` same-document leaks, `0` `max_per_document=1` violations, and `< 1.6 ms` median single-query retrieval latency (`1.3139 ms` median / `3.6210 ms` p95 for `arm_modernbert_cautious_tau`).
+5. **Residuals:** All numbers are **LLM-built / public-OOD provisional** (`expert_count = 0`, not a gate verdict); `EX-01`/`EX-02` remain unwired in `generation/propose.py` (`I6`, `move` flag default-OFF); `100k`-passage memory and latency bounds remain untested.
