@@ -44,13 +44,12 @@ import math
 import os
 from pathlib import Path
 import signal
+import stat
 import sys
 import tempfile
 import threading
 import time
-from typing import Any, Callable
-
-import numpy as np
+from typing import Any, Callable, TYPE_CHECKING
 
 from analysis.cross_section_consistency import (
     DEFAULT_TARGET_MARKS,
@@ -64,7 +63,7 @@ from analysis.entailment import (
     LABEL_ENTAILS,
     LABEL_NEUTRAL,
 )
-from analysis.fast_path import DirtyNode
+from analysis.fast_path import DirtyNode, EditedSection
 from analysis.fluff_pacing import (
     DEFAULT_CONTEXT_WINDOW,
     DEFAULT_ENTAILMENT_THRESHOLD,
@@ -83,14 +82,12 @@ from analysis.fluff_pacing import (
     fluff_candidates_to_signals,
     pacing_hints_to_signals,
 )
-from analysis.live_context_ablation import normalize_section_type
-from analysis.modernbert_fast_path import (
-    BundlePrediction,
-    CachedEmbedder,
-    ModernBertFastPathScorer,
-    SectionNode,
+from analysis.label_store import CandidateLabelStore
+from analysis.live_slow_review import (
+    LocalGatewayClient,
+    make_local_llm_slow_review_fn,
+    validate_gateway_url,
 )
-from analysis.redundancy import Unit, redundant_pairs
 from analysis.signal_contract import (
     PairedAnchor,
     SIGNAL_SCHEMA_V2,
@@ -115,6 +112,36 @@ from service.debug_panel import LatencyTracker, build_debug_panel, panel_to_dict
 from service.network_guard import NetworkGuardError
 from service.server import AnalysisService
 from service.vectors import Level, LevelVector
+
+if TYPE_CHECKING:
+    from analysis.modernbert_fast_path import (
+        BundlePrediction,
+        CachedEmbedder,
+        ModernBertFastPathScorer,
+        SectionNode,
+    )
+
+
+_LAZY_MODULE_EXPORTS: dict[str, tuple[str, str]] = {
+    "BundlePrediction": ("analysis.modernbert_fast_path", "BundlePrediction"),
+    "CachedEmbedder": ("analysis.modernbert_fast_path", "CachedEmbedder"),
+    "ModernBertFastPathScorer": ("analysis.modernbert_fast_path", "ModernBertFastPathScorer"),
+    "SectionNode": ("analysis.modernbert_fast_path", "SectionNode"),
+    "Unit": ("analysis.redundancy", "Unit"),
+    "redundant_pairs": ("analysis.redundancy", "redundant_pairs"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Lazy-export optional ML/numpy-backed symbols without top-level imports (I9)."""
+    target = _LAZY_MODULE_EXPORTS.get(name)
+    if target is not None:
+        mod_name, attr_name = target
+        mod = __import__(mod_name, fromlist=[attr_name])
+        val = getattr(mod, attr_name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAIN_REPO_ROOT = Path("/work/embed-write")
@@ -354,7 +381,62 @@ def _utc_now_iso() -> str:
 
 
 def _is_bool(value: Any) -> bool:
-    return isinstance(value, (bool, np.bool_))
+    if isinstance(value, bool):
+        return True
+    np_mod = sys.modules.get("numpy")
+    return np_mod is not None and isinstance(value, np_mod.bool_)
+
+
+def normalize_section_type(raw: str) -> str:
+    """Lazy wrapper around analysis.live_context_ablation.normalize_section_type (I9)."""
+    from analysis.live_context_ablation import normalize_section_type as _normalize_section_type
+
+    return _normalize_section_type(raw)
+
+
+_O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def _validate_candidate_labels_path(path: str | os.PathLike[str]) -> Path:
+    """Fail-closed validation for slow-layer DS-01 candidate labels path."""
+    if isinstance(path, str) and not path.strip():
+        raise ValueError("candidate_labels_path must be non-empty")
+    resolved = validate_safe_out_path(path)
+    allowed_roots = (
+        (REPO_ROOT / "output").resolve(),
+        (MAIN_REPO_ROOT / "output").resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    )
+    if not any(resolved == root or resolved.is_relative_to(root) for root in allowed_roots):
+        raise ValueError(
+            f"refused: candidate_labels_path {path} must reside under output/ or {tempfile.gettempdir()}"
+        )
+    try:
+        st = os.lstat(resolved)
+    except FileNotFoundError:
+        st = None
+    if st is not None and (stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode)):
+        raise ValueError(f"refused: candidate_labels_path {path} is a symlink or non-regular file")
+    return resolved
+
+
+class _RestrictedCandidateLabelStore(CandidateLabelStore):
+    """DS-01 CandidateLabelStore enforcing parent dir creation and 0o600 permissions on slow-layer writes."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path)
+        self._lock = threading.Lock()
+
+    def append(self, node_id: Any, label: Any, model_version: Any, timestamp: Any) -> None:
+        with self._lock:
+            parent = Path(self.path).parent
+            parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | _O_NOFOLLOW, 0o600)
+            try:
+                os.chmod(fd, 0o600)
+            finally:
+                os.close(fd)
+            super().append(node_id, label, model_version, timestamp)
 
 
 def _has_forbidden_path_token(path: Path) -> str | None:
@@ -424,6 +506,8 @@ def make_hash_stub_embedder(dim: int = 1024) -> Callable[[tuple[DirtyNode, ...]]
         raise ValueError(f"dim must be a positive int, got {dim!r}")
 
     def embed_fn(nodes: tuple[DirtyNode, ...]) -> list[list[float]]:
+        import numpy as np
+
         vectors: list[list[float]] = []
         for node in nodes:
             key = node.text.strip().encode("utf-8")
@@ -883,6 +967,8 @@ def wrap_embedder_with_cache(
     """Wrap any batch ``embed_fn`` with ``CachedEmbedder`` LRU while preserving single-call semantics."""
     if not callable(embed_fn):
         raise TypeError("embed_fn must be callable")
+    from analysis.modernbert_fast_path import CachedEmbedder
+
     if hasattr(embed_fn, "cache") and isinstance(getattr(embed_fn, "cache"), CachedEmbedder):
         return embed_fn  # type: ignore[return-value]
 
@@ -1054,6 +1140,8 @@ def make_modernbert_move_and_marks_adapters(
     signal_layer = lint_non_directive_label("provisional")
 
     def _score_nodes(nodes: tuple[DirtyNode, ...]) -> dict[str, BundlePrediction]:
+        from analysis.modernbert_fast_path import SectionNode
+
         grouped: dict[str, list[DirtyNode]] = {}
         for dn in nodes:
             sec_id = _resolve_section_id(dn)
@@ -1473,6 +1561,8 @@ def make_objective_redundancy_detector(
             )
         if len(nodes) < 2:
             return ()
+
+        from analysis.redundancy import Unit, redundant_pairs
 
         units: list[Unit] = []
         text_by_id: dict[str, str] = {}
@@ -2930,6 +3020,12 @@ def build_live_analysis_service(
     ]
     | None = None,
     stage_timings: dict[str, float] | None = None,
+    slow_llm_url: str | None = None,
+    slow_llm_model: str | None = None,
+    slow_review_fn: Callable[[str, dict[str, Any]], Iterable[Signal]] | None = None,
+    slow_triage_cutoff: float | None = None,
+    slow_timeout_s: float = 60.0,
+    candidate_labels_path: str | os.PathLike[str] | None = None,
 ) -> tuple[AnalysisService, TwoLayerAnalysisHandler]:
     """Create a loopback-only live AnalysisService wired to ModernBERT/ONNX + BGE-M3/stub + RD-01."""
     if host != "127.0.0.1":
@@ -3001,6 +3097,41 @@ def build_live_analysis_service(
         raise TypeError("source_coverage_fn must be callable or None")
     if marks_fn is not None and not callable(marks_fn):
         raise TypeError("marks_fn must be callable or None")
+    if slow_review_fn is not None and not callable(slow_review_fn):
+        raise TypeError("slow_review_fn must be callable or None")
+    if (slow_llm_url is None) != (slow_llm_model is None):
+        raise ValueError("slow_llm_url and slow_llm_model must either both be set or both be None")
+    validated_slow_url: str | None = None
+    validated_slow_model: str | None = None
+    if slow_llm_url is not None:
+        validated_slow_url = validate_gateway_url(slow_llm_url)
+        if not isinstance(slow_llm_model, str) or not slow_llm_model.strip():
+            raise ValueError("slow_llm_model must be a non-empty string")
+        validated_slow_model = slow_llm_model.strip()
+    if (
+        _is_bool(slow_timeout_s)
+        or not isinstance(slow_timeout_s, (int, float))
+        or not math.isfinite(float(slow_timeout_s))
+        or float(slow_timeout_s) <= 0.0
+    ):
+        raise ValueError(f"slow_timeout_s must be a finite positive number, got {slow_timeout_s!r}")
+    validated_slow_triage_cutoff: float | None = None
+    if slow_triage_cutoff is not None:
+        if (
+            _is_bool(slow_triage_cutoff)
+            or not isinstance(slow_triage_cutoff, (int, float))
+            or not math.isfinite(float(slow_triage_cutoff))
+            or not (0.0 <= float(slow_triage_cutoff) <= 1.0)
+        ):
+            raise ValueError(
+                f"slow_triage_cutoff must be a finite float in [0.0, 1.0], got {slow_triage_cutoff!r}"
+            )
+        validated_slow_triage_cutoff = float(slow_triage_cutoff)
+    resolved_labels_path: Path | None = None
+    if candidate_labels_path is not None:
+        if slow_review_fn is None and slow_llm_url is None:
+            raise ValueError("candidate_labels_path requires slow_review_fn or slow_llm_url")
+        resolved_labels_path = _validate_candidate_labels_path(candidate_labels_path)
     validated_consistency_roles = _validate_nonempty_str_sequence(
         "consistency_target_roles", consistency_target_roles
     )
@@ -3070,7 +3201,10 @@ def build_live_analysis_service(
             active_scorer = fast_scorer
         else:
             assert hf_model_dir is not None
-            active_scorer = ModernBertFastPathScorer(
+            scorer_cls = globals().get("ModernBertFastPathScorer") or __getattr__(
+                "ModernBertFastPathScorer"
+            )
+            active_scorer = scorer_cls(
                 hf_model_dir,
                 device=device,
                 operating_point=operating_point,
@@ -3355,17 +3489,43 @@ def build_live_analysis_service(
         else getattr(resolved_classify, "role_accept_tau", None)
     )
 
+    resolved_slow_review_fn = slow_review_fn
+    if resolved_slow_review_fn is None and validated_slow_url is not None:
+        assert validated_slow_model is not None
+        client = LocalGatewayClient(
+            base_url=validated_slow_url,
+            model=validated_slow_model,
+            timeout_s=float(slow_timeout_s),
+        )
+        resolved_slow_review_fn = make_local_llm_slow_review_fn(
+            client,
+            model_version=validated_slow_model,
+        )
+    resolved_slow_model_version = (
+        validated_slow_model
+        if validated_slow_model is not None
+        else ("custom-slow-review" if resolved_slow_review_fn is not None else None)
+    )
+    resolved_label_store: CandidateLabelStore | None = None
+    if resolved_labels_path is not None:
+        resolved_labels_path.parent.mkdir(parents=True, exist_ok=True)
+        resolved_label_store = _RestrictedCandidateLabelStore(resolved_labels_path)
+
     latency_tracker = LatencyTracker()
 
     handler = TwoLayerAnalysisHandler(
         embed_fn=handler_embed,
         classify_fn=resolved_classify,
         redundancy_fn=resolved_redundancy,
+        slow_review_fn=resolved_slow_review_fn,
+        label_store=resolved_label_store,
+        model_version=resolved_slow_model_version,
         signal_flags=resolved_flags,
         enforce_gates=enforce_gates,
         visibility=visibility,
         results_dir=results_dir,
         show_cautious=show_cautious,
+        triage_cutoff=validated_slow_triage_cutoff,
         role_accept_tau=role_accept_tau,
         latency_tracker=latency_tracker,
     )
@@ -3398,7 +3558,69 @@ def build_live_analysis_service(
                     sec_headings[sec_id] = raw_head
         request_state.section_headings = sec_headings
         try:
-            base_outputs = handler(items)
+            if handler.slow_path is not None:
+                parsed_nodes, _ = handler._parse_batch_items(items)
+                if not parsed_nodes:
+                    base_outputs = handler(items)
+                else:
+                    enriched_nodes: list[DirtyNode] = []
+                    sec_groups: dict[str, list[DirtyNode]] = {}
+                    for pn in parsed_nodes:
+                        sec_id = pn.section_id
+                        if sec_id is None:
+                            inferred = _resolve_section_id(pn)
+                            if inferred != pn.node_id:
+                                sec_id = inferred
+                        en = (
+                            DirtyNode(
+                                node_id=pn.node_id,
+                                text=pn.text,
+                                level=pn.level,
+                                section_id=sec_id,
+                                content_hash=pn.resolved_hash(),
+                            )
+                            if sec_id != pn.section_id
+                            else pn
+                        )
+                        enriched_nodes.append(en)
+                        if sec_id is not None:
+                            sec_groups.setdefault(sec_id, []).append(en)
+                    enriched_edited = []
+                    for sec_id, sec_list in sec_groups.items():
+                        sec_ctx: dict[str, Any] = {
+                            "section_id": sec_id,
+                            "sentences": [
+                                {"node_id": n.node_id, "text": n.text} for n in sec_list
+                            ],
+                            "model_version": resolved_slow_model_version or "custom-slow-review",
+                        }
+                        if sec_id in sec_headings:
+                            sec_ctx["section_heading"] = sec_headings[sec_id]
+                        enriched_edited.append(
+                            EditedSection(
+                                section_id=sec_id,
+                                text=" ".join(n.text for n in sec_list),
+                                context=sec_ctx,
+                                edited=True,
+                                sentence_hashes={
+                                    n.node_id: n.resolved_hash() for n in sec_list
+                                },
+                            )
+                        )
+                    outcome = handler.on_dirty(enriched_nodes, edited_sections=enriched_edited)
+                    visible_by_node: dict[str, list[dict[str, Any]]] = {}
+                    for sig in outcome["visible"]:
+                        visible_by_node.setdefault(sig["node_id"], []).append(sig)
+                    base_outputs = [
+                        {
+                            "node_id": node.node_id,
+                            "content_hash": node.resolved_hash(),
+                            "signals": visible_by_node.get(node.node_id, []),
+                        }
+                        for node in enriched_nodes
+                    ]
+            else:
+                base_outputs = handler(items)
             if not base_outputs:
                 return base_outputs
             nodes = tuple(
@@ -3545,6 +3767,8 @@ def build_live_analysis_service(
     resolved_results_dir = Path(results_dir)
 
     def debug_handler() -> dict[str, Any]:
+        from analysis.modernbert_fast_path import CachedEmbedder
+
         caches: dict[str, Any] = {}
         embed_cache_obj = getattr(resolved_embed, "cache", None)
         if isinstance(embed_cache_obj, CachedEmbedder):
@@ -3632,6 +3856,8 @@ def _post_loopback_batch(host: str, port: int, items: Sequence[Mapping[str, Any]
 
 
 def _summarize_ms(samples: Sequence[float]) -> dict[str, float]:
+    import numpy as np
+
     arr = np.asarray(samples, dtype=np.float64)
     return {
         "mean_ms": round(float(np.mean(arr)), 4),
@@ -4174,7 +4400,10 @@ def run_benchmark(
             active_scorer = fast_scorer
         else:
             assert hf_model_dir is not None
-            active_scorer = ModernBertFastPathScorer(
+            scorer_cls = globals().get("ModernBertFastPathScorer") or __getattr__(
+                "ModernBertFastPathScorer"
+            )
+            active_scorer = scorer_cls(
                 hf_model_dir,
                 device=device,
                 operating_point=operating_point,
@@ -4749,6 +4978,11 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         nli_model=args.nli_model,
         enable_marks=args.enable_marks,
         marks_summary_path=args.marks_summary_json,
+        slow_llm_url=args.slow_llm_url,
+        slow_llm_model=args.slow_llm_model,
+        slow_triage_cutoff=args.slow_triage_cutoff,
+        slow_timeout_s=args.slow_timeout_s,
+        candidate_labels_path=args.candidate_labels,
     )
     stop_event = threading.Event()
 
@@ -4767,6 +5001,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 "onnx_model": str(args.onnx_model) if args.onnx_model is not None else None,
                 "embedder": args.embedder,
                 "enabled_kinds": sorted(k for k, f in handler.flags.items() if f.enabled),
+                "slow_path_enabled": handler.slow_path is not None,
+                "slow_llm_model": args.slow_llm_model,
             }
             sys.stdout.write(json.dumps(ready, sort_keys=True) + "\n")
             sys.stdout.flush()
@@ -4919,6 +5155,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--marks-summary-json",
         default=None,
         help="Path to distill_marks_summary.json (used with --enable-marks and onnx-mlp)",
+    )
+    serve_p.add_argument(
+        "--slow-llm-url",
+        default=None,
+        help="Opt-in local/LAN OpenAI-compatible gateway URL for LY-02 slow-layer review (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--slow-llm-model",
+        default=None,
+        help="Model identifier for --slow-llm-url (required when --slow-llm-url is set)",
+    )
+    serve_p.add_argument(
+        "--slow-triage-cutoff",
+        type=float,
+        default=None,
+        help="Optional LY-03 triage confidence cutoff in [0.0, 1.0] (default: handler default)",
+    )
+    serve_p.add_argument(
+        "--slow-timeout-s",
+        type=float,
+        default=60.0,
+        help="Timeout in seconds for local slow-LLM HTTP calls (default: 60.0)",
+    )
+    serve_p.add_argument(
+        "--candidate-labels",
+        default=None,
+        help="Optional DS-01 slow-layer candidate labels JSONL path under output/ or tempdir",
     )
 
     bench_p = sub.add_parser("bench", help="Run loopback HTTP /v1/batch smoke and latency benchmark")

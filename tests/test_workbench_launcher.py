@@ -348,6 +348,121 @@ class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
                 str(state_dir / "edit-log.jsonl"),
             )
 
+    def test_slow_llm_defaults_off_and_validation_fail_closed(self) -> None:
+        from service.workbench_launcher import (
+            LauncherConfig,
+            build_analysis_command,
+            config_from_args,
+            validate_config,
+        )
+
+        # Default OFF (I6)
+        cfg = config_from_args([])
+        self.assertIsNone(cfg.slow_llm_url)
+        self.assertIsNone(cfg.slow_llm_model)
+        self.assertIsNone(cfg.slow_triage_cutoff)
+        default_cmd = build_analysis_command(cfg)
+        for flag in (
+            "--slow-llm-url",
+            "--slow-llm-model",
+            "--slow-triage-cutoff",
+            "--candidate-labels",
+        ):
+            self.assertNotIn(flag, default_cmd)
+
+        # Half-configured URL or model -> ValueError
+        with self.assertRaises(ValueError):
+            validate_config(LauncherConfig(slow_llm_url="http://127.0.0.1:9292/v1"))
+        with self.assertRaises(ValueError):
+            validate_config(LauncherConfig(slow_llm_model="gemma-26b"))
+
+        # Public URL refused (I9)
+        with self.assertRaises(ValueError):
+            validate_config(
+                LauncherConfig(
+                    slow_llm_url="https://api.openai.com/v1",
+                    slow_llm_model="gpt-4",
+                )
+            )
+
+        # Invalid slow_triage_cutoff refused
+        for bad_cutoff in (-0.1, 1.1, float("nan"), float("inf"), True):
+            with self.assertRaises(ValueError, msg=f"should reject cutoff={bad_cutoff!r}"):
+                validate_config(
+                    LauncherConfig(
+                        slow_llm_url="http://127.0.0.1:9292/v1",
+                        slow_llm_model="gemma-26b",
+                        slow_triage_cutoff=bad_cutoff,  # type: ignore[arg-type]
+                    )
+                )
+
+        # Valid loopback and RFC1918 LAN URLs accepted
+        for ok_url in ("http://127.0.0.1:9292/v1", "http://192.168.0.94:9292/v1"):
+            ok_cfg = validate_config(
+                config_from_args(
+                    [
+                        "--slow-llm-url",
+                        ok_url,
+                        "--slow-llm-model",
+                        "gemma-26b",
+                        "--slow-triage-cutoff",
+                        "0.73",
+                    ]
+                )
+            )
+            self.assertEqual(ok_cfg.slow_llm_url, ok_url)
+            self.assertEqual(ok_cfg.slow_llm_model, "gemma-26b")
+            self.assertEqual(ok_cfg.slow_triage_cutoff, 0.73)
+
+    def test_build_analysis_command_forwards_slow_llm_and_separate_candidate_labels(self) -> None:
+        from service.workbench_launcher import (
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            validate_config,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            cfg = validate_config(
+                config_from_args(
+                    [
+                        "--profile",
+                        "cpu",
+                        "--state-dir",
+                        str(state_dir),
+                        "--slow-llm-url",
+                        "http://127.0.0.1:9292/v1",
+                        "--slow-llm-model",
+                        "gemma-26b",
+                        "--slow-triage-cutoff",
+                        "0.75",
+                    ]
+                )
+            )
+            # Without state_dir: backward compatible, no --candidate-labels
+            cmd_no_state = build_analysis_command(cfg)
+            self.assertEqual(cmd_no_state[cmd_no_state.index("--slow-llm-url") + 1], "http://127.0.0.1:9292/v1")
+            self.assertEqual(cmd_no_state[cmd_no_state.index("--slow-llm-model") + 1], "gemma-26b")
+            self.assertEqual(cmd_no_state[cmd_no_state.index("--slow-triage-cutoff") + 1], "0.75")
+            self.assertNotIn("--candidate-labels", cmd_no_state)
+
+            # With state_dir: forwards separate slow-candidate-labels.jsonl (DS-01 single-writer safety)
+            cmd_with_state = build_analysis_command(cfg, state_dir=state_dir)
+            self.assertEqual(
+                cmd_with_state[cmd_with_state.index("--candidate-labels") + 1],
+                str(state_dir / "slow-candidate-labels.jsonl"),
+            )
+            ui_cmd = build_ui_command(
+                cfg,
+                analysis_url="http://127.0.0.1:8123",
+                state_dir=state_dir,
+            )
+            self.assertNotEqual(
+                cmd_with_state[cmd_with_state.index("--candidate-labels") + 1],
+                ui_cmd[ui_cmd.index("--candidate-labels") + 1],
+            )
+
 
 class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
     def test_two_process_cpu_loopback_end_to_end(self) -> None:

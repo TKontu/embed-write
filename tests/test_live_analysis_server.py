@@ -4660,5 +4660,304 @@ class D192ClaimRolesAndRolePacingTest(unittest.TestCase):
         )
 
 
+class TestLiveSlowLlmServerWiring(unittest.TestCase):
+    """TDD tests for LY-02/LY-03 live slow-LLM server wiring and strict I9 import isolation."""
+
+    def test_i9_strict_import_isolation_no_ml_or_numpy(self) -> None:
+        code = (
+            "import sys, service.live_analysis_server, service.workbench_launcher; "
+            "banned = {'torch', 'transformers', 'numpy', 'onnxruntime'}; "
+            "found = sorted(banned & set(sys.modules)); "
+            "assert not found, f'banned top-level imports: {found}'; "
+            "print('I9_IMPORT_OK')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertIn("I9_IMPORT_OK", proc.stdout)
+
+    def test_default_off_i6_behavior_and_cli_defaults(self) -> None:
+        parser = build_parser()
+        args = parser.parse_args(["serve", "--embedder", "hash-stub", "--device", "cpu"])
+        self.assertIsNone(args.slow_llm_url)
+        self.assertIsNone(args.slow_llm_model)
+        self.assertIsNone(args.slow_triage_cutoff)
+        self.assertEqual(args.slow_timeout_s, 60.0)
+        self.assertIsNone(args.candidate_labels)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+            )
+            try:
+                self.assertIsNone(handler.slow_path)
+                self.assertIsNone(handler.triage)
+            finally:
+                service.stop()
+                handler.shutdown()
+
+    def test_fail_closed_slow_llm_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_path / "tiny.onnx", dim=16)
+            valid_labels = tmp_path / "slow-labels.jsonl"
+
+            # Half-configured URL/model
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    slow_llm_url="http://127.0.0.1:9292/v1",
+                )
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    slow_llm_model="test-slow-model",
+                )
+
+            # Public URL or non-HTTP scheme refused (I9)
+            for bad_url in ("https://api.openai.com/v1", "http://8.8.8.8:9292/v1", "file:///tmp/model"):
+                with self.assertRaises(ValueError, msg=f"should refuse {bad_url}"):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        slow_llm_url=bad_url,
+                        slow_llm_model="test-slow-model",
+                    )
+
+            # Invalid slow_timeout_s
+            for bad_timeout in (0, -5.0, float("nan"), float("inf"), True):
+                with self.assertRaises(ValueError, msg=f"should refuse timeout={bad_timeout!r}"):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        slow_timeout_s=bad_timeout,  # type: ignore[arg-type]
+                    )
+
+            # Invalid slow_triage_cutoff
+            for bad_cutoff in (-0.1, 1.1, float("nan"), float("inf"), True):
+                with self.assertRaises(ValueError, msg=f"should refuse cutoff={bad_cutoff!r}"):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        slow_triage_cutoff=bad_cutoff,  # type: ignore[arg-type]
+                    )
+
+            # candidate_labels_path without slow path
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    candidate_labels_path=valid_labels,
+                )
+
+            # candidate_labels_path inside tracked repo outside output/
+            for bad_path in (REPO / "service" / "bad-labels.jsonl", REPO / "docs" / "bad-labels.jsonl"):
+                with self.assertRaises(ValueError, msg=f"should refuse {bad_path}"):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        slow_llm_url="http://127.0.0.1:9292/v1",
+                        slow_llm_model="test-slow-model",
+                        candidate_labels_path=bad_path,
+                    )
+
+    def test_loopback_two_layer_slow_llm_end_to_end(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import re
+        import stat
+        from analysis.label_store import CandidateLabelStore
+
+        release_slow = threading.Event()
+        slow_entered = threading.Event()
+        call_lock = threading.Lock()
+        call_state = {"count": 0}
+        node_re = re.compile(r"^- \[([^\]]+)\]", re.MULTILINE)
+
+        class _MockSlowLlmHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                req = json.loads(raw.decode("utf-8"))
+                prompt = req["messages"][0]["content"]
+                node_ids = node_re.findall(prompt)
+                with call_lock:
+                    call_state["count"] += 1
+                slow_entered.set()
+                release_slow.wait(timeout=10.0)
+                items = [
+                    {
+                        "node_id": nid,
+                        "role": "report_finding_or_observation",
+                        "confidence": 0.93,
+                    }
+                    for nid in node_ids
+                ]
+                resp_body = json.dumps(
+                    {
+                        "choices": [
+                            {"message": {"content": json.dumps(items)}}
+                        ]
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp_body)))
+                self.end_headers()
+                self.wfile.write(resp_body)
+
+            def log_message(self, _format: str, *_args: object) -> None:
+                return
+
+        mock_server = ThreadingHTTPServer(("127.0.0.1", 0), _MockSlowLlmHandler)
+        mock_port = mock_server.server_address[1]
+        mock_thread = threading.Thread(target=mock_server.serve_forever, daemon=True)
+        mock_thread.start()
+
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                onnx_path = _export_tiny_onnx(tmp_path / "tiny.onnx", dim=16)
+                labels_path = tmp_path / "nested" / "slow-candidate-labels.jsonl"
+
+                service, handler = build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_provisional_moves=True,
+                    enforce_gates=False,
+                    slow_llm_url=f"http://127.0.0.1:{mock_port}/v1",
+                    slow_llm_model="test-slow-model",
+                    slow_triage_cutoff=0.99,
+                    slow_timeout_s=15.0,
+                    candidate_labels_path=labels_path,
+                )
+                self.assertIsNotNone(handler.slow_path)
+                self.assertIsNotNone(handler.triage)
+
+                sent1 = "Thermal drift stayed below two millivolts across all four cycles."
+                sent2 = "Optical interferometers recorded displacement at ten kilohertz."
+                batch_items = [
+                    {
+                        "id": "sec1::s0",
+                        "section_id": "sec1",
+                        "text": sent1,
+                        "hash": node_hash(sent1),
+                    },
+                    {
+                        "id": "sec1::s1",
+                        "section_id": "sec1",
+                        "text": sent2,
+                        "hash": node_hash(sent2),
+                    },
+                ]
+
+                try:
+                    with service:
+                        host, port = service.address
+
+                        # 1. LY-02: /v1/batch returns fast without blocking while mock slow server pauses
+                        t0 = time.perf_counter()
+                        status, payload = _post_batch(host, port, batch_items)
+                        elapsed_s = time.perf_counter() - t0
+                        self.assertEqual(status, 200)
+                        self.assertLess(elapsed_s, 2.0)
+
+                        # LY-03: triage submitted work
+                        assert handler.triage is not None
+                        self.assertGreaterEqual(handler.triage.call_count, 1)
+
+                        # Ensure mock slow LLM actually received request, then release it
+                        self.assertTrue(slow_entered.wait(timeout=5.0))
+                        release_slow.set()
+
+                        # 2. LY-04: wait for confirmed reconciliation
+                        deadline = time.monotonic() + 5.0
+                        cur_sig = None
+                        while time.monotonic() < deadline:
+                            cur_sig = handler.current_signal("sec1::s0", "sentence", "move")
+                            if cur_sig is not None and cur_sig.get("layer") == "confirmed":
+                                break
+                            time.sleep(0.05)
+                        self.assertIsNotNone(cur_sig)
+                        assert cur_sig is not None
+                        self.assertEqual(cur_sig["layer"], "confirmed")
+                        self.assertEqual(cur_sig["value"], "report_finding_or_observation")
+                        self.assertEqual(cur_sig["method_ref"], "slow_llm:test-slow-model")
+
+                        # Wait briefly for any concurrent sentence reviews to settle
+                        time.sleep(0.2)
+                        with call_lock:
+                            calls_after_first = call_state["count"]
+                        self.assertGreaterEqual(calls_after_first, 1)
+
+                        # 3. LY-06: repeat identical /v1/batch hits cache with zero extra slow HTTP calls
+                        status2, payload2 = _post_batch(host, port, batch_items)
+                        self.assertEqual(status2, 200)
+                        time.sleep(0.15)
+                        with call_lock:
+                            calls_after_repeat = call_state["count"]
+                        self.assertEqual(calls_after_repeat, calls_after_first)
+
+                        # Check I8 cleanliness on /v1/batch
+                        batch_blob = json.dumps(payload2).lower()
+                        for banned in BANNED_WORDS:
+                            self.assertNotIn(f'"{banned}"', batch_blob)
+
+                        # 4. LY-08: /v1/debug exposes DisagreementMonitor with zero I8 aggregate keys
+                        conn = http.client.HTTPConnection(host, port, timeout=10.0)
+                        try:
+                            conn.request("GET", "/v1/debug")
+                            resp = conn.getresponse()
+                            debug_raw = resp.read().decode("utf-8")
+                            self.assertEqual(resp.status, 200)
+                        finally:
+                            conn.close()
+                        debug_obj = json.loads(debug_raw)
+                        self.assertIn("disagreement", debug_obj)
+                        move_stats = [
+                            entry
+                            for entry in debug_obj["disagreement"]
+                            if entry.get("kind") == "move"
+                        ]
+                        self.assertEqual(len(move_stats), 1)
+                        self.assertGreaterEqual(move_stats[0]["total"], 1)
+                        for banned in BANNED_WORDS:
+                            self.assertNotIn(f'"{banned}"', debug_raw.lower())
+
+                        # 5. DS-01: candidate_labels_path has 0o600 mode and valid slow_layer records
+                        self.assertTrue(labels_path.is_file())
+                        self.assertEqual(stat.S_IMODE(labels_path.stat().st_mode), 0o600)
+                        store = CandidateLabelStore(labels_path)
+                        records = list(store.iter_candidates())
+                        self.assertGreaterEqual(len(records), 1)
+                        for rec in records:
+                            self.assertEqual(rec["source"], "slow_layer")
+                            self.assertEqual(rec["model_version"], "test-slow-model")
+                finally:
+                    release_slow.set()
+                    handler.shutdown()
+        finally:
+            release_slow.set()
+            mock_server.shutdown()
+            mock_server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
