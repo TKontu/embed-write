@@ -437,5 +437,231 @@ class ExtractionAndRunOfflineTest(unittest.TestCase):
                 self._assert_no_i8_banned_words(item)
 
 
+class ModernBertMarksAblationOfflineTest(unittest.TestCase):
+    """TDD tests for opt-in ModernBERT (role_label, active_marks) ablation mode."""
+
+    def _assert_no_i8_banned_words(self, obj: object) -> None:
+        if isinstance(obj, str):
+            low = obj.lower()
+            for word in BANNED_WORDS:
+                self.assertNotIn(word, low, f"I8 banned word {word!r} in {obj!r}")
+        elif isinstance(obj, dict):
+            for k, v in obj.items():
+                self._assert_no_i8_banned_words(k)
+                self._assert_no_i8_banned_words(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                self._assert_no_i8_banned_words(item)
+
+    def test_ablation_measures_substantive_marks_suppression_structural_counts_and_exact_deltas(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pub_path, cand_path, raw_texts, paired_next = _make_synthetic_fixtures(root)
+            out_dir = root / "ablation_out"
+
+            # Inject a low-density framing sentence and a signposting sentence into section 0
+            # by rewriting public.jsonl line 1 (synth_doc_00) with extra known sentences.
+            pub_lines = [
+                json.loads(line)
+                for line in pub_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            # Find synth_doc_00 and replace its final sentence (index 5) with a framing sentence
+            # and index 2 with a plain low-density sentence (no quantities/proper nouns).
+            framing_sent = "It is important to note that this section provides an overview of the work."
+            plain_signpost_sent = "The next part walks through the remaining ideas in simple terms."
+            raw_texts.extend([framing_sent, plain_signpost_sent])
+            for rec in pub_lines:
+                if rec["doc"] == "synth_doc_00":
+                    sents = list(rec["paragraphs"][0]["frame"])
+                    sents[2] = plain_signpost_sent
+                    sents[5] = framing_sent
+                    rec["paragraphs"][0]["frame"] = sents
+                    rec["paragraphs"][0]["text"] = " ".join(sents)
+            pub_path.write_text(
+                "\n".join(json.dumps(r) for r in pub_lines) + "\n", encoding="utf-8"
+            )
+
+            cands = [
+                json.loads(line)
+                for line in cand_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            prob_map: dict[str, float] = {
+                cands[0]["paraphrase_text"]: 0.96,  # low-Jaccard
+                cands[1]["paraphrase_text"]: 0.92,  # low-Jaccard
+                cands[2]["paraphrase_text"]: 0.87,  # low-Jaccard (flagged at 0.85, not 0.90)
+                cands[3]["paraphrase_text"]: 0.78,  # low-Jaccard (not flagged)
+                cands[4]["paraphrase_text"]: 0.95,  # moderate-Jaccard
+                cands[5]["paraphrase_text"]: 0.91,  # moderate-Jaccard
+            }
+            paired_list = list(paired_next.values())
+            prob_map[paired_list[0]] = 0.93  # FP at 0.85 and 0.90; will get quantified mark
+            prob_map[paired_list[1]] = 0.88  # FP at 0.85 only; will get cites_source + hedged marks
+            prob_map[paired_list[2]] = 0.20
+            prob_map[paired_list[3]] = 0.10
+            prob_map[paired_list[4]] = 0.05
+
+            fake_nli = _FakeBatchedNli(prob_map, default_prob=0.04)
+
+            # Deterministic injectable role_mark_scorer:
+            # - paired_list[0] gets ("report_results", ("quantified",))
+            # - paired_list[1] gets ("provide_background_or_context", ("cites_source", "hedged"))
+            # - cands[0] paraphrase gets ("provide_background_or_context", ("hedged",))
+            # - plain_signpost_sent gets ("signposting_or_metadiscourse", ()) -> fires low_concrete_density
+            # - framing_sent gets ("other", ("cites_source",)) -> structural framing suppressed by cites_source!
+            role_mark_calls: list[str] = []
+
+            def fake_role_mark_scorer(
+                section_id: str, texts: list[str]
+            ) -> list[tuple[str, tuple[str, ...]]]:
+                role_mark_calls.append(section_id)
+                out: list[tuple[str, tuple[str, ...]]] = []
+                for t in texts:
+                    if t == paired_list[0]:
+                        out.append(("report_results", ("quantified",)))
+                    elif t == paired_list[1]:
+                        out.append(("provide_background_or_context", ("cites_source", "hedged")))
+                    elif t == cands[0]["paraphrase_text"]:
+                        out.append(("provide_background_or_context", ("hedged",)))
+                    elif t == plain_signpost_sent:
+                        out.append(("signposting_or_metadiscourse", ()))
+                    elif t == framing_sent:
+                        out.append(("other", ("cites_source",)))
+                    else:
+                        out.append(("provide_background_or_context", ()))
+                return out
+
+            summary = pilot.run_modernbert_marks_ablation(
+                candidates_path=cand_path,
+                public_jsonl=pub_path,
+                out_dir=out_dir,
+                nli_fn=fake_nli,
+                nli_meta={"model_id": "fake-nli", "device": "cpu"},
+                role_mark_scorer=fake_role_mark_scorer,
+                role_mark_meta={"model_dir": "fake-hf", "device": "cpu"},
+                lease_id="lease-a849-test",
+            )
+
+            # NLI scored once (reused identically for both arms and both thresholds)
+            self.assertEqual(summary["gq_lease_id"], "lease-a849-test")
+            self.assertEqual(len(role_mark_calls), 12)  # 6 natural sections + 6 paraphrase contexts
+            self.assertEqual(summary["expert_count"], 0)
+            self.assertEqual(summary["api_spend_usd"], 0.0)
+            self.assertFalse(summary["is_gate_verdict"])
+
+            arm_no = summary["arm_no_marks"]
+            arm_mb = summary["arm_modernbert_marks"]
+            delta = summary["paired_delta"]
+
+            # Structural detections:
+            # arm_no_marks: role="other", marks=() -> framing_sent triggers framing_metadiscourse (1),
+            #   low_concrete_density = 0 (since role != signposting_or_metadiscourse).
+            # arm_modernbert_marks: framing_sent has cites_source -> suppressed (0);
+            #   plain_signpost_sent has role=signposting_or_metadiscourse, marks=() -> low_concrete_density = 1.
+            self.assertEqual(arm_no["structural"]["natural_full_section"]["framing_metadiscourse"], 1)
+            self.assertEqual(arm_no["structural"]["natural_full_section"]["low_concrete_density"], 0)
+            self.assertEqual(arm_mb["structural"]["natural_full_section"]["framing_metadiscourse"], 0)
+            self.assertEqual(arm_mb["structural"]["natural_full_section"]["low_concrete_density"], 1)
+            self.assertEqual(
+                arm_mb["structural"]["suppression_by_mark"]["natural_full_section"]["cites_source"],
+                1,
+            )
+
+            # Threshold 0.85 & 0.90 exact checks:
+            # arm_no_marks at 0.85: TP=5, FP(A)=2, FP(B)=2
+            self.assertEqual(arm_no["thresholds"]["0.85"]["contrast_a"]["tp"], 5)
+            self.assertEqual(arm_no["thresholds"]["0.85"]["contrast_a"]["fp"], 2)
+            self.assertEqual(arm_no["thresholds"]["0.85"]["contrast_b"]["fp"], 2)
+            # arm_no_marks at 0.90: TP=4, FP(A)=1, FP(B)=1
+            self.assertEqual(arm_no["thresholds"]["0.90"]["contrast_a"]["tp"], 4)
+            self.assertEqual(arm_no["thresholds"]["0.90"]["contrast_a"]["fp"], 1)
+
+            # Counterfactual SUBSTANTIVE_MARKS suppression on contextual_restatement:
+            # At 0.85: paired_list[0] (quantified) and paired_list[1] (cites_source, hedged) are suppressed -> FP drops 2 -> 0!
+            # cands[0] paraphrase (hedged) is suppressed -> TP drops 5 -> 4!
+            cf_85 = arm_mb["substantive_marks_restatement_gated"]["0.85"]
+            self.assertEqual(cf_85["contrast_a"]["tp"], 4)
+            self.assertEqual(cf_85["contrast_a"]["fp"], 0)
+            self.assertEqual(cf_85["contrast_b"]["fp"], 0)
+            self.assertEqual(cf_85["per_mark_suppression"]["natural_pool"]["quantified"], 1)
+            self.assertEqual(cf_85["per_mark_suppression"]["natural_pool"]["cites_source"], 1)
+            self.assertEqual(cf_85["per_mark_suppression"]["natural_pool"]["hedged"], 1)
+            self.assertEqual(cf_85["per_mark_suppression"]["paraphrase"]["hedged"], 1)
+
+            # Paired delta math is exact:
+            d_cf_85_b = delta["substantive_marks_restatement_gated"]["0.85"]["contrast_b"]
+            self.assertAlmostEqual(
+                d_cf_85_b["fp_rate"],
+                round(cf_85["contrast_b"]["fp_rate"] - arm_no["thresholds"]["0.85"]["contrast_b"]["fp_rate"], 6),
+                places=6,
+            )
+            self.assertEqual(d_cf_85_b["fp"], -2)
+            self.assertEqual(d_cf_85_b["tp"], -1)
+
+            # Invariants I4, I6, I8, D-197, I9
+            inv = summary["invariants"]
+            self.assertTrue(inv["i4_diagnostic_signal_metadata_valid"])
+            self.assertTrue(inv["i6_default_flag_off"])
+            self.assertTrue(inv["d197_non_directive_labels_clean"])
+            self.assertTrue(inv["i8_zero_aggregate_terms"])
+            self.assertTrue(inv["i9_offline_public_only"])
+
+            # 0o600 counts-only JSON with zero raw prose and zero I8 banned words
+            summary_path = out_dir / "summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(stat.S_IMODE(summary_path.stat().st_mode), 0o600)
+            raw_json = summary_path.read_text(encoding="utf-8")
+            self.assertEqual(
+                hashlib.sha256(summary_path.read_bytes()).hexdigest(),
+                summary["output_sha256"],
+            )
+            for sent in raw_texts:
+                self.assertNotIn(sent, raw_json)
+            self._assert_no_i8_banned_words(json.loads(raw_json))
+
+    def test_cli_flags_and_fail_closed_path_refusal(self) -> None:
+        parser = pilot._build_parser()
+        # Backward-compatible `run` subcommand
+        args_run = parser.parse_args(["run", "--out", "/tmp/pilot_out"])
+        self.assertEqual(args_run.command, "run")
+        self.assertFalse(args_run.ablate_modernbert_marks)
+        self.assertEqual(args_run.out, Path("/tmp/pilot_out"))
+
+        # New opt-in `--ablate-modernbert-marks` top-level invocation (no subcommand required)
+        args_abl = parser.parse_args(
+            [
+                "--ablate-modernbert-marks",
+                "--hf-model-dir",
+                "/tmp/hf-model",
+                "--device",
+                "cpu",
+                "--out-dir",
+                "/tmp/ablation_out",
+            ]
+        )
+        self.assertTrue(args_abl.ablate_modernbert_marks)
+        self.assertEqual(args_abl.hf_model_dir, Path("/tmp/hf-model"))
+        self.assertEqual(args_abl.device, "cpu")
+        self.assertEqual(args_abl.out_dir, Path("/tmp/ablation_out"))
+
+        # Fail-closed tracked repo output path refusal in ablation mode
+        repo_root = Path(pilot.__file__).resolve().parent.parent
+        with self.assertRaises(ValueError):
+            pilot.run_modernbert_marks_ablation(
+                out_dir=repo_root / "docs" / "bad_out",
+                nli_fn=_FakeBatchedNli({}),
+                role_mark_scorer=lambda _sid, texts: [("other", ()) for _ in texts],
+            )
+
+    def test_i9_import_isolation_after_ablation_helpers(self) -> None:
+        self.assertTrue(callable(pilot.make_modernbert_role_mark_scorer))
+        self.assertTrue(callable(pilot.run_modernbert_marks_ablation))
+        self.assertNotIn("torch", sys.modules)
+        self.assertNotIn("transformers", sys.modules)
+
+
 if __name__ == "__main__":
     unittest.main()

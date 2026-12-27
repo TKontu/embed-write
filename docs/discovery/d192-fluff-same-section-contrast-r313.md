@@ -105,3 +105,87 @@ Low-Jaccard (`< 0.35`, `N=34` vs `1,207`) Contrast B sweep: `0.75` gives `TP=33,
 2. **Natural-pool "false positives" are unreviewed (`expert_count = 0`):** The `46`–`50` natural sentences firing at `0.85`–`0.90` (`3.81%`–`4.14%`) and the `2 / 39` paired next sentences firing at `>= 0.95` are treated conservatively as false positives, but some real scholarly sentences genuinely restate or summarize preceding sentences (e.g., recap/conclusion sentences). Only expert review can distinguish true natural restatements from unwanted NLI false positives.
 3. **One section lacked a paired next sentence (`n_anchor_final_sentence = 1`):** In `1 / 40` sections, `anchor_node_id` was the final sentence of the section; it was cleanly counted and excluded from Contrast A's paired negative list (`N=39`), while all its non-initial sentences remained in Contrast B (`N=1,207`).
 4. **In-CLI `gq_lease_id` field was `null` when `--lease-id` was not passed:** `gq run` prints the granted lease ID (`ad6d111d88`) to stderr without exporting `GQ_LEASE_ID` in the subprocess environment; the exact lease ID `ad6d111d88` is recorded here and in the assignment result JSON.
+
+---
+
+## 6. Paired `ModernBertFastPathScorer` `(role_label, active_marks)` Ablation (`R313/A849`)
+
+> **Basis & Status:** **LLM-built / public-OOD synthetic-perturbation provisional (`expert_count = 0`, `$0.00` USD, offline `I9`, zero private corpus text, zero `test_half`, not a gate verdict).** Per invariant `I6`, `DEFAULT_FLUFF_FLAG` (`contextual_density`) remains **OFF** and `analysis/signals.py` is unchanged.
+
+### 6.1 Objective & Provenance
+
+In `R313/A806` above, `analysis/live_fluff_same_section_pilot.py` evaluated `detect_fluff` with placeholder roles and empty marks (`marks=()`). Following `D-206` Advisory Run #2 Section 1.3 and `R313/A833` (which wired `ModernBertFastPathScorer` into `service/live_analysis_server.py`), `R313/A849` adds an opt-in `--ablate-modernbert-marks` mode that tags the **exact same `40` public OOD-01 sections** and `40` abstractive paraphrases once with `ModernBertFastPathScorer` (`hf-rhetorical-moves-v1`, `strict_5pct`, `apply_d191_overrides=True`), evaluates NLI entailment once (reusing identical probabilities across both arms and both thresholds so the paired delta is exact and unconfounded), and compares:
+
+- **`arm_no_marks`:** `role="other", marks=()` (matching `live_analysis_server.py`'s fallback and reproducing `A806`'s `contextual_restatement` baseline).
+- **`arm_modernbert_marks`:** real `ModernBertFastPathScorer` `(role_label, active_marks)` passed into `detect_fluff`, plus a counterfactual **`substantive_marks_restatement_gated`** evaluation measuring what would happen if `SUBSTANTIVE_MARKS` also suppressed `contextual_restatement`.
+
+| Field | Value |
+| --- | --- |
+| Round / Assignment | `R313/A849` (`D-192` P1 / `D-206` Section 1.3 / `LY-01`, `I4`, `I6`, `I8`, `I9`, `D-197`, `D-069`, `D-081`) |
+| `gq` Lease ID | `fc75147de2` (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=1`, `12m` est., `1m33s` wall / `76.747 s` script) |
+| Thread Caps (D-081) | `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` |
+| GPU Device & VRAM | `NVIDIA GeForce RTX 3090` — `2,895.42 MB` peak PyTorch VRAM allocated (`3.8 / 24 GB` `gq` GPU memory) |
+| Role/Mark Tagger | `ModernBertFastPathScorer` (`/work/embed-write/output/hf-rhetorical-moves-v1`, `bf16`, `strict_5pct`, `apply_d191_overrides=True`, `model_version=hf:strict_5pct:d191=1:308dd93d6b7733ea`, load `11.2233 s`, section latency median `248.00 ms` / p95 `614.21 ms` / max `636.79 ms`) |
+| Batched NLI Model | `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` (`fp16`, `batch_size=32`, `local_files_only=True`, `entail_label_index=0`, load `8.134 s`, `1,247` unique pairs in `1` batched call, `13,326.71 ms`) |
+| Summary Artifact (counts-only) | `/work/embed-write/output/d192-fluff-modernbert-ablation-r313/summary.json` (`0o600`, zero raw text, gitignored) |
+| Summary SHA-256 | `6d82b02cc609cd9670b2d26f9255b3d85dbeff8fcc3fb2b6e168e645737839b3` |
+| Existing `A806` Artifact Untouched | `/work/embed-write/output/d192-fluff-same-section-pilot-r313/summary.json` (`6081460dd6a66cad74ed9fc31c3a07d45468f23aa125c980d52c37b6c8203c66`) |
+
+### 6.2 Paired Arm Comparison (`arm_no_marks` vs `arm_modernbert_marks` & Counterfactual Restatement Gating)
+
+#### Contrast A: Abstractive Paraphrases (`N=40`) vs Paired Same-Section Natural Next (`N=39`)
+
+| Arm & Evaluation Mode | Thr | Overall AUROC | Low-Jacc (`<0.35`) AUROC | Recall (`TP/40`) | Natural FP (`FP/39`) | F1 | Paired Delta vs `arm_no_marks` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `arm_no_marks` (`detect_fluff` `contextual_restatement`) | 0.85 | `0.991026` | `0.990196` | `0.9500` (`38`) | `5.13%` (`2`) | `0.9500` | baseline |
+| `arm_modernbert_marks` (`detect_fluff` `contextual_restatement`) | 0.85 | `0.991026` | `0.990196` | `0.9500` (`38`) | `5.13%` (`2`) | `0.9500` | `ΔAUROC=0.0`, `ΔRecall=0.0`, `ΔFP=0` |
+| `arm_modernbert_marks` (counterfactual `SUBSTANTIVE_MARKS`-gated) | 0.85 | `0.494872` | `0.511312` | `0.2500` (`10`) | `2.56%` (`1`) | `0.3922` | `ΔAUROC=-0.4962`, `ΔRecall=-0.7000`, `ΔFP=-1` (`-2.56 pp`), `ΔF1=-0.5578` |
+| `arm_no_marks` (`detect_fluff` `contextual_restatement`) | 0.90 | `0.991026` | `0.990196` | `0.9500` (`38`) | `5.13%` (`2`) | `0.9500` | baseline |
+| `arm_modernbert_marks` (`detect_fluff` `contextual_restatement`) | 0.90 | `0.991026` | `0.990196` | `0.9500` (`38`) | `5.13%` (`2`) | `0.9500` | `ΔAUROC=0.0`, `ΔRecall=0.0`, `ΔFP=0` |
+| `arm_modernbert_marks` (counterfactual `SUBSTANTIVE_MARKS`-gated) | 0.90 | `0.494872` | `0.511312` | `0.2500` (`10`) | `2.56%` (`1`) | `0.3922` | `ΔAUROC=-0.4962`, `ΔRecall=-0.7000`, `ΔFP=-1` (`-2.56 pp`), `ΔF1=-0.5578` |
+
+#### Contrast B: Abstractive Paraphrases (`N=40`) vs Full-Section Natural Continuation Pool (`N=1,207`)
+
+| Arm & Evaluation Mode | Thr | Overall AUROC | Low-Jacc (`<0.35`) AUROC | Recall (`TP/40`) | Natural FP (`FP/1,207`) | F1 | Paired Delta vs `arm_no_marks` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `arm_no_marks` (`detect_fluff` `contextual_restatement`) | 0.85 | `0.993041` | `0.992056` | `0.9500` (`38`) | `4.14%` (`50`) | `0.5938` | baseline |
+| `arm_modernbert_marks` (`detect_fluff` `contextual_restatement`) | 0.85 | `0.993041` | `0.992056` | `0.9500` (`38`) | `4.14%` (`50`) | `0.5938` | `ΔAUROC=0.0`, `ΔRecall=0.0`, `ΔFP=0` |
+| `arm_modernbert_marks` (`detect_fluff` any observation) | 0.85 | — | — | `0.9500` (`38`) | `6.55%` (`79`) | `0.4841` | `ΔFP=+29` (`+2.40 pp` from `low_concrete_density`), `ΔF1=-0.1097` |
+| `arm_modernbert_marks` (counterfactual `SUBSTANTIVE_MARKS`-gated) | 0.85 | `0.517336` | `0.533164` | `0.2500` (`10`) | `1.41%` (`17`) | `0.2985` | `ΔAUROC=-0.4757`, `ΔRecall=-0.7000`, `ΔFP=-33` (`-2.73 pp`), `ΔF1=-0.2952` |
+| `arm_no_marks` (`detect_fluff` `contextual_restatement`) | 0.90 | `0.993041` | `0.992056` | `0.9500` (`38`) | `3.81%` (`46`) | `0.6129` | baseline |
+| `arm_modernbert_marks` (`detect_fluff` `contextual_restatement`) | 0.90 | `0.993041` | `0.992056` | `0.9500` (`38`) | `3.81%` (`46`) | `0.6129` | `ΔAUROC=0.0`, `ΔRecall=0.0`, `ΔFP=0` |
+| `arm_modernbert_marks` (`detect_fluff` any observation) | 0.90 | — | — | `0.9500` (`38`) | `6.21%` (`75`) | `0.4967` | `ΔFP=+29` (`+2.40 pp` from `low_concrete_density`), `ΔF1=-0.1162` |
+| `arm_modernbert_marks` (counterfactual `SUBSTANTIVE_MARKS`-gated) | 0.90 | `0.517336` | `0.533164` | `0.2500` (`10`) | `1.33%` (`16`) | `0.3030` | `ΔAUROC=-0.4757`, `ΔRecall=-0.7000`, `ΔFP=-30` (`-2.49 pp`), `ΔF1=-0.3099` |
+
+### 6.3 Structural Subkind Firing (`low_concrete_density` & `framing_metadiscourse`)
+
+| Bucket | `arm_no_marks` (`framing` / `low_density`) | `arm_modernbert_marks` (`framing` / `low_density`) | Paired Delta (`mb - no`) |
+| --- | ---: | ---: | ---: |
+| Full natural sections (`N=1,247`) | `1` / `0` | `0` / `36` | `-1` / `+36` |
+| Non-initial natural sentences (`N=1,207`) | `0` / `0` | `0` / `31` | `0` / `+31` |
+| Paired natural next sentences (`N=39`) | `0` / `0` | `0` / `0` | `0` / `0` |
+| Abstractive paraphrases (`N=40`) | `0` / `0` | `0` / `0` | `0` / `0` |
+
+With real `ModernBertFastPathScorer` predictions, `117 / 1,207` non-initial natural sentences receive the `signposting_or_metadiscourse` role (with zero substantive marks), and `31` of them (`36 / 1,247` full-section) satisfy `low_concrete_density` (`n_qty == 0` and `concrete_density <= 0.08`). The single `arm_no_marks` `framing_metadiscourse` hit (`1 -> 0`) is cleared because `ModernBERT-large` assigns a non-metadiscourse role to that sentence.
+
+### 6.4 Per-Mark `SUBSTANTIVE_MARKS` Protection Breakdown (Counterfactual on `contextual_restatement`)
+
+Sentences can carry more than one substantive mark; totals count unique protected sentences.
+
+| Mark in `SUBSTANTIVE_MARKS` | Natural Pool Protected (`0.85` / `0.90`) | Paired Next Protected (`0.85` / `0.90`) | Paraphrases Protected (`0.85` / `0.90`) | Prevalence in Natural Pool (`N=1,207`) / Paraphrases (`N=40`) |
+| --- | ---: | ---: | ---: | ---: |
+| `states_own_conclusion` | `29` / `26` | `0` / `0` | `13` / `13` | `440` / `13` |
+| `evaluative` | `14` / `13` | `0` / `0` | `6` / `6` | `184` / `6` |
+| `causal_or_explanatory` | `13` / `12` | `1` / `1` | `12` / `12` | `294` / `12` |
+| `comparative_or_contrastive` | `4` / `4` | `0` / `0` | `6` / `6` | `113` / `6` |
+| `hedged` | `3` / `2` | `0` / `0` | `0` / `0` | `72` / `0` |
+| `quantified` | `1` / `1` | `0` / `0` | `3` / `3` | `72` / `3` |
+| `cites_source` | `0` / `0` | `0` / `0` | `11` / `11` | `157` / `11` |
+| **Total unique sentences protected** | **`33 / 50`** / **`30 / 46`** | **`1 / 2`** / **`1 / 2`** | **`28 / 38`** / **`28 / 38`** | **`756 / 1,207` (`62.6%`)** / **`28 / 40` (`70.0%`)** |
+
+### 6.5 Key Empirical Conclusions & Invariants (`R313/A849`)
+
+1. **Current `detect_fluff` separation is empirically validated:** In `analysis/fluff_pacing.py`, `SUBSTANTIVE_MARKS` protects only the structural metadiscourse/low-density path while leaving `contextual_restatement` driven by NLI entailment. Passing real `ModernBertFastPathScorer` `(role_label, active_marks)` therefore preserves exact `contextual_restatement` separability (`AUROC = 0.991026` Contrast A / `0.993041` Contrast B, `0.9500` recall, `3.81%` natural FP at `0.90`) while cleanly activating `low_concrete_density` (`36` full-section / `31` non-initial hits) and clearing the spurious `framing_metadiscourse` hit (`1 -> 0`).
+2. **Do NOT blanket-gate `contextual_restatement` on `SUBSTANTIVE_MARKS`:** Because abstractive paraphrases of substantive sentences inherit their rhetorical marks (`28 / 40 = 70.0%` carry at least one substantive mark, notably `states_own_conclusion` (`13`), `causal_or_explanatory` (`12`), and `cites_source` (`11`)), blanket-suppressing `contextual_restatement` whenever any substantive mark is active cuts natural-pool FPs (`4.14% -> 1.41%` at `0.85`, `3.81% -> 1.33%` at `0.90`) only by collapsing paraphrase recall from `0.9500` to `0.2500` (`-0.7000`, F1 `0.6129 -> 0.3030`, AUROC `0.9930 -> 0.5173`).
+3. **All invariants verified (`0` violations):** `i4_diagnostic_signal_metadata_valid = true`, `i6_default_flag_off = true` (`DEFAULT_FLUFF_FLAG.enabled == False`), `d197_non_directive_labels_clean = true`, `i8_zero_aggregate_terms = true`, `i9_offline_public_only = true`, and zero top-level `torch`/`transformers` imports in `.venv`.
+4. **Residuals:** Same provisional LLM-built / public-OOD basis (`expert_count = 0`, `$0.00` USD, not a gate verdict); `low_concrete_density` (`36` natural hits) and `contextual_restatement` (`46`–`50` natural hits) remain unreviewed by an expert; `gq_lease_id` in `summary.json` is `null` because `gq run` prints `fc75147de2` to stderr without exporting `GQ_LEASE_ID` in the subprocess environment.
