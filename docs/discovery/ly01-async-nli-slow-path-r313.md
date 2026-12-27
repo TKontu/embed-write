@@ -188,3 +188,40 @@
   - **Role-aware `PacingEnvelope` live:** Emitted **`20`** `role_share_outside_envelope` signals alongside `10` `length_outside_envelope` signals (`30` total `section_pacing` signals across the 5 real public OOD-01 docs) with all `I4`/`I6`/`I8`/`I9`/`D-197`/`stw.signal/v2` checks clean.
   - **Zero false-positive factual contradictions on unmodified public OOD-01 papers:** Widening claim roles from `2` default roles to `5` `WIDENED_CONSISTENCY_CLAIM_ROLES` added `0` spurious factual contradictions (`0` on both profiles, `194` numerical conflicts), `0` VRAM overhead (`4,771.54 MiB` on both profiles, `728.46 MiB` margin under `5,500 MB`), and `total_errors = 0`.
   - **Residuals:** Provisional public-OOD benchmark (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict); `--consistency-claim-roles` remains default-OFF (`I6`).
+
+---
+
+## 7. R313/A865 `D-209` RTX A2000 `6 GB` 3-Model Live Profile Bench & Side-by-Side vs RTX 3090
+
+- **Round / Assignment:** R313 / A865 (`LY-01-d209-a2000-3model-profile-bench`; `LY-01`, `D-192`, `D-206`, `D-209`, `I4`, `I6`, `I8`, `I9`, `D-197`, `D-069`, `D-081`)
+- **Basis:** **LLM-built / public-OOD provisional**, `expert_count = 0`, **`$0.00` USD**, strictly offline (`I9`, `local_files_only=True`), `--consistency-claim-roles` and `move` default-OFF (`I6`), **not a gate verdict**. Zero private corpus text, zero `test_half`, zero prose in JSON outputs (`0o600` counts-only JSON).
+- **Code & Review Cleanup Included:**
+  - Closed both `PR #1953` (`R313/A861`) minor nits in `service/live_analysis_server.py`: removed unused `consistency_target_roles`/`consistency_target_marks` parameters from `_verify_batch_response`, and forwarded the already-validated `validated_consistency_roles`/`validated_consistency_marks` to `make_cross_section_consistency_detector` and `build_live_analysis_service` inside `run_benchmark`.
+  - Added opt-in `--gpu-claim`, `--vram-budget-mb`, and `--out` reporting support to `analysis/live_modernbert_nli_bench.py` (100% backward-compatible defaults, strict `I9` zero top-level ML/numpy imports), recording `gpu_claim`, `cuda_device_name`, `vram_budget_mb`, `within_vram_budget`, `max_peak_allocated_vram_mb`, and `max_peak_reserved_vram_mb`.
+- **`gq` lease (`D-209`, `D-069`, `D-081`):** **`4d06db6b6e`** (`gpu.a2000:6GB`, `cpu:4`, `CUDA_VISIBLE_DEVICES=4`, detected `NVIDIA RTX A2000 12GB`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `3m` of `15m` estimated, `5.3 / 6 GB` GPU memory reported by `gq`, `62%` card load on shared card, `0.9` avg / `1.3` peak threads of `4` claimed; host `os.getloadavg()`: **`29.07, 30.40, 30.52`**; executed via `/opt/venv/bin/python3`).
+- **Identical Inputs to `R313/A861` (`5` real public OOD-01 multi-section docs, `60` sentences/doc, `warmup=2`, `repeats=5`):**
+  - `/work/embed-write/output/moves/mv136-r313/public.jsonl` (SHA-256: `81f2d74e5b5c9d16e0c9815518b11faea723e1458a32e753e4a112f92d23d4e7`)
+  - `/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope_roles.json` (SHA-256: `f1c5d18dfef916ed43c8b002b3b86533f474d1e035d890d3204b098c29e5636b`)
+  - `/work/embed-write/output/hf-rhetorical-moves-v1/config.json` (SHA-256: `aae4d0d61f372a8456df7cba568e46ca6f89d4aeade84212d4a55854173a28c8`)
+- **Artifact (gitignored, atomic `0o600` counts-only JSON, preserving `d192_profile_summary.json` untouched):**
+  - `/work/embed-write/output/ly01-modernbert-nli-bench-r313/d209_a2000_profile_summary.json` — SHA-256: `9dd5e1c9f988d019690664f4ec436f52438b8a5bfab8485558ad6cb8617457d6`
+
+### RTX A2000 (`gpu.a2000:6GB`, `D-209`, `4d06db6b6e`) vs RTX 3090 (`gpu.3090:1`, `R313/A861`, `1d774f22f1`)
+
+| Metric | RTX A2000 Baseline (`gpu.a2000:6GB`) | RTX 3090 Baseline (`R313/A861`) | RTX A2000 Widened (`gpu.a2000:6GB`) | RTX 3090 Widened (`R313/A861`) |
+| --- | ---: | ---: | ---: | ---: |
+| **CUDA Device / Lease** | `NVIDIA RTX A2000 12GB` (`4d06db6b6e`) | `NVIDIA GeForce RTX 3090` (`1d774f22f1`) | `NVIDIA RTX A2000 12GB` (`4d06db6b6e`) | `NVIDIA GeForce RTX 3090` (`1d774f22f1`) |
+| **Peak Allocated VRAM (MiB)** | **`4,771.54`** | `4,771.54` | **`4,771.54`** | `4,771.54` |
+| **Peak Reserved VRAM (MiB)** | **`5,248.00`** | — | **`5,248.00`** | — |
+| **`<= 5,500 MB` / `<= 6,144 MiB`** | **PASS** (`within_vram_budget=true`) | **PASS** | **PASS** (`within_vram_budget=true`) | **PASS** |
+| **Warm Dirty-Edit p50 / p95 (ms)** | `1,006.79 / 1,722.78` | `377.34 / 615.00` | `977.26 / 1,682.61` | `389.64 / 761.35` |
+| **Confirmed Cache-Hit p50 / p95 (ms)** | **`32.24`** / `211.51` | `19.35 / 41.38` | **`31.45`** / `157.12` | `18.53 / 66.37` |
+| **Async NLI (`sub`/`comp`/`hit`/`stale`/`err`)** | `40 / 15 / 25 / 25 / 0` | `40 / 13 / 25 / 27 / 0` | `40 / 18 / 25 / 22 / 0` | `40 / 14 / 25 / 26 / 0` |
+| **`cross_section_consistency` (`tot`/`num`/`fact`)** | `194 / 194 / 0` | `194 / 194 / 0` | `194 / 194 / 0` | `194 / 194 / 0` |
+| **`section_pacing` (`tot`/`len`/`role_share`)** | `29 / 10 / 19` | `30 / 10 / 20` | `29 / 10 / 19` | `30 / 10 / 20` |
+| **Invariants (`I4`/`I6`/`I8`/`I9`/`D-197`)** | **CLEAN** (`total_errors=0`) | **CLEAN** | **CLEAN** (`total_errors=0`) | **CLEAN** |
+
+- **Key Observations (`4d06db6b6e`):**
+  - **`D-209` `gpu.a2000:6GB` fit confirmed live:** The full co-resident 3-model stack (`ModernBERT-large` `bf16` + `BGE-M3` `bf16` + async batched `DeBERTa-v3-large` `fp16`) ran cleanly on a `6 GB` RTX A2000 share without evicting any RTX 3090 LLM models, with identical peak allocated VRAM (`4,771.54 MiB`, `728.46 MiB` below `5,500 MB` and `1,372.46 MiB` below `6,144 MiB`), peak reserved VRAM `5,248.00 MiB` (`252.00 MiB` below `5,500 MB`, `896.00 MiB` below `6,144 MiB`), and `gq`-reported `5.3 / 6 GB` GPU memory.
+  - **Latency & signal parity:** Confirmed cache-hit `/v1/batch` median latency remained fast at **`31.45–32.24 ms`** p50 on RTX A2000 (vs `18.53–19.35 ms` on RTX 3090), while warm dirty-edit median latency was `977.26–1,006.79 ms` on RTX A2000 under shared-host CPU load `29.07` and `62%` shared card load (vs `377.34–389.64 ms` on RTX 3090 at host load `11.61`). `cross_section_consistency` counts matched RTX 3090 identically (`194` numerical, `0` factual on both profiles); `section_pacing` emitted `29` signals (`10` length, `19` role-share vs `20` on 3090 — a 1-signal bf16 boundary difference on doc 3, consistent across both A2000 profiles).
+  - **Residuals:** Provisional LLM-built public-OOD benchmark (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict); `--consistency-claim-roles` and `move` remain default-OFF (`I6`); host CPU load (`29.07`) and shared A2000 card load (`62%`) contributed to warm dirty-edit latency variance.

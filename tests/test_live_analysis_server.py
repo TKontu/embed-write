@@ -4556,6 +4556,109 @@ class D192ClaimRolesAndRolePacingTest(unittest.TestCase):
             self.assertEqual(sig["value"]["observation"], "section_pacing_envelope")
             validate_signal_v2(sig)
 
+    def test_verify_batch_response_omits_unused_consistency_target_params(self):
+        import inspect
+        from service.live_analysis_server import _verify_batch_response
+
+        params = inspect.signature(_verify_batch_response).parameters
+        self.assertNotIn("consistency_target_roles", params)
+        self.assertNotIn("consistency_target_marks", params)
+
+    def test_run_benchmark_forwards_validated_consistency_roles_and_marks(self):
+        from unittest.mock import patch
+        import service.live_analysis_server as las
+
+        captured_detector_kwargs: dict[str, object] = {}
+        captured_service_kwargs: dict[str, object] = {}
+
+        def fake_make_csc(**kwargs):
+            captured_detector_kwargs.update(kwargs)
+            return lambda _nodes: ()
+
+        class _FakeService:
+            address = ("127.0.0.1", 12345)
+            async_nli = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        class _FakeHandler:
+            flags: dict[str, object] = {}
+
+            def shutdown(self):
+                return None
+
+        def fake_build_service(**kwargs):
+            captured_service_kwargs.update(kwargs)
+            return _FakeService(), _FakeHandler()
+
+        def fake_post_batch(_host, _port, items):
+            return 200, {
+                "results": [{"id": it["id"], "result": {"signals": []}} for it in items]
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "bench_out.json"
+            with (
+                patch.object(las, "make_onnx_move_classifier", return_value=lambda _n, _e: []),
+                patch.object(
+                    las,
+                    "make_cross_section_consistency_detector",
+                    side_effect=fake_make_csc,
+                ),
+                patch.object(
+                    las,
+                    "build_live_analysis_service",
+                    side_effect=fake_build_service,
+                ),
+                patch.object(las, "_post_loopback_batch", side_effect=fake_post_batch),
+                patch.object(
+                    las,
+                    "_verify_batch_response",
+                    return_value={
+                        "http_status": 200,
+                        "total_signals_per_request": 0,
+                        "emitted_kinds": [],
+                        "move_gated_off_under_i6": True,
+                        "i4_all_valid": True,
+                        "i8_d197_all_clean": True,
+                        "single_embed_call_per_request": True,
+                    },
+                ),
+            ):
+                las.run_benchmark(
+                    onnx_path=Path(tmp) / "dummy.onnx",
+                    out_path=out_path,
+                    fast_classifier="onnx-mlp",
+                    embedder="hash-stub",
+                    device="cpu",
+                    warmup=0,
+                    repeats=1,
+                    enable_cross_section_consistency=True,
+                    consistency_target_roles=["  explain_mechanism_or_cause  "],
+                    consistency_target_marks=["  states_own_conclusion  "],
+                )
+
+        self.assertEqual(
+            captured_detector_kwargs.get("target_roles"),
+            ("explain_mechanism_or_cause",),
+        )
+        self.assertEqual(
+            captured_detector_kwargs.get("target_marks"),
+            ("states_own_conclusion",),
+        )
+        self.assertEqual(
+            captured_service_kwargs.get("consistency_target_roles"),
+            ("explain_mechanism_or_cause",),
+        )
+        self.assertEqual(
+            captured_service_kwargs.get("consistency_target_marks"),
+            ("states_own_conclusion",),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
