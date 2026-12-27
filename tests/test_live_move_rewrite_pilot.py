@@ -13,6 +13,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
 import urllib.request
@@ -504,6 +505,431 @@ class TestEndToEndGenerateEmbedEvaluate(unittest.TestCase):
                     lint_no_aggregate.NAME_RE.search(key),
                     f"Forbidden aggregate-score key found in summary.json: {key!r}",
                 )
+
+
+def _write_synthetic_public_and_rewrites(base_tmp: Path) -> tuple[Path, Path]:
+    """Create synthetic public.jsonl (multi-sentence sections) and rewrites.jsonl."""
+    public_path = base_tmp / "output" / "moves" / "public.jsonl"
+    public_path.parent.mkdir(parents=True, exist_ok=True)
+    # Build two public sections matching the node_id scheme in load_public_sentences:
+    # f"{doc_id}__{section_id}__p{p_idx:04d}__s{s_idx:04d}"
+    sec_rows = [
+        {
+            "doc": "arxiv_cs__docA",
+            "section": "sec1",
+            "area": "cs",
+            "use": "ood",
+            "source": "arxiv",
+            "heading": "System Design",
+            "paragraphs": [
+                {
+                    "frame": [
+                        "SYNTH_SEC_A_P0S0: Distributed task queues decouple message producers from asynchronous worker pools across cluster nodes.",
+                        "SYNTH_SEC_A_P0S1: A bounded lease defines a time-limited claim over one compute device.",
+                    ],
+                    "text": "",
+                },
+                {
+                    "frame": [
+                        "SYNTH_SEC_A_P1S0: Each scheduler worker polls one pending job and logs its completion latency.",
+                        "SYNTH_SEC_A_P1S1: Median queue latency stayed near four milliseconds across five hundred trials.",
+                    ],
+                    "text": "",
+                },
+            ],
+        },
+        {
+            "doc": "arxiv_stat__docB",
+            "section": "sec2",
+            "area": "stat",
+            "use": "ood",
+            "source": "arxiv",
+            "heading": "Analysis and Limits",
+            "paragraphs": [
+                {
+                    "frame": [
+                        "SYNTH_SEC_B_P0S0: Thread oversubscription increases cache contention because cores repeatedly swap active matrices.",
+                        "SYNTH_SEC_B_P0S1: Unlike batch pipelines, streaming schedulers process individual events with lower tail latency.",
+                    ],
+                    "text": "",
+                },
+            ],
+        },
+    ]
+    with public_path.open("w", encoding="utf-8") as fh:
+        for row in sec_rows:
+            fh.write(json.dumps(row) + "\n")
+
+    rewrites_dir = base_tmp / "output" / "vf01-rewrites-synth"
+    rewrites_dir.mkdir(parents=True, exist_ok=True)
+    rewrites = [
+        {
+            "pair_id": "same-01",
+            "condition": "same_move",
+            "expected_preserved": True,
+            "original_node_id": "arxiv_cs__docA__sec1__p0000__s0001",
+            "document_id": "arxiv_cs__docA",
+            "intended_move": "define_or_classify",
+            "target_move": "define_or_classify",
+            "original_text": "SYNTH_SEC_A_P0S1: A bounded lease defines a time-limited claim over one compute device.",
+            "candidate_text": "CAND_SAME_01: A lease specifies a fixed-duration reservation for a single compute device.",
+            "token_jaccard": 0.35,
+            "non_verbatim_ok": True,
+            "non_verbatim_reason": "ok",
+            "attempts": 1,
+        },
+        {
+            "pair_id": "shifted-01",
+            "condition": "shifted_move",
+            "expected_preserved": False,
+            "original_node_id": "arxiv_cs__docA__sec1__p0000__s0001",
+            "document_id": "arxiv_cs__docA",
+            "intended_move": "define_or_classify",
+            "target_move": "state_limitation_or_caveat",
+            "original_text": "SYNTH_SEC_A_P0S1: A bounded lease defines a time-limited claim over one compute device.",
+            "candidate_text": "CAND_SHIFT_01: Our bounded lease protocol does not handle multi-node failover during network splits.",
+            "token_jaccard": 0.30,
+            "non_verbatim_ok": True,
+            "non_verbatim_reason": "ok",
+            "attempts": 1,
+        },
+        {
+            "pair_id": "same-02",
+            "condition": "same_move",
+            "expected_preserved": True,
+            "original_node_id": "arxiv_stat__docB__sec2__p0000__s0000",
+            "document_id": "arxiv_stat__docB",
+            "intended_move": "explain_mechanism_or_cause",
+            "target_move": "explain_mechanism_or_cause",
+            "original_text": "SYNTH_SEC_B_P0S0: Thread oversubscription increases cache contention because cores repeatedly swap active matrices.",
+            "candidate_text": "CAND_SAME_02: Running too many math threads degrades cache locality as cores evict active matrix blocks.",
+            "token_jaccard": 0.28,
+            "non_verbatim_ok": True,
+            "non_verbatim_reason": "ok",
+            "attempts": 1,
+        },
+        {
+            "pair_id": "shifted-02",
+            "condition": "shifted_move",
+            "expected_preserved": False,
+            "original_node_id": "arxiv_stat__docB__sec2__p0000__s0000",
+            "document_id": "arxiv_stat__docB",
+            "intended_move": "explain_mechanism_or_cause",
+            "target_move": "propose_or_recommend",
+            "original_text": "SYNTH_SEC_B_P0S0: Thread oversubscription increases cache contention because cores repeatedly swap active matrices.",
+            "candidate_text": "CAND_SHIFT_02: Shared hosts should cap OpenBLAS and OMP threads to match each leased CPU quota.",
+            "token_jaccard": 0.22,
+            "non_verbatim_ok": True,
+            "non_verbatim_reason": "ok",
+            "attempts": 1,
+        },
+    ]
+    with (rewrites_dir / "rewrites.jsonl").open("w", encoding="utf-8") as fh:
+        for row in rewrites:
+            fh.write(json.dumps(row) + "\n")
+    (rewrites_dir / "generate_meta.json").write_text(
+        json.dumps({"lease_id": "lease-gen-synth", "model": "gemma-26b-gguf"}),
+        encoding="utf-8",
+    )
+    return public_path, rewrites_dir
+
+
+class TestModernBertScoreAndEvaluate(unittest.TestCase):
+    def test_score_modernbert_in_section_vs_standalone_and_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path, rewrites_dir = _write_synthetic_public_and_rewrites(root)
+            out_dir = root / "output" / "vf01-rewrites-synth" / "modernbert"
+
+            # Tracked repo output path must be refused
+            repo_root = Path(pilot.__file__).resolve().parents[1]
+            with self.assertRaises(ValueError):
+                pilot.run_score_modernbert(
+                    rewrites_dir=rewrites_dir,
+                    public_jsonl=public_path,
+                    out_dir=repo_root / "docs",
+                    device="cpu",
+                    section_scorer=lambda *_a, **_k: {},
+                )
+
+            recorded_calls: list[dict[str, Any]] = []
+
+            def fake_section_scorer(
+                section_id: str,
+                nodes: Any,
+                *,
+                section_heading: str = "",
+                dirty_node_ids: Any = None,
+                live: bool = False,
+            ) -> dict[str, dict[str, Any]]:
+                node_list = list(nodes)
+                recorded_calls.append(
+                    {
+                        "section_id": section_id,
+                        "section_heading": section_heading,
+                        "n_nodes": len(node_list),
+                        "node_ids": [n.node_id for n in node_list],
+                        "texts": [n.text for n in node_list],
+                        "dirty_node_ids": tuple(dirty_node_ids) if dirty_node_ids else (),
+                    }
+                )
+                preds: dict[str, dict[str, Any]] = {}
+                is_in_section = len(node_list) > 1
+                for n in node_list:
+                    if "CAND_SAME_01" in n.text:
+                        move = "define_or_classify"
+                        conf = 0.94 if is_in_section else 0.71
+                    elif "CAND_SHIFT_01" in n.text:
+                        move = "state_limitation_or_caveat" if is_in_section else "define_or_classify"
+                        conf = 0.89 if is_in_section else 0.62
+                    elif "CAND_SAME_02" in n.text:
+                        move = "explain_mechanism_or_cause"
+                        conf = 0.92 if is_in_section else 0.68
+                    elif "CAND_SHIFT_02" in n.text:
+                        move = "propose_or_recommend"
+                        conf = 0.95 if is_in_section else 0.75
+                    else:
+                        move = "provide_background_or_context"
+                        conf = 0.80
+                    preds[n.node_id] = {"move": move, "confidence": conf}
+                return preds
+
+            result = pilot.run_score_modernbert(
+                rewrites_dir=rewrites_dir,
+                public_jsonl=public_path,
+                out_dir=out_dir,
+                device="cpu",
+                lease_id="lease-mb-001",
+                section_scorer=fake_section_scorer,
+            )
+
+            # 4 rewrites x 2 arms (in_section + standalone) = 8 scorer calls
+            self.assertEqual(len(recorded_calls), 8)
+            in_sec_calls = [c for c in recorded_calls if c["n_nodes"] > 1]
+            standalone_calls = [c for c in recorded_calls if c["n_nodes"] == 1]
+            self.assertEqual(len(in_sec_calls), 4)
+            self.assertEqual(len(standalone_calls), 4)
+
+            # Verify parent-section substitution: sibling sentences preserved, candidate substituted at original_node_id
+            first_in_sec = in_sec_calls[0]
+            self.assertEqual(first_in_sec["n_nodes"], 4)
+            self.assertEqual(first_in_sec["section_heading"], "System Design")
+            self.assertIn("SYNTH_SEC_A_P0S0", first_in_sec["texts"][0])
+            self.assertIn("CAND_SAME_01", first_in_sec["texts"][1])
+            self.assertNotIn("SYNTH_SEC_A_P0S1", first_in_sec["texts"][1])
+            self.assertIn("SYNTH_SEC_A_P1S0", first_in_sec["texts"][2])
+
+            # Verify standalone is 1-sentence SectionNode containing only candidate_text
+            first_standalone = standalone_calls[0]
+            self.assertEqual(first_standalone["n_nodes"], 1)
+            self.assertIn("CAND_SAME_01", first_standalone["texts"][0])
+
+            # Verify 0o600 atomic counts-only output with zero leaked prose
+            scores_path = out_dir / "modernbert_fast_scores.json"
+            self.assertTrue(scores_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(scores_path).st_mode), 0o600)
+            self.assertEqual(result["gq_lease_id"], "lease-mb-001")
+            self.assertEqual(len(result["scores"]), 4)
+
+            raw_scores = scores_path.read_text(encoding="utf-8")
+            for forbidden_snippet in (
+                "SYNTH_SEC_A",
+                "SYNTH_SEC_B",
+                "CAND_SAME_01",
+                "CAND_SHIFT_01",
+                "CAND_SAME_02",
+                "CAND_SHIFT_02",
+            ):
+                self.assertNotIn(forbidden_snippet, raw_scores)
+
+            # Strict I9: heavy ML modules remain absent from sys.modules
+            for mod in ("torch", "transformers", "numpy", "onnxruntime"):
+                self.assertNotIn(mod, sys.modules)
+
+    def test_evaluate_modernbert_hf_single_slow_call_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            public_path, rewrites_dir = _write_synthetic_public_and_rewrites(root)
+            out_dir = root / "output" / "vf01-rewrites-synth" / "modernbert"
+
+            def fake_section_scorer(
+                section_id: str,
+                nodes: Any,
+                *,
+                section_heading: str = "",
+                dirty_node_ids: Any = None,
+                live: bool = False,
+            ) -> dict[str, dict[str, Any]]:
+                node_list = list(nodes)
+                is_in_section = len(node_list) > 1
+                preds: dict[str, dict[str, Any]] = {}
+                for n in node_list:
+                    if "CAND_SAME_01" in n.text:
+                        preds[n.node_id] = {"move": "define_or_classify", "confidence": 0.94}
+                    elif "CAND_SHIFT_01" in n.text:
+                        # in_section catches the shift; standalone misses it
+                        preds[n.node_id] = {
+                            "move": "state_limitation_or_caveat" if is_in_section else "define_or_classify",
+                            "confidence": 0.88 if is_in_section else 0.61,
+                        }
+                    elif "CAND_SAME_02" in n.text:
+                        preds[n.node_id] = {"move": "explain_mechanism_or_cause", "confidence": 0.91}
+                    elif "CAND_SHIFT_02" in n.text:
+                        preds[n.node_id] = {"move": "propose_or_recommend", "confidence": 0.93}
+                    else:
+                        preds[n.node_id] = {"move": "provide_background_or_context", "confidence": 0.80}
+                return preds
+
+            pilot.run_score_modernbert(
+                rewrites_dir=rewrites_dir,
+                public_jsonl=public_path,
+                out_dir=out_dir,
+                device="cpu",
+                lease_id="lease-mb-score",
+                section_scorer=fake_section_scorer,
+            )
+            scores_path = out_dir / "modernbert_fast_scores.json"
+
+            # 1. Refusal on pair_id mismatch
+            bad_scores_path = out_dir / "bad_scores.json"
+            bad_payload = json.loads(scores_path.read_text(encoding="utf-8"))
+            bad_payload["scores"][0]["pair_id"] = "wrong-pair-id"
+            bad_scores_path.write_text(json.dumps(bad_payload), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                pilot.run_evaluate(
+                    out_dir=out_dir,
+                    rewrites_dir=rewrites_dir,
+                    fast_classifier="modernbert-hf",
+                    fast_scores_json=bad_scores_path,
+                    model="gemma-26b-gguf",
+                    base_url="http://127.0.0.1:9292/v1",
+                    transport=lambda _r: _make_chat_response("{}"),
+                )
+
+            # 2. Refusal on prose key leakage in fast_scores_json
+            prose_scores_path = out_dir / "prose_scores.json"
+            prose_payload = json.loads(scores_path.read_text(encoding="utf-8"))
+            prose_payload["scores"][0]["candidate_text"] = "leaked"
+            prose_scores_path.write_text(json.dumps(prose_payload), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                pilot.run_evaluate(
+                    out_dir=out_dir,
+                    rewrites_dir=rewrites_dir,
+                    fast_classifier="modernbert-hf",
+                    fast_scores_json=prose_scores_path,
+                    model="gemma-26b-gguf",
+                    base_url="http://127.0.0.1:9292/v1",
+                    transport=lambda _r: _make_chat_response("{}"),
+                )
+
+            # 3. Full paired evaluation: exactly 1 slow LLM call per rewrite (4 calls, NOT 8)
+            slow_calls = 0
+
+            def fake_slow_transport(req: urllib.request.Request) -> _FakeHTTPResponse:
+                nonlocal slow_calls
+                slow_calls += 1
+                body = json.loads((req.data or b"{}").decode("utf-8"))
+                prompt_text = body["messages"][0]["content"]
+                # Inject 1 malformed response on call #4 to verify LY-04 provisional fallback
+                if slow_calls == 4:
+                    return _make_chat_response("NOT_JSON")
+                if "CAND_SAME_01" in prompt_text:
+                    return _make_chat_response(json.dumps({"move": "define_or_classify", "confidence": 0.90}))
+                if "CAND_SHIFT_01" in prompt_text:
+                    return _make_chat_response(json.dumps({"move": "state_limitation_or_caveat", "confidence": 0.87}))
+                if "CAND_SAME_02" in prompt_text:
+                    return _make_chat_response(json.dumps({"move": "explain_mechanism_or_cause", "confidence": 0.89}))
+                return _make_chat_response(json.dumps({"move": "propose_or_recommend", "confidence": 0.92}))
+
+            summary = pilot.run_evaluate(
+                out_dir=out_dir,
+                rewrites_dir=rewrites_dir,
+                fast_classifier="modernbert-hf",
+                fast_scores_json=scores_path,
+                model="gemma-26b-gguf",
+                base_url="http://127.0.0.1:9292/v1",
+                seed=7,
+                lease_id="lease-mb-eval",
+                transport=fake_slow_transport,
+            )
+
+            # Exactly 4 slow LLM calls (shared across in_section + standalone)
+            self.assertEqual(slow_calls, 4)
+            self.assertEqual(summary["config"]["fast_classifier"], "modernbert-hf")
+            self.assertEqual(summary["leases"]["modernbert_score"], "lease-mb-score")
+            self.assertEqual(summary["leases"]["evaluate"], "lease-mb-eval")
+
+            # I6 default-OFF
+            i6 = summary["i6_gate_check"]
+            self.assertTrue(i6["all_not_available"])
+            self.assertEqual(i6["fast_calls_under_gate"], 0)
+            self.assertEqual(i6["slow_calls_under_gate"], 0)
+
+            # Both arms present and paired: in_section beats standalone on shifted-01
+            in_sec = summary["arms"]["in_section"]
+            standalone = summary["arms"]["standalone"]
+            self.assertEqual(in_sec["ly04_reconciliation"]["confirmed_count"], 3)
+            self.assertEqual(in_sec["ly04_reconciliation"]["provisional_fallback_count"], 1)
+            self.assertEqual(standalone["ly04_reconciliation"]["confirmed_count"], 3)
+            self.assertEqual(standalone["ly04_reconciliation"]["provisional_fallback_count"], 1)
+            self.assertTrue(in_sec["ly04_reconciliation"]["confirmed_supersedes_provisional_verified"])
+            self.assertTrue(in_sec["ly04_reconciliation"]["no_confidence_blending_verified"])
+            self.assertTrue(standalone["ly04_reconciliation"]["confirmed_supersedes_provisional_verified"])
+            self.assertTrue(standalone["ly04_reconciliation"]["no_confidence_blending_verified"])
+
+            # in_section F1 = 1.0 (4/4), standalone F1 = 0.8 (fp=1 on shifted-01)
+            self.assertAlmostEqual(in_sec["preservation_metrics"]["fast_only"]["f1"], 1.0)
+            self.assertLess(
+                standalone["preservation_metrics"]["fast_only"]["f1"],
+                in_sec["preservation_metrics"]["fast_only"]["f1"],
+            )
+            self.assertEqual(in_sec["ly04_reconciliation"]["layers_agree_count"], 3)
+            self.assertEqual(standalone["ly04_reconciliation"]["layers_agree_count"], 2)
+
+            # VF-07 + VF-09 rerank
+            pr = summary["vf07_vf09_panel_rerank"]
+            self.assertEqual(pr["ordering_kind"], "default")
+            self.assertEqual(pr["criteria"], ["move_preserved", "register_fit"])
+            self.assertFalse(pr["g08_gate_active"])
+            self.assertEqual(pr["hidden_count"], 0)
+            self.assertTrue(pr["preserved_ranked_before_not_preserved"])
+            self.assertTrue(pr["i6_panel_move_axis_not_available"])
+
+            # Counts-only summary.json: 0o600, zero raw text, zero aggregate score keys (I8)
+            summary_path = out_dir / "summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_path).st_mode), 0o600)
+            raw_summary = summary_path.read_text(encoding="utf-8")
+            for forbidden_snippet in (
+                "SYNTH_SEC_A",
+                "SYNTH_SEC_B",
+                "CAND_SAME_01",
+                "CAND_SHIFT_01",
+                "CAND_SAME_02",
+                "CAND_SHIFT_02",
+            ):
+                self.assertNotIn(forbidden_snippet, raw_summary)
+
+            def _walk_keys(obj: Any) -> list[str]:
+                keys: list[str] = []
+                if isinstance(obj, dict):
+                    for k, v in obj.items():
+                        keys.append(str(k))
+                        keys.extend(_walk_keys(v))
+                elif isinstance(obj, list):
+                    for item in obj:
+                        keys.extend(_walk_keys(item))
+                return keys
+
+            for key in _walk_keys(json.loads(raw_summary)):
+                self.assertIsNone(
+                    lint_no_aggregate.NAME_RE.search(key),
+                    f"Forbidden aggregate-score key found in summary.json: {key!r}",
+                )
+
+            # Strict I9: heavy ML modules remain absent from sys.modules
+            for mod in ("torch", "transformers", "numpy", "onnxruntime"):
+                self.assertNotIn(mod, sys.modules)
 
 
 if __name__ == "__main__":

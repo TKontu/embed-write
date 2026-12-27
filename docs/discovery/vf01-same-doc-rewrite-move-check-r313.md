@@ -111,3 +111,61 @@ Exercised `service.verify_panel.build_full_panel`, `service.proposal_filter.filt
 3. **Small stratified sample (`n = 30` pairs):** Useful for closing Residual #2's directional question on high-overlap same-doc rewrites, but per-move confidence intervals remain wide (`1`–`2` originals per move).
 4. **Cold-load tail latency:** Request #1 of each `llm=gemma-26b-gguf` lease absorbed model loading (`9.86 s` in Step A, `9.97 s` in Step C vs `424 ms` median steady-state in Step C).
 5. **Unwired by design:** `service/live_move_rewrite_pilot.py` is an offline pilot CLI unwired from the live proposal UI until `UX-01`/`UX-02` and gates `G-02`/`G-05` pass.
+
+---
+
+# ModernBERT Fast-Path Upgrade & Context Ablation on Same-Document Rewrites (R313 / A852)
+
+- **Round / Assignment:** R313 / A852 (`VF-01-modernbert-same-doc-rewrite-pilot`, `D-206`)
+- **Date (UTC):** 2026-12-27
+- **Basis:** **LLM-built / public-OOD provisional (`expert_count = 0`, `$0.00` USD, offline `I9`, `G-02`/`G-05` default-OFF `I6`, not a `G-02` or `G-05` gate verdict)**.
+- **Purpose:** Following `D-206` (promotion of section-span `ModernBertFastPathScorer` over the demoted `DS-03` CPU ONNX MLP), evaluate `ModernBertFastPathScorer` (`/work/embed-write/output/hf-rhetorical-moves-v1/`, `bf16` SDPA, `model_version = hf:strict_5pct:d191=1:308dd93d6b7733ea`) on the **exact same `30` same-document rewrites** (`/work/embed-write/output/vf01-same-doc-rewrite-pilot-r313/rewrites.jsonl`, read-only) in two arms:
+  1. **`modernbert_in_section` (primary):** substitutes each rewrite into its `original_node_id` slot inside its parent section from `/work/embed-write/output/moves/mv136-r313/public.jsonl` (`15` matched parent sections, median `40` sentences, range `14–61`).
+  2. **`modernbert_standalone` (context ablation):** scores each rewrite as an isolated 1-sentence `SectionNode` to isolate the effect of parent-section context.
+  3. **Paired slow confirmation:** runs `service/move_check.py` (`VF-01` + `LY-04` + `VF-07` + `VF-08` + `VF-09`) with **one** live `llm=gemma-26b-gguf` call per rewrite reused identically across both fast arms so `layers_agree` is strictly paired and unconfounded.
+- **Output artifacts (gitignored, counts/predictions-only, `0o600`, zero raw text):**
+  - Fast scores: `/work/embed-write/output/vf01-same-doc-rewrite-pilot-r313/modernbert/modernbert_fast_scores.json`
+    - Mode: `0o600`, SHA-256: `e2c0680cea8cc6666f2e7a5bafe3a3c8061f438dfdb312252cb74054f6c079bc`
+  - Evaluation summary: `/work/embed-write/output/vf01-same-doc-rewrite-pilot-r313/modernbert/summary.json`
+    - Mode: `0o600`, SHA-256: `3ec3661cd21ab8dcc833d2c6979ae7dba3d698940a0ab90508fcb5af32c9feaa`
+
+## Compute Leases, Thread Caps & Unload Outcomes (D-069, D-081, D-089, D-196)
+
+| Step | Subcommand | Claim | Thread Cap (D-081) | Lease ID | Model / Card | Duration | Unload / Peak VRAM |
+| --- | --- | --- | --- | --- | --- | ---: | --- |
+| Step A | `score-modernbert` | `gpu.3090:1` + `cpu:4` | `OPENBLAS/OMP/MKL=4` | `110b38da6e` | `ModernBertFastPathScorer` (`bf16` SDPA, `NVIDIA GeForce RTX 3090`, `CUDA_VISIBLE_DEVICES=0`) | `25s` | `peak_vram_mb = 850.71 MB` (`model_load_seconds = 3.1925 s`), zero LLM calls |
+| Step B | `evaluate --fast-classifier modernbert-hf` | `llm=gemma-26b-gguf` | `OPENBLAS/OMP/MKL=4` | `85e2d2b80d` | `$GQ_MODEL=gemma-26b-gguf` | `27s` | `unloaded: c0.gemma-26b-gguf` (inside lease via `scripts/llm_unload.py "$GQ_MODEL" --own-leases 1`) |
+
+Total cloud API cost: **`$0.00` USD**.
+
+## Comparison: `R313/A805` (`DS-03` CPU ONNX MLP) vs `R313/A852` (`ModernBertFastPathScorer` `in_section` vs `standalone`)
+
+All metrics below are **LLM-built / public-OOD provisional** (`expert_count = 0`, `$0.00` USD, **not a `G-02` or `G-05` gate verdict**) evaluated on the exact same `30` same-document rewrites (`15` same-move + `15` shifted-move).
+
+| Arm / Layer | Pairs | TP | FP | TN | FN | Accuracy | Precision | Recall | F1 | Same-Move Preserved | Shifted Not-Preserved | Target Move Exact Match | `layers_agree` vs Slow LLM | Median Latency (ms) | p95 Latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `R313/A805` Fast ONNX (`r313-mlp-candidate.onnx`) | 30 | 8 | 1 | 14 | 7 | `0.7333` | `0.8889` | `0.5333` | `0.6667` | `0.5333` (`8/15`) | `0.9333` (`14/15`) | `0.5667` (`17/30`) | `0.4333` (`13/30`) | `0.33` | `2.17` |
+| **`R313/A852` ModernBERT `in_section` (primary, `bf16` SDPA)** | 30 | 8 | 2 | 13 | 7 | `0.7000` | `0.8000` | `0.5333` | `0.6400` | `0.5333` (`8/15`) | `0.8667` (`13/15`) | `0.6333` (`19/30`) | **`0.7333` (`22/30`)** | `61.59` | `116.43` |
+| **`R313/A852` ModernBERT `standalone` (context ablation, `bf16` SDPA)** | 30 | 9 | 2 | 13 | 6 | `0.7333` | `0.8182` | `0.6000` | **`0.6923`** | `0.6000` (`9/15`) | `0.8667` (`13/15`) | **`0.6667` (`20/30`)** | **`0.8333` (`25/30`)** | `34.81` | `74.36` |
+| `R313/A852` Confirmed Slow LLM (`gemma-26b-gguf`, paired) | 30 | 11 | 2 | 13 | 4 | `0.8000` | `0.8462` | `0.7333` | `0.7857` | `0.7333` (`11/15`) | `0.8667` (`13/15`) | `0.7667` (`23/30`) | — | `378.75` | `439.74` |
+
+### Key Findings (`R313/A852` vs `R313/A805`)
+
+- **Dramatic `+30.00 pp` to `+40.00 pp` jump in fast/slow `layers_agree`:** Replacing the demoted `DS-03` CPU ONNX MLP (`43.33%`, `13/30`) with `ModernBertFastPathScorer` lifted fast/slow agreement to **`73.33%` (`22/30`)** in `in_section` mode (`66.67%` on `same_move`, `80.00%` on `shifted_move`) and **`83.33%` (`25/30`)** in `standalone` mode (`73.33%` on `same_move`, `93.33%` on `shifted_move`).
+- **Higher exact target-move classification (`+6.67 pp` to `+10.00 pp`):** Exact 9-class target-move match rose from `56.67%` (`17/30`, ONNX) to `63.33%` (`19/30`, `in_section`) and `66.67%` (`20/30`, `standalone`).
+- **Context ablation (`in_section` minus `standalone`):** On this `30`-pair rewrite set, `standalone` edged out `in_section` by `+0.0523` F1 (`0.6923` vs `0.6400`), `+0.0333` accuracy (`0.7333` vs `0.7000`), `+0.0667` recall (`9/15` vs `8/15`), `+0.0333` target exact match (`20/30` vs `19/30`), and `+10.00 pp` `layers_agree` (`83.33%` vs `73.33%`), with identical shifted-move rejection (`86.67%`, `13/15`). Two factors explain this:
+  1. **Information-boundary match with slow LLM:** Both the rewrite generator and the slow LLM confirmer (`gemma-26b-gguf`) operate on the isolated single sentence without parent-section context, so `standalone` aligns with the slow reviewer's input boundary (`25/30` agreement).
+  2. **Small sample size (`n = 30`):** The preservation difference between `in_section` (`TP=8, FN=7`) and `standalone` (`TP=9, FN=6`) is a single same-move sentence (`1/15 = 6.67 pp`), well within sampling noise.
+- **Exact slow-LLM reproducibility:** The paired `gemma-26b-gguf` slow pass reproduced `R313/A805` identically (`TP=11, FP=2, TN=13, FN=4`, F1 `0.7857`, exact match `23/30`, `30/30` confirmed, `0` HTTP/parse errors, `0` provisional fallbacks).
+- **`LY-04`, `I6`, `VF-07`/`VF-09`, and `I8`/`D-197` verification (both arms):**
+  - `I6` default-OFF: `move_axis_entry(..., require_gate=True)` returned `status="not_available"` on `30/30` pairs with `0` fast calls and `0` slow calls across both arms (`G-02`, `G-05`, `G-08` remain default-OFF).
+  - `LY-04` precedence: `confirmed_supersedes_provisional_verified = true` and `no_confidence_blending_verified = true` on `30/30` pairs in both arms.
+  - `VF-07`/`VF-09` default lexicographic rerank: `ordering_kind = "default"`, `criteria = ["move_preserved", "register_fit"]`, `g08_gate_active = false`, `hidden_count = 0`, `preserved_ranked_before_not_preserved = true`, `i6_panel_move_axis_not_available = true`, zero aggregate score fields (`I8`/`D-197`, `VF-10` lint clean).
+  - `I9` isolation: zero top-level `torch`, `transformers`, `numpy`, or `onnxruntime` imports in `service/live_move_rewrite_pilot.py`; all heavy ML imports remain strictly lazy inside live execution paths.
+- **Latency & VRAM budget:** `ModernBertFastPathScorer` (`bf16` SDPA on RTX 3090) used `850.71 MB` peak VRAM (`3.19 s` cold load) with `61.59 ms` median (`116.43 ms` p95) for full-section scoring (`14–61` sentences) and `34.81 ms` median (`74.36 ms` p95) for standalone scoring — `6.1×` to `10.9×` faster than steady-state slow `gemma-26b-gguf` (`378.75 ms` median, `11,875.46 ms` cold load on request #1).
+
+### Residuals & Limits (`R313/A852`)
+
+1. **Provisional non-gate evidence:** All `R313/A852` figures are **LLM-built / public-OOD provisional** (`expert_count = 0`, `$0.00` USD) and do not constitute a `G-02` or `G-05` gate verdict.
+2. **Sample size (`n = 30`):** The `in_section` vs `standalone` F1 difference (`-0.0523`, 1 pair) is not statistically decisive at `n = 30`; a larger rewrite benchmark (and expert-labeled private evaluation) is needed before deciding whether `VF-01` proposal checks should score candidates in parent-section context or standalone.
+3. **Unwired by design:** `service/live_move_rewrite_pilot.py` remains an offline pilot CLI unwired from the live proposal UI until `UX-01`/`UX-02` and gates `G-02`/`G-05` pass.
