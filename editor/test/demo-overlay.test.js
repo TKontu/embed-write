@@ -20,13 +20,32 @@ const source = readFileSync(join(dir, name), 'utf8');
 const moves = JSON.parse(readFileSync(join(dir, name.replace(/\.md$/, '.moves.json')), 'utf8'));
 const genre = JSON.parse(readFileSync(join(dir, 'genre.json'), 'utf8'));
 
-/** Parse legendCss output into kind -> colour, failing on any line that is not a single rule. */
+/** Parse legendCss output into kind -> colour (light rules), validating any @media dark block too. */
 function cssRules(css) {
   const rules = new Map();
+  const darkRules = new Map();
+  let inDark = false;
+  let sawDark = false;
   for (const line of css.trim().split('\n')) {
-    const m = /^\.signal\[data-signal-kind="([^"]+)"\] \{ --signal-color: (#[0-9a-f]{6}); \}$/.exec(line);
+    if (!inDark && !sawDark && line === '@media (prefers-color-scheme: dark) {') {
+      inDark = true;
+      sawDark = true;
+      continue;
+    }
+    if (inDark && line === '}') {
+      inDark = false;
+      continue;
+    }
+    const pattern = inDark
+      ? /^  \.signal\[data-signal-kind="([^"]+)"\] \{ --signal-color: (#[0-9a-f]{6}); \}$/
+      : /^\.signal\[data-signal-kind="([^"]+)"\] \{ --signal-color: (#[0-9a-f]{6}); \}$/;
+    const m = pattern.exec(line);
     assert.ok(m, `unexpected legendCss line: ${line}`);
-    rules.set(m[1], m[2]);
+    (inDark ? darkRules : rules).set(m[1], m[2]);
+  }
+  assert.equal(inDark, false, 'unclosed @media (prefers-color-scheme: dark) block');
+  if (sawDark) {
+    assert.deepEqual([...darkRules.keys()], [...rules.keys()], 'dark rules must cover the same kinds as light rules');
   }
   return rules;
 }
