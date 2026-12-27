@@ -29,7 +29,7 @@ from service.embed_handler import (
 from service.embedder import HashEmbedder
 from service.network_guard import NetworkGuardError
 from service.segcache import CacheStats
-from service.vector_store import VectorStore
+from service.vector_store import PutManyResult, VectorKey, VectorStore
 from service.vectors import Level, LevelVector
 
 
@@ -77,6 +77,55 @@ class _WarmStartEmbedder(_CountingEmbedder):
             warmup_ms=0.5,
             already_warm=False,
         )
+
+
+class _SpyBatchStore:
+    """Wraps VectorStore and records get/get_many/put/put_many invocations."""
+
+    def __init__(self, inner: VectorStore):
+        self._inner = inner
+        self.get_calls: list[VectorKey] = []
+        self.get_many_calls: list[list[VectorKey]] = []
+        self.put_calls: list[tuple[VectorKey, LevelVector]] = []
+        self.put_many_calls: list[tuple[list[tuple[VectorKey, LevelVector]], bool]] = []
+
+    def __len__(self) -> int:
+        return len(self._inner)
+
+    def get(self, key: VectorKey):
+        self.get_calls.append(key)
+        return self._inner.get(key)
+
+    def get_many(self, keys):
+        key_list = list(keys)
+        self.get_many_calls.append(key_list)
+        return self._inner.get_many(key_list)
+
+    def put(self, key: VectorKey, vector: LevelVector) -> None:
+        self.put_calls.append((key, vector))
+        self._inner.put(key, vector)
+
+    def put_many(self, items, *, skip_existing: bool = False, chunk_size: int = 512) -> PutManyResult:
+        entry_list = list(items)
+        self.put_many_calls.append((entry_list, skip_existing))
+        return self._inner.put_many(entry_list, skip_existing=skip_existing, chunk_size=chunk_size)
+
+
+class _MinimalStore:
+    """Minimal store exposing only get and put (no get_many, put_many, or __len__)."""
+
+    def __init__(self):
+        self._data: dict[VectorKey, LevelVector] = {}
+        self.get_count = 0
+        self.put_count = 0
+
+    def get(self, key: VectorKey):
+        self.get_count += 1
+        return self._data.get(key)
+
+    def put(self, key: VectorKey, vector: LevelVector) -> None:
+        self.put_count += 1
+        self._data[key] = vector
 
 
 class EmbeddingHandlerUnitTests(unittest.TestCase):
@@ -320,6 +369,192 @@ class EmbeddingHandlerUnitTests(unittest.TestCase):
         )
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.assertEqual(subprocess.run([sys.executable, '-c', code], cwd=root).returncode, 0)
+
+    def test_batched_get_many_and_put_many_called_once_per_batch(self):
+        embedder = _CountingEmbedder(HashEmbedder(dims=16))
+        with tempfile.TemporaryDirectory() as tmpdir, VectorStore(tmpdir) as raw_store:
+            spy = _SpyBatchStore(raw_store)
+            handler = EmbeddingServiceHandler(embedder, store=spy, level=Level.BLOCK)
+
+            items = [
+                {'id': 'b1', 'text': 'Shared text.'},
+                {'id': 'b2', 'text': 'Unique block.'},
+                {'id': 'b3', 'text': 'Shared text.'},
+                {'id': 's1', 'text': 'Shared text.', 'level': 'sentence'},
+                {'id': 's2', 'text': 'Sentence two.', 'level': 'sentence'},
+                {'id': 's3', 'text': 'Shared text.', 'level': 'sentence'},
+            ]
+            first = handler(items)
+            self.assertEqual(len(first), 6)
+            # Single batched read and single batched write (never per-key get/put).
+            self.assertEqual(len(spy.get_calls), 0)
+            self.assertEqual(len(spy.put_calls), 0)
+            self.assertEqual(len(spy.get_many_calls), 1)
+            self.assertEqual(len(spy.put_many_calls), 1)
+
+            # Unique keys in first-seen order (4 unique (level, hash) pairs).
+            queried_keys = spy.get_many_calls[0]
+            self.assertEqual(len(queried_keys), 4)
+            self.assertEqual(
+                [(k.level, k.content_hash) for k in queried_keys],
+                [
+                    (Level.BLOCK, node_hash('Shared text.')),
+                    (Level.BLOCK, node_hash('Unique block.')),
+                    (Level.SENTENCE, node_hash('Shared text.')),
+                    (Level.SENTENCE, node_hash('Sentence two.')),
+                ],
+            )
+            written_entries, skip_existing_flag = spy.put_many_calls[0]
+            self.assertTrue(skip_existing_flag)
+            self.assertEqual(len(written_entries), 4)
+
+            # Within-batch duplicate miss/cached semantics preserved.
+            self.assertFalse(first[0]['cached'])
+            self.assertFalse(first[2]['cached'])
+            self.assertEqual(first[0]['vector'], first[2]['vector'])
+            self.assertEqual(first[3]['vector'], first[5]['vector'])
+            self.assertEqual(handler.stats.hits, 0)
+            self.assertEqual(handler.stats.misses, 6)
+            self.assertEqual(handler.stats.size, 4)
+            self.assertEqual(handler.stats.evictions, 0)
+
+            # Second call with same items: 1 get_many call, 0 put_many calls, all hits.
+            second = handler(items)
+            self.assertEqual(len(spy.get_many_calls), 2)
+            self.assertEqual(len(spy.put_many_calls), 1)
+            self.assertEqual(len(spy.get_calls), 0)
+            self.assertEqual(len(spy.put_calls), 0)
+            self.assertTrue(all(o['cached'] for o in second))
+            self.assertEqual(
+                [o['vector'] for o in second],
+                [o['vector'] for o in first],
+            )
+            self.assertEqual(handler.stats.hits, 6)
+            self.assertEqual(handler.stats.misses, 6)
+
+    def test_minimal_store_fallback_without_batch_methods(self):
+        embedder = _CountingEmbedder(HashEmbedder(dims=12))
+        store = _MinimalStore()
+        handler = EmbeddingServiceHandler(embedder, store=store, level=Level.BLOCK)
+
+        items = [
+            {'id': 'a', 'text': 'Alpha.'},
+            {'id': 'b', 'text': 'Beta.'},
+            {'id': 'c', 'text': 'Alpha.'},
+            {'id': 'd', 'text': 'Alpha.', 'level': 'sentence'},
+        ]
+        first = handler(items)
+        self.assertEqual(len(first), 4)
+        # 3 unique (level, hash) keys queried and persisted via per-key get/put.
+        self.assertEqual(store.get_count, 3)
+        self.assertEqual(store.put_count, 3)
+        self.assertEqual(handler.stats.hits, 0)
+        self.assertEqual(handler.stats.misses, 4)
+        self.assertEqual(handler.stats.size, 0)
+        self.assertEqual(handler.stats.evictions, 0)
+
+        second = handler(items)
+        self.assertEqual(store.get_count, 6)
+        self.assertEqual(store.put_count, 3)
+        self.assertTrue(all(o['cached'] for o in second))
+        self.assertEqual([o['vector'] for o in second], [o['vector'] for o in first])
+        self.assertEqual(handler.stats.hits, 4)
+        self.assertEqual(handler.stats.misses, 4)
+        self.assertEqual(handler.stats.evictions, 0)
+
+    def test_size_capped_vector_store_exact_eviction_accounting(self):
+        embedder = HashEmbedder(dims=16)
+        # Measure exact encoded byte size of one entry so max_bytes holds exactly 2 entries.
+        with tempfile.TemporaryDirectory() as probe_dir, VectorStore(probe_dir) as probe_store:
+            probe_handler = EmbeddingServiceHandler(embedder, store=probe_store, level=Level.BLOCK)
+            probe_handler([{'id': 'p0', 'text': 'Probe entry 0.'}])
+            one_entry_bytes = probe_store.size_bytes()
+
+        cap_bytes = one_entry_bytes * 2
+        with tempfile.TemporaryDirectory() as tmpdir, VectorStore(tmpdir, max_bytes=cap_bytes) as store:
+            handler = EmbeddingServiceHandler(embedder, store=store, level=Level.BLOCK)
+
+            # Batch 1: insert 2 entries -> fits cap exactly, 0 evictions.
+            size_before_1 = len(store)
+            handler([
+                {'id': 'n1', 'text': 'Entry one.'},
+                {'id': 'n2', 'text': 'Entry two.'},
+            ])
+            size_after_1 = len(store)
+            expected_evictions = max(0, size_before_1 + 2 - size_after_1)
+            self.assertEqual(size_after_1, 2)
+            self.assertEqual(expected_evictions, 0)
+            self.assertEqual(handler.stats.evictions, 0)
+
+            # Batch 2: insert 3 new entries -> store holds 2, so 3 entries evicted.
+            size_before_2 = len(store)
+            handler([
+                {'id': 'n3', 'text': 'Entry three.'},
+                {'id': 'n4', 'text': 'Entry four.'},
+                {'id': 'n5', 'text': 'Entry five.'},
+            ])
+            size_after_2 = len(store)
+            expected_evictions += max(0, size_before_2 + 3 - size_after_2)
+            self.assertEqual(size_after_2, 2)
+            self.assertEqual(expected_evictions, 3)
+            self.assertGreater(handler.stats.evictions, 0)
+            self.assertEqual(handler.stats.evictions, expected_evictions)
+
+            # Batch 3: 1 cache hit + 2 new entries -> 2 more evictions (total 5).
+            size_before_3 = len(store)
+            handler([
+                {'id': 'n5_hit', 'text': 'Entry five.'},
+                {'id': 'n6', 'text': 'Entry six.'},
+                {'id': 'n7', 'text': 'Entry seven.'},
+            ])
+            size_after_3 = len(store)
+            expected_evictions += max(0, size_before_3 + 2 - size_after_3)
+            self.assertEqual(size_after_3, 2)
+            self.assertEqual(expected_evictions, 5)
+            self.assertEqual(handler.stats.evictions, expected_evictions)
+            self.assertEqual(snapshot_cache('embeddings', handler.stats).evictions, expected_evictions)
+
+    def test_put_many_skip_existing_prevents_append_only_drift_error(self):
+        base_embedder = HashEmbedder(dims=8)
+
+        with tempfile.TemporaryDirectory() as tmpdir, VectorStore(tmpdir) as store:
+            text_existing = 'Drifting pre-existing text.'
+            text_fresh = 'Brand new text.'
+            existing_vk = VectorKey(
+                model_id=base_embedder.model_id,
+                model_version=base_embedder.model_version,
+                level=Level.BLOCK,
+                content_hash=node_hash(text_existing),
+                dims=base_embedder.dims,
+            )
+            # Slightly drifted vector written concurrently between read and write.
+            drifted_vec = LevelVector(
+                Level.BLOCK,
+                tuple(v + 1e-3 for v in base_embedder.embed([text_existing], Level.BLOCK)[0].values),
+            )
+
+            class _ConcurrentWriterEmbedder:
+                model_id = base_embedder.model_id
+                model_version = base_embedder.model_version
+                dims = base_embedder.dims
+
+                def embed(self, texts, level: Level) -> list[LevelVector]:
+                    # Simulate another writer committing a drifted bf16 vector before put_many.
+                    store.put(existing_vk, drifted_vec)
+                    return base_embedder.embed(texts, level)
+
+            handler = EmbeddingServiceHandler(_ConcurrentWriterEmbedder(), store=store, level=Level.BLOCK)
+            # Must not raise AppendOnlyError; skip_existing=True preserves the stored vector.
+            out = handler([
+                {'id': 'e1', 'text': text_existing},
+                {'id': 'e2', 'text': text_fresh},
+            ])
+            self.assertEqual(len(out), 2)
+            self.assertEqual(len(store), 2)
+            # Stored vector for text_existing remains the first-written drifted_vec.
+            self.assertEqual(store.get(existing_vk), drifted_vec)
+            # Eviction accounting uses PutManyResult.inserted (1), not len(entries) (2).
+            self.assertEqual(handler.stats.evictions, 0)
 
 
 @unittest.skipUnless(
