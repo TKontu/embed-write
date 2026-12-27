@@ -7,11 +7,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
+import { sidecarPath } from 'docmodel';
 import { setupDom } from './dom.js';
 import { createDemoServer, startServer } from '../demo/server.js';
 import {
@@ -671,6 +673,14 @@ test('jsdom UI click flow: Mark intentional hides pair with 0 ProseMirror doc st
           persistedByDoc.set(docKey, list);
           return jsonRes({ ok: true, document: docKey, first, second, count: list.length }, 201);
         }
+        if (method === 'DELETE') {
+          const docKey = parsedBody?.document ?? parsedUrl.searchParams.get('doc') ?? '';
+          const { first, second } = parsedBody ?? {};
+          const canon = first < second ? [first, second] : [second, first];
+          const list = (persistedByDoc.get(docKey) ?? []).filter(([a, b]) => !(a === canon[0] && b === canon[1]));
+          persistedByDoc.set(docKey, list);
+          return jsonRes({ ok: true, document: docKey, first, second, action: 'unmark' }, 200);
+        }
       }
       if (u === '/api/analysis/batch' && method === 'POST') {
         const items = parsedBody;
@@ -757,7 +767,13 @@ test('jsdom UI click flow: Mark intentional hides pair with 0 ProseMirror doc st
 
     assert.equal(docSteps, 0, 'marking intentional must produce 0 ProseMirror doc steps');
     assert.equal(run1.demoState.editor.getMarkdown(), beforeMd, 'document text must not change');
-    assert.equal(pairedPanel.hidden, true, 'paired panel must hide immediately after last pair is suppressed');
+    assert.equal(pairedPanel.hidden, false, 'paired panel must stay visible for collapsed Marked intentional details');
+    assert.equal(pairedPanel.querySelectorAll('.paired-signal-card').length, 0, 'active redundancy card must hide immediately');
+    const supDetails = pairedPanel.querySelector('details.paired-suppressed-details');
+    assert.ok(supDetails, 'collapsed Marked intentional <details> must appear even when 0 active pairs remain');
+    assert.equal(supDetails.open, false, 'Marked intentional <details> must start collapsed');
+    assert.equal(supDetails.querySelector('summary')?.textContent, 'Marked intentional (1)');
+    assert.equal(run1.demoState.suppressedPairs.length, 1, 'demoState.suppressedPairs must expose 1 suppressed pair');
     assert.equal(statusEl.hidden, false, 'suppressed counter must appear after suppression');
     assert.match(statusEl.textContent, /1 intentional pair hidden for this document/i);
     assert.ok(!FORBIDDEN_I8_RE.test(statusEl.textContent));
@@ -803,9 +819,39 @@ test('jsdom UI click flow: Mark intentional hides pair with 0 ProseMirror doc st
     }
     const pairedPanel = doc.getElementById('paired-signals-panel');
     const statusEl = doc.getElementById('suppressed-pairs-status');
-    assert.equal(pairedPanel.hidden, true, 'doc-a pair must remain hidden after reload');
+    assert.equal(pairedPanel.hidden, false, 'paired panel must remain visible after reload with suppressed details');
+    assert.equal(pairedPanel.querySelectorAll('.paired-signal-card').length, 0, 'doc-a active pair must remain hidden after reload');
+    const supDetails = pairedPanel.querySelector('details.paired-suppressed-details');
+    assert.ok(supDetails, 'Marked intentional <details> must persist after reload');
+    assert.equal(supDetails.open, false);
+    assert.equal(supDetails.querySelector('summary')?.textContent, 'Marked intentional (1)');
     assert.equal(statusEl.hidden, false, 'suppressed counter must show after reload');
     assert.match(statusEl.textContent, /1 intentional pair hidden for this document/i);
+
+    // Expand details and click "Show again" -> restores active card with 0 ProseMirror doc steps
+    let unmarkSteps = 0;
+    const origDispatch2 = run2.demoState.editor.view.dispatch.bind(run2.demoState.editor.view);
+    const beforeMd2 = run2.demoState.editor.getMarkdown();
+    run2.demoState.editor.view.dispatch = (tr) => {
+      unmarkSteps += tr.steps.length;
+      return origDispatch2(tr);
+    };
+    supDetails.open = true;
+    const showAgainBtn = supDetails.querySelector('button.paired-signal-unsuppress');
+    assert.ok(showAgainBtn, 'Show again button must be rendered inside Marked intentional details');
+    showAgainBtn.click();
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(unmarkSteps, 0, 'un-marking intentional must produce 0 ProseMirror doc steps');
+    assert.equal(run2.demoState.editor.getMarkdown(), beforeMd2, 'document text must not change on un-mark');
+    assert.equal(pairedPanel.querySelectorAll('.paired-signal-card').length, 1, 'active pair card must be restored');
+    assert.equal(pairedPanel.querySelector('details.paired-suppressed-details'), null, 'Marked intentional details must disappear when 0');
+    assert.equal(statusEl.hidden, true, 'suppressed counter must hide when 0');
+    assert.deepEqual(run2.demoState.suppressedPairs, [], 'demoState.suppressedPairs must be empty after un-mark');
+    const delCall = run2.calls.find((c) => c.url.startsWith('/api/suppressions') && c.method === 'DELETE');
+    assert.ok(delCall, 'DELETE /api/suppressions must have been called');
+    assert.match(delCall.url, /\/api\/suppressions\?doc=doc-a\.md$/);
+    assert.equal(delCall.body.document, 'doc-a.md');
   } finally {
     await run2.cleanup();
   }
@@ -1007,5 +1053,494 @@ test('renderPairedPanel renders collapsible suppressed pairs section, stays visi
     '.paired-signal-unsuppress',
   ]) {
     assert.ok(css.includes(cls), `editor/demo/demo.css must style ${cls}`);
+  }
+});
+
+test('jsdom UI full mark -> reload -> unmark -> reload flow against real demo server + Python SuppressionStore with per-doc isolation', async () => {
+  const html = await readFile(join(REPO_DIR, 'editor', 'demo', 'index.html'), 'utf8');
+  const bodyHtml = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
+  const genreText = await readFile(join(REPO_DIR, 'examples', 'demo', 'genre.json'), 'utf8');
+  const legendText = await readFile(join(REPO_DIR, 'examples', 'demo', 'legend.json'), 'utf8');
+
+  const dir = await mkdtemp(join(tmpdir(), 'ew-sup-e2e-jsdom-'));
+  const samplesDir = join(dir, 'samples');
+  const storePath = join(dir, 'suppressions.jsonl');
+  await mkdir(samplesDir, { recursive: true });
+  await writeFile(join(samplesDir, 'genre.json'), genreText, 'utf8');
+  await writeFile(join(samplesDir, 'legend.json'), legendText, 'utf8');
+  await writeFile(
+    join(samplesDir, 'doc-a.md'),
+    '# Section One\n\nSynthetic paragraph alpha one.\n\n# Section Two\n\nSynthetic paragraph alpha two.\n',
+    'utf8',
+  );
+  await writeFile(
+    join(samplesDir, 'doc-b.md'),
+    '# Section One\n\nSynthetic paragraph beta one.\n\n# Section Two\n\nSynthetic paragraph beta two.\n',
+    'utf8',
+  );
+
+  // Local loopback mock analysis service emitting one redundancy pair per document
+  const analysisServer = createHttpServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      if (req.url === '/v1/debug') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ caches: [], latency: [], disagreement: [], gates: {} }));
+        return;
+      }
+      if (req.url === '/v1/batch' && req.method === 'POST') {
+        const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const items = Array.isArray(payload) ? payload : (Array.isArray(payload?.items) ? payload.items : []);
+        const paras = items.filter((it) => typeof it.text === 'string' && it.text.startsWith('Synthetic paragraph'));
+        const results = paras.length >= 2
+          ? [{
+              id: paras[0].node_id,
+              signals: [{
+                node_id: paras[0].node_id,
+                level: 'paragraph',
+                kind: 'redundancy',
+                value: {
+                  other_node_id: paras[1].node_id,
+                  observation: 'repeated_passage',
+                  similarity: 0.94,
+                  self_text: paras[0].text,
+                  other_text: paras[1].text,
+                },
+                confidence: 0.94,
+                method_ref: 'redundancy/cosine',
+                layer: 'provisional',
+              }],
+            }]
+          : [];
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ results }));
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+    });
+  });
+  await new Promise((r) => analysisServer.listen(0, '127.0.0.1', r));
+  const analysisPort = /** @type {import('node:net').AddressInfo} */ (analysisServer.address()).port;
+
+  const demoRun = await createDemoServer({
+    port: 0,
+    dir: samplesDir,
+    suppressionStorePath: storePath,
+    analysisUrl: `http://127.0.0.1:${analysisPort}`,
+    correctionsDir: join(dir, 'corr'),
+    sectionCorrectionsDir: join(dir, 'sec'),
+  });
+
+  /** @param {string} docKey */
+  function readPythonSuppressed(docKey) {
+    const pyCode = [
+      'import json, sys',
+      'from analysis.redundancy_suppression import SuppressionStore',
+      'store = SuppressionStore(sys.argv[1])',
+      'pairs = sorted(sorted(list(p)) for p in store.suppressed(sys.argv[2]))',
+      'print(json.dumps(pairs), end="")',
+    ].join('\n');
+    const pyRes = spawnSync(PYTHON_BIN, ['-c', pyCode, storePath, docKey], {
+      cwd: REPO_DIR,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.equal(pyRes.status, 0, `Python SuppressionStore failed: ${pyRes.stderr}`);
+    return JSON.parse(pyRes.stdout);
+  }
+
+  /** @param {string} caseTag */
+  async function mountAgainstRealServer(caseTag) {
+    setupDom();
+    document.head.innerHTML = '<style id="legend-css"></style>';
+    document.body.innerHTML = bodyHtml;
+    const prevFetch = globalThis.fetch;
+    /** @type {Array<{ url: string, method: string }>} */
+    const seenReqs = [];
+    globalThis.fetch = (url, init = {}) => {
+      const u = String(url);
+      const method = (init.method ?? 'GET').toUpperCase();
+      seenReqs.push({ url: u, method });
+      const resolved = u.startsWith('http://') || u.startsWith('https://')
+        ? u
+        : new URL(u, demoRun.url).toString();
+      return prevFetch(resolved, init);
+    };
+
+    const { demoState } = await import(`../demo/app.js?case=${caseTag}`);
+    for (let i = 0; i < 300 && !demoState.editor; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(demoState.editor, 'demoState.editor must initialize');
+    for (let i = 0; i < 100; i += 1) {
+      await new Promise((r) => setTimeout(r, 15));
+      if (seenReqs.some((r) => r.url === '/api/analysis/batch')) break;
+    }
+    await new Promise((r) => setTimeout(r, 120));
+
+    return {
+      doc: document,
+      demoState,
+      seenReqs,
+      async cleanup() {
+        await demoState.editor?.destroy();
+        globalThis.fetch = prevFetch;
+      },
+    };
+  }
+
+  try {
+    // 1. Mark doc-a pair intentional, save sidecar so reload keeps block IDs, also mark doc-b pair
+    const pass1 = await mountAgainstRealServer('rd03-real-1');
+    try {
+      const panel = pass1.doc.getElementById('paired-signals-panel');
+      assert.equal(panel.hidden, false);
+      assert.equal(panel.querySelectorAll('.paired-signal-card').length, 1);
+
+      // Persist doc-a sidecar so block IDs stay stable across reloads (AP-07)
+      const snapA = pass1.demoState.editor.snapshot();
+      if (snapA.sidecar) {
+        await writeFile(sidecarPath(join(samplesDir, 'doc-a.md')), snapA.sidecar, 'utf8');
+      }
+
+      let steps = 0;
+      const origDispatch = pass1.demoState.editor.view.dispatch.bind(pass1.demoState.editor.view);
+      pass1.demoState.editor.view.dispatch = (tr) => {
+        steps += tr.steps.length;
+        return origDispatch(tr);
+      };
+
+      panel.querySelector('button[data-suppress-pair]').click();
+      await new Promise((r) => setTimeout(r, 120));
+
+      assert.equal(steps, 0, 'Mark intentional must make 0 ProseMirror doc steps');
+      assert.equal(panel.hidden, false, 'panel must stay visible with collapsed Marked intentional');
+      assert.equal(panel.querySelectorAll('.paired-signal-card').length, 0);
+      assert.equal(panel.querySelector('details.paired-suppressed-details > summary')?.textContent, 'Marked intentional (1)');
+      assert.equal(readPythonSuppressed('doc-a.md').length, 1, 'Python SuppressionStore must see doc-a suppression');
+      assert.equal(readPythonSuppressed('doc-b.md').length, 0, 'doc-b must remain unaffected');
+
+      // Switch to doc-b.md and mark doc-b pair intentional too (verify per-doc isolation)
+      const samplesSelect = pass1.doc.getElementById('samples');
+      samplesSelect.value = 'doc-b.md';
+      samplesSelect.dispatchEvent(new window.Event('change'));
+      for (let i = 0; i < 100 && pass1.demoState.sample !== 'doc-b.md'; i += 1) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      await new Promise((r) => setTimeout(r, 120));
+
+      const snapB = pass1.demoState.editor.snapshot();
+      if (snapB.sidecar) {
+        await writeFile(sidecarPath(join(samplesDir, 'doc-b.md')), snapB.sidecar, 'utf8');
+      }
+      assert.equal(panel.querySelectorAll('.paired-signal-card').length, 1, 'doc-b must show its active pair');
+      assert.equal(panel.querySelector('details.paired-suppressed-details'), null, 'doc-b must have 0 suppressed pairs');
+      panel.querySelector('button[data-suppress-pair]').click();
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(readPythonSuppressed('doc-b.md').length, 1);
+    } finally {
+      await pass1.cleanup();
+    }
+
+    // 2. Reload doc-a.md -> verify persisted suppression -> expand & click "Show again" -> verify restoration
+    const pass2 = await mountAgainstRealServer('rd03-real-2');
+    try {
+      const panel = pass2.doc.getElementById('paired-signals-panel');
+      assert.equal(pass2.demoState.sample, 'doc-a.md');
+      assert.equal(panel.hidden, false);
+      assert.equal(panel.querySelectorAll('.paired-signal-card').length, 0, 'doc-a suppression must persist across reload');
+      const details = panel.querySelector('details.paired-suppressed-details');
+      assert.ok(details);
+      assert.equal(details.open, false);
+      assert.equal(details.querySelector('summary')?.textContent, 'Marked intentional (1)');
+
+      let unmarkSteps = 0;
+      const origDispatch = pass2.demoState.editor.view.dispatch.bind(pass2.demoState.editor.view);
+      pass2.demoState.editor.view.dispatch = (tr) => {
+        unmarkSteps += tr.steps.length;
+        return origDispatch(tr);
+      };
+
+      details.open = true;
+      details.querySelector('button.paired-signal-unsuppress').click();
+      await new Promise((r) => setTimeout(r, 150));
+
+      assert.equal(unmarkSteps, 0, 'Show again must make 0 ProseMirror doc steps');
+      assert.equal(panel.querySelectorAll('.paired-signal-card').length, 1, 'active pair card must be restored');
+      assert.equal(panel.querySelector('details.paired-suppressed-details'), null, 'Marked intentional must disappear');
+      assert.deepEqual(pass2.demoState.suppressedPairs, []);
+      assert.deepEqual(readPythonSuppressed('doc-a.md'), [], 'Python SuppressionStore must reflect unmark for doc-a');
+      assert.equal(readPythonSuppressed('doc-b.md').length, 1, 'un-marking doc-a must not affect doc-b');
+    } finally {
+      await pass2.cleanup();
+    }
+
+    // 3. Reload doc-a.md again -> restoration persists; doc-b still suppressed
+    const pass3 = await mountAgainstRealServer('rd03-real-3');
+    try {
+      const panel = pass3.doc.getElementById('paired-signals-panel');
+      assert.equal(pass3.demoState.sample, 'doc-a.md');
+      assert.equal(panel.hidden, false);
+      assert.equal(panel.querySelectorAll('.paired-signal-card').length, 1, 'restoration must persist across reload');
+      assert.equal(panel.querySelector('details.paired-suppressed-details'), null);
+      assert.deepEqual(pass3.demoState.suppressedPairs, []);
+    } finally {
+      await pass3.cleanup();
+    }
+  } finally {
+    await demoRun.close();
+    await new Promise((r) => analysisServer.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('graceful degradation on DELETE /api/suppressions failure (500 & network error) and stale doc-switch guard', async () => {
+  const html = await readFile(join(REPO_DIR, 'editor', 'demo', 'index.html'), 'utf8');
+  const bodyHtml = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
+  const genreJson = JSON.parse(await readFile(join(REPO_DIR, 'examples', 'demo', 'genre.json'), 'utf8'));
+
+  const docs = {
+    'doc-a.md': '# Section One\n\nSynthetic paragraph alpha one.\n\n# Section Two\n\nSynthetic paragraph alpha two.\n',
+    'doc-b.md': '# Section One\n\nSynthetic paragraph beta one.\n\n# Section Two\n\nSynthetic paragraph beta two.\n',
+  };
+
+  /** @type {'500' | 'network' | 'delayed-ok'} */
+  let deleteMode = '500';
+  /** @type {(() => void) | null} */
+  let releaseDelayedDelete = null;
+  let docAPair = null;
+  let docASidecar = null;
+
+  setupDom();
+  document.head.innerHTML = '<style id="legend-css"></style>';
+  document.body.innerHTML = bodyHtml;
+  const prevFetch = globalThis.fetch;
+
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = (init.method ?? 'GET').toUpperCase();
+    const jsonRes = (body, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+    if (u === '/api/legend') return jsonRes({ provisional: true });
+    if (u === '/api/genre') return jsonRes(genreJson);
+    if (u === '/api/samples') return jsonRes({ samples: ['doc-a.md', 'doc-b.md'] });
+    if (u === '/api/analysis/status') return jsonRes({ enabled: true, url: 'http://127.0.0.1:9999' });
+    if (u === '/api/analysis/debug') return jsonRes({ caches: [], latency: [], disagreement: [], gates: {} });
+    if (u === '/api/settings') return jsonRes({ enabled: false }, 503);
+    if (u.startsWith('/api/genre-selection')) return jsonRes({ enabled: false }, 503);
+    if (u.startsWith('/api/sample/')) {
+      const name = decodeURIComponent(u.slice('/api/sample/'.length));
+      return new Response(docs[name] ?? '', { status: docs[name] ? 200 : 404 });
+    }
+    if (u.startsWith('/api/sidecar/')) {
+      const name = decodeURIComponent(u.slice('/api/sidecar/'.length));
+      if (name === 'doc-a.md' && docASidecar) {
+        return new Response(docASidecar, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('', { status: 204 });
+    }
+    if (u.startsWith('/api/moves/')) return jsonRes([]);
+    if (u.startsWith('/api/corrections/')) return jsonRes([]);
+    if (u.startsWith('/api/suppressions')) {
+      const parsedUrl = new URL(u, 'http://127.0.0.1');
+      if (method === 'GET') {
+        const docKey = parsedUrl.searchParams.get('doc') ?? '';
+        return jsonRes({ document: docKey, pairs: docKey === 'doc-a.md' && docAPair ? [docAPair] : [] });
+      }
+      if (method === 'DELETE') {
+        if (deleteMode === '500') {
+          return jsonRes({ error: 'simulated store write failure' }, 500);
+        }
+        if (deleteMode === 'network') {
+          throw new TypeError('simulated network error');
+        }
+        await new Promise((resolve) => { releaseDelayedDelete = resolve; });
+        return jsonRes({ ok: true, document: 'doc-a.md', first: docAPair[0], second: docAPair[1], action: 'unmark' }, 200);
+      }
+    }
+    if (u === '/api/analysis/batch' && method === 'POST') {
+      const items = JSON.parse(String(init.body));
+      const paras = items.filter((it) => it.text.startsWith('Synthetic paragraph'));
+      if (paras.length >= 2) {
+        if (!docAPair && paras[0].text.includes('alpha')) {
+          docAPair = [paras[0].node_id, paras[1].node_id];
+        }
+        return jsonRes({
+          results: [{
+            id: paras[0].node_id,
+            signals: [{
+              node_id: paras[0].node_id,
+              level: 'paragraph',
+              kind: 'redundancy',
+              value: {
+                other_node_id: paras[1].node_id,
+                observation: 'repeated_passage',
+                similarity: 0.92,
+                self_text: paras[0].text,
+                other_text: paras[1].text,
+              },
+              confidence: 0.92,
+              method_ref: 'redundancy/cosine',
+              layer: 'provisional',
+            }],
+          }],
+        });
+      }
+      return jsonRes({ results: [] });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  let demoState;
+  try {
+    ({ demoState } = await import('../demo/app.js?case=rd03-err-handling'));
+    for (let i = 0; i < 300 && !demoState.editor; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 100));
+
+    // Save doc-a's sidecar so switching to doc-b and back to doc-a preserves identical block IDs
+    docASidecar = demoState.editor.snapshot().sidecar;
+    const samplesSelect = document.getElementById('samples');
+    samplesSelect.value = 'doc-b.md';
+    samplesSelect.dispatchEvent(new window.Event('change'));
+    for (let i = 0; i < 100 && demoState.sample !== 'doc-b.md'; i += 1) await new Promise((r) => setTimeout(r, 10));
+    samplesSelect.value = 'doc-a.md';
+    samplesSelect.dispatchEvent(new window.Event('change'));
+    for (let i = 0; i < 100 && demoState.sample !== 'doc-a.md'; i += 1) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 100));
+
+    const panel = document.getElementById('paired-signals-panel');
+    assert.equal(demoState.suppressedPairs.length, 1);
+    let steps = 0;
+    const origDispatch = demoState.editor.view.dispatch.bind(demoState.editor.view);
+    demoState.editor.view.dispatch = (tr) => {
+      steps += tr.steps.length;
+      return origDispatch(tr);
+    };
+
+    // Case 1: HTTP 500 on DELETE -> state preserved, 0 doc steps, no unhandled rejection
+    deleteMode = '500';
+    panel.querySelector('details.paired-suppressed-details').open = true;
+    panel.querySelector('button.paired-signal-unsuppress').click();
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(steps, 0, '500 error must make 0 doc steps');
+    assert.equal(demoState.suppressedPairs.length, 1, '500 error must not clear persisted suppression state');
+    assert.equal(panel.querySelectorAll('.paired-signal-card').length, 0);
+    assert.equal(document.getElementById('status').dataset.bad, '1');
+
+    // Case 2: Network error on DELETE -> state preserved, 0 doc steps, no unhandled rejection
+    deleteMode = 'network';
+    panel.querySelector('button.paired-signal-unsuppress').click();
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(steps, 0, 'network error must make 0 doc steps');
+    assert.equal(demoState.suppressedPairs.length, 1, 'network error must not clear persisted suppression state');
+    assert.equal(panel.querySelectorAll('.paired-signal-card').length, 0);
+    assert.equal(document.getElementById('status').dataset.bad, '1');
+
+    // Case 3: Stale DELETE resolving after switching to doc-b.md must not touch doc-b state
+    deleteMode = 'delayed-ok';
+    panel.querySelector('button.paired-signal-unsuppress').click();
+    await new Promise((r) => setTimeout(r, 30));
+    samplesSelect.value = 'doc-b.md';
+    samplesSelect.dispatchEvent(new window.Event('change'));
+    for (let i = 0; i < 100 && demoState.sample !== 'doc-b.md'; i += 1) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 80));
+    releaseDelayedDelete?.();
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(demoState.sample, 'doc-b.md');
+    assert.equal(panel.querySelectorAll('.paired-signal-card').length, 1);
+    assert.equal(unhandled.length, 0, 'no unhandled promise rejections allowed');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await demoState?.editor?.destroy();
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('I6 opt-in isolation: static, placement, and live-disabled modes make 0 /api/suppressions requests', async () => {
+  const html = await readFile(join(REPO_DIR, 'editor', 'demo', 'index.html'), 'utf8');
+  const bodyHtml = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
+  const genreJson = JSON.parse(await readFile(join(REPO_DIR, 'examples', 'demo', 'genre.json'), 'utf8'));
+
+  const modes = ['static', 'placement', 'live-disabled'];
+  for (const mode of modes) {
+    setupDom();
+    document.head.innerHTML = '<style id="legend-css"></style>';
+    document.body.innerHTML = bodyHtml;
+    if (mode === 'static') {
+      const staticScript = document.createElement('script');
+      staticScript.id = 'demo-static';
+      staticScript.type = 'application/json';
+      staticScript.textContent = JSON.stringify({
+        name: 'doc-a.md',
+        report: '# Section One\n\nSynthetic paragraph.\n',
+        placement: null,
+        legend: { provisional: true },
+        genre: genreJson,
+      });
+      document.body.append(staticScript);
+    }
+
+    const prevFetch = globalThis.fetch;
+    /** @type {string[]} */
+    const suppressionCalls = [];
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/api/suppressions')) suppressionCalls.push(u);
+      const jsonRes = (body, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+      if (u === '/api/legend') return jsonRes({ provisional: true });
+      if (u === '/api/genre') return jsonRes(genreJson);
+      if (u === '/api/samples') return jsonRes({ samples: ['doc-a.md'] });
+      if (u === '/api/analysis/status') return jsonRes({ enabled: mode === 'placement' });
+      if (u === '/api/analysis/debug') return jsonRes({ caches: [], latency: [], disagreement: [], gates: {} });
+      if (u === '/api/settings') return jsonRes({ enabled: false }, 503);
+      if (u.startsWith('/api/genre-selection')) return jsonRes({ enabled: false }, 503);
+      if (u.startsWith('/api/sample/')) return new Response('# Section One\n\nSynthetic paragraph.\n', { status: 200 });
+      if (u.startsWith('/api/sidecar/')) {
+      const name = decodeURIComponent(u.slice('/api/sidecar/'.length));
+      if (name === 'doc-a.md' && docASidecar) {
+        return new Response(docASidecar, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('', { status: 204 });
+    }
+      if (u.startsWith('/api/moves/')) return jsonRes([]);
+      if (u.startsWith('/api/corrections/')) return jsonRes([]);
+      if (u.startsWith('/api/placement/') && mode === 'placement') {
+        return jsonRes({
+          report_sha256: 'a'.repeat(64),
+          wording: { label: 'machine suggestion', limits: 'Synthetic placement limit note.' },
+          items: [],
+        });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    let demoState;
+    try {
+      ({ demoState } = await import(`../demo/app.js?case=rd03-i6-${mode}`));
+      for (let i = 0; i < 300 && !demoState.editor; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await new Promise((r) => setTimeout(r, 80));
+
+      assert.equal(suppressionCalls.length, 0, `mode=${mode} must make 0 /api/suppressions requests (I6)`);
+      assert.deepEqual(demoState.suppressedPairs, [], `mode=${mode} demoState.suppressedPairs must be empty`);
+    } finally {
+      await demoState?.editor?.destroy();
+      globalThis.fetch = prevFetch;
+    }
   }
 });

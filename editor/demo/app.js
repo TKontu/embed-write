@@ -124,6 +124,7 @@ const ui = {
  *   markMachine: (run: string, ids: string[]) => boolean,
  *   acceptMachine: (ids: string[]) => boolean,
  *   rejectMachine: (ids: string[]) => boolean,
+ *   readonly suppressedPairs: Array<[string, string]>,
  * }} */
 const state = {
   editor: null,
@@ -146,6 +147,15 @@ const state = {
   markMachine: (run, ids) => dispatchProvenanceMeta({ machine: { run, ids } }),
   acceptMachine: (ids) => dispatchProvenanceMeta({ accept: ids }),
   rejectMachine: (ids) => dispatchProvenanceMeta({ reject: ids }),
+  get suppressedPairs() {
+    if (STATIC || placementActive || !liveAnalysisEnabled || !suppressionApiEnabled) return [];
+    return [...suppressedPairKeys]
+      .sort()
+      .map((key) => {
+        const [first, second] = key.split('\0');
+        return /** @type {[string, string]} */ ([first, second]);
+      });
+  },
 };
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
 export const demoState = state;
@@ -1415,7 +1425,7 @@ function setPairedHighlight(editor, pair) {
 function updateSuppressedPairsStatus() {
   const el = ui.suppressedPairsStatus;
   if (!el) return;
-  const count = liveAnalysisEnabled && suppressionApiEnabled ? suppressedPairKeys.size : 0;
+  const count = !STATIC && !placementActive && liveAnalysisEnabled && suppressionApiEnabled ? suppressedPairKeys.size : 0;
   if (count <= 0) {
     el.textContent = '';
     el.hidden = true;
@@ -1432,7 +1442,7 @@ function updateSuppressedPairsStatus() {
  * @param {number} docLoadToken
  */
 async function loadSuppressions(docKey, docLoadToken) {
-  if (STATIC || !liveAnalysisEnabled || !docKey) return;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey) return;
   const reqToken = ++suppressionLoadToken;
   try {
     const res = await pageRequest(`/api/suppressions?doc=${encodeURIComponent(docKey)}`);
@@ -1459,7 +1469,7 @@ async function loadSuppressions(docKey, docLoadToken) {
     }
     suppressedPairKeys = nextKeys;
     updateSuppressedPairsStatus();
-    if (rawLiveSignals.length > 0) {
+    if (rawLiveSignals.length > 0 || nextKeys.size > 0) {
       refreshVisibleLiveSignals();
     }
   } catch {
@@ -1474,7 +1484,7 @@ async function loadSuppressions(docKey, docLoadToken) {
  */
 async function handleSuppressPair({ first, second }) {
   const docKey = state.sample;
-  if (!docKey || !suppressionApiEnabled) return;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey || !suppressionApiEnabled) return;
   const key = makePairKey(first, second);
   if (!key) return;
   suppressedPairKeys.add(key);
@@ -1500,26 +1510,69 @@ async function handleSuppressPair({ first, second }) {
 }
 
 /**
+ * RD-03: restore a previously suppressed redundancy pair for the active document.
+ * Sends DELETE /api/suppressions?doc=<docKey> with JSON body `{ document, first, second }`,
+ * guards against stale/out-of-order responses across document switches, removes the canonical
+ * key only on res.ok, re-renders the paired panel with 0 ProseMirror doc steps (I5), and
+ * preserves persisted suppression state on HTTP/network failure.
+ * @param {{ first: string, second: string }} pair
+ */
+async function unsuppressRedundancyPair({ first, second }) {
+  const docKey = state.sample;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey || !suppressionApiEnabled) return;
+  const key = makePairKey(first, second);
+  if (!key) return;
+  const docLoadToken = loadToken;
+  try {
+    const res = await pageRequest(`/api/suppressions?doc=${encodeURIComponent(docKey)}`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: docKey, first, second }),
+    });
+    if (docLoadToken !== loadToken || state.sample !== docKey) return;
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errBody = await res.json();
+        if (errBody && typeof errBody.error === 'string') detail = `${detail}: ${errBody.error}`;
+      } catch { /* non-JSON error body */ }
+      setStatus(`Could not restore intentional pair (${detail})`, true);
+      return;
+    }
+    suppressedPairKeys.delete(key);
+    updateSuppressedPairsStatus();
+    refreshVisibleLiveSignals();
+  } catch (err) {
+    if (docLoadToken !== loadToken || state.sample !== docKey) return;
+    setStatus(`Could not restore intentional pair: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+}
+
+/**
  * LY-01 / D-198 / D-199 / D-197 / RD-03: render both paired segments side-by-side inside
  * `#paired-signals-panel` with full surrounding paragraph context and `<mark>` highlights.
- * Stays hidden whenever live analysis is off or zero paired observations exist.
+ * Keeps the panel visible when suppressed pairs exist so the writer can restore them.
+ * Stays hidden whenever live analysis is off or zero active and suppressed pairs exist (I6).
  * @param {ReturnType<typeof buildPairedObservations>} pairs
  * @param {typeof state.editor} editor
  */
 function renderPairedSignalsPanel(pairs, editor) {
   const mount = ui.pairedSignals;
   if (!mount) return;
-  if (!liveAnalysisEnabled || !editor || !pairs.length) {
+  if (STATIC || placementActive || !liveAnalysisEnabled || !editor) {
     setPairedHighlight(editor ?? state.editor, null);
     mount.replaceChildren();
     mount.hidden = true;
     return;
   }
+  const canSuppress = suppressionApiEnabled && !STATIC && !placementActive;
   renderPairedPanel(mount, pairs, {
     document,
     onHighlight: (pair) => setPairedHighlight(editor, pair),
     onJump: (_pair, nodeId) => scrollToPairedSegment(editor, nodeId),
-    onSuppressPair: suppressionApiEnabled ? (pair) => { void handleSuppressPair(pair); } : undefined,
+    onSuppressPair: canSuppress ? (pair) => { void handleSuppressPair(pair); } : undefined,
+    suppressedPairs: canSuppress ? suppressedPairKeys : undefined,
+    onUnsuppressPair: canSuppress ? (pair) => { void unsuppressRedundancyPair(pair); } : undefined,
   });
 }
 
