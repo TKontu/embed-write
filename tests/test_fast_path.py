@@ -842,5 +842,207 @@ class FastPathLockOrderTest(unittest.TestCase):
                 self.assertNotIn("store", locks)
 
 
+class FastPathForgetSectionsTest(unittest.TestCase):
+    """LY-11 Residual #3: forget_sections / forget_node clean up staleness state."""
+
+    def _make_fast_and_slow(self):
+        store = LayerReconciler()
+
+        def review(text, context):
+            out = []
+            for token in ("s1", "s2", "s3"):
+                if token in text:
+                    out.append(_sig(token, value=f"slow-{token}", method_ref="slow/v1"))
+            return out
+
+        slow = _RecordingSlowPath(review, reconciler=store)
+        self.addCleanup(slow.shutdown)
+        fast = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=lambda nodes, embs: [
+                _sig(n.node_id, value=f"fast-{n.node_id}", confidence=0.85) for n in nodes
+            ],
+            reconciler=store,
+            slow_path=slow,
+            triage=TriageSession(slow, session_id="forget-test", cutoff=0.5),
+            flags=_enable_flags("move"),
+            visibility=VisibilityPolicy.from_rates({"move": 0.05}, gate_passed=True),
+        )
+        return fast, slow, store
+
+    def test_forget_sections_removes_section_and_sentence_staleness_entries(self):
+        fast, slow, store = self._make_fast_and_slow()
+        sec1_hashes = {
+            "s1": sha256(b"Sentence s1.").hexdigest(),
+            "s2": sha256(b"Sentence s2.").hexdigest(),
+        }
+        sec2_hashes = {"s3": sha256(b"Sentence s3.").hexdigest()}
+        fast.on_dirty(
+            [
+                DirtyNode("s1", "Sentence s1.", section_id="sec-1"),
+                DirtyNode("s2", "Sentence s2.", section_id="sec-1"),
+                DirtyNode("s3", "Sentence s3.", section_id="sec-2"),
+            ],
+            edited_sections=[
+                EditedSection("sec-1", "Sentence s1. Sentence s2.", sentence_hashes=sec1_hashes),
+                EditedSection("sec-2", "Sentence s3.", sentence_hashes=sec2_hashes),
+            ],
+        )
+        self.assertEqual(slow.outcomes(), ["accepted", "accepted"])
+        for ident in ("sec-1", "s1", "s2", "sec-2", "s3"):
+            self.assertIn(ident, slow._guard._current)
+
+        removed = fast.forget_sections(["sec-1"])
+        self.assertEqual(removed, 1)
+
+        for ident in ("sec-1", "s1", "s2"):
+            self.assertNotIn(ident, slow._guard._current)
+        self.assertNotIn("sec-1", fast._section_nodes)
+        self.assertNotIn("s1", fast._node_section)
+        self.assertNotIn("s2", fast._node_section)
+        self.assertIsNone(slow.current("s1", "sentence", "move"))
+        self.assertIsNone(slow.current("s2", "sentence", "move"))
+
+        # Unrelated section sec-2 and its confirmed sentence-hash signal stay intact (LY-11)
+        self.assertIn("sec-2", slow._guard._current)
+        self.assertIn("s3", slow._guard._current)
+        self.assertEqual(store.current("s3", "sentence", "move").layer, "confirmed")
+        reoffer = fast.on_dirty([DirtyNode("s3", "Sentence s3.", section_id="sec-2")])
+        self.assertEqual(reoffer.reconciled[("s3", "sentence", "move")], "ignored_provisional")
+
+    def test_forget_sections_idempotent_on_unknown_and_already_forgotten_ids(self):
+        fast, slow, _store = self._make_fast_and_slow()
+        self.assertEqual(fast.forget_sections([]), 0)
+        self.assertEqual(fast.forget_sections(["never-seen"]), 0)
+
+        fast.on_dirty(
+            [DirtyNode("s1", "Sentence s1.", section_id="sec-1")],
+            edited_sections=[EditedSection("sec-1", "Sentence s1.")],
+        )
+        slow.outcomes()
+
+        self.assertEqual(fast.forget_sections(["sec-1", "sec-1"]), 1)
+        self.assertEqual(fast.forget_sections(["sec-1"]), 0)
+        self.assertEqual(fast.forget_sections(["unknown-a", "unknown-b"]), 0)
+
+    def test_forget_sections_and_forget_node_reject_invalid_ids(self):
+        fast, slow, _store = self._make_fast_and_slow()
+        fast.on_dirty(
+            [DirtyNode("s1", "Sentence s1.", section_id="sec-1")],
+            edited_sections=[EditedSection("sec-1", "Sentence s1.")],
+        )
+        slow.outcomes()
+
+        for bad in (["sec-1", ""], ["sec-1", None], ["sec-1", 123], [""], [0]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                fast.forget_sections(bad)
+        # Validation must fail atomically before forgetting earlier valid IDs
+        self.assertIn("sec-1", fast._section_nodes)
+        self.assertIn("s1", slow._guard._current)
+
+        for raw in ("sec-1", b"sec-1"):
+            with self.subTest(raw=raw), self.assertRaises(TypeError):
+                fast.forget_sections(raw)
+
+        for bad_node in ("", None, 42, ["s1"]):
+            with self.subTest(bad_node=bad_node), self.assertRaises(ValueError):
+                fast.forget_node(bad_node)
+
+    def test_forget_sections_bounded_memory_after_2000_sections_churn(self):
+        store = LayerReconciler()
+        slow = SlowPath(lambda text, context: [], reconciler=store)
+        self.addCleanup(slow.shutdown)
+        fast = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            reconciler=store,
+            slow_path=slow,
+            flags=_enable_flags("move"),
+        )
+        section_ids = []
+        for idx in range(2000):
+            sec_id = f"sec-{idx}"
+            section_ids.append(sec_id)
+            s_a = DirtyNode(f"s-{idx}-a", f"Alpha sentence {idx}.", section_id=sec_id)
+            s_b = DirtyNode(f"s-{idx}-b", f"Beta sentence {idx}.", section_id=sec_id)
+            fast.on_dirty([s_a, s_b], edited_sections=[sec_id])
+
+        self.assertEqual(len(fast._section_nodes), 2000)
+        self.assertEqual(len(fast._node_section), 4000)
+        self.assertEqual(len(slow._guard._current), 6000)
+
+        removed = fast.forget_sections(section_ids[:1500])
+        self.assertEqual(removed, 1500)
+        res = fast.on_dirty([], deleted_sections=section_ids[1500:])
+        self.assertEqual(len(res.forgotten_sections), 500)
+
+        self.assertEqual(len(fast._section_nodes), 0)
+        self.assertEqual(len(fast._node_section), 0)
+        self.assertEqual(len(slow._guard._current), 0)
+        self.assertEqual(len(slow._held), 0)
+        self.assertEqual(len(slow._owner), 0)
+
+    def test_forget_node_removes_single_node_and_is_idempotent(self):
+        fast, slow, _store = self._make_fast_and_slow()
+        fast.on_dirty(
+            [
+                DirtyNode("s1", "Sentence s1.", section_id="sec-1"),
+                DirtyNode("s2", "Sentence s2.", section_id="sec-1"),
+            ],
+            edited_sections=[EditedSection("sec-1", "Sentence s1. Sentence s2.")],
+        )
+        slow.outcomes()
+
+        self.assertTrue(fast.forget_node("s1"))
+        self.assertFalse(fast.forget_node("s1"))
+        self.assertFalse(fast.forget_node("never-seen"))
+        self.assertNotIn("s1", slow._guard._current)
+        self.assertNotIn("s1", fast._node_section)
+        self.assertIn("s2", slow._guard._current)
+        self.assertEqual(fast.forget_sections(["sec-1"]), 1)
+        self.assertNotIn("s2", slow._guard._current)
+
+    def test_moved_sentence_survives_old_section_forget(self):
+        fast, slow, _store = self._make_fast_and_slow()
+        fast.on_dirty([DirtyNode("s1", "Moved sentence.", section_id="sec-1")])
+        fast.on_dirty([DirtyNode("s1", "Moved sentence.", section_id="sec-2")])
+
+        self.assertEqual(fast.forget_sections(["sec-1"]), 1)
+        self.assertNotIn("sec-1", slow._guard._current)
+        self.assertIn("s1", slow._guard._current)
+        self.assertEqual(fast._node_section.get("s1"), "sec-2")
+        self.assertEqual(fast.forget_sections(["sec-2"]), 1)
+        self.assertNotIn("s1", slow._guard._current)
+
+    def test_forget_sections_stale_inflight_sentence_review_and_lock_order(self):
+        started, release = Event(), Event()
+
+        def review(text, context):
+            started.set()
+            if not release.wait(WAIT):
+                raise TimeoutError("review was not released")
+            return [_sig("s1", value="slow", method_ref="slow/v1")]
+
+        store = LayerReconciler()
+        slow = SlowPath(review, reconciler=store)
+        self.addCleanup(slow.shutdown)
+        self.addCleanup(release.set)
+        fast = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            reconciler=store,
+            slow_path=slow,
+            flags=_enable_flags("move"),
+        )
+        fast.on_dirty([DirtyNode("s1", "Old text.", section_id="sec-1")])
+        running = slow.submit("s1", "Old text.", {})
+        self.assertTrue(started.wait(WAIT))
+
+        self.assertEqual(fast.forget_sections(["sec-1"]), 1)
+        release.set()
+        self.assertEqual(running.result(WAIT), "stale")
+        self.assertEqual(slow.discard_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
