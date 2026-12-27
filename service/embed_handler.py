@@ -13,9 +13,11 @@ Invariants:
   ``onnxruntime``, ``tokenizers``, ``numpy``, or ``lmdb``); loopback-only binding enforced
   by ``AnalysisService`` and ``NetworkPolicy``.
 
-Scale: batch memory is bounded by ``max_batch`` / ``batch_size``; one LMDB write transaction
-per uncached vector; concurrent HTTP worker threads serialize access to ``VectorStore`` and
-``embedder`` via a per-handler lock.
+Scale: batch memory is bounded by ``max_batch`` / ``batch_size``; batched LMDB reads via
+``VectorStore.get_many`` (one read transaction per batch) and batched writes via
+``VectorStore.put_many(..., skip_existing=True)`` (one write transaction per chunk), falling
+back cleanly to per-key ``get``/``put`` for minimal stores; concurrent HTTP worker threads
+serialize access to ``VectorStore`` and ``embedder`` via a per-handler lock.
 """
 
 from __future__ import annotations
@@ -191,6 +193,35 @@ class EmbeddingServiceHandler:
             dims = self._embedder.dims
 
             vectors_by_key: dict[tuple[Level, str], LevelVector] = {}
+            key_by_cache_key: dict[tuple[Level, str], Any] = {}
+            if self._store is not None and vector_key_cls is not None:
+                unique_keys: list[Any] = []
+                for _, item_level, content_hash in parsed:
+                    cache_key = (item_level, content_hash)
+                    if cache_key not in key_by_cache_key:
+                        vk = vector_key_cls(
+                            model_id=model_id,
+                            model_version=model_version,
+                            level=item_level,
+                            content_hash=content_hash,
+                            dims=dims,
+                        )
+                        key_by_cache_key[cache_key] = vk
+                        unique_keys.append(vk)
+
+                get_many_fn = getattr(self._store, 'get_many', None)
+                if callable(get_many_fn):
+                    fetched = get_many_fn(unique_keys)
+                    for cache_key, vk in key_by_cache_key.items():
+                        cached_vec = fetched.get(vk)
+                        if cached_vec is not None:
+                            vectors_by_key[cache_key] = cached_vec
+                else:
+                    for cache_key, vk in key_by_cache_key.items():
+                        cached_vec = self._store.get(vk)
+                        if cached_vec is not None:
+                            vectors_by_key[cache_key] = cached_vec
+
             missing_by_level: dict[Level, list[tuple[str, str]]] = {}
             seen_missing: set[tuple[Level, str]] = set()
             item_plan: list[tuple[Level, str, bool]] = []
@@ -206,26 +237,12 @@ class EmbeddingServiceHandler:
                     item_plan.append((item_level, content_hash, False))
                     continue
 
-                if self._store is not None and vector_key_cls is not None:
-                    vk = vector_key_cls(
-                        model_id=model_id,
-                        model_version=model_version,
-                        level=item_level,
-                        content_hash=content_hash,
-                        dims=dims,
-                    )
-                    cached_vec = self._store.get(vk)
-                    if cached_vec is not None:
-                        self._hits += 1
-                        vectors_by_key[cache_key] = cached_vec
-                        item_plan.append((item_level, content_hash, True))
-                        continue
-
                 self._misses += 1
                 seen_missing.add(cache_key)
                 missing_by_level.setdefault(item_level, []).append((content_hash, text))
                 item_plan.append((item_level, content_hash, False))
 
+            new_entries: list[tuple[Any, LevelVector]] = []
             for lvl, missing_entries in missing_by_level.items():
                 missing_texts = [text for _, text in missing_entries]
                 computed = embed(
@@ -235,16 +252,32 @@ class EmbeddingServiceHandler:
                     batch_size=self._batch_size,
                 )
                 for (content_hash, _), vec in zip(missing_entries, computed):
-                    vectors_by_key[(lvl, content_hash)] = vec
+                    cache_key = (lvl, content_hash)
+                    vectors_by_key[cache_key] = vec
                     if self._store is not None and vector_key_cls is not None:
-                        vk = vector_key_cls(
-                            model_id=model_id,
-                            model_version=model_version,
-                            level=lvl,
-                            content_hash=content_hash,
-                            dims=dims,
-                        )
+                        new_entries.append((key_by_cache_key[cache_key], vec))
+
+            if self._store is not None and new_entries:
+                size_before = (
+                    len(self._store) if hasattr(self._store, '__len__') else None
+                )
+                put_many_fn = getattr(self._store, 'put_many', None)
+                if callable(put_many_fn):
+                    put_result = put_many_fn(new_entries, skip_existing=True)
+                    raw_inserted = getattr(put_result, 'inserted', None)
+                    inserted = (
+                        raw_inserted
+                        if type(raw_inserted) is int and raw_inserted >= 0
+                        else len(new_entries)
+                    )
+                else:
+                    for vk, vec in new_entries:
                         self._store.put(vk, vec)
+                    inserted = len(new_entries)
+
+                if size_before is not None:
+                    size_after = len(self._store)
+                    self._evictions += max(0, size_before + inserted - size_after)
 
             outputs = [
                 {
