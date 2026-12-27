@@ -233,6 +233,8 @@ export function createLiveAnalysisClient(opts = {}) {
     : 8;
 
   let seq = 0;
+  /** @type {Set<string>} */
+  let knownSectionIds = new Set();
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -331,13 +333,32 @@ export function createLiveAnalysisClient(opts = {}) {
     try {
       const items = await extractBatchItems(doc);
       if (mySeq !== seq) return null;
-      if (items.length === 0) {
+      /** @type {Set<string>} */
+      const currentSectionIds = new Set();
+      for (const item of items) {
+        const sid = typeof item.section_id === 'string' ? item.section_id.trim() : '';
+        if (sid) currentSectionIds.add(sid);
+      }
+      const deletedSections = [...knownSectionIds].filter((id) => !currentSectionIds.has(id));
+      if (items.length === 0 && deletedSections.length === 0) {
         onSignals?.([], { items: 0 });
         return [];
       }
-      const body = JSON.stringify(items);
-      const signals = await postBatch(body, mySeq);
+      if (items.length === 0) {
+        const emptyDeleteBody = JSON.stringify({ items: [], deleted_sections: deletedSections });
+        const signals = await postBatch(emptyDeleteBody, mySeq);
+        if (signals === null || mySeq !== seq) return null;
+        knownSectionIds = new Set();
+        onSignals?.([], { items: 0 });
+        return [];
+      }
+      const pollBody = JSON.stringify(items);
+      const initialBody = deletedSections.length > 0
+        ? JSON.stringify({ items, deleted_sections: deletedSections })
+        : pollBody;
+      const signals = await postBatch(initialBody, mySeq);
       if (signals === null || mySeq !== seq) return null;
+      knownSectionIds = currentSectionIds;
       onSignals?.(signals, { items: items.length });
       if (
         mySeq === seq
@@ -345,7 +366,7 @@ export function createLiveAnalysisClient(opts = {}) {
         && confirmPollMaxAttempts > 0
         && signals.some((s) => s.layer === 'provisional')
       ) {
-        scheduleConfirmPoll(mySeq, body, items.length, 1);
+        scheduleConfirmPoll(mySeq, pollBody, items.length, 1);
       }
       return signals;
     } catch (err) {
@@ -371,11 +392,12 @@ export function createLiveAnalysisClient(opts = {}) {
     /** @type {any} */ (timer)?.unref?.();
   }
 
-  /** Cancel any pending timers and invalidate any in-flight response. */
+  /** Cancel any pending timers, invalidate any in-flight response, and reset tracked sections. */
   function cancel() {
     clearTimer();
     clearConfirmTimer();
     seq += 1;
+    knownSectionIds = new Set();
   }
 
   return { schedule, analyzeNow, cancel };
