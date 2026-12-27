@@ -95,3 +95,93 @@ test('(d) demo wiring: flagged block shows candidates, other shows none found', 
     mount.remove();
   }
 });
+
+test('(e) supportEvidence: optional candidate relation and sourceLabel validation', () => {
+  const flags = [
+    {
+      block: 3,
+      sourceLabel: 'live analysis',
+      candidates: [
+        { block: 5, score: 0.2, relation: 'neutral' },
+        { block: 2, score: 0.9, relation: 'supports' },
+        { block: 4, score: 0.6, relation: 'contradicts' },
+        { block: 1, score: 0.2 },
+      ],
+    },
+  ];
+  const got = supportEvidence(flags, 3);
+  assert.deepEqual(got, {
+    block: 3,
+    sourceLabel: 'live analysis',
+    candidates: [
+      { block: 2, score: 0.9, relation: 'supports' },
+      { block: 4, score: 0.6, relation: 'contradicts' },
+      { block: 1, score: 0.2 },
+      { block: 5, score: 0.2, relation: 'neutral' },
+    ],
+  });
+  assert.equal('relation' in got.candidates[2], false);
+  for (const bad of [
+    [{ block: 1, candidates: [{ block: 2, score: 0.5, relation: 'refutes' }] }],
+    [{ block: 1, candidates: [{ block: 2, score: 0.5, relation: '' }] }],
+    [{ block: 1, candidates: [{ block: 2, score: 0.5, relation: 123 }] }],
+    [{ block: 1, candidates: [{ block: 2, score: 0.5, relation: null }] }],
+    [{ block: 1, sourceLabel: 42, candidates: [] }],
+    [{ block: 1, sourceLabel: null, candidates: [] }],
+  ]) {
+    assert.throws(() => supportEvidence(bad, 1), TypeError, JSON.stringify(bad));
+  }
+});
+
+test('(f) renderSupportEvidence: sourceLabel, candidate relation, I3/I8 invariants, and XSS safety', () => {
+  const ex = (/** @type {number} */ b) => `text of ${b}`;
+
+  // Custom sourceLabel + mixed candidates with and without relation.
+  const live = renderSupportEvidence(document, {
+    block: 3,
+    sourceLabel: '  live analysis  ',
+    candidates: [
+      { block: 2, score: 0.9, relation: 'supports' },
+      { block: 4, score: 0.6, relation: 'contradicts' },
+      { block: 6, score: 0.4, relation: 'neutral' },
+      { block: 5, score: 0.25 },
+    ],
+  }, ex);
+  assert.equal(live.querySelector('h3').textContent, 'Candidate evidence (live analysis)');
+  const items = [...live.querySelectorAll('.inspector-support-candidate')].map((li) => li.textContent);
+  assert.deepEqual(items, [
+    'Block 2: "text of 2" (supports, score 0.90)',
+    'Block 4: "text of 4" (contradicts, score 0.60)',
+    'Block 6: "text of 6" (neutral, score 0.40)',
+    'Block 5: "text of 5" (score 0.25)',
+  ]);
+  assert.equal(live.querySelector('.inspector-support-note').textContent, 'Pattern fit, not a verdict.');
+
+  // I3: zero inline colour styles anywhere in the rendered subtree.
+  for (const el of [live, ...live.querySelectorAll('*')]) {
+    assert.equal(/colou?r|background/i.test(el.getAttribute('style') ?? ''), false);
+  }
+
+  // Blank or I8/D-197 forbidden sourceLabel falls back to neutral default.
+  for (const badLabel of ['   ', 'overall_score quality verdict', 'must_fix should_cut']) {
+    const fallback = renderSupportEvidence(document, { block: 4, sourceLabel: badLabel, candidates: [] }, ex);
+    assert.equal(fallback.querySelector('h3').textContent, 'Candidate evidence (synthetic support flags, LLM-built)');
+    assert.equal(fallback.querySelector('.inspector-support-none').textContent, 'No candidate evidence found');
+    assert.doesNotMatch(fallback.textContent, /quality|overall_score|must_fix|should_cut/i);
+  }
+
+  // XSS safety: hostile HTML in sourceLabel and excerpt is rendered strictly via textContent.
+  const xssPayload = '<img src=x onerror=alert(1)>';
+  const xss = renderSupportEvidence(
+    document,
+    { block: 3, sourceLabel: xssPayload, candidates: [{ block: 2, score: 0.8, relation: 'supports' }] },
+    () => xssPayload,
+  );
+  assert.equal(xss.querySelector('img'), null);
+  assert.equal(xss.querySelector('script'), null);
+  assert.equal(xss.querySelector('h3').textContent, `Candidate evidence (${xssPayload})`);
+  assert.equal(
+    xss.querySelector('.inspector-support-candidate').textContent,
+    `Block 2: "${xssPayload}" (supports, score 0.80)`,
+  );
+});

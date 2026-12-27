@@ -1,0 +1,285 @@
+{
+  "schema_version": 1,
+  "item": "IN-03-04-support-register-inspector-and-browser",
+  "assignment": "R313/A886",
+  "invariants_checked": [
+    "I3",
+    "I6",
+    "I8",
+    "I9"
+  ],
+  "math_threads": {
+    "OPENBLAS_NUM_THREADS": "4",
+    "OMP_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4"
+  },
+  "case_count": 4,
+  "passed_count": 4,
+  "all_passed": true,
+  "cases": [
+    {
+      "case_id": "light_desktop",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": false,
+      "block_count": 10,
+      "block_8_flagged": {
+        "support_present": true,
+        "support_candidate_count": 2,
+        "support_candidate_blocks": [
+          "6",
+          "7"
+        ],
+        "support_boxes_visible": true,
+        "support_rect": {
+          "width": 223,
+          "height": 144.66
+        },
+        "register_present": true,
+        "register_feature_matches": true,
+        "register_boxes_visible": true,
+        "register_rect": {
+          "width": 223,
+          "height": 182.16
+        },
+        "register_feature_rect": {
+          "width": 223,
+          "height": 18
+        },
+        "pattern_fit_captions_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_9_empty_support": {
+        "support_none_present": true,
+        "support_none_matches": true,
+        "support_none_box_visible": true,
+        "support_none_rect": {
+          "width": 223,
+          "height": 18
+        },
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_0_unflagged": {
+        "inspector_present": true,
+        "support_present": false,
+        "register_present": false,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 321,
+      "external_requests_count": 0,
+      "passed": true
+    },
+    {
+      "case_id": "light_mobile",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": false,
+      "block_count": 10,
+      "block_8_flagged": {
+        "support_present": true,
+        "support_candidate_count": 2,
+        "support_candidate_blocks": [
+          "6",
+          "7"
+        ],
+        "support_boxes_visible": true,
+        "support_rect": {
+          "width": 320.5,
+          "height": 126.66
+        },
+        "register_present": true,
+        "register_feature_matches": true,
+        "register_boxes_visible": true,
+        "register_rect": {
+          "width": 320.5,
+          "height": 143.09
+        },
+        "register_feature_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "pattern_fit_captions_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_9_empty_support": {
+        "support_none_present": true,
+        "support_none_matches": true,
+        "support_none_box_visible": true,
+        "support_none_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_0_unflagged": {
+        "inspector_present": true,
+        "support_present": false,
+        "register_present": false,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 318,
+      "external_requests_count": 0,
+      "passed": true
+    },
+    {
+      "case_id": "dark_desktop",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": true,
+      "block_count": 10,
+      "block_8_flagged": {
+        "support_present": true,
+        "support_candidate_count": 2,
+        "support_candidate_blocks": [
+          "6",
+          "7"
+        ],
+        "support_boxes_visible": true,
+        "support_rect": {
+          "width": 223,
+          "height": 144.66
+        },
+        "register_present": true,
+        "register_feature_matches": true,
+        "register_boxes_visible": true,
+        "register_rect": {
+          "width": 223,
+          "height": 182.16
+        },
+        "register_feature_rect": {
+          "width": 223,
+          "height": 18
+        },
+        "pattern_fit_captions_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_9_empty_support": {
+        "support_none_present": true,
+        "support_none_matches": true,
+        "support_none_box_visible": true,
+        "support_none_rect": {
+          "width": 223,
+          "height": 18
+        },
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_0_unflagged": {
+        "inspector_present": true,
+        "support_present": false,
+        "register_present": false,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 318,
+      "external_requests_count": 0,
+      "passed": true
+    },
+    {
+      "case_id": "dark_mobile",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": true,
+      "block_count": 10,
+      "block_8_flagged": {
+        "support_present": true,
+        "support_candidate_count": 2,
+        "support_candidate_blocks": [
+          "6",
+          "7"
+        ],
+        "support_boxes_visible": true,
+        "support_rect": {
+          "width": 320.5,
+          "height": 126.66
+        },
+        "register_present": true,
+        "register_feature_matches": true,
+        "register_boxes_visible": true,
+        "register_rect": {
+          "width": 320.5,
+          "height": 143.09
+        },
+        "register_feature_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "pattern_fit_captions_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_9_empty_support": {
+        "support_none_present": true,
+        "support_none_matches": true,
+        "support_none_box_visible": true,
+        "support_none_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "block_0_unflagged": {
+        "inspector_present": true,
+        "support_present": false,
+        "register_present": false,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 318,
+      "external_requests_count": 0,
+      "passed": true
+    }
+  ]
+}
