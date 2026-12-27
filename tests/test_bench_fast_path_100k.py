@@ -1131,5 +1131,339 @@ class TestModernBertHfStack(unittest.TestCase):
         self.assertIn('$0.00', md)
 
 
+class TestLiveHttpWorkbenchBench(unittest.TestCase):
+    def test_cli_parser_supports_live_http_options(self) -> None:
+        parser = build_parser()
+        ns = parser.parse_args([
+            'live-http',
+            '--device', 'cuda',
+            '--hf-model-dir', '/tmp/hf-model',
+            '--max-live-tokens', '1024',
+            '--operating-point', 'strict_5pct',
+            '--target-words', '100000',
+            '--warmup', '5',
+            '--edits', '30',
+            '--seed', '20261215',
+            '--lease-id', 'lease-live-1',
+            '--out', '/tmp/live_http.json',
+        ])
+        self.assertEqual(ns.command, 'live-http')
+        self.assertEqual(ns.device, 'cuda')
+        self.assertEqual(ns.hf_model_dir, '/tmp/hf-model')
+        self.assertEqual(ns.max_live_tokens, 1024)
+        self.assertEqual(ns.operating_point, 'strict_5pct')
+        self.assertEqual(ns.target_words, 100000)
+        self.assertEqual(ns.warmup, 5)
+        self.assertEqual(ns.edits, 30)
+        self.assertEqual(ns.seed, 20261215)
+        self.assertEqual(ns.lease_id, 'lease-live-1')
+        self.assertEqual(ns.out, '/tmp/live_http.json')
+
+        ns_render = parser.parse_args([
+            'render-live-http-section',
+            '--input', '/tmp/live_http.json',
+            '--lease-id', 'lease-override',
+        ])
+        self.assertEqual(ns_render.command, 'render-live-http-section')
+        self.assertEqual(ns_render.input, '/tmp/live_http.json')
+        self.assertEqual(ns_render.lease_id, 'lease-override')
+
+    def test_live_http_refuses_tracked_output_path_before_starting_server(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        tracked_out = repo_root / 'experiments' / 'illegal_live_http.json'
+        with self.assertRaises(ValueError):
+            main([
+                'live-http',
+                '--device', 'cpu',
+                '--hf-model-dir', '/nonexistent/hf',
+                '--out', str(tracked_out),
+            ])
+
+    def test_measure_live_http_latency_end_to_end_loopback_and_invariants(self) -> None:
+        import socket
+        import threading
+        from datetime import datetime, timezone
+        from analysis.signals import Signal
+        from experiments.bench_fast_path_100k import measure_live_http_latency
+        from service.live_analysis_server import build_live_analysis_service
+
+        stub_embedder = _FakeSentenceEmbedder(dims=16)
+        sent_batch_sizes: list[int] = []
+        server_ports: list[int] = []
+
+        def _stub_embed_fn(nodes: tuple) -> list[list[float]]:
+            sent_batch_sizes.append(len(nodes))
+            return [list(stub_embedder.embed_sentence(n.text).values) for n in nodes]
+
+        def _stub_classify_fn(nodes: tuple, embeddings: object) -> tuple[Signal, ...]:
+            del embeddings
+            now = datetime.now(timezone.utc).isoformat()
+            return tuple(
+                Signal(
+                    node_id=n.node_id,
+                    level=Level.SENTENCE.value,
+                    kind='move',
+                    value='claim',
+                    confidence=0.82,
+                    method_ref='stub-modernbert-hf',
+                    layer='provisional',
+                    computed_at=now,
+                )
+                for n in nodes
+            )
+
+        def _stub_marks_fn(nodes: tuple, embeddings: object) -> tuple[dict[str, object], ...]:
+            del embeddings
+            now = datetime.now(timezone.utc).isoformat()
+            return tuple(
+                {
+                    'node_id': n.node_id,
+                    'level': Level.SENTENCE.value,
+                    'kind': 'mark',
+                    'value': {'mark': 'hedged', 'present': True, 'prob': 0.71, 'threshold': 0.50},
+                    'confidence': 0.71,
+                    'method_ref': 'stub-modernbert-hf',
+                    'layer': 'provisional',
+                    'computed_at': now,
+                }
+                for n in nodes[:2]
+            )
+
+        def _service_factory() -> tuple:
+            svc, handler = build_live_analysis_service(
+                embedder='hash-stub',
+                device='cpu',
+                host='127.0.0.1',
+                port=0,
+                enforce_gates=True,
+                embed_fn=_stub_embed_fn,
+                classify_fn=_stub_classify_fn,
+                enable_marks=True,
+                marks_fn=_stub_marks_fn,
+                max_batch=256,
+            )
+            return svc, handler
+
+        threads_before = {t.ident for t in threading.enumerate()}
+        result = measure_live_http_latency(
+            target_words=1_500,
+            warmup_edits=2,
+            timed_edits=5,
+            seed=20261215,
+            service_factory=_service_factory,
+            vram_mb_fn=lambda: 2950.25,
+            on_server_started=lambda host, port: server_ports.append(port),
+        )
+        threads_after = {t.ident for t in threading.enumerate()}
+        self.assertEqual(threads_after - threads_before, set())
+
+        # Ephemeral server socket must be closed after exit
+        self.assertEqual(len(server_ports), 1)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe_sock:
+            probe_sock.settimeout(0.5)
+            self.assertNotEqual(probe_sock.connect_ex(('127.0.0.1', server_ports[0])), 0)
+
+        # Contract fields
+        self.assertEqual(result['http_status_ok_count'], 5)
+        self.assertEqual(result['error_count'], 0)
+        self.assertGreater(result['signals_returned_total'], 0)
+        self.assertIsInstance(result['passes_100ms_target'], bool)
+        self.assertEqual(result['peak_vram_mb'], 2950.25)
+        self.assertGreater(result['peak_rss_mb'], 0.0)
+
+        # Only dirty section items sent per request (never the full document)
+        doc_sentence_count = result['document']['sentence_count']
+        self.assertGreater(doc_sentence_count, 50)
+        for sample in result['samples']:
+            self.assertEqual(sample['http_status'], 200)
+            self.assertLess(sample['items_sent'], doc_sentence_count)
+            self.assertGreater(sample['items_sent'], 0)
+            self.assertGreaterEqual(sample['e2e_http_ms'], 0.0)
+
+        e2e = result['e2e_http_ms']
+        self.assertLessEqual(e2e['min_ms'], e2e['p50_ms'])
+        self.assertLessEqual(e2e['p50_ms'], e2e['p95_ms'])
+        self.assertLessEqual(e2e['p95_ms'], e2e['max_ms'])
+        self.assertEqual(result['passes_100ms_target'], e2e['p95_ms'] < 100.0)
+
+        self.assertIn('http_overhead_ms', result)
+        self.assertIn('server_batch_ms', result)
+        self.assertIn('baseline_a830_comparison', result)
+
+        inv = result['invariants']
+        self.assertTrue(inv['i2_sentence_only'])
+        self.assertTrue(inv['i4_signals_valid'])
+        self.assertTrue(inv['i6_enforce_gates_verified'])
+        self.assertTrue(inv['i6_default_flags_untouched'])
+        self.assertTrue(inv['i8_no_aggregate_keys'])
+        self.assertTrue(inv['i9_loopback_only'])
+
+        # I6: default_flags() remain untouched
+        for flag in default_flags().values():
+            self.assertFalse(flag.enabled)
+
+    def test_measure_live_http_latency_clean_shutdown_on_error(self) -> None:
+        import socket
+        import threading
+        from experiments.bench_fast_path_100k import measure_live_http_latency
+        from service.live_analysis_server import build_live_analysis_service
+
+        server_ports: list[int] = []
+
+        def _failing_classify_fn(nodes: tuple, embeddings: object) -> tuple:
+            del nodes, embeddings
+            raise RuntimeError('injected classifier failure')
+
+        def _service_factory() -> tuple:
+            return build_live_analysis_service(
+                embedder='hash-stub',
+                device='cpu',
+                host='127.0.0.1',
+                port=0,
+                enforce_gates=True,
+                classify_fn=_failing_classify_fn,
+                max_batch=256,
+            )
+
+        threads_before = {t.ident for t in threading.enumerate()}
+        with self.assertRaises(RuntimeError):
+            measure_live_http_latency(
+                target_words=800,
+                warmup_edits=1,
+                timed_edits=2,
+                seed=20261215,
+                service_factory=_service_factory,
+                on_server_started=lambda host, port: server_ports.append(port),
+            )
+        threads_after = {t.ident for t in threading.enumerate()}
+        self.assertEqual(threads_after - threads_before, set())
+        self.assertEqual(len(server_ports), 1)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe_sock:
+            probe_sock.settimeout(0.5)
+            self.assertNotEqual(probe_sock.connect_ex(('127.0.0.1', server_ports[0])), 0)
+
+    def test_live_http_i9_zero_top_level_torch_transformers_import(self) -> None:
+        code = (
+            'import sys, experiments.bench_fast_path_100k; '
+            'assert "torch" not in sys.modules and "transformers" not in sys.modules'
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_render_live_http_section_formatting_and_basis(self) -> None:
+        from experiments.bench_fast_path_100k import render_live_http_section
+
+        record = {
+            'schema_version': 5,
+            'mode': 'live-http',
+            'stack': 'live-http:bge-m3+modernbert-hf',
+            'device': 'cuda',
+            'lease_id': 'lease-live-http-42',
+            'warmup_edits': 5,
+            'timed_edits': 30,
+            'seed': 20261215,
+            'passes_100ms_target': True,
+            'under_100ms_p50': True,
+            'under_100ms_p95': True,
+            'http_status_ok_count': 30,
+            'error_count': 0,
+            'signals_returned_total': 180,
+            'peak_vram_mb': 3012.40,
+            'peak_rss_mb': 3456.78,
+            'hardware': {
+                'platform': 'Linux-test-x86_64',
+                'python': '3.12.3',
+                'torch': '2.11.0+cu128',
+                'gpu_name': 'NVIDIA GeForce RTX 3090',
+                'precision': 'bfloat16',
+                'openblas_num_threads': '4',
+                'omp_num_threads': '4',
+                'mkl_num_threads': '4',
+            },
+            'model': {
+                'embedder': 'BAAI/bge-m3',
+                'classifier': 'modernbert-hf',
+                'model_version': 'hf:strict_5pct:d191=1:abcdef0123456789',
+                'operating_point': 'strict_5pct',
+                'max_live_tokens': 1024,
+            },
+            'document': {
+                'target_words': 100000,
+                'word_count': 100013,
+                'section_count': 131,
+                'block_count': 656,
+                'sentence_count': 4302,
+                'dirty_section_sentences_mean': 32.8,
+            },
+            'e2e_http_ms': {
+                'p50_ms': 76.10,
+                'p95_ms': 94.50,
+                'min_ms': 68.20,
+                'mean_ms': 78.40,
+                'max_ms': 98.90,
+            },
+            'server_batch_ms': {
+                'p50_ms': 74.80,
+                'p95_ms': 93.10,
+                'min_ms': 67.00,
+                'mean_ms': 77.00,
+                'max_ms': 97.40,
+            },
+            'http_overhead_ms': {
+                'p50_ms': 1.30,
+                'p95_ms': 1.90,
+                'min_ms': 0.80,
+                'mean_ms': 1.40,
+                'max_ms': 2.20,
+            },
+            'segment_dirty_ms': {
+                'p50_ms': 5.10,
+                'p95_ms': 7.20,
+                'min_ms': 3.40,
+                'mean_ms': 5.20,
+                'max_ms': 8.10,
+            },
+            'baseline_a830_comparison': {
+                'a830_p50_ms': 74.42,
+                'a830_p95_ms': 92.23,
+                'delta_p50_ms': 1.68,
+                'delta_p95_ms': 2.27,
+            },
+            'invariants': {
+                'i2_sentence_only': True,
+                'i4_signals_valid': True,
+                'i6_enforce_gates_verified': True,
+                'i6_default_flags_untouched': True,
+                'i8_no_aggregate_keys': True,
+                'i9_loopback_only': True,
+            },
+            'resources': {
+                'peak_rss_mb': 3456.78,
+                'peak_vram_mb': 3012.40,
+            },
+        }
+        md = render_live_http_section(record, json_sha256='live_http_sha_999')
+        self.assertIn('LLM-built / synthetic 100k-word scale verification (provisional)', md)
+        self.assertIn('expert_count = 0', md)
+        self.assertIn('$0.00', md)
+        self.assertIn('I9', md)
+        self.assertIn('not a gate verdict', md)
+        self.assertIn('lease-live-http-42', md)
+        self.assertIn('live_http_sha_999', md)
+        self.assertIn('76.10', md)
+        self.assertIn('94.50', md)
+        self.assertIn('1.30', md)
+        self.assertIn('74.42', md)
+        self.assertIn('92.23', md)
+        self.assertIn('3012.40', md)
+        self.assertIn('PASS (< 100 ms)', md)
+        self.assertIn('180', md)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -16,11 +16,12 @@ never mutated; the benchmark passes an explicit caller-owned flag map to
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import contextlib
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -112,6 +113,19 @@ _REDUNDANCY_BLOCK_SIZE = 512
 _BASELINE_BUNDLE_P50_MS = 59.91
 _BASELINE_BUNDLE_P95_MS = 68.00
 _BASELINE_BUNDLE_VRAM_MB = 3691.37
+_A830_BASELINE_P50_MS = 74.42
+_A830_BASELINE_P95_MS = 92.23
+_A830_BASELINE_VRAM_MB = 2978.24
+_I8_FORBIDDEN_KEYS = frozenset({
+    'quality',
+    'quality_score',
+    'overall_score',
+    'aggregate_score',
+    'coherence_score',
+    'grade',
+    'rating',
+    'score',
+})
 
 
 def _check_positive_int(value: Any, name: str) -> int:
@@ -1298,7 +1312,12 @@ def ensure_untracked_output_path(out_path: Path, repo_root: Path | None = None) 
             )
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+def _atomic_write_json(
+    path: Path,
+    payload: dict[str, Any],
+    *,
+    mode: int | None = None,
+) -> None:
     """Atomically write a JSON file via a sibling .part file + fsync + os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + '.part')
@@ -1307,6 +1326,8 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
+    if mode is not None:
+        os.chmod(part, mode)
     os.replace(part, path)
 
 
@@ -2035,6 +2056,625 @@ def render_modernbert_hf_section(
     return '\n'.join(lines)
 
 
+def _http_get_json(
+    host: str,
+    port: int,
+    path: str,
+    *,
+    timeout: float = 30.0,
+) -> tuple[int, dict[str, Any]]:
+    if host != '127.0.0.1':
+        raise ValueError(f'loopback-only invariant I9 violated: host={host!r}')
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request('GET', path)
+        resp = conn.getresponse()
+        raw = resp.read()
+        data = json.loads(raw.decode('utf-8')) if raw else {}
+        return resp.status, data
+    finally:
+        conn.close()
+
+
+def _http_post_batch(
+    host: str,
+    port: int,
+    items: Sequence[Mapping[str, Any]],
+    *,
+    timeout: float = 120.0,
+) -> tuple[int, dict[str, Any]]:
+    if host != '127.0.0.1':
+        raise ValueError(f'loopback-only invariant I9 violated: host={host!r}')
+    body = json.dumps({'items': list(items)}).encode('utf-8')
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request(
+            'POST',
+            '/v1/batch',
+            body=body,
+            headers={
+                'Content-Type': 'application/json',
+                'Content-Length': str(len(body)),
+            },
+        )
+        resp = conn.getresponse()
+        raw = resp.read()
+        data = json.loads(raw.decode('utf-8')) if raw else {}
+        return resp.status, data
+    finally:
+        conn.close()
+
+
+def _has_forbidden_i8_keys(obj: Any) -> bool:
+    if isinstance(obj, Mapping):
+        for k, v in obj.items():
+            if str(k).strip().lower() in _I8_FORBIDDEN_KEYS:
+                return True
+            if _has_forbidden_i8_keys(v):
+                return True
+    elif isinstance(obj, (list, tuple)):
+        for elem in obj:
+            if _has_forbidden_i8_keys(elem):
+                return True
+    return False
+
+
+def _validate_live_http_signals(
+    payload: Mapping[str, Any],
+    expected_ids: Sequence[str],
+    *,
+    allow_move: bool = False,
+) -> tuple[int, bool, bool, bool, bool]:
+    """Validate /v1/batch response against I2, I4, I6, and I8."""
+    from analysis.signals import BANNED_WORDS
+
+    results = payload.get('results')
+    if not isinstance(results, list) or len(results) != len(expected_ids):
+        raise RuntimeError(
+            f'invalid /v1/batch results length: expected {len(expected_ids)}, '
+            f'got {len(results) if isinstance(results, list) else type(results).__name__}'
+        )
+    i2_ok = True
+    i4_ok = True
+    i6_ok = True
+    i8_ok = not _has_forbidden_i8_keys(payload)
+    signal_count = 0
+    for entry in results:
+        if not isinstance(entry, Mapping):
+            raise RuntimeError(f'invalid /v1/batch result entry: {entry!r}')
+        inner = entry.get('result') if isinstance(entry.get('result'), Mapping) else entry
+        sigs = inner.get('signals')
+        if not isinstance(sigs, list):
+            raise RuntimeError(f'invalid signals list in entry: {entry!r}')
+        for sig in sigs:
+            signal_count += 1
+            if not isinstance(sig, Mapping):
+                i4_ok = False
+                continue
+            if sig.get('level') != Level.SENTENCE.value:
+                i2_ok = False
+            conf = sig.get('confidence')
+            if (
+                isinstance(conf, bool)
+                or not isinstance(conf, (int, float))
+                or not math.isfinite(float(conf))
+                or not (0.0 <= float(conf) <= 1.0)
+            ):
+                i4_ok = False
+            method_ref = sig.get('method_ref')
+            if not isinstance(method_ref, str) or not method_ref.strip():
+                i4_ok = False
+            if sig.get('layer') != 'provisional':
+                i4_ok = False
+            kind = sig.get('kind')
+            if not isinstance(kind, str) or not kind.strip():
+                i4_ok = False
+            if not allow_move and kind == 'move':
+                i6_ok = False
+            for text_field in (str(kind or ''), str(method_ref or '')):
+                low = text_field.lower()
+                if any(bw in low for bw in BANNED_WORDS):
+                    i8_ok = False
+    return signal_count, i2_ok, i4_ok, i6_ok, i8_ok
+
+
+def _latest_tracker_sample(handler: Any, operation: str = 'batch_total') -> float | None:
+    tracker = getattr(handler, '_latency_tracker', None)
+    if tracker is None:
+        return None
+    lock = getattr(tracker, '_lock', None)
+    samples_map = getattr(tracker, '_samples', None)
+    if lock is None or not isinstance(samples_map, Mapping):
+        return None
+    with lock:
+        window = samples_map.get(operation)
+        if not window:
+            return None
+        return float(window[-1])
+
+
+def measure_live_http_latency(
+    *,
+    target_words: int = 100_000,
+    warmup_edits: int = 5,
+    timed_edits: int = 30,
+    seed: int = 20261215,
+    service_factory: Callable[[], tuple[Any, Any]] | None = None,
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    device: str = 'cuda',
+    max_live_tokens: int = 1024,
+    operating_point: str = 'strict_5pct',
+    embedder: str = 'bge-m3',
+    enable_marks: bool = True,
+    sync_fn: Callable[[], None] | None = None,
+    reset_vram_fn: Callable[[], None] | None = None,
+    vram_mb_fn: Callable[[], float | None] | None = None,
+    on_server_started: Callable[[str, int], None] | None = None,
+) -> dict[str, Any]:
+    """Measure warm 1-sentence edit latency over loopback HTTP POST /v1/batch."""
+    _check_positive_int(target_words, 'target_words')
+    _check_non_negative_int(warmup_edits, 'warmup_edits')
+    _check_positive_int(timed_edits, 'timed_edits')
+
+    doc = build_synthetic_document(target_words=target_words, seed=seed)
+
+    # Pre-populate SegmentationCache & per-section sentence tables for dirty-section dispatch.
+    seg_cache = SegmentationCache(
+        segment_sentences,
+        max_entries=max(doc.block_count + warmup_edits + timed_edits + 64, 1024),
+        key_version=SEGMENTER_ID,
+    )
+    block_sentences_by_id: dict[str, list[str]] = {}
+    section_sentences_by_id: dict[str, list[list[str]]] = {}
+    sent_idx_in_section: dict[str, int] = {}
+    sent_by_id = {s.sentence_id: s for s in doc.sentences}
+    for blk in doc.blocks:
+        seg_cache.get(blk.text)
+        block_sentences_by_id[blk.block_id] = [
+            sent_by_id[sid].text for sid in blk.sentence_ids
+        ]
+        sec_list = section_sentences_by_id.setdefault(blk.section_id, [])
+        for sid in blk.sentence_ids:
+            s_obj = sent_by_id[sid]
+            sent_idx_in_section[sid] = len(sec_list)
+            sec_list.append([s_obj.sentence_id, s_obj.text, s_obj.content_hash])
+
+    max_section_sents = max((len(v) for v in section_sentences_by_id.values()), default=1)
+
+    t_build_0 = time.perf_counter()
+    if service_factory is not None:
+        service, handler = service_factory()
+    else:
+        from service.live_analysis_server import build_live_analysis_service
+
+        hf_dir = Path(hf_model_dir).expanduser()
+        if not hf_dir.is_dir():
+            raise FileNotFoundError(f'HF model directory not found: {hf_dir}')
+        service, handler = build_live_analysis_service(
+            fast_classifier='modernbert-hf',
+            hf_model_dir=hf_dir,
+            max_live_tokens=max_live_tokens,
+            operating_point=operating_point,
+            embedder=embedder,
+            device=device,
+            host='127.0.0.1',
+            port=0,
+            enforce_gates=True,
+            enable_marks=enable_marks,
+            max_batch=max(256, max_section_sents + 16),
+        )
+    service_build_seconds = round(time.perf_counter() - t_build_0, 4)
+
+    def _section_items(sec_id: str) -> list[dict[str, str]]:
+        heading = f'Section {sec_id}'
+        return [
+            {
+                'id': row[0],
+                'section_id': sec_id,
+                'section_heading': heading,
+                'text': row[1],
+                'hash': row[2],
+            }
+            for row in section_sentences_by_id[sec_id]
+        ]
+
+    total_edits = warmup_edits + timed_edits
+    edit_indices = _select_edit_indices(doc.sentence_count, total_edits)
+
+    samples: list[dict[str, Any]] = []
+    http_status_ok_count = 0
+    error_count = 0
+    signals_returned_total = 0
+    all_i2_ok = True
+    all_i4_ok = True
+    all_i6_ok = True
+    all_i8_ok = True
+    i6_enforce_gates_verified = False
+    i9_loopback_only = False
+    pre_warm_sections_ms = 0.0
+    debug_snapshot: dict[str, Any] | None = None
+
+    try:
+        with service:
+            host, port = service.address
+            if host != '127.0.0.1':
+                raise RuntimeError(f'expected loopback host 127.0.0.1, got {host!r}')
+            i9_loopback_only = True
+            if on_server_started is not None:
+                on_server_started(host, port)
+
+            # Probe check: /v1/health == 200 and enforce_gates=True default verified.
+            health_status, _ = _http_get_json(host, port, '/v1/health')
+            if health_status != 200:
+                raise RuntimeError(f'expected HTTP 200 from /v1/health, got {health_status}')
+            move_flag = getattr(handler, 'flags', {}).get('move')
+            if move_flag is not None and move_flag.enabled:
+                raise RuntimeError('enforce_gates=True probe failed: move flag is unexpectedly enabled')
+            if any(f.enabled for f in default_flags().values()):
+                raise RuntimeError('I6 violation: default_flags() mutated')
+            i6_enforce_gates_verified = True
+
+            # Pre-warm touched sections so unchanged sentences hit CachedEmbedder like a warm open doc.
+            t_warm_0 = time.perf_counter()
+            touched_sections = list(dict.fromkeys(doc.sentences[idx].section_id for idx in edit_indices))
+            for sec_id in touched_sections:
+                w_items = _section_items(sec_id)
+                w_status, w_payload = _http_post_batch(host, port, w_items)
+                if w_status != 200:
+                    raise RuntimeError(
+                        f'pre-warm POST /v1/batch failed with HTTP {w_status}: {w_payload!r}'
+                    )
+                _, w_i2, w_i4, w_i6, w_i8 = _validate_live_http_signals(
+                    w_payload,
+                    [it['id'] for it in w_items],
+                    allow_move=False,
+                )
+                all_i2_ok = all_i2_ok and w_i2
+                all_i4_ok = all_i4_ok and w_i4
+                all_i6_ok = all_i6_ok and w_i6
+                all_i8_ok = all_i8_ok and w_i8
+            pre_warm_sections_ms = round((time.perf_counter() - t_warm_0) * 1000.0, 2)
+
+            if reset_vram_fn is not None:
+                reset_vram_fn()
+
+            for step, sent_idx in enumerate(edit_indices):
+                target = doc.sentences[sent_idx]
+                blk_sents = block_sentences_by_id[target.block_id]
+                current_text = blk_sents[target.index_in_block]
+                new_text = mutate_sentence(current_text, seed=seed, edit_step=step)
+                new_hash = node_hash(new_text)
+                blk_sents[target.index_in_block] = new_text
+                new_block_text = ' '.join(blk_sents)
+                sec_rows = section_sentences_by_id[target.section_id]
+                sec_rows[sent_idx_in_section[target.sentence_id]] = [
+                    target.sentence_id,
+                    new_text,
+                    new_hash,
+                ]
+
+                t_seg_0 = time.perf_counter()
+                seg_cache.get(new_block_text)
+                dirty = dirty_set(doc.hierarchy, (target.sentence_id,))
+                segment_dirty_ms = (time.perf_counter() - t_seg_0) * 1000.0
+
+                items = _section_items(target.section_id)
+                expected_ids = [it['id'] for it in items]
+
+                if sync_fn is not None:
+                    sync_fn()
+                t_http_0 = time.perf_counter()
+                status, payload = _http_post_batch(host, port, items)
+                if sync_fn is not None:
+                    sync_fn()
+                e2e_http_ms = (time.perf_counter() - t_http_0) * 1000.0
+
+                if status != 200:
+                    error_count += 1
+                    raise RuntimeError(
+                        f'POST /v1/batch returned HTTP {status} on step {step}: {payload!r}'
+                    )
+
+                sig_count, s_i2, s_i4, s_i6, s_i8 = _validate_live_http_signals(
+                    payload,
+                    expected_ids,
+                    allow_move=False,
+                )
+                all_i2_ok = all_i2_ok and s_i2
+                all_i4_ok = all_i4_ok and s_i4
+                all_i6_ok = all_i6_ok and s_i6
+                all_i8_ok = all_i8_ok and s_i8
+
+                srv_ms = _latest_tracker_sample(handler, 'batch_total')
+                overhead_ms = max(0.0, e2e_http_ms - srv_ms) if srv_ms is not None else None
+
+                if step >= warmup_edits:
+                    http_status_ok_count += 1
+                    signals_returned_total += sig_count
+                    sample_row: dict[str, Any] = {
+                        'edit_step': step - warmup_edits,
+                        'sentence_index': sent_idx,
+                        'sentence_id': target.sentence_id,
+                        'section_id': target.section_id,
+                        'items_sent': len(items),
+                        'http_status': status,
+                        'signals_returned': sig_count,
+                        'segment_dirty_ms': segment_dirty_ms,
+                        'e2e_http_ms': e2e_http_ms,
+                        'dirty_sentences': len(dirty[Level.SENTENCE]),
+                        'dirty_blocks': len(dirty[Level.BLOCK]),
+                        'dirty_sections': len(dirty[Level.SECTION]),
+                    }
+                    if srv_ms is not None:
+                        sample_row['server_batch_ms'] = srv_ms
+                        sample_row['http_overhead_ms'] = overhead_ms
+                    samples.append(sample_row)
+
+            dbg_status, dbg_payload = _http_get_json(host, port, '/v1/debug')
+            if dbg_status == 200:
+                debug_snapshot = dbg_payload
+    finally:
+        if hasattr(handler, 'shutdown') and callable(handler.shutdown):
+            handler.shutdown()
+
+    e2e_summary = _summarize_ms([s['e2e_http_ms'] for s in samples])
+    seg_summary = _summarize_ms([s['segment_dirty_ms'] for s in samples])
+    srv_samples = [s['server_batch_ms'] for s in samples if 'server_batch_ms' in s]
+    overhead_samples = [s['http_overhead_ms'] for s in samples if 'http_overhead_ms' in s]
+    server_batch_summary = _summarize_ms(srv_samples) if srv_samples else None
+    http_overhead_summary = _summarize_ms(overhead_samples) if overhead_samples else None
+
+    i6_default_flags_untouched = all(not f.enabled for f in default_flags().values())
+    peak_vram_mb = vram_mb_fn() if vram_mb_fn is not None else None
+    peak_rss_mb = _peak_rss_mb()
+    under_100ms_p50 = e2e_summary['p50_ms'] < _BUDGET_MS
+    under_100ms_p95 = e2e_summary['p95_ms'] < _BUDGET_MS
+    passes_100ms_target = bool(under_100ms_p95)
+
+    return {
+        'schema_version': 5,
+        'mode': 'live-http',
+        'warmup_edits': warmup_edits,
+        'timed_edits': timed_edits,
+        'seed': seed,
+        'service_build_seconds': service_build_seconds,
+        'pre_warm_sections_count': len(touched_sections),
+        'pre_warm_sections_ms': pre_warm_sections_ms,
+        'document': {
+            'target_words': doc.target_words,
+            'word_count': doc.word_count,
+            'section_count': doc.section_count,
+            'block_count': doc.block_count,
+            'sentence_count': doc.sentence_count,
+            'hierarchy_nodes': len(doc.hierarchy),
+            'dirty_section_sentences_mean': round(
+                float(statistics.fmean(s['items_sent'] for s in samples)), 2
+            ),
+        },
+        'e2e_http_ms': e2e_summary,
+        'server_batch_ms': server_batch_summary,
+        'http_overhead_ms': http_overhead_summary,
+        'segment_dirty_ms': seg_summary,
+        'baseline_a830_comparison': {
+            'a830_p50_ms': _A830_BASELINE_P50_MS,
+            'a830_p95_ms': _A830_BASELINE_P95_MS,
+            'a830_vram_mb': _A830_BASELINE_VRAM_MB,
+            'delta_p50_ms': round(e2e_summary['p50_ms'] - _A830_BASELINE_P50_MS, 2),
+            'delta_p95_ms': round(e2e_summary['p95_ms'] - _A830_BASELINE_P95_MS, 2),
+        },
+        'under_100ms_p50': under_100ms_p50,
+        'under_100ms_p95': under_100ms_p95,
+        'passes_100ms_target': passes_100ms_target,
+        'http_status_ok_count': http_status_ok_count,
+        'error_count': error_count,
+        'signals_returned_total': signals_returned_total,
+        'peak_vram_mb': peak_vram_mb,
+        'peak_rss_mb': peak_rss_mb,
+        'resources': {
+            'peak_rss_mb': peak_rss_mb,
+            'peak_vram_mb': peak_vram_mb,
+        },
+        'invariants': {
+            'i2_sentence_only': bool(all_i2_ok),
+            'i4_signals_valid': bool(all_i4_ok),
+            'i6_enforce_gates_verified': bool(i6_enforce_gates_verified and all_i6_ok),
+            'i6_default_flags_untouched': bool(i6_default_flags_untouched),
+            'i8_no_aggregate_keys': bool(all_i8_ok),
+            'i9_loopback_only': bool(i9_loopback_only),
+        },
+        'debug_panel_snapshot': debug_snapshot,
+        'samples': samples,
+    }
+
+
+def render_live_http_section(
+    record: Mapping[str, Any],
+    *,
+    json_sha256: str | None = None,
+) -> str:
+    """Render the IR-04 live HTTP Stage-1 Workbench 100k-word latency section."""
+    hw = record.get('hardware') or {}
+    model_info = record.get('model') or {}
+    doc = record.get('document') or {}
+    res = record.get('resources') or {}
+    e2e = record['e2e_http_ms']
+    srv = record.get('server_batch_ms')
+    overhead = record.get('http_overhead_ms')
+    seg = record.get('segment_dirty_ms')
+    cmp_a830 = record.get('baseline_a830_comparison') or {}
+    inv = record.get('invariants') or {}
+
+    device_label = hw.get('gpu_name') or record.get('device') or 'cuda'
+    precision = hw.get('precision', 'bfloat16')
+    p50_ok = 'PASS (< 100 ms)' if e2e['p50_ms'] < _BUDGET_MS else 'OVER (>= 100 ms)'
+    p95_ok = 'PASS (< 100 ms)' if e2e['p95_ms'] < _BUDGET_MS else 'OVER (>= 100 ms)'
+    target_ok = 'PASS (< 100 ms)' if record.get('passes_100ms_target') else 'OVER (>= 100 ms)'
+
+    peak_vram = record.get('peak_vram_mb', res.get('peak_vram_mb'))
+    peak_rss = record.get('peak_rss_mb', res.get('peak_rss_mb'))
+
+    lines: list[str] = [
+        '## Live HTTP Stage-1 Workbench 100k-Word Keystroke Latency (`IR-04`, `R313/A902`)',
+        '',
+        (
+            '- **Basis & Provenance:** `LLM-built / synthetic 100k-word scale verification (provisional)`, '
+            '`expert_count = 0`, `$0.00` USD cloud spend, strictly offline loopback HTTP (`127.0.0.1`, `I9`), '
+            'zero private corpus text, **not a gate verdict**. Exercises `service.live_analysis_server.build_live_analysis_service` '
+            'over real loopback `POST /v1/batch` with `ModernBertFastPathScorer` eager `bf16` + `BAAI/bge-m3` `CachedEmbedder` '
+            '+ `TwoLayerAnalysisHandler` (`enforce_gates=True` default preserved; `default_flags()` untouched per `I6`).'
+        ),
+        '',
+        '### Environment, Stack & Resource Usage',
+        '',
+        '| Field | Value |',
+        '| --- | --- |',
+        f"| Lease ID (`gq`) | `{record.get('lease_id') or 'n/a'}` |",
+        f"| Raw JSON SHA-256 | `{json_sha256 or 'n/a'}` |",
+        f"| Device / Precision | `{device_label}` / `{precision}` |",
+        f"| Platform | `{hw.get('platform', 'n/a')}` |",
+        f"| Python / PyTorch | `{hw.get('python', 'n/a')}` / `{hw.get('torch', 'n/a')}` |",
+        f"| Thread caps (`D-081` BLAS/OMP/MKL) | `{hw.get('openblas_num_threads')}` / `{hw.get('omp_num_threads')}` / `{hw.get('mkl_num_threads')}` |",
+        f"| Warmup / Timed edits | `{record.get('warmup_edits')}` / `{record.get('timed_edits')}` |",
+        f"| Embedder | `{model_info.get('embedder', DEFAULT_BGE_M3_MODEL_ID)}` (`CachedEmbedder`, `local_files_only=True`) |",
+        f"| Fast classifier | `ModernBertFastPathScorer` (`model_version={model_info.get('model_version', 'n/a')}`, `operating_point={model_info.get('operating_point', 'strict_5pct')}`, `max_live_tokens={model_info.get('max_live_tokens', 1024)}`) |",
+        f"| Document scale | `{_fmt_int(doc.get('word_count'))}` words, `{_fmt_int(doc.get('section_count'))}` sections, `{_fmt_int(doc.get('block_count'))}` blocks, `{_fmt_int(doc.get('sentence_count'))}` sentences (mean dirty section sent: `{doc.get('dirty_section_sentences_mean', 'n/a')}` sentences) |",
+        f"| HTTP status OK / Errors / Signals returned | `{record.get('http_status_ok_count', 0)}` / `{record.get('error_count', 0)}` / `{record.get('signals_returned_total', 0)}` |",
+        f"| Peak PyTorch VRAM (MB) | `{_fmt(peak_vram)}` |",
+        f"| Peak RSS (MB) | `{_fmt(peak_rss)}` |",
+        '',
+        f'### Live Loopback HTTP `POST /v1/batch` Latency (`{device_label}`, `{precision}`)',
+        '',
+        '| Metric | p50 (ms) | p95 (ms) | min (ms) | mean (ms) | max (ms) |',
+        '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    if isinstance(seg, Mapping):
+        lines.append(
+            f"| Client segment + IR-02 dirty set (`SegmentationCache` + `dirty_set`) | "
+            f"{_fmt(seg.get('p50_ms'))} | {_fmt(seg.get('p95_ms'))} | {_fmt(seg.get('min_ms'))} | "
+            f"{_fmt(seg.get('mean_ms'))} | {_fmt(seg.get('max_ms'))} |"
+        )
+    if isinstance(srv, Mapping):
+        lines.append(
+            f"| Server-side `_run_batch` (`batch_total`) | "
+            f"{_fmt(srv.get('p50_ms'))} | {_fmt(srv.get('p95_ms'))} | {_fmt(srv.get('min_ms'))} | "
+            f"{_fmt(srv.get('mean_ms'))} | {_fmt(srv.get('max_ms'))} |"
+        )
+    if isinstance(overhead, Mapping):
+        lines.append(
+            f"| Loopback HTTP + JSON round-trip overhead (`e2e_http_ms - server_batch_ms`) | "
+            f"{_fmt(overhead.get('p50_ms'))} | {_fmt(overhead.get('p95_ms'))} | {_fmt(overhead.get('min_ms'))} | "
+            f"{_fmt(overhead.get('mean_ms'))} | {_fmt(overhead.get('max_ms'))} |"
+        )
+    lines.append(
+        f"| **E2E Loopback HTTP `POST /v1/batch` (`e2e_http_ms`)** | "
+        f"**{_fmt(e2e.get('p50_ms'))}** | **{_fmt(e2e.get('p95_ms'))}** | "
+        f"{_fmt(e2e.get('min_ms'))} | {_fmt(e2e.get('mean_ms'))} | {_fmt(e2e.get('max_ms'))} |"
+    )
+
+    a830_p50 = float(cmp_a830.get('a830_p50_ms', _A830_BASELINE_P50_MS))
+    a830_p95 = float(cmp_a830.get('a830_p95_ms', _A830_BASELINE_P95_MS))
+    delta_p50 = float(cmp_a830.get('delta_p50_ms', float(e2e['p50_ms']) - a830_p50))
+    delta_p95 = float(cmp_a830.get('delta_p95_ms', float(e2e['p95_ms']) - a830_p95))
+
+    lines.extend([
+        '',
+        '### Comparison vs `R313/A830` In-Process RTX 3090 Baseline (< 100 ms Target)',
+        '',
+        '| Path | p50 (ms) | p95 (ms) | p50 vs 100 ms | p95 vs 100 ms | Target (`passes_100ms_target`) | Peak VRAM (MB) |',
+        '| --- | ---: | ---: | :---: | :---: | :---: | ---: |',
+        f"| In-process `R313/A830` (`ModernBertFastPathScorer` eager `bf16` + `BGE-M3`) | {_fmt(a830_p50)} | {_fmt(a830_p95)} | PASS (< 100 ms) | PASS (< 100 ms) | PASS (< 100 ms) | {_fmt(_A830_BASELINE_VRAM_MB)} |",
+        f"| Live HTTP `R313/A902` (`POST /v1/batch` loopback `127.0.0.1`) | {_fmt(e2e.get('p50_ms'))} | {_fmt(e2e.get('p95_ms'))} | {p50_ok} | {p95_ok} | {target_ok} | {_fmt(peak_vram)} |",
+        '',
+        f'- **Delta vs `A830` in-process baseline:** `p50` `{delta_p50:+.2f} ms`, `p95` `{delta_p95:+.2f} ms`.',
+        (
+            f"- **Invariants verified:** `I2` sentence-only=`{inv.get('i2_sentence_only')}`, "
+            f"`I4` signals-valid=`{inv.get('i4_signals_valid')}`, "
+            f"`I6` enforce_gates=`{inv.get('i6_enforce_gates_verified')}` & default_flags_untouched=`{inv.get('i6_default_flags_untouched')}`, "
+            f"`I8` no-aggregate-keys=`{inv.get('i8_no_aggregate_keys')}`, "
+            f"`I9` loopback-only=`{inv.get('i9_loopback_only')}`."
+        ),
+        '',
+    ])
+    return '\n'.join(lines)
+
+
+def _cmd_live_http(args: argparse.Namespace) -> int:
+    out_path = Path(args.out)
+    ensure_untracked_output_path(out_path)
+
+    hf_dir = Path(args.hf_model_dir).expanduser()
+    if not hf_dir.is_dir():
+        raise FileNotFoundError(f'HF model directory not found: {hf_dir}')
+
+    sync_fn: Callable[[], None] | None = None
+    reset_vram_fn: Callable[[], None] | None = None
+    vram_mb_fn: Callable[[], float | None] | None = None
+    hw_info: dict[str, Any] = {
+        'platform': platform.platform(),
+        'python': platform.python_version(),
+        'torch': 'n/a',
+        'gpu_name': None,
+        'cuda_visible_devices': os.environ.get('CUDA_VISIBLE_DEVICES'),
+        'precision': 'bfloat16' if args.device == 'cuda' else 'float32',
+        'openblas_num_threads': os.environ.get('OPENBLAS_NUM_THREADS'),
+        'omp_num_threads': os.environ.get('OMP_NUM_THREADS'),
+        'mkl_num_threads': os.environ.get('MKL_NUM_THREADS'),
+    }
+    if args.device == 'cuda':
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError('CUDA requested for live-http but torch.cuda.is_available() is False')
+        hw_info['torch'] = getattr(torch, '__version__', 'unknown')
+        hw_info['gpu_name'] = torch.cuda.get_device_name(0)
+        hw_info['torch_num_threads'] = torch.get_num_threads()
+        sync_fn = torch.cuda.synchronize
+        reset_vram_fn = torch.cuda.reset_peak_memory_stats
+        vram_mb_fn = lambda: round(torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2)
+
+    from analysis.modernbert_fast_path import load_modernbert_metadata
+
+    mb_meta = load_modernbert_metadata(
+        hf_dir,
+        operating_point=args.operating_point,
+        apply_d191_overrides=True,
+    )
+
+    measurements = measure_live_http_latency(
+        target_words=args.target_words,
+        warmup_edits=args.warmup,
+        timed_edits=args.edits,
+        seed=args.seed,
+        hf_model_dir=hf_dir,
+        device=args.device,
+        max_live_tokens=args.max_live_tokens,
+        operating_point=args.operating_point,
+        embedder=args.embedder,
+        enable_marks=True,
+        sync_fn=sync_fn,
+        reset_vram_fn=reset_vram_fn,
+        vram_mb_fn=vram_mb_fn,
+    )
+
+    payload: dict[str, Any] = {
+        **measurements,
+        'stack': f'live-http:{args.embedder}+modernbert-hf',
+        'device': args.device,
+        'lease_id': args.lease_id or os.environ.get('GQ_LEASE_ID') or os.environ.get('GQ_LEASE'),
+        'hardware': hw_info,
+        'model': {
+            'embedder': DEFAULT_BGE_M3_MODEL_ID if args.embedder == 'bge-m3' else args.embedder,
+            'classifier': 'modernbert-hf',
+            'hf_model_dir': str(hf_dir),
+            'model_version': mb_meta.model_version,
+            'operating_point': args.operating_point,
+            'max_live_tokens': args.max_live_tokens,
+        },
+    }
+    _atomic_write_json(out_path, payload, mode=0o600)
+    return 0
+
+
 def _cmd_parity_check(args: argparse.Namespace) -> int:
     out_path = Path(args.out)
     ensure_untracked_output_path(out_path)
@@ -2264,13 +2904,20 @@ def _cmd_render_section(args: argparse.Namespace) -> int:
         data['lease_id'] = args.lease_id
     digest = hashlib.sha256(raw_bytes).hexdigest()
     model_info = data.get('model') or {}
+    is_live_http = (
+        getattr(args, 'command', None) == 'render-live-http-section'
+        or data.get('mode') == 'live-http'
+        or 'e2e_http_ms' in data
+    )
     is_distilled = (
         getattr(args, 'command', None) == 'render-distilled-section'
         or model_info.get('classifier') == 'onnx-distilled'
         or 'onnx_sha256' in model_info
         or str(data.get('stack', '')).endswith('+onnx')
     )
-    if is_distilled:
+    if is_live_http:
+        section_md = render_live_http_section(data, json_sha256=digest)
+    elif is_distilled:
         section_md = render_distilled_stack_section(data, json_sha256=digest)
     else:
         section_md = render_production_stack_section(data, json_sha256=digest)
@@ -2389,6 +3036,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_parity.add_argument('--lease-id', default=None)
     p_parity.add_argument('--out', required=True)
     p_parity.set_defaults(func=_cmd_parity_check)
+
+    p_live = sub.add_parser(
+        'live-http',
+        help='Run 100k-word keystroke latency benchmark over live loopback HTTP POST /v1/batch.',
+    )
+    p_live.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
+    p_live.add_argument('--embedder', choices=('bge-m3', 'hash-stub'), default='bge-m3')
+    p_live.add_argument('--hf-model-dir', default=str(DEFAULT_HF_MODEL_DIR))
+    p_live.add_argument('--max-live-tokens', type=int, default=1024)
+    p_live.add_argument(
+        '--operating-point',
+        choices=('strict_5pct', 'balanced_10pct'),
+        default='strict_5pct',
+    )
+    p_live.add_argument('--target-words', type=int, default=100_000)
+    p_live.add_argument('--warmup', type=int, default=5)
+    p_live.add_argument('--edits', type=int, default=30)
+    p_live.add_argument('--seed', type=int, default=20261215)
+    p_live.add_argument('--lease-id', default=None)
+    p_live.add_argument('--out', required=True)
+    p_live.set_defaults(func=_cmd_live_http)
+
+    p_live_sec = sub.add_parser(
+        'render-live-http-section',
+        help='Render the live HTTP Stage-1 Workbench Markdown section from JSON.',
+    )
+    p_live_sec.add_argument('--input', required=True)
+    p_live_sec.add_argument('--out', default=None)
+    p_live_sec.add_argument('--lease-id', default=None)
+    p_live_sec.set_defaults(func=_cmd_render_section)
 
     return parser
 
