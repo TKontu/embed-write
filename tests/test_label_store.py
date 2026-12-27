@@ -3,7 +3,10 @@
 import json
 import os
 import stat
+import subprocess
+import sys
 import tempfile
+import threading
 import types
 import unittest
 
@@ -156,6 +159,138 @@ class CandidateLabelStoreTest(unittest.TestCase):
         self.assertNotIn("SECRET_LABEL_TARGET", str(ctx.exception))
         with open(target, "r", encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "SECRET_LABEL_TARGET\n")
+
+    def test_append_creates_parents_and_enforces_0600_permissions(self):
+        nested = os.path.join(self._tmp.name, "deep", "nested", "slow-labels.jsonl")
+        store = CandidateLabelStore(nested)
+        store.append("doc-a#block-0", "claim", "slow-v1", 10)
+        mode = stat.S_IMODE(os.stat(nested).st_mode)
+        self.assertEqual(mode, 0o600)
+        # Existing 0o644 file is also tightened to 0o600 on append.
+        os.chmod(nested, 0o644)
+        store.append("doc-a#block-1", "evidence", "slow-v1", 11)
+        self.assertEqual(stat.S_IMODE(os.stat(nested).st_mode), 0o600)
+        self.assertEqual(len(list(store.iter_candidates())), 2)
+
+    def test_append_refuses_symlink_fail_closed(self):
+        target = os.path.join(self._tmp.name, "secret-slow.txt")
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write("SECRET_SLOW_TARGET\n")
+        link_path = os.path.join(self._tmp.name, "slow-link.jsonl")
+        os.symlink(target, link_path)
+        store = CandidateLabelStore(link_path)
+        with self.assertRaises(ValueError) as ctx:
+            store.append("n1", "claim", "slow-v1", 1)
+        self.assertNotIn("SECRET_SLOW_TARGET", str(ctx.exception))
+        with open(target, "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "SECRET_SLOW_TARGET\n")
+
+    def test_iter_candidates_refuses_symlink_and_paused_generator_does_not_deadlock(self):
+        target = os.path.join(self._tmp.name, "secret-read.txt")
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write('{"node_id": "n1"}\n')
+        link_path = os.path.join(self._tmp.name, "read-link.jsonl")
+        os.symlink(target, link_path)
+        with self.assertRaises(ValueError):
+            list(CandidateLabelStore(link_path).iter_candidates())
+
+        self.store.append("n1", "claim", "v1", 1)
+        self.store.append("n2", "claim", "v1", 2)
+        gen = self.store.iter_candidates()
+        first = next(gen)
+        self.assertEqual(first["node_id"], "n1")
+        # Writer must not deadlock while an iterator is paused in the same process.
+        self.store.append_expert("n3", "finding", 3)
+        rest = list(gen)
+        self.assertGreaterEqual(len(rest), 1)
+        self.assertEqual(len(list(self.store.iter_candidates())), 3)
+
+    def test_concurrent_multithreaded_append_and_append_expert_large_payloads(self):
+        num_threads = 8
+        writes_per_thread = 15
+        payload_pad = "x" * 9000  # > 8 KiB per JSONL line
+        barrier = threading.Barrier(num_threads)
+        errors = []
+
+        def worker(tid):
+            try:
+                barrier.wait(timeout=10)
+                for idx in range(writes_per_thread):
+                    node_id = f"t{tid}-i{idx}-{payload_pad}"
+                    if (tid + idx) % 2 == 0:
+                        self.store.append(node_id, "claim", f"slow-v{tid}", tid * 1000 + idx)
+                    else:
+                        self.store.append_expert(node_id, "finding", tid * 1000 + idx)
+            except BaseException as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(tid,)) for tid in range(num_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+            self.assertFalse(t.is_alive(), "worker thread timed out")
+
+        self.assertEqual(errors, [])
+        records = list(self.store.iter_candidates())
+        self.assertEqual(len(records), num_threads * writes_per_thread)
+        seen_ids = {rec["node_id"] for rec in records}
+        self.assertEqual(len(seen_ids), num_threads * writes_per_thread)
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    def test_concurrent_cross_process_writers_large_payloads_and_0600(self):
+        writes_per_proc = 20
+        worker_code = (
+            "import sys\n"
+            "from analysis.label_store import CandidateLabelStore\n"
+            "path, pid_tag, count = sys.argv[1], sys.argv[2], int(sys.argv[3])\n"
+            "store = CandidateLabelStore(path)\n"
+            "pad = 'p' * 9000\n"
+            "for i in range(count):\n"
+            "    nid = f'{pid_tag}-{i}-{pad}'\n"
+            "    if i % 2 == 0:\n"
+            "        store.append(nid, 'claim', 'slow-v1', i)\n"
+            "    else:\n"
+            "        store.append_expert(nid, 'finding', i)\n"
+        )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = os.environ.copy()
+        env["PYTHONPATH"] = repo_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", worker_code, self.path, f"proc{p}", str(writes_per_proc)],
+                cwd=repo_root,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            for p in range(2)
+        ]
+        for proc in procs:
+            out, err = proc.communicate(timeout=30)
+            self.assertEqual(proc.returncode, 0, f"subprocess failed: stdout={out!r} stderr={err!r}")
+
+        records = list(self.store.iter_candidates())
+        self.assertEqual(len(records), 2 * writes_per_proc)
+        seen_ids = {rec["node_id"] for rec in records}
+        self.assertEqual(len(seen_ids), 2 * writes_per_proc)
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    def test_subclass_with_own_lock_does_not_deadlock_super_append(self):
+        class _SubclassStore(CandidateLabelStore):
+            def __init__(self, path):
+                super().__init__(path)
+                self._lock = threading.Lock()
+
+            def append(self, node_id, label, model_version, timestamp):
+                with self._lock:
+                    super().append(node_id, label, model_version, timestamp)
+
+        sub = _SubclassStore(self.path)
+        sub.append("n1", "claim", "slow-v1", 1)
+        self.assertEqual(len(list(sub.iter_candidates())), 1)
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
 
 
 class IngestDemoCorrectionsTest(unittest.TestCase):
