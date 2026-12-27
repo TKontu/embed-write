@@ -351,5 +351,280 @@ class TestSubtlePilotEndToEnd(unittest.TestCase):
             self.assertTrue((out_dir / "llm_summary.json").is_file())
 
 
+class TestBidirNliAndCascade(unittest.TestCase):
+    def test_i9_runtime_sys_modules_isolation(self) -> None:
+        import subprocess
+        import sys
+
+        code = (
+            "import sys, analysis.live_support_subtle_pilot; "
+            "banned = ['torch', 'transformers', 'numpy', 'scipy', 'sklearn', 'lmdb']; "
+            "loaded = [m for m in banned if m in sys.modules]; "
+            "assert not loaded, f'Forbidden modules loaded: {loaded}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_compute_bidir_label_veto_sweep(self) -> None:
+        from analysis import live_support_subtle_pilot as mod
+
+        fwd_neu = EntailmentResult(LABEL_NEUTRAL, 0.15, 0.55, 0.30)
+        rev_con = EntailmentResult(LABEL_CONTRADICTS, 0.05, 0.35, 0.60)
+        self.assertEqual(mod.compute_bidir_label(fwd_neu, rev_con, contra_veto=0.30), LABEL_CONTRADICTS)
+        self.assertEqual(mod.compute_bidir_label(fwd_neu, rev_con, contra_veto=0.50), LABEL_CONTRADICTS)
+        self.assertEqual(mod.compute_bidir_label(fwd_neu, rev_con, contra_veto=0.70), LABEL_NEUTRAL)
+
+        fwd_ent = EntailmentResult(LABEL_ENTAILS, 0.85, 0.10, 0.05)
+        rev_ent = EntailmentResult(LABEL_ENTAILS, 0.80, 0.15, 0.05)
+        self.assertEqual(mod.compute_bidir_label(fwd_ent, rev_ent, contra_veto=0.30), LABEL_ENTAILS)
+
+        # Asymmetric entailment without contradiction veto -> neutral
+        rev_neu = EntailmentResult(LABEL_NEUTRAL, 0.25, 0.65, 0.10)
+        self.assertEqual(mod.compute_bidir_label(fwd_ent, rev_neu, contra_veto=0.30), LABEL_NEUTRAL)
+
+    def test_fail_closed_path_guards_and_sha_mismatch(self) -> None:
+        from analysis import live_support_subtle_pilot as mod
+
+        with self.assertRaises(ValueError):
+            mod.validate_safe_pairs_path("/tmp/private_corpus/pairs.jsonl")
+        with self.assertRaises(ValueError):
+            mod.validate_safe_pairs_path("/tmp/test_half/pairs.jsonl")
+        with self.assertRaises(ValueError):
+            mod.validate_safe_out_dir("/work/embed-write/analysis/cascade_bad")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill = _make_fake_distill_dir(root, num_docs=4)
+            base_out = root / "output" / "subtle-sha"
+            cascade_out = base_out / "cascade"
+            transport, _state = _stub_llm_transport()
+            mod.run_generate(
+                distill_dir=distill,
+                out_dir=base_out,
+                model="gemma-26b-gguf",
+                base_url="http://127.0.0.1:9292/v1",
+                num_claims=4,
+                seed=42,
+                transport=transport,
+            )
+            pairs_path = base_out / "pairs.jsonl"
+
+            def _stub_bidir(pairs_seq):
+                return [EntailmentResult(LABEL_NEUTRAL, 0.2, 0.6, 0.2) for _ in pairs_seq]
+
+            mod.run_score_bidir_nli(
+                pairs_path=pairs_path,
+                out_dir=cascade_out,
+                batch_scorer=_stub_bidir,
+                scorer_meta={"model_id": mod.DEFAULT_NLI_MODEL_ID, "local_files_only": True},
+            )
+            bidir_path = cascade_out / "bidir_nli_scores.json"
+            doc = json.loads(bidir_path.read_text(encoding="utf-8"))
+            doc["pairs_sha256"] = "0" * 64
+            bidir_path.write_text(json.dumps(doc), encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                mod.run_eval_cascade(
+                    pairs_path=pairs_path,
+                    bidir_scores_path=bidir_path,
+                    out_dir=cascade_out,
+                    model="gemma-26b-gguf",
+                    base_url="http://127.0.0.1:9292/v1",
+                    transport=transport,
+                )
+
+    def test_score_bidir_nli_and_eval_cascade_dedup_and_invariants(self) -> None:
+        from analysis import live_support_subtle_pilot as mod
+        from analysis.signals import lint_non_directive_label
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distill = _make_fake_distill_dir(root, num_docs=4)
+            base_out = root / "output" / "subtle-cascade"
+            cascade_out = base_out / "cascade"
+            transport, state = _stub_llm_transport()
+
+            mod.run_generate(
+                distill_dir=distill,
+                out_dir=base_out,
+                model="gemma-26b-gguf",
+                base_url="http://127.0.0.1:9292/v1",
+                num_claims=4,
+                seed=42,
+                transport=transport,
+            )
+            pairs_path = base_out / "pairs.jsonl"
+            orig_pairs_bytes = pairs_path.read_bytes()
+
+            # Stub bidir NLI:
+            # - entailed_paraphrase: fwd entails (0.90, 0.07, 0.03), rev entails (0.88, 0.09, 0.03)
+            # - negation_contradiction: fwd contradicts (0.04, 0.06, 0.90), rev contradicts (0.04, 0.06, 0.90)
+            # - entity_or_qualifier_swap: fwd entails-borderline (0.55, 0.20, 0.25) [borderline!],
+            #   rev contradicts (0.05, 0.35, 0.60) -> max_contra=0.60
+            # - scope_shift: fwd neutral (0.15, 0.65, 0.20), rev neutral (0.10, 0.55, 0.35) -> max_contra=0.35
+            def _stub_bidir_batch(pair_texts):
+                out = []
+                for premise, hypothesis in pair_texts:
+                    # Distinguish forward (evidence -> claim) vs reverse (claim -> evidence)
+                    is_fwd = premise.startswith("Experiment ")
+                    claim = hypothesis if is_fwd else premise
+                    low = claim.lower()
+                    if "did not" in low:
+                        out.append(EntailmentResult(LABEL_CONTRADICTS, 0.04, 0.06, 0.90))
+                    elif "rather than" in low:
+                        if is_fwd:
+                            out.append(EntailmentResult(LABEL_ENTAILS, 0.55, 0.20, 0.25))
+                        else:
+                            out.append(EntailmentResult(LABEL_CONTRADICTS, 0.05, 0.35, 0.60))
+                    elif "always" in low:
+                        if is_fwd:
+                            out.append(EntailmentResult(LABEL_NEUTRAL, 0.15, 0.65, 0.20))
+                        else:
+                            out.append(EntailmentResult(LABEL_NEUTRAL, 0.10, 0.55, 0.35))
+                    else:
+                        if is_fwd:
+                            out.append(EntailmentResult(LABEL_ENTAILS, 0.90, 0.07, 0.03))
+                        else:
+                            out.append(EntailmentResult(LABEL_ENTAILS, 0.88, 0.09, 0.03))
+                return out
+
+            bidir_payload = mod.run_score_bidir_nli(
+                pairs_path=pairs_path,
+                out_dir=cascade_out,
+                batch_scorer=_stub_bidir_batch,
+                scorer_meta={
+                    "model_id": mod.DEFAULT_NLI_MODEL_ID,
+                    "device": "cuda",
+                    "device_name": "Stub RTX 3090",
+                    "precision": "fp16",
+                    "local_files_only": True,
+                    "batch_size": 32,
+                    "load_s": 0.4,
+                    "peak_vram_mb": 1100.0,
+                },
+                gq_lease_id="lease-nli-test",
+            )
+            bidir_path = cascade_out / "bidir_nli_scores.json"
+            self.assertTrue(bidir_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(bidir_path).st_mode), 0o600)
+            # Zero raw prose in bidir_nli_scores.json
+            raw_bidir = bidir_path.read_text(encoding="utf-8")
+            self.assertNotIn("method Alpha", raw_bidir)
+            self.assertNotIn("baseline method Beta", raw_bidir)
+            self.assertEqual(bidir_payload["total_pairs"], 16)
+            self.assertEqual(bidir_payload["gq_lease_id"], "lease-nli-test")
+
+            # Verify pairs.jsonl was NOT modified
+            self.assertEqual(pairs_path.read_bytes(), orig_pairs_bytes)
+
+            # Run eval-cascade
+            state["score_calls"] = 0
+            cascade_summary = mod.run_eval_cascade(
+                pairs_path=pairs_path,
+                bidir_scores_path=bidir_path,
+                out_dir=cascade_out,
+                model="gemma-26b-gguf",
+                base_url="http://127.0.0.1:9292/v1",
+                transport=transport,
+                gq_lease_id="lease-llm-test",
+            )
+
+            # Union deduplication:
+            # - Arm 3 (unidir neutral): 4 scope_shift pairs
+            # - Arm 4 (unidir neutral or 0.15<=fwd_contra<0.70): 4 scope_shift + 4 entity_swap = 8 pairs
+            # - Arm 5 (bidir veto=0.50 neutral): 4 scope_shift pairs (entity_swap has max_contra=0.60 -> contradicts)
+            # Union = 8 unique pairs -> LLM called at most once per unique escalated pair!
+            self.assertEqual(state["score_calls"], 8)
+            self.assertEqual(cascade_summary["llm_unique_escalated_pairs"], 8)
+
+            arms = cascade_summary["arms"]
+            expected_arms = (
+                "unidir_nli",
+                "bidir_nli_veto_0.30",
+                "bidir_nli_veto_0.50",
+                "bidir_nli_veto_0.70",
+                "cascade_unidir_neutral_to_llm",
+                "cascade_unidir_neutral_or_borderline_to_llm",
+                "cascade_bidir_neutral_to_llm",
+            )
+            for arm_name in expected_arms:
+                self.assertIn(arm_name, arms)
+                arm = arms[arm_name]
+                lint_non_directive_label(arm_name)
+                lint_non_directive_label(arm["method_ref"])
+                self.assertEqual(arm["i6_default_flag_emitted_confirmed_signals"], 0)
+                self.assertTrue(arm["i4_opt_in_confirmed_provenance_valid"])
+
+            # Pure NLI arms have 0 LLM escalations
+            for pure_arm in (
+                "unidir_nli",
+                "bidir_nli_veto_0.30",
+                "bidir_nli_veto_0.50",
+                "bidir_nli_veto_0.70",
+            ):
+                self.assertEqual(arms[pure_arm]["llm_escalated_count"], 0)
+                self.assertAlmostEqual(arms[pure_arm]["llm_escalation_rate"], 0.0)
+
+            # Check bidir veto sweep behavior:
+            # veto=0.30 catches both entity_swap (0.60) and scope_shift (0.35) -> 12/12 contra recall
+            self.assertAlmostEqual(
+                arms["bidir_nli_veto_0.30"]["overall_contradiction_recall"], 1.0
+            )
+            # veto=0.50 catches entity_swap (0.60) but not scope_shift (0.35) -> 8/12
+            self.assertAlmostEqual(
+                arms["bidir_nli_veto_0.50"]["overall_contradiction_recall"], 8 / 12, places=5
+            )
+            # veto=0.70 catches only negation (0.90) -> 4/12
+            self.assertAlmostEqual(
+                arms["bidir_nli_veto_0.70"]["overall_contradiction_recall"], 4 / 12, places=5
+            )
+
+            # Check cascade arms:
+            # Arm 3 escalates 4 scope_shift -> negation (4) + scope_shift (4) = 8/12
+            self.assertEqual(arms["cascade_unidir_neutral_to_llm"]["llm_escalated_count"], 4)
+            self.assertAlmostEqual(
+                arms["cascade_unidir_neutral_to_llm"]["overall_contradiction_recall"], 8 / 12, places=5
+            )
+            # Arm 4 escalates 8 (scope_shift + entity_swap) -> 12/12
+            self.assertEqual(
+                arms["cascade_unidir_neutral_or_borderline_to_llm"]["llm_escalated_count"], 8
+            )
+            self.assertAlmostEqual(
+                arms["cascade_unidir_neutral_or_borderline_to_llm"]["overall_contradiction_recall"],
+                1.0,
+            )
+            # Arm 5 (bidir veto=0.50 + LLM on neutral) escalates only 4 scope_shift -> 12/12!
+            self.assertEqual(arms["cascade_bidir_neutral_to_llm"]["llm_escalated_count"], 4)
+            self.assertAlmostEqual(
+                arms["cascade_bidir_neutral_to_llm"]["overall_contradiction_recall"], 1.0
+            )
+
+            # Output JSON checks: 0o600, zero prose, zero I8 banned aggregate keys
+            summary_path = cascade_out / "cascade_summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_path).st_mode), 0o600)
+            raw_summary = summary_path.read_text(encoding="utf-8")
+            self.assertNotIn("method Alpha", raw_summary)
+            self.assertNotIn("baseline method Beta", raw_summary)
+            loaded_summary = json.loads(raw_summary)
+            self.assertEqual(loaded_summary["expert_count"], 0)
+            self.assertEqual(loaded_summary["cost_usd"], 0.0)
+            self.assertFalse(loaded_summary["is_gate_verdict"])
+            self.assertTrue(loaded_summary["pairs_sha256_match"])
+            self.assertFalse(loaded_summary["invariants"]["I6_default_flags_support_enabled"])
+            self.assertTrue(loaded_summary["invariants"]["I6_zero_default_emitted_signals"])
+            self.assertTrue(loaded_summary["invariants"]["D197_non_directive_labels_clean"])
+            for key in _walk_keys(loaded_summary):
+                self.assertIsNone(
+                    AGGREGATE_NAME_RE.search(key),
+                    f"Forbidden I8 aggregate score key found: {key}",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

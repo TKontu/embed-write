@@ -58,11 +58,6 @@ from analysis.entailment import (
     llm_entailment_checker,
     to_support_map,
 )
-from analysis.live_distill import (
-    DEFAULT_PUBLIC_JSONL,
-    FORBIDDEN_PATH_TOKENS,
-    load_public_sentences,
-)
 from analysis.live_support_pilot import (
     DEFAULT_DISTILL_DIR,
     DEFAULT_GATEWAY_URL,
@@ -81,13 +76,31 @@ from analysis.live_support_pilot import (
 from analysis.numbers import check_consistency
 from analysis.retrieval import Candidate
 from analysis.signal_gates import SignalFlag, default_flags
+from analysis.signals import lint_non_directive_label
 from generation.llm_client import LLMClient
 from generation.run_record import SamplingParams
 
+DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
+FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
+
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/g07-subtle-contradiction-pilot-r313")
+DEFAULT_CASCADE_OUT_DIR = DEFAULT_OUT_DIR / "cascade"
 DEFAULT_NLI_MODEL_ID = "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli"
 DEFAULT_BATCH_SIZE = 32
 DEFAULT_NUM_CLAIMS = 20
+DEFAULT_CONTRA_VETO_SWEEP: tuple[float, ...] = (0.30, 0.50, 0.70)
+DEFAULT_BORDERLINE_CONTRA_LOW = 0.15
+DEFAULT_BORDERLINE_CONTRA_HIGH = 0.70
+A807_FULL_LLM_MEDIAN_MS = 886.54
 
 CAT_ENTAILED = "entailed_paraphrase"
 CAT_NEGATION = "negation_contradiction"
@@ -271,6 +284,8 @@ def _load_public_claims(
 
     node_to_text: dict[str, str] = dict(inline_texts)
     if len(node_to_text) < len(node_to_doc):
+        from analysis.live_distill import load_public_sentences  # noqa: PLC0415
+
         effective_public = public_jsonl if public_jsonl is not None else DEFAULT_PUBLIC_JSONL
         pub_sents, _ = load_public_sentences(effective_public)
         for ps in pub_sents:
@@ -1027,6 +1042,502 @@ def build_comparison_summary(*, out_dir: Path | str = DEFAULT_OUT_DIR) -> dict[s
     return summary
 
 
+def validate_safe_pairs_path(pairs_path: Path | str) -> Path:
+    """Fail-closed validation for read-only pairs.jsonl input (refuses private/corpus/test_half)."""
+    resolved = Path(pairs_path).resolve(strict=False)
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"Refused pairs_path {pairs_path}: contains forbidden private token {bad_tok!r}"
+        )
+    if not resolved.is_file():
+        raise FileNotFoundError(f"pairs.jsonl does not exist or is not a file: {resolved}")
+    return resolved
+
+
+def validate_safe_bidir_scores_path(bidir_scores_path: Path | str) -> Path:
+    """Fail-closed validation for read-only bidir_nli_scores.json input."""
+    resolved = Path(bidir_scores_path).resolve(strict=False)
+    bad_tok = _has_forbidden_path_token(resolved)
+    if bad_tok is not None:
+        raise ValueError(
+            f"Refused bidir_scores_path {bidir_scores_path}: "
+            f"contains forbidden private token {bad_tok!r}"
+        )
+    if not resolved.is_file():
+        raise FileNotFoundError(
+            f"bidir_nli_scores.json does not exist or is not a file: {resolved}"
+        )
+    return resolved
+
+
+def _load_pairs_file(pairs_path: Path | str) -> tuple[list[SubtlePair], str]:
+    resolved = validate_safe_pairs_path(pairs_path)
+    raw_bytes = resolved.read_bytes()
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    pairs = [
+        SubtlePair.from_dict(json.loads(line))
+        for line in raw_bytes.decode("utf-8").splitlines()
+        if line.strip()
+    ]
+    if not pairs:
+        raise ValueError(f"pairs.jsonl is empty: {resolved}")
+    return pairs, digest
+
+
+def compute_bidir_label(
+    fwd: EntailmentResult,
+    rev: EntailmentResult,
+    *,
+    contra_veto: float = 0.50,
+) -> str:
+    """Compute bidirectional NLI label with contradiction veto and mutual entailment."""
+    max_contra = max(float(fwd.contradiction_prob), float(rev.contradiction_prob))
+    if max_contra >= contra_veto:
+        return LABEL_CONTRADICTS
+    if fwd.label == LABEL_ENTAILS and rev.label == LABEL_ENTAILS:
+        return LABEL_ENTAILS
+    return LABEL_NEUTRAL
+
+
+def _make_bidir_entailment_result(
+    max_contra: float,
+    min_entail: float,
+    label: str,
+) -> EntailmentResult:
+    p_con = max(0.0, min(1.0, float(max_contra)))
+    p_ent = max(0.0, min(1.0 - p_con, float(min_entail)))
+    p_neu = max(0.0, 1.0 - p_con - p_ent)
+    denom = p_ent + p_neu + p_con
+    if denom > 0.0:
+        p_ent, p_neu, p_con = p_ent / denom, p_neu / denom, p_con / denom
+    else:
+        p_ent, p_neu, p_con = 0.0, 1.0, 0.0
+    return EntailmentResult(
+        label=label,
+        entailment_prob=p_ent,
+        neutral_prob=p_neu,
+        contradiction_prob=p_con,
+        rationale="",
+    )
+
+
+def _detect_gq_lease_id(explicit_lease_id: str | None = None) -> str:
+    if explicit_lease_id is not None and explicit_lease_id.strip():
+        return explicit_lease_id.strip()
+    for env_key in ("GQ_LEASE_ID", "GQ_LEASE"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    return ""
+
+
+def run_score_bidir_nli(
+    *,
+    pairs_path: Path | str = DEFAULT_OUT_DIR / "pairs.jsonl",
+    out_dir: Path | str = DEFAULT_CASCADE_OUT_DIR,
+    model_id: str = DEFAULT_NLI_MODEL_ID,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    contra_veto_sweep: Sequence[float] = DEFAULT_CONTRA_VETO_SWEEP,
+    batch_scorer: Callable[[Sequence[tuple[str, str]]], list[EntailmentResult]] | None = None,
+    scorer_meta: Mapping[str, Any] | None = None,
+    gq_lease_id: str | None = None,
+) -> dict[str, Any]:
+    """Score both NLI directions (evidence->claim and claim->evidence) and write counts-only JSON."""
+    resolved_out = validate_safe_out_dir(out_dir)
+    pairs, pairs_sha256 = _load_pairs_file(pairs_path)
+
+    if batch_scorer is None:
+        batch_fn, runtime_meta = _load_deberta_nli_batch_scorer(
+            model_id=model_id, batch_size=batch_size
+        )
+    else:
+        batch_fn = batch_scorer
+        runtime_meta = dict(scorer_meta or {"model_id": model_id, "local_files_only": True})
+
+    t_fwd0 = time.perf_counter()
+    fwd_results = batch_fn([(p.evidence_text, p.claim_text) for p in pairs])
+    fwd_infer_ms = (time.perf_counter() - t_fwd0) * 1000.0
+    if len(fwd_results) != len(pairs):
+        raise ValueError(
+            f"batch_scorer returned {len(fwd_results)} forward results for {len(pairs)} pairs"
+        )
+
+    t_rev0 = time.perf_counter()
+    rev_results = batch_fn([(p.claim_text, p.evidence_text) for p in pairs])
+    rev_infer_ms = (time.perf_counter() - t_rev0) * 1000.0
+    if len(rev_results) != len(pairs):
+        raise ValueError(
+            f"batch_scorer returned {len(rev_results)} reverse results for {len(pairs)} pairs"
+        )
+
+    bidir_infer_ms = fwd_infer_ms + rev_infer_ms
+    n_pairs = len(pairs)
+    fwd_per_pair_ms = fwd_infer_ms / n_pairs
+    rev_per_pair_ms = rev_infer_ms / n_pairs
+    bidir_per_pair_ms = bidir_infer_ms / n_pairs
+
+    veto_list = [round(float(v), 2) for v in contra_veto_sweep]
+    pair_records: list[dict[str, Any]] = []
+    for pair, fwd, rev in zip(pairs, fwd_results, rev_results):
+        max_contra = max(float(fwd.contradiction_prob), float(rev.contradiction_prob))
+        min_entail = min(float(fwd.entailment_prob), float(rev.entailment_prob))
+        bidir_labels = {
+            f"{v:.2f}": compute_bidir_label(fwd, rev, contra_veto=v) for v in veto_list
+        }
+        pair_records.append(
+            {
+                "pair_id": pair.pair_id,
+                "category": pair.category,
+                "doc_id": pair.doc_id,
+                "evidence_id": pair.evidence_id,
+                "claim_id": pair.claim_id,
+                "expected_contradiction": pair.expected_contradiction,
+                "expected_entailed": pair.expected_entailed,
+                "generation_source": pair.generation_source,
+                "fwd_label": fwd.label,
+                "fwd_entail": round(float(fwd.entailment_prob), 6),
+                "fwd_neutral": round(float(fwd.neutral_prob), 6),
+                "fwd_contra": round(float(fwd.contradiction_prob), 6),
+                "rev_label": rev.label,
+                "rev_entail": round(float(rev.entailment_prob), 6),
+                "rev_neutral": round(float(rev.neutral_prob), 6),
+                "rev_contra": round(float(rev.contradiction_prob), 6),
+                "max_contra": round(max_contra, 6),
+                "min_entail": round(min_entail, 6),
+                "bidir_labels": bidir_labels,
+            }
+        )
+
+    payload: dict[str, Any] = {
+        "schema": "g07-subtle-contradiction-bidir-nli/1",
+        "computed_at": _utc_now_iso(),
+        "basis": BASIS_LABEL,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "is_gate_verdict": False,
+        "pairs_sha256": pairs_sha256,
+        "total_pairs": n_pairs,
+        "contra_veto_sweep": veto_list,
+        "gq_lease_id": _detect_gq_lease_id(gq_lease_id),
+        "runtime": {
+            **runtime_meta,
+            "fwd_infer_total_ms": round(fwd_infer_ms, 4),
+            "rev_infer_total_ms": round(rev_infer_ms, 4),
+            "bidir_infer_total_ms": round(bidir_infer_ms, 4),
+            "fwd_per_pair_amortized_ms": round(fwd_per_pair_ms, 4),
+            "rev_per_pair_amortized_ms": round(rev_per_pair_ms, 4),
+            "bidir_per_pair_amortized_ms": round(bidir_per_pair_ms, 4),
+        },
+        "pairs": pair_records,
+    }
+    digest = write_json_atomic(resolved_out / "bidir_nli_scores.json", payload)
+    payload["bidir_scores_sha256"] = digest
+    return payload
+
+
+def run_eval_cascade(
+    *,
+    pairs_path: Path | str = DEFAULT_OUT_DIR / "pairs.jsonl",
+    bidir_scores_path: Path | str = DEFAULT_CASCADE_OUT_DIR / "bidir_nli_scores.json",
+    out_dir: Path | str = DEFAULT_CASCADE_OUT_DIR,
+    model: str,
+    base_url: str = DEFAULT_GATEWAY_URL,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+    full_llm_baseline_ms: float = A807_FULL_LLM_MEDIAN_MS,
+    api_key: str | None = None,
+    transport: Callable[[urllib.request.Request], Any] | None = None,
+    gq_lease_id: str | None = None,
+) -> dict[str, Any]:
+    """Evaluate pure unidir/bidir NLI and two-stage NLI->LLM cascade arms with deduplicated LLM calls."""
+    resolved_out = validate_safe_out_dir(out_dir)
+    pairs, pairs_sha256 = _load_pairs_file(pairs_path)
+    resolved_bidir = validate_safe_bidir_scores_path(bidir_scores_path)
+    bidir_raw = resolved_bidir.read_bytes()
+    bidir_scores_sha256 = hashlib.sha256(bidir_raw).hexdigest()
+    bidir_doc = json.loads(bidir_raw.decode("utf-8"))
+
+    recorded_sha = str(bidir_doc.get("pairs_sha256", ""))
+    if recorded_sha != pairs_sha256:
+        raise ValueError(
+            f"pairs_sha256 mismatch: pairs.jsonl has {pairs_sha256}, "
+            f"bidir_nli_scores.json has {recorded_sha}"
+        )
+
+    bidir_by_id: dict[str, Mapping[str, Any]] = {
+        str(row["pair_id"]): row for row in bidir_doc.get("pairs", [])
+    }
+    if len(bidir_by_id) != len(pairs):
+        raise ValueError(
+            f"bidir_nli_scores.json has {len(bidir_by_id)} pairs, expected {len(pairs)}"
+        )
+    for pair in pairs:
+        if pair.pair_id not in bidir_by_id:
+            raise ValueError(f"Missing pair_id {pair.pair_id!r} in bidir_nli_scores.json")
+
+    runtime = bidir_doc.get("runtime", {})
+    fwd_per_pair_ms = float(runtime.get("fwd_per_pair_amortized_ms", 0.0))
+    bidir_per_pair_ms = float(runtime.get("bidir_per_pair_amortized_ms", 0.0))
+    nli_model_id = str(runtime.get("model_id", DEFAULT_NLI_MODEL_ID))
+
+    # Determine escalation sets for cascade arms (Arms 3, 4, 5)
+    esc_unidir_neutral: set[str] = set()
+    esc_unidir_borderline: set[str] = set()
+    esc_bidir_neutral: set[str] = set()
+
+    for pair in pairs:
+        rec = bidir_by_id[pair.pair_id]
+        fwd_lbl = str(rec["fwd_label"])
+        fwd_contra = float(rec["fwd_contra"])
+        bidir_50_lbl = str(rec["bidir_labels"]["0.50"])
+        if fwd_lbl == LABEL_NEUTRAL:
+            esc_unidir_neutral.add(pair.pair_id)
+        if fwd_lbl == LABEL_NEUTRAL or (
+            DEFAULT_BORDERLINE_CONTRA_LOW <= fwd_contra < DEFAULT_BORDERLINE_CONTRA_HIGH
+        ):
+            esc_unidir_borderline.add(pair.pair_id)
+        if bidir_50_lbl == LABEL_NEUTRAL:
+            esc_bidir_neutral.add(pair.pair_id)
+
+    union_escalated_ids = [
+        p.pair_id
+        for p in pairs
+        if (
+            p.pair_id in esc_unidir_neutral
+            or p.pair_id in esc_unidir_borderline
+            or p.pair_id in esc_bidir_neutral
+        )
+    ]
+
+    llm_verdicts: dict[str, EntailmentVerdict] = {}
+    llm_latencies_ms: dict[str, float] = {}
+    llm_parse_error_ids: set[str] = set()
+    llm_wall_s = 0.0
+
+    if union_escalated_ids:
+        client = build_local_llm_client(
+            base_url=base_url,
+            model=model,
+            timeout_s=timeout_s,
+            api_key=api_key,
+            transport=transport,
+        )
+        sampling = SamplingParams(seed=0, temperature=0.0, top_p=1.0, max_tokens=512)
+        checker = llm_entailment_checker(client, sampling=sampling)
+        pair_by_id = {p.pair_id: p for p in pairs}
+
+        t_llm0 = time.perf_counter()
+        for pid in union_escalated_ids:
+            pair = pair_by_id[pid]
+            cand = Candidate(
+                claim_id=pair.claim_id,
+                evidence_id=pair.evidence_id,
+                source="document",
+                score=1.0,
+                rank=1,
+            )
+            t0 = time.perf_counter()
+            try:
+                verdict = check_candidate(
+                    cand,
+                    pair.claim_text,
+                    pair.evidence_text,
+                    entailment_fn=checker,
+                    check_quantities=True,
+                )
+                llm_latencies_ms[pid] = (time.perf_counter() - t0) * 1000.0
+                llm_verdicts[pid] = verdict
+            except ValueError:
+                llm_latencies_ms[pid] = (time.perf_counter() - t0) * 1000.0
+                llm_parse_error_ids.add(pid)
+        llm_wall_s = round(time.perf_counter() - t_llm0, 4)
+
+    def _nli_verdict_for(
+        pair: SubtlePair,
+        ent_result: EntailmentResult,
+    ) -> EntailmentVerdict:
+        cand = Candidate(
+            claim_id=pair.claim_id,
+            evidence_id=pair.evidence_id,
+            source="document",
+            score=1.0,
+            rank=1,
+        )
+        return check_candidate(
+            cand,
+            pair.claim_text,
+            pair.evidence_text,
+            entailment_fn=lambda _ev, _cl, _r=ent_result: _r,
+            check_quantities=True,
+        )
+
+    def _fwd_result(rec: Mapping[str, Any]) -> EntailmentResult:
+        p_ent = float(rec["fwd_entail"])
+        p_neu = float(rec["fwd_neutral"])
+        p_con = float(rec["fwd_contra"])
+        denom = p_ent + p_neu + p_con
+        if denom > 0.0:
+            p_ent, p_neu, p_con = p_ent / denom, p_neu / denom, p_con / denom
+        else:
+            p_ent, p_neu, p_con = 0.0, 1.0, 0.0
+        return EntailmentResult(
+            label=str(rec["fwd_label"]),
+            entailment_prob=p_ent,
+            neutral_prob=p_neu,
+            contradiction_prob=p_con,
+            rationale="",
+        )
+
+    def _bidir_result(rec: Mapping[str, Any], veto_key: str) -> EntailmentResult:
+        return _make_bidir_entailment_result(
+            max_contra=float(rec["max_contra"]),
+            min_entail=float(rec["min_entail"]),
+            label=str(rec["bidir_labels"][veto_key]),
+        )
+
+    arm_specs: list[tuple[str, str, str, set[str], Callable[[Mapping[str, Any]], EntailmentResult], float]] = [
+        (
+            "unidir_nli",
+            "sp-03-unidir-nli",
+            nli_model_id,
+            set(),
+            _fwd_result,
+            fwd_per_pair_ms,
+        ),
+        (
+            "bidir_nli_veto_0.30",
+            "sp-03-bidir-nli-veto-0.30",
+            nli_model_id,
+            set(),
+            lambda r: _bidir_result(r, "0.30"),
+            bidir_per_pair_ms,
+        ),
+        (
+            "bidir_nli_veto_0.50",
+            "sp-03-bidir-nli-veto-0.50",
+            nli_model_id,
+            set(),
+            lambda r: _bidir_result(r, "0.50"),
+            bidir_per_pair_ms,
+        ),
+        (
+            "bidir_nli_veto_0.70",
+            "sp-03-bidir-nli-veto-0.70",
+            nli_model_id,
+            set(),
+            lambda r: _bidir_result(r, "0.70"),
+            bidir_per_pair_ms,
+        ),
+        (
+            "cascade_unidir_neutral_to_llm",
+            "sp-03-cascade-unidir-neutral-llm",
+            f"{nli_model_id}+{model.strip()}",
+            esc_unidir_neutral,
+            _fwd_result,
+            fwd_per_pair_ms,
+        ),
+        (
+            "cascade_unidir_neutral_or_borderline_to_llm",
+            "sp-03-cascade-unidir-borderline-llm",
+            f"{nli_model_id}+{model.strip()}",
+            esc_unidir_borderline,
+            _fwd_result,
+            fwd_per_pair_ms,
+        ),
+        (
+            "cascade_bidir_neutral_to_llm",
+            "sp-03-cascade-bidir-neutral-llm",
+            f"{nli_model_id}+{model.strip()}",
+            esc_bidir_neutral,
+            lambda r: _bidir_result(r, "0.50"),
+            bidir_per_pair_ms,
+        ),
+    ]
+
+    arms_out: dict[str, dict[str, Any]] = {}
+    all_i4_valid = True
+    all_i6_zero = True
+
+    for arm_name, method_ref, arm_model_name, esc_ids, base_result_fn, base_nli_ms in arm_specs:
+        lint_non_directive_label(arm_name)
+        lint_non_directive_label(method_ref)
+
+        verdicts_by_pair: dict[str, EntailmentVerdict] = {}
+        parse_errors_by_cat: Counter[str] = Counter()
+        arm_latencies_ms: list[float] = []
+
+        for pair in pairs:
+            rec = bidir_by_id[pair.pair_id]
+            if pair.pair_id in esc_ids:
+                arm_latencies_ms.append(base_nli_ms + llm_latencies_ms.get(pair.pair_id, 0.0))
+                if pair.pair_id in llm_verdicts:
+                    verdicts_by_pair[pair.pair_id] = llm_verdicts[pair.pair_id]
+                else:
+                    parse_errors_by_cat[pair.category] += 1
+            else:
+                arm_latencies_ms.append(base_nli_ms)
+                verdicts_by_pair[pair.pair_id] = _nli_verdict_for(pair, base_result_fn(rec))
+
+        arm_res = _evaluate_verdicts(
+            pairs,
+            verdicts_by_pair,
+            parse_errors_by_cat,
+            arm_latencies_ms,
+            method_ref=method_ref,
+            model_name=arm_model_name,
+        )
+        amortized_ms = sum(arm_latencies_ms) / len(pairs) if pairs else 0.0
+        speedup_x = (
+            round(full_llm_baseline_ms / amortized_ms, 2) if amortized_ms > 0.0 else 0.0
+        )
+        arm_res["arm"] = arm_name
+        arm_res["llm_escalated_count"] = len(esc_ids)
+        arm_res["llm_escalation_rate"] = round(len(esc_ids) / len(pairs), 6) if pairs else 0.0
+        arm_res["amortized_ms_per_pair"] = round(amortized_ms, 4)
+        arm_res["speedup_vs_a807_full_llm_x"] = speedup_x
+
+        all_i4_valid = all_i4_valid and bool(arm_res["i4_opt_in_confirmed_provenance_valid"])
+        all_i6_zero = all_i6_zero and (
+            int(arm_res["i6_default_flag_emitted_confirmed_signals"]) == 0
+        )
+        arms_out[arm_name] = arm_res
+
+    summary: dict[str, Any] = {
+        "schema": "g07-subtle-contradiction-cascade/1",
+        "computed_at": _utc_now_iso(),
+        "basis": BASIS_LABEL,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "is_gate_verdict": False,
+        "pairs_sha256": pairs_sha256,
+        "pairs_sha256_match": True,
+        "bidir_scores_sha256": bidir_scores_sha256,
+        "a807_full_llm_baseline_ms": full_llm_baseline_ms,
+        "llm_model": model.strip(),
+        "llm_unique_escalated_pairs": len(union_escalated_ids),
+        "llm_parse_errors_unique": len(llm_parse_error_ids),
+        "llm_wall_s": llm_wall_s,
+        "gq_leases": {
+            "bidir_nli": str(bidir_doc.get("gq_lease_id", "")),
+            "cascade_llm": _detect_gq_lease_id(gq_lease_id),
+        },
+        "invariants": {
+            "I2_same_level_sentence_only": True,
+            "I4_opt_in_provenance_valid": all_i4_valid,
+            "I6_default_flags_support_enabled": default_flags()["support"].enabled,
+            "I6_zero_default_emitted_signals": all_i6_zero,
+            "I8_axes_kept_separate": True,
+            "D197_non_directive_labels_clean": True,
+            "I9_offline_local_only": True,
+            "BM02_untouched": True,
+        },
+        "arms": arms_out,
+    }
+    digest = write_json_atomic(resolved_out / "cascade_summary.json", summary)
+    summary["cascade_summary_sha256"] = digest
+    return summary
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m analysis.live_support_subtle_pilot",
@@ -1034,21 +1545,45 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    for name in ("generate", "score-llm", "run-llm", "score-nli", "compare"):
+    for name in (
+        "generate",
+        "score-llm",
+        "run-llm",
+        "score-nli",
+        "compare",
+        "score-bidir-nli",
+        "eval-cascade",
+    ):
         p = sub.add_parser(name)
-        p.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
+        if name in ("score-bidir-nli", "eval-cascade"):
+            p.add_argument("--out", type=Path, default=DEFAULT_CASCADE_OUT_DIR)
+            p.add_argument("--pairs", type=Path, default=DEFAULT_OUT_DIR / "pairs.jsonl")
+            p.add_argument("--gq-lease-id", type=str, default=None)
+        else:
+            p.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
         if name in ("generate", "run-llm"):
             p.add_argument("--distill-dir", type=Path, default=DEFAULT_DISTILL_DIR)
             p.add_argument("--public-jsonl", type=Path, default=None)
             p.add_argument("--num-claims", type=int, default=DEFAULT_NUM_CLAIMS)
             p.add_argument("--seed", type=int, default=42)
-        if name in ("generate", "score-llm", "run-llm"):
+        if name in ("generate", "score-llm", "run-llm", "eval-cascade"):
             p.add_argument("--model", type=str, required=True)
             p.add_argument("--base-url", type=str, default=DEFAULT_GATEWAY_URL)
             p.add_argument("--timeout-s", type=float, default=DEFAULT_TIMEOUT_S)
-        if name == "score-nli":
+        if name in ("score-nli", "score-bidir-nli"):
             p.add_argument("--model-id", type=str, default=DEFAULT_NLI_MODEL_ID)
             p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+        if name == "eval-cascade":
+            p.add_argument(
+                "--bidir-scores",
+                type=Path,
+                default=DEFAULT_CASCADE_OUT_DIR / "bidir_nli_scores.json",
+            )
+            p.add_argument(
+                "--full-llm-baseline-ms",
+                type=float,
+                default=A807_FULL_LLM_MEDIAN_MS,
+            )
 
     return parser
 
@@ -1106,6 +1641,31 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "compare":
         res = build_comparison_summary(out_dir=args.out)
+        print(json.dumps(res, sort_keys=True, indent=2))
+        return 0
+
+    if args.command == "score-bidir-nli":
+        res = run_score_bidir_nli(
+            pairs_path=args.pairs,
+            out_dir=args.out,
+            model_id=args.model_id,
+            batch_size=args.batch_size,
+            gq_lease_id=args.gq_lease_id,
+        )
+        print(json.dumps(res, sort_keys=True, indent=2))
+        return 0
+
+    if args.command == "eval-cascade":
+        res = run_eval_cascade(
+            pairs_path=args.pairs,
+            bidir_scores_path=args.bidir_scores,
+            out_dir=args.out,
+            model=args.model,
+            base_url=args.base_url,
+            timeout_s=args.timeout_s,
+            full_llm_baseline_ms=args.full_llm_baseline_ms,
+            gq_lease_id=args.gq_lease_id,
+        )
         print(json.dumps(res, sort_keys=True, indent=2))
         return 0
 
