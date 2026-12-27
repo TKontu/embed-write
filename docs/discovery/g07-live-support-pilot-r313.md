@@ -157,3 +157,67 @@
 1. **Not a `G-07` gate verdict:** All numbers remain **LLM-built / public-OOD provisional** (`expert_count = 0`, `$0.00` USD). Gate `G-07` still requires expert-labeled corpus evaluation and `Recall@5`.
 2. **Tuple-to-array conversion dominates single-claim NumPy calls:** In 1-claim-per-call mode (`25.71 ms` median), most time is spent converting ~190 Python `tuple[float, ...]` vectors of dim `1024` into a `float64` NumPy array; passing all claims of a document in one `retrieve_candidates` call amortizes that conversion to `2.45 ms/claim` mean.
 3. **`100k+`-sentence corpus-scale bound:** `_retrieve_numpy` streams evidence in `2,048`-item chunks (`O(chunk * d + claims * k)` memory), but `100k+`-sentence scale remains untested end-to-end.
+
+---
+
+# SP-01 / SP-02 `ModernBertFastPathScorer` vs `DS-03` ONNX MLP Claim-Selection Ablation (R313 / A855)
+
+- **Round / Assignment:** R313 / A855 (`SP-01-modernbert-support-claim-selection-ablation`)
+- **Date (UTC):** 2026-12-27
+- **Basis:** **LLM-built / public-OOD provisional** (`expert_count = 0`, `$0.00` USD, offline `I9`, **not a `G-07` gate verdict**).
+- **Inputs (read-only):**
+  - `/work/embed-write/output/distill-r313/` (`40` public open-license OOD-01 documents, `7,581` sentences, `BAAI/bge-m3` `1024`-dim vectors, `distill-r313/labels.jsonl` teacher reference claim set = `2,791` claims / `36.82%`, of which `547` / `19.60%` contain `SP-04` quantities; `r313-mlp-candidate.onnx` SHA-256 `a1d84197fe4b57b05b650d22b5b3753804e0f10c07b0bd809df5ea8f92d91fd7`).
+  - `/work/embed-write/output/moves/mv136-r313/public.jsonl` (`259` public OOD-01 sections / `7,581` sentences; zero private corpus text, zero `test_half`).
+  - `/work/embed-write/output/hf-rhetorical-moves-v1/` (`ModernBertFastPathScorer`, `hf:strict_5pct:d191=1:308dd93d6b7733ea`, `bf16` SDPA, D-191 Option A `states_own_conclusion >= 0.50`).
+- **Output artifact (counts-only, `0o600`, zero raw prose):**
+  - Path: `/work/embed-write/output/g07-support-modernbert-ablation-r313/summary.json`
+  - SHA-256: `2d06029c08ed5c3013095ec41bcbfc9de65b9b0cf8f48ec6c9541576cad528d5`
+
+## Exact Command & Compute Lease (D-069, D-081)
+
+```sh
+/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 8m -n "embed-write R313/A855 sp01 modernbert claim ablation" -- \
+  env OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 \
+  /opt/venv/bin/python3 -m analysis.live_support_pilot ablate-modernbert-claims \
+    --out /work/embed-write/output/g07-support-modernbert-ablation-r313
+```
+
+- **gq lease ID:** `1518091194` (`gpu.3090:1 cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `NVIDIA GeForce RTX 3090`)
+- **Thread cap (D-081):** `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`
+- **Unload outcome:** `n/a (direct PyTorch gpu.3090:1, no llama-swap model loaded)`
+- **Wall-clock duration:** `39s` (`$0.00` USD)
+
+## Fast-Path Model Runtime & Corpus-Wide Mark Activations (`7,581` sentences / `259` sections)
+
+- **`ModernBertFastPathScorer` (`bf16` SDPA, RTX 3090, D-191 Option A `states_own_conclusion = 0.50`, `cites_source = 0.425`):**
+  - Model load: `1.5156 s` | Inference wall time: `12.8168 s` (`1.6907 s / 1k sentences`) | Peak CUDA VRAM: **`909.62 MiB`**
+  - Corpus-wide mark activations (`n = 7,581`): `states_own_conclusion = 2,676`, `cites_source = 853`, `causal_or_explanatory = 1,542`, `evaluative = 1,170`, `signposting_or_metadiscourse = 1,095`, `comparative_or_contrastive = 773`, `quantified = 636`, `hedged = 453`.
+- **`DS-03` CPU ONNX MLP (`r313-mlp-candidate.onnx`, `1024`-dim `BAAI/bge-m3`, `temperature` calibrator):**
+  - Model load: `0.0080 s` | Inference wall time: `0.6008 s` (`7,581` sentences).
+
+## Paired 4-Arm `SP-01` Claim Selection & `SP-02` Retrieval Metrics (`40` docs, `7,581` sentences, `top_k = 5`)
+
+Reference claim set: `distill-r313` teacher labels (`2,791` claims, `36.82%` of sentences, `547` quantity-bearing claims / `19.60%`) over `DEFAULT_PILOT_CLAIM_MOVES = {"explain_mechanism_or_cause", "propose_or_recommend", "report_finding_or_observation"}`.
+
+| Arm | Claims (`share`) | Precision | Recall | F1 | Balanced Acc. | `states_own_conclusion` in Claims | `cites_source` in Claims | `SP-04` Qty Claims (`share`) | `SP-02` Doc Latency med / p95 (ms) | `SP-02` Claim Mean (ms) | Top-1 Cosine Mean | Coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `arm_onnx_roles` | 3,332 (43.95%) | 0.6801 | 0.8119 | 0.7402 | 0.7947 | 1,432 | 156 | 724 (21.73%) | 29.51 / 96.63 | 0.4967 | 0.6983 | 1.0000 |
+| `arm_modernbert_roles` | 2,835 (37.40%) | **0.7489** | 0.7607 | **0.7547** | **0.8060** | 1,551 | 123 | 520 (18.34%) | 20.73 / 56.57 | 0.3618 | 0.6954 | 1.0000 |
+| `arm_modernbert_roles_plus_conclusion_mark` | 3,960 (52.24%) | 0.6010 | **0.8527** | 0.7051 | 0.7614 | 2,676 | 170 | 630 (15.91%) | 22.15 / 59.00 | 0.2684 | 0.6904 | 1.0000 |
+| `arm_modernbert_uncited_claims` | 3,790 (49.99%) | 0.6071 | 0.8244 | 0.6993 | 0.7568 | 2,607 | 0 | 498 (13.14%) | 18.96 / 70.83 | 0.2689 | 0.6909 | 1.0000 |
+
+### Key Provisional Observations
+
+1. **Role-only claim selection (`arm_modernbert_roles` vs `arm_onnx_roles`):** `ModernBertFastPathScorer` beats the demoted `DS-03` ONNX MLP on precision (`0.7489` vs `0.6801`, `+0.0688`), F1 (`0.7547` vs `0.7402`, `+0.0146`), and balanced accuracy (`0.8060` vs `0.7947`, `+0.0113`), while selecting `2,835` claims (`37.40%`), closely matching the teacher reference volume (`2,791` / `36.82%`) and reducing downstream `SP-02` retrieval work by `14.9%` (`14,175` vs `16,660` candidates).
+2. **`states_own_conclusion` union (`arm_modernbert_roles_plus_conclusion_mark`):** Unioning D-191 Option A `states_own_conclusion` (`>= 0.50`) raises claim recall against the teacher role set from `0.7607` to `0.8527` (`+0.0921`, recovering `257` additional teacher claims), at the cost of expanding the candidate claim pool to `3,960` (`52.24%` of sentences, precision `0.6010`).
+3. **`cites_source` filtering (`arm_modernbert_uncited_claims`):** Excluding `cites_source`-marked sentences trims `170` cited claims (`-4.29%` of Arm 3, leaving `3,790` uncited claims and raising precision slightly from `0.6010` to `0.6071`), showing that most `cites_source` activations (`683 / 853`) occur outside Arm 3 claim sentences (e.g., background/context sentences).
+4. **Batched `SP-02` retrieval speed (`BM-02` BGE-M3 cosine only):** Across all 4 arms, document-batched `SP-02` `retrieve_candidates` achieves `100.0%` retrieval coverage at `0.268–0.497 ms/claim` mean (`18.96–29.51 ms/doc` median), with `0` emitted signals under `default_flags()` (`I6`).
+
+## R313/A855 Invariant Checks & Residuals
+
+- **Invariants (`0` violations):** `I2` same-level `Level.SENTENCE` only (`lint_levels.py` clean), `I4` opt-in provisional `Signal` provenance validated, `I6` `default_flags()["support"].enabled == False` and `0` default emitted signals across all 4 arms, `I8` / `D-197` axes kept strictly separate (`lint_no_aggregate.py` clean), `I9` offline local-only with zero top-level ML imports (`torch`, `transformers`, `numpy`, `onnxruntime` absent from `sys.modules` on module import), `BM-02` BGE-M3 cosine only.
+- **Residuals:**
+  1. **Not a `G-07` gate verdict:** All numbers are **LLM-built / public-OOD provisional** (`expert_count = 0`, `$0.00` USD) evaluated against LLM-built `distill-r313` teacher labels, not human-annotated support pairs.
+  2. **Teacher-label reference bias:** Because `distill-r313/labels.jsonl` was itself built from `mv135p-r313/bundle` role labels (without `states_own_conclusion` union), Arm 3's extra `states_own_conclusion` selections are scored as false positives against the role-only reference even when they are genuine conclusion claims; expert annotation is needed to measure true precision of Arms 3 and 4.
+  3. **Unwired by design:** `ablate-modernbert-claims` is an offline pilot subcommand and does not wire `ModernBertFastPathScorer` or `SP-01`/`SP-02` into the live editor shell (`G-07` remains default-OFF).
+  4. **Runtime environment:** Live RTX 3090 scoring used `/opt/venv/bin/python3` (`torch 2.11.0+cu128`, `transformers`, `onnxruntime`), while offline unit tests and the gate run in `/work/embed-write/.venv/bin/python`.
