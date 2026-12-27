@@ -63,6 +63,7 @@ DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
 DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
 DEFAULT_BEFORE_ONNX = DEFAULT_DISTILL_DIR / "r313-logreg-bootstrap.onnx"
 DEFAULT_AFTER_ONNX = DEFAULT_DISTILL_DIR / "r313-mlp-candidate.onnx"
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/ds04-drift-pilot-r313")
 
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
@@ -98,8 +99,31 @@ FORBIDDEN_SOURCE_VALUES: frozenset[str] = frozenset(
 )
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_PARA_TOKEN_RE = re.compile(r"__(p\d{4})__s\d{4}")
 
 FastClassifierFn = Callable[[Sequence[float]], tuple[str, float]]
+
+
+@dataclass(frozen=True)
+class SectionFastPrediction:
+    """One sentence prediction emitted by a section-context fast classifier."""
+
+    node_id: str
+    label: str
+    confidence: float
+    accepted: bool = True
+
+
+@dataclass(frozen=True)
+class SectionScorerResult:
+    """Per-section output and telemetry from a section-context fast classifier."""
+
+    predictions: Mapping[str, SectionFastPrediction]
+    latency_ms: float
+    peak_vram_mb: float | None = None
+
+
+SectionFastClassifierFn = Callable[["SampledSection"], SectionScorerResult]
 
 
 @dataclass(frozen=True)
@@ -395,6 +419,101 @@ def load_onnx_fast_classifier(
         return str(label), float(conf)
 
     return _predict
+
+
+def _extract_paragraph_id(node_id: str) -> str | None:
+    m = _PARA_TOKEN_RE.search(node_id)
+    return m.group(1) if m else None
+
+
+def load_modernbert_fast_classifier(
+    hf_model_dir: str | Path = DEFAULT_HF_MODEL_DIR,
+    *,
+    device: str = "cuda",
+    operating_point: str = "strict_5pct",
+) -> tuple[SectionFastClassifierFn, dict[str, Any]]:
+    """Lazy-import ModernBertFastPathScorer + torch ONLY when invoked (I9)."""
+    if device not in ("cuda", "cpu"):
+        raise ValueError(f'device must be "cuda" or "cpu", got {device!r}')
+    resolved = validate_public_input_path(hf_model_dir, expect_dir=True)
+
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer, SectionNode
+
+    torch_mod: Any = None
+    if device == "cuda":
+        import torch as torch_mod  # noqa: PLC0415
+
+    scorer = ModernBertFastPathScorer(
+        resolved,
+        device=device,
+        operating_point=operating_point,
+        apply_d191_overrides=True,
+        warmup_passes=2,
+    )
+    if torch_mod is not None and torch_mod.cuda.is_available():
+        torch_mod.cuda.synchronize()
+        torch_mod.cuda.reset_peak_memory_stats()
+
+    meta: dict[str, Any] = {
+        "device": scorer.device,
+        "precision": scorer.precision,
+        "model_version": scorer.model_version,
+        "operating_point": scorer.operating_point,
+        "role_accept_tau": float(scorer.role_accept_tau),
+        "model_load_seconds": float(scorer.model_load_seconds),
+        "config_or_manifest_sha256": scorer.metadata.config_or_manifest_sha256,
+        "calibration_sha256": scorer.metadata.calibration_sha256,
+    }
+
+    def _predict_section(sec: SampledSection) -> SectionScorerResult:
+        section_key = f"{sec.document_id}::{sec.section_id}"
+        nodes = [
+            SectionNode(
+                node_id=s.node_id,
+                text=s.text,
+                content_hash=s.content_hash,
+                paragraph_id=_extract_paragraph_id(s.node_id),
+            )
+            for s in sec.sentences
+        ]
+        if torch_mod is not None:
+            torch_mod.cuda.synchronize()
+        t0 = time.perf_counter()
+        raw_preds = scorer.score_section(
+            section_key,
+            nodes,
+            section_heading=sec.section_id,
+            live=False,
+        )
+        if torch_mod is not None:
+            torch_mod.cuda.synchronize()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        peak_vram_mb = (
+            round(float(torch_mod.cuda.max_memory_allocated()) / (1024.0 * 1024.0), 2)
+            if torch_mod is not None
+            else None
+        )
+
+        out_preds: dict[str, SectionFastPrediction] = {}
+        for s in sec.sentences:
+            bp = raw_preds.get(s.node_id)
+            if bp is None:
+                raise ValueError(
+                    f"ModernBertFastPathScorer omitted prediction for node_id {s.node_id!r}"
+                )
+            out_preds[s.node_id] = SectionFastPrediction(
+                node_id=s.node_id,
+                label=str(bp.role_label),
+                confidence=float(bp.role_confidence),
+                accepted=bool(bp.role_accepted),
+            )
+        return SectionScorerResult(
+            predictions=out_preds,
+            latency_ms=elapsed_ms,
+            peak_vram_mb=peak_vram_mb,
+        )
+
+    return _predict_section, meta
 
 
 def _write_bytes_atomic(path: str | Path, data: bytes) -> str:
@@ -769,99 +888,20 @@ def _validate_signal_i4(sig: Signal, expected_layer: str) -> bool:
     )
 
 
-def run_pilot(
+def _run_slow_reviews(
+    sampled_sections: Sequence[SampledSection],
     *,
-    distill_dir: str | Path = DEFAULT_DISTILL_DIR,
-    public_jsonl: str | Path = DEFAULT_PUBLIC_JSONL,
-    out_dir: str | Path = DEFAULT_OUT_DIR,
     model_version: str,
-    before_classifier: FastClassifierFn,
-    after_classifier: FastClassifierFn,
     slow_complete_fn: Callable[[str], str],
-    before_model_label: str = "r313-logreg-bootstrap.onnx",
-    after_model_label: str = "r313-mlp-candidate.onnx",
-    retrain_id: str = "r313-logreg-to-mlp-drift-pilot",
-    n_sections: int = DEFAULT_N_SECTIONS,
-    max_sentences_per_section: int = DEFAULT_MAX_SENTENCES_PER_SECTION,
-    held_out_fraction: float = DEFAULT_HELD_OUT_FRACTION,
-    split_seed: int = DEFAULT_SPLIT_SEED,
-    sample_seed: int = DEFAULT_SAMPLE_SEED,
     max_retries: int = 1,
-) -> dict[str, Any]:
-    """Run the DS-03/DS-04/LY-08/LY-02 fast-vs-slow drift & retrain pilot."""
-    if not isinstance(model_version, str) or not model_version.strip():
-        raise ValueError("model_version must be a non-empty string")
-    if not callable(before_classifier) or not callable(after_classifier):
-        raise TypeError("before_classifier and after_classifier must be callable")
-    if not callable(slow_complete_fn):
-        raise TypeError("slow_complete_fn must be callable")
-    if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
-        raise ValueError("max_retries must be an int >= 0")
-
-    out_path = validate_output_path(out_dir)
-    summary_path = validate_output_path(out_path / "summary.json")
-
-    # I6 verification: default_flags() keeps move gated OFF.
-    defaults = default_flags()
-    i6_default_move_flag_off = not defaults["move"].enabled
-
-    sampled_sections, held_out_records = sample_held_out_sections(
-        distill_dir,
-        public_jsonl,
-        n_sections=n_sections,
-        max_sentences_per_section=max_sentences_per_section,
-        held_out_fraction=held_out_fraction,
-        split_seed=split_seed,
-        sample_seed=sample_seed,
-    )
-
-    total_sentences_sampled = sum(len(sec.sentences) for sec in sampled_sections)
-    window_size = max(200, total_sentences_sampled)
-    before_monitor = DisagreementMonitor(window_size=window_size)
-    after_monitor = DisagreementMonitor(window_size=window_size)
-
-    before_signals: dict[str, Signal] = {}
-    after_signals: dict[str, Signal] = {}
-    before_predictions: dict[str, str] = {}
-    after_predictions: dict[str, str] = {}
-    content_hashes: dict[str, str] = {}
-
-    now_iso = datetime.now(tz=timezone.utc).isoformat()
-    for sec in sampled_sections:
-        for sent in sec.sentences:
-            b_label, b_conf = before_classifier(sent.vector)
-            a_label, a_conf = after_classifier(sent.vector)
-            b_sig = Signal(
-                node_id=sent.node_id,
-                level="sentence",
-                kind="move",
-                value=b_label,
-                confidence=float(b_conf),
-                method_ref=f"fast_onnx:{before_model_label}",
-                layer="provisional",
-                computed_at=now_iso,
-            )
-            a_sig = Signal(
-                node_id=sent.node_id,
-                level="sentence",
-                kind="move",
-                value=a_label,
-                confidence=float(a_conf),
-                method_ref=f"fast_onnx:{after_model_label}",
-                layer="provisional",
-                computed_at=now_iso,
-            )
-            before_signals[sent.node_id] = b_sig
-            after_signals[sent.node_id] = a_sig
-            before_predictions[sent.node_id] = b_label
-            after_predictions[sent.node_id] = a_label
-            content_hashes[sent.node_id] = sent.content_hash
-
+) -> tuple[dict[str, Signal], list[dict[str, Any]], list[dict[str, Any]], list[float], int, int]:
+    """Run live slow-layer LLM section reviews and return confirmed signals + verdict rows."""
     slow_latencies_ms: list[float] = []
     parse_error_count = 0
     sections_reviewed = 0
     slow_confirmed_signals: dict[str, Signal] = {}
     slow_layer_records: list[dict[str, Any]] = []
+    verdict_rows: list[dict[str, Any]] = []
 
     for sec in sampled_sections:
         section_key = f"{sec.document_id}::{sec.section_id}"
@@ -895,8 +935,6 @@ def run_pilot(
         for confirmed_sig in parsed_signals:
             nid = confirmed_sig.node_id
             slow_confirmed_signals[nid] = confirmed_sig
-            before_monitor.observe(before_signals[nid], confirmed_sig, content_hashes[nid])
-            after_monitor.observe(after_signals[nid], confirmed_sig, content_hashes[nid])
             slow_layer_records.append(
                 {
                     "node_id": nid,
@@ -906,6 +944,538 @@ def run_pilot(
                     "timestamp": time.time(),
                 }
             )
+            verdict_rows.append(
+                {
+                    "node_id": nid,
+                    "document_id": sec.document_id,
+                    "section_id": sec.section_id,
+                    "role": confirmed_sig.value,
+                    "confidence": float(confirmed_sig.confidence),
+                    "source": "slow_layer",
+                    "method_ref": confirmed_sig.method_ref,
+                    "computed_at": confirmed_sig.computed_at,
+                }
+            )
+
+    return (
+        slow_confirmed_signals,
+        slow_layer_records,
+        verdict_rows,
+        slow_latencies_ms,
+        parse_error_count,
+        sections_reviewed,
+    )
+
+
+def _save_slow_verdicts_file(
+    save_path: str | Path,
+    *,
+    model_version: str,
+    sampled_sections: Sequence[SampledSection],
+    verdict_rows: Sequence[Mapping[str, Any]],
+    slow_latencies_ms: Sequence[float],
+    parse_error_count: int,
+    sections_reviewed: int,
+    n_sections: int,
+    max_sentences_per_section: int,
+    held_out_fraction: float,
+    split_seed: int,
+    sample_seed: int,
+) -> tuple[dict[str, Any], str]:
+    """Atomically write counts/labels/node_ids-only slow verdicts JSON (0o600, zero prose)."""
+    sampled_node_ids = [s.node_id for sec in sampled_sections for s in sec.sentences]
+    payload: dict[str, Any] = {
+        "schema": "ds04-slow-verdicts/1",
+        "basis": "LLM-built / public-OOD provisional (expert_count = 0, $0.00 USD, not a gate verdict)",
+        "source": "slow_layer",
+        "reference_provenance": "llm_built",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "model_version": model_version,
+        "n_sections": n_sections,
+        "max_sentences_per_section": max_sentences_per_section,
+        "held_out_fraction": held_out_fraction,
+        "split_seed": split_seed,
+        "sample_seed": sample_seed,
+        "sections_sampled": len(sampled_sections),
+        "sections_reviewed": sections_reviewed,
+        "sentences_sampled": len(sampled_node_ids),
+        "sentences_evaluated": len(verdict_rows),
+        "parse_error_count": parse_error_count,
+        "slow_layer_latency_ms": _latency_summary(slow_latencies_ms),
+        "slow_latencies_ms": [round(float(x), 4) for x in slow_latencies_ms],
+        "sampled_node_ids": sampled_node_ids,
+        "verdicts": [dict(row) for row in verdict_rows],
+        "computed_at": datetime.now(tz=timezone.utc).isoformat(),
+    }
+    if not _check_summary_i8_d197(payload):
+        raise ValueError("Slow verdicts payload failed I8/D-197 hygiene check")
+
+    encoded = (
+        json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False) + "\n"
+    ).encode("utf-8")
+    digest = _write_bytes_atomic(save_path, encoded)
+    return payload, digest
+
+
+def collect_slow_verdicts(
+    *,
+    distill_dir: str | Path = DEFAULT_DISTILL_DIR,
+    public_jsonl: str | Path = DEFAULT_PUBLIC_JSONL,
+    save_path: str | Path,
+    model_version: str,
+    slow_complete_fn: Callable[[str], str],
+    n_sections: int = DEFAULT_N_SECTIONS,
+    max_sentences_per_section: int = DEFAULT_MAX_SENTENCES_PER_SECTION,
+    held_out_fraction: float = DEFAULT_HELD_OUT_FRACTION,
+    split_seed: int = DEFAULT_SPLIT_SEED,
+    sample_seed: int = DEFAULT_SAMPLE_SEED,
+    max_retries: int = 1,
+) -> dict[str, Any]:
+    """Step A helper: collect slow LLM verdicts only and persist counts/labels-only JSON."""
+    if not isinstance(model_version, str) or not model_version.strip():
+        raise ValueError("model_version must be a non-empty string")
+    if not callable(slow_complete_fn):
+        raise TypeError("slow_complete_fn must be callable")
+    if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+        raise ValueError("max_retries must be an int >= 0")
+
+    validate_output_path(save_path)
+    sampled_sections, _held_out_records = sample_held_out_sections(
+        distill_dir,
+        public_jsonl,
+        n_sections=n_sections,
+        max_sentences_per_section=max_sentences_per_section,
+        held_out_fraction=held_out_fraction,
+        split_seed=split_seed,
+        sample_seed=sample_seed,
+    )
+
+    (
+        _signals,
+        _records,
+        verdict_rows,
+        slow_latencies_ms,
+        parse_error_count,
+        sections_reviewed,
+    ) = _run_slow_reviews(
+        sampled_sections,
+        model_version=model_version.strip(),
+        slow_complete_fn=slow_complete_fn,
+        max_retries=max_retries,
+    )
+
+    payload, digest = _save_slow_verdicts_file(
+        save_path,
+        model_version=model_version.strip(),
+        sampled_sections=sampled_sections,
+        verdict_rows=verdict_rows,
+        slow_latencies_ms=slow_latencies_ms,
+        parse_error_count=parse_error_count,
+        sections_reviewed=sections_reviewed,
+        n_sections=n_sections,
+        max_sentences_per_section=max_sentences_per_section,
+        held_out_fraction=held_out_fraction,
+        split_seed=split_seed,
+        sample_seed=sample_seed,
+    )
+    return {
+        "schema": payload["schema"],
+        "basis": payload["basis"],
+        "model_version": payload["model_version"],
+        "reference_provenance": payload["reference_provenance"],
+        "expert_count": payload["expert_count"],
+        "cost_usd": payload["cost_usd"],
+        "sections_sampled": payload["sections_sampled"],
+        "sections_reviewed": payload["sections_reviewed"],
+        "sentences_sampled": payload["sentences_sampled"],
+        "sentences_evaluated": payload["sentences_evaluated"],
+        "parse_error_count": payload["parse_error_count"],
+        "slow_layer_latency_ms": payload["slow_layer_latency_ms"],
+        "slow_verdicts_path": str(Path(save_path).resolve(strict=False)),
+        "slow_verdicts_sha256": digest,
+        "computed_at": payload["computed_at"],
+    }
+
+
+def load_slow_verdicts(
+    path: str | Path,
+    *,
+    expected_node_ids: frozenset[str],
+) -> tuple[dict[str, Signal], list[dict[str, Any]], dict[str, Any]]:
+    """Load saved Step A slow verdicts with strict D-170 and node-ID alignment checks."""
+    resolved = validate_public_input_path(path, expect_dir=False)
+    raw_bytes = resolved.read_bytes()
+    file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    try:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"Invalid slow verdicts JSON {resolved}: {exc}") from None
+
+    if not isinstance(payload, dict):
+        raise ValueError(f"Slow verdicts JSON must be an object: {resolved}")
+
+    top_source = str(payload.get("source", "")).strip().lower()
+    if top_source in FORBIDDEN_SOURCE_VALUES or top_source == "expert":
+        raise ValueError(
+            f"Refused slow verdicts source {payload.get('source')!r} (D-170)"
+        )
+    expert_count = payload.get("expert_count", 0)
+    if isinstance(expert_count, bool) or not isinstance(expert_count, int) or expert_count != 0:
+        raise ValueError(
+            f"Refused slow verdicts with expert_count={expert_count!r} (D-170)"
+        )
+    ref_prov = payload.get("reference_provenance", "llm_built")
+    if ref_prov != "llm_built":
+        raise ValueError(
+            f"Refused slow verdicts with reference_provenance={ref_prov!r} (D-170)"
+        )
+
+    model_version = payload.get("model_version")
+    if not isinstance(model_version, str) or not model_version.strip():
+        raise ValueError("Slow verdicts JSON must carry a non-empty model_version")
+    model_version = model_version.strip()
+
+    sampled_ids_raw = payload.get("sampled_node_ids")
+    if sampled_ids_raw is not None:
+        if not isinstance(sampled_ids_raw, list) or not all(
+            isinstance(x, str) and x.strip() for x in sampled_ids_raw
+        ):
+            raise ValueError("Slow verdicts sampled_node_ids must be a list of non-empty strings")
+        saved_sampled_set = frozenset(sampled_ids_raw)
+        if saved_sampled_set != expected_node_ids:
+            raise ValueError(
+                "Slow verdicts sampled_node_ids do not match current sampled held-out node_ids "
+                f"(saved={len(saved_sampled_set)}, expected={len(expected_node_ids)})"
+            )
+
+    verdicts_raw = payload.get("verdicts")
+    if not isinstance(verdicts_raw, list) or not verdicts_raw:
+        raise ValueError("Slow verdicts JSON must contain a non-empty 'verdicts' list")
+
+    parse_error_count = payload.get("parse_error_count", 0)
+    if isinstance(parse_error_count, bool) or not isinstance(parse_error_count, int) or parse_error_count < 0:
+        raise ValueError("Slow verdicts parse_error_count must be an int >= 0")
+
+    slow_confirmed_signals: dict[str, Signal] = {}
+    slow_layer_records: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for idx, row in enumerate(verdicts_raw):
+        if not isinstance(row, dict):
+            raise ValueError(f"Slow verdict entry {idx} must be a JSON object")
+        row_source = str(row.get("source", "slow_layer")).strip().lower()
+        if row_source in FORBIDDEN_SOURCE_VALUES or row_source == "expert":
+            raise ValueError(
+                f"Refused slow verdict entry {idx} with source={row.get('source')!r} (D-170)"
+            )
+        nid = row.get("node_id")
+        if not isinstance(nid, str) or not nid.strip():
+            raise ValueError(f"Slow verdict entry {idx} missing non-empty node_id")
+        if nid in seen_ids:
+            raise ValueError(f"Duplicate node_id in slow verdicts: {nid!r}")
+        if nid not in expected_node_ids:
+            raise ValueError(
+                f"Slow verdict node_id {nid!r} is not in current sampled held-out node_ids"
+            )
+        seen_ids.add(nid)
+
+        role = row.get("role")
+        if not isinstance(role, str) or role not in D161_ROLES:
+            raise ValueError(f"Slow verdict entry {idx} has invalid role {role!r}")
+        conf = row.get("confidence")
+        if (
+            isinstance(conf, bool)
+            or not isinstance(conf, (int, float))
+            or not math.isfinite(float(conf))
+            or not (0.0 <= float(conf) <= 1.0)
+        ):
+            raise ValueError(f"Slow verdict entry {idx} has invalid confidence {conf!r}")
+        computed_at = row.get("computed_at")
+        if not isinstance(computed_at, str) or not computed_at.strip():
+            raise ValueError(f"Slow verdict entry {idx} missing non-empty computed_at")
+        method_ref = row.get("method_ref")
+        if not isinstance(method_ref, str) or not method_ref.strip():
+            method_ref = f"slow_llm:{model_version}"
+
+        sig = Signal(
+            node_id=nid,
+            level="sentence",
+            kind="move",
+            value=role,
+            confidence=float(conf),
+            method_ref=method_ref,
+            layer="confirmed",
+            computed_at=computed_at,
+        )
+        slow_confirmed_signals[nid] = sig
+        slow_layer_records.append(
+            {
+                "node_id": nid,
+                "label": role,
+                "source": "slow_layer",
+                "model_version": model_version,
+                "timestamp": time.time(),
+            }
+        )
+
+    if parse_error_count == 0 and seen_ids != expected_node_ids:
+        missing = sorted(expected_node_ids - seen_ids)
+        raise ValueError(
+            f"Slow verdicts missing {len(missing)} sampled node_id(s): {missing[:3]!r}"
+        )
+
+    raw_latencies = payload.get("slow_latencies_ms")
+    slow_latencies_ms: list[float] = []
+    if isinstance(raw_latencies, list):
+        for val in raw_latencies:
+            if not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(float(val)):
+                slow_latencies_ms.append(float(val))
+
+    sections_reviewed_val = payload.get("sections_reviewed")
+    if isinstance(sections_reviewed_val, bool) or not isinstance(sections_reviewed_val, int):
+        sections_reviewed_val = len(
+            {(row.get("document_id"), row.get("section_id")) for row in verdicts_raw}
+        )
+
+    meta = {
+        "model_version": model_version,
+        "parse_error_count": parse_error_count,
+        "sections_reviewed": sections_reviewed_val,
+        "slow_latencies_ms": slow_latencies_ms,
+        "slow_verdicts_sha256": file_sha256,
+        "slow_verdicts_path": str(resolved),
+    }
+    return slow_confirmed_signals, slow_layer_records, meta
+
+
+def _agreement_counts(
+    predictions: Mapping[str, str],
+    references: Mapping[str, str],
+    node_ids: Sequence[str],
+) -> dict[str, Any]:
+    total = len(node_ids)
+    if total == 0:
+        return {
+            "evaluated_count": 0,
+            "agreement_count": 0,
+            "agreement_rate": None,
+            "disagreement_count": 0,
+            "disagreement_rate": None,
+        }
+    agree = sum(1 for nid in node_ids if predictions[nid] == references[nid])
+    disagree = total - agree
+    return {
+        "evaluated_count": total,
+        "agreement_count": agree,
+        "agreement_rate": round(agree / total, 6),
+        "disagreement_count": disagree,
+        "disagreement_rate": round(disagree / total, 6),
+    }
+
+
+def run_pilot(
+    *,
+    distill_dir: str | Path = DEFAULT_DISTILL_DIR,
+    public_jsonl: str | Path = DEFAULT_PUBLIC_JSONL,
+    out_dir: str | Path = DEFAULT_OUT_DIR,
+    model_version: str | None = None,
+    before_classifier: FastClassifierFn,
+    after_classifier: FastClassifierFn | None = None,
+    slow_complete_fn: Callable[[str], str] | None = None,
+    before_model_label: str = "r313-logreg-bootstrap.onnx",
+    after_model_label: str = "r313-mlp-candidate.onnx",
+    retrain_id: str = "r313-logreg-to-mlp-drift-pilot",
+    n_sections: int = DEFAULT_N_SECTIONS,
+    max_sentences_per_section: int = DEFAULT_MAX_SENTENCES_PER_SECTION,
+    held_out_fraction: float = DEFAULT_HELD_OUT_FRACTION,
+    split_seed: int = DEFAULT_SPLIT_SEED,
+    sample_seed: int = DEFAULT_SAMPLE_SEED,
+    max_retries: int = 1,
+    after_section_classifier: SectionFastClassifierFn | None = None,
+    after_classifier_kind: str = "onnx",
+    after_classifier_meta: Mapping[str, Any] | None = None,
+    slow_verdicts_json: str | Path | None = None,
+    save_slow_verdicts: str | Path | None = None,
+) -> dict[str, Any]:
+    """Run the DS-03/DS-04/LY-08/LY-02 fast-vs-slow drift & retrain pilot."""
+    if not callable(before_classifier):
+        raise TypeError("before_classifier must be callable")
+    if (after_classifier is None) == (after_section_classifier is None):
+        raise ValueError("Provide exactly one of after_classifier or after_section_classifier")
+    if after_classifier is not None and not callable(after_classifier):
+        raise TypeError("after_classifier must be callable")
+    if after_section_classifier is not None and not callable(after_section_classifier):
+        raise TypeError("after_section_classifier must be callable")
+    if slow_verdicts_json is None:
+        if not callable(slow_complete_fn):
+            raise TypeError("slow_complete_fn must be callable when slow_verdicts_json is not set")
+        if not isinstance(model_version, str) or not model_version.strip():
+            raise ValueError("model_version must be a non-empty string")
+    if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+        raise ValueError("max_retries must be an int >= 0")
+
+    out_path = validate_output_path(out_dir)
+    summary_path = validate_output_path(out_path / "summary.json")
+    if save_slow_verdicts is not None:
+        validate_output_path(save_slow_verdicts)
+
+    # I6 verification: default_flags() keeps move gated OFF.
+    defaults = default_flags()
+    i6_default_move_flag_off = not defaults["move"].enabled
+
+    sampled_sections, held_out_records = sample_held_out_sections(
+        distill_dir,
+        public_jsonl,
+        n_sections=n_sections,
+        max_sentences_per_section=max_sentences_per_section,
+        held_out_fraction=held_out_fraction,
+        split_seed=split_seed,
+        sample_seed=sample_seed,
+    )
+
+    total_sentences_sampled = sum(len(sec.sentences) for sec in sampled_sections)
+    sampled_node_ids = frozenset(s.node_id for sec in sampled_sections for s in sec.sentences)
+    window_size = max(200, total_sentences_sampled)
+    before_monitor = DisagreementMonitor(window_size=window_size)
+    after_monitor = DisagreementMonitor(window_size=window_size)
+
+    before_signals: dict[str, Signal] = {}
+    after_signals: dict[str, Signal] = {}
+    before_predictions: dict[str, str] = {}
+    after_predictions: dict[str, str] = {}
+    after_accepted_map: dict[str, bool] = {}
+    content_hashes: dict[str, str] = {}
+
+    before_section_latencies_ms: list[float] = []
+    before_sentence_latencies_ms: list[float] = []
+    after_section_latencies_ms: list[float] = []
+    after_sentence_latencies_ms: list[float] = []
+    after_peak_vram_mb: float | None = None
+
+    after_method_prefix = (
+        "fast_modernbert_hf" if after_classifier_kind == "modernbert-hf" else "fast_onnx"
+    )
+    now_iso = datetime.now(tz=timezone.utc).isoformat()
+    for sec in sampled_sections:
+        t_bsec0 = time.perf_counter()
+        for sent in sec.sentences:
+            t_bs0 = time.perf_counter()
+            b_label, b_conf = before_classifier(sent.vector)
+            before_sentence_latencies_ms.append((time.perf_counter() - t_bs0) * 1000.0)
+            b_sig = Signal(
+                node_id=sent.node_id,
+                level="sentence",
+                kind="move",
+                value=b_label,
+                confidence=float(b_conf),
+                method_ref=f"fast_onnx:{before_model_label}",
+                layer="provisional",
+                computed_at=now_iso,
+            )
+            before_signals[sent.node_id] = b_sig
+            before_predictions[sent.node_id] = b_label
+            content_hashes[sent.node_id] = sent.content_hash
+        before_section_latencies_ms.append((time.perf_counter() - t_bsec0) * 1000.0)
+
+        if after_section_classifier is not None:
+            sec_res = after_section_classifier(sec)
+            after_section_latencies_ms.append(float(sec_res.latency_ms))
+            per_sent_ms = float(sec_res.latency_ms) / max(1, len(sec.sentences))
+            for _ in sec.sentences:
+                after_sentence_latencies_ms.append(per_sent_ms)
+            if sec_res.peak_vram_mb is not None:
+                vram_val = float(sec_res.peak_vram_mb)
+                after_peak_vram_mb = (
+                    vram_val if after_peak_vram_mb is None else max(after_peak_vram_mb, vram_val)
+                )
+            for sent in sec.sentences:
+                pred = sec_res.predictions.get(sent.node_id)
+                if pred is None:
+                    raise ValueError(
+                        f"after_section_classifier omitted prediction for {sent.node_id!r}"
+                    )
+                a_sig = Signal(
+                    node_id=sent.node_id,
+                    level="sentence",
+                    kind="move",
+                    value=pred.label,
+                    confidence=float(pred.confidence),
+                    method_ref=f"{after_method_prefix}:{after_model_label}",
+                    layer="provisional",
+                    computed_at=now_iso,
+                )
+                after_signals[sent.node_id] = a_sig
+                after_predictions[sent.node_id] = pred.label
+                after_accepted_map[sent.node_id] = bool(pred.accepted)
+        else:
+            assert after_classifier is not None
+            t_asec0 = time.perf_counter()
+            for sent in sec.sentences:
+                t_as0 = time.perf_counter()
+                a_label, a_conf = after_classifier(sent.vector)
+                after_sentence_latencies_ms.append((time.perf_counter() - t_as0) * 1000.0)
+                a_sig = Signal(
+                    node_id=sent.node_id,
+                    level="sentence",
+                    kind="move",
+                    value=a_label,
+                    confidence=float(a_conf),
+                    method_ref=f"{after_method_prefix}:{after_model_label}",
+                    layer="provisional",
+                    computed_at=now_iso,
+                )
+                after_signals[sent.node_id] = a_sig
+                after_predictions[sent.node_id] = a_label
+                after_accepted_map[sent.node_id] = True
+            after_section_latencies_ms.append((time.perf_counter() - t_asec0) * 1000.0)
+
+    slow_verdicts_sha256: str | None = None
+    if slow_verdicts_json is not None:
+        slow_confirmed_signals, slow_layer_records, loaded_meta = load_slow_verdicts(
+            slow_verdicts_json,
+            expected_node_ids=sampled_node_ids,
+        )
+        resolved_model_version = str(loaded_meta["model_version"])
+        slow_latencies_ms = list(loaded_meta["slow_latencies_ms"])
+        parse_error_count = int(loaded_meta["parse_error_count"])
+        sections_reviewed = int(loaded_meta["sections_reviewed"])
+        slow_verdicts_sha256 = str(loaded_meta["slow_verdicts_sha256"])
+    else:
+        assert slow_complete_fn is not None
+        assert model_version is not None
+        resolved_model_version = model_version.strip()
+        (
+            slow_confirmed_signals,
+            slow_layer_records,
+            verdict_rows,
+            slow_latencies_ms,
+            parse_error_count,
+            sections_reviewed,
+        ) = _run_slow_reviews(
+            sampled_sections,
+            model_version=resolved_model_version,
+            slow_complete_fn=slow_complete_fn,
+            max_retries=max_retries,
+        )
+        if save_slow_verdicts is not None:
+            _sv_payload, slow_verdicts_sha256 = _save_slow_verdicts_file(
+                save_slow_verdicts,
+                model_version=resolved_model_version,
+                sampled_sections=sampled_sections,
+                verdict_rows=verdict_rows,
+                slow_latencies_ms=slow_latencies_ms,
+                parse_error_count=parse_error_count,
+                sections_reviewed=sections_reviewed,
+                n_sections=n_sections,
+                max_sentences_per_section=max_sentences_per_section,
+                held_out_fraction=held_out_fraction,
+                split_seed=split_seed,
+                sample_seed=sample_seed,
+            )
+
+    for nid, confirmed_sig in slow_confirmed_signals.items():
+        before_monitor.observe(before_signals[nid], confirmed_sig, content_hashes[nid])
+        after_monitor.observe(after_signals[nid], confirmed_sig, content_hashes[nid])
 
     sentences_evaluated = len(slow_confirmed_signals)
     evaluated_ids = frozenset(slow_confirmed_signals.keys())
@@ -960,13 +1530,64 @@ def run_pilot(
         for nid, sig in slow_confirmed_signals.items()
     )
 
+    # Secondary full-coverage vs tau_5pct-abstained agreement counts against slow verdicts
+    # and against held-out llm_consensus reference labels.
+    eval_id_list = sorted(evaluated_ids)
+    slow_ref_labels = {nid: sig.value for nid, sig in slow_confirmed_signals.items()}
+    consensus_ref_labels = {
+        str(rec["node_id"]): str(rec["label"])
+        for rec in filtered_consensus_records
+        if isinstance(rec.get("node_id"), str) and isinstance(rec.get("label"), str)
+    }
+    accepted_eval_ids = [nid for nid in eval_id_list if after_accepted_map.get(nid, True)]
+    abstained_count = len(eval_id_list) - len(accepted_eval_ids)
+    accepted_consensus_ids = [nid for nid in accepted_eval_ids if nid in consensus_ref_labels]
+    full_consensus_ids = [nid for nid in eval_id_list if nid in consensus_ref_labels]
+
+    full_cov_vs_slow = _agreement_counts(after_predictions, slow_ref_labels, eval_id_list)
+    tau_vs_slow = _agreement_counts(after_predictions, slow_ref_labels, accepted_eval_ids)
+    tau_vs_consensus = _agreement_counts(after_predictions, consensus_ref_labels, accepted_consensus_ids)
+    full_cov_vs_consensus = _agreement_counts(after_predictions, consensus_ref_labels, full_consensus_ids)
+
+    after_fast_layer: dict[str, Any] = {
+        "classifier_kind": after_classifier_kind,
+        "section_latency_ms": _latency_summary(after_section_latencies_ms),
+        "sentence_latency_ms": _latency_summary(after_sentence_latencies_ms),
+        "peak_vram_mb": after_peak_vram_mb,
+        "full_coverage": full_cov_vs_slow,
+        "full_coverage_vs_consensus": full_cov_vs_consensus,
+        "tau_5pct_abstained": {
+            "accepted_count": len(accepted_eval_ids),
+            "abstained_count": abstained_count,
+            "coverage": round(len(accepted_eval_ids) / len(eval_id_list), 6) if eval_id_list else None,
+            "agreement_count": tau_vs_slow["agreement_count"],
+            "agreement_rate": tau_vs_slow["agreement_rate"],
+            "disagreement_count": tau_vs_slow["disagreement_count"],
+            "disagreement_rate": tau_vs_slow["disagreement_rate"],
+            "consensus_evaluated_count": tau_vs_consensus["evaluated_count"],
+            "consensus_agreement_count": tau_vs_consensus["agreement_count"],
+            "consensus_agreement_rate": tau_vs_consensus["agreement_rate"],
+        },
+    }
+    if after_classifier_meta:
+        for k, v in after_classifier_meta.items():
+            if k not in after_fast_layer:
+                after_fast_layer[k] = v
+
+    before_fast_layer: dict[str, Any] = {
+        "classifier_kind": "onnx",
+        "section_latency_ms": _latency_summary(before_section_latencies_ms),
+        "sentence_latency_ms": _latency_summary(before_sentence_latencies_ms),
+    }
+
     summary: dict[str, Any] = {
         "schema": "ds04-live-drift-pilot/1",
         "basis": "LLM-built / public-OOD provisional (expert_count = 0, $0.00 USD, not a gate verdict)",
         "retrain_id": retrain_id,
-        "model_version": model_version,
+        "model_version": resolved_model_version,
         "before_model": before_model_label,
         "after_model": after_model_label,
+        "after_classifier_kind": after_classifier_kind,
         "cost_usd": 0.0,
         "reference_provenance": decision.reference_provenance,
         "expert_count": decision.expert_count,
@@ -976,7 +1597,11 @@ def run_pilot(
         "sentences_sampled": total_sentences_sampled,
         "sentences_evaluated": sentences_evaluated,
         "slow_layer_latency_ms": _latency_summary(slow_latencies_ms),
+        "slow_verdicts_source": "loaded_json" if slow_verdicts_json is not None else "live_llm",
+        "slow_verdicts_sha256": slow_verdicts_sha256,
         "parse_error_count": parse_error_count,
+        "before_fast_layer": before_fast_layer,
+        "after_fast_layer": after_fast_layer,
         "before_disagreement_rate": before_rate,
         "after_disagreement_rate": after_rate,
         "disagreement_delta": disagreement_delta,
@@ -1016,115 +1641,160 @@ def run_pilot(
     return summary
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python3 -m analysis.live_drift_pilot",
         description="Run the offline/local-only DS-03/DS-04/LY-08/LY-02 live drift pilot.",
     )
-    sub = parser.add_subparsers(dest="command", required=True)
-    run_p = sub.add_parser("run", help="Execute the live fast-vs-slow drift & retrain pilot.")
-    run_p.add_argument(
+    parser.add_argument(
         "--model",
-        required=True,
-        help="Local llama-swap model id (use $GQ_MODEL inside a gq lease).",
+        default=None,
+        help="Local llama-swap model id (use $GQ_MODEL inside a gq lease; omitted when --slow-verdicts-json is set).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--out",
+        "--out-dir",
+        dest="out",
         type=Path,
         default=DEFAULT_OUT_DIR,
         help=f"Output directory for untracked summary.json (default: {DEFAULT_OUT_DIR}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--distill-dir",
         type=Path,
         default=DEFAULT_DISTILL_DIR,
         help=f"Public distill directory (default: {DEFAULT_DISTILL_DIR}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--public-jsonl",
         type=Path,
         default=DEFAULT_PUBLIC_JSONL,
         help=f"Public open-license OOD-01 JSONL (default: {DEFAULT_PUBLIC_JSONL}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--before-onnx",
         type=Path,
         default=DEFAULT_BEFORE_ONNX,
         help=f"Before ONNX fast classifier (default: {DEFAULT_BEFORE_ONNX}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--after-onnx",
         type=Path,
         default=DEFAULT_AFTER_ONNX,
-        help=f"After ONNX fast classifier (default: {DEFAULT_AFTER_ONNX}).",
+        help=f"After ONNX fast classifier when --after-classifier=onnx (default: {DEFAULT_AFTER_ONNX}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
+        "--after-classifier",
+        choices=("onnx", "modernbert-hf"),
+        default="onnx",
+        help="After fast-layer classifier backend: 'onnx' (default) or 'modernbert-hf'.",
+    )
+    parser.add_argument(
+        "--hf-model-dir",
+        type=Path,
+        default=DEFAULT_HF_MODEL_DIR,
+        help=f"Local ModernBERT HF release directory (default: {DEFAULT_HF_MODEL_DIR}).",
+    )
+    parser.add_argument(
+        "--device",
+        choices=("cuda", "cpu"),
+        default="cuda",
+        help="Device for --after-classifier modernbert-hf (default: cuda).",
+    )
+    parser.add_argument(
+        "--collect-slow-only",
+        action="store_true",
+        help="Step A mode: run only slow LLM review, save verdicts via --save-slow-verdicts, and exit.",
+    )
+    parser.add_argument(
+        "--save-slow-verdicts",
+        type=Path,
+        default=None,
+        help="Optional path to persist counts/labels/node_ids-only slow verdicts JSON (0o600, zero prose).",
+    )
+    parser.add_argument(
+        "--slow-verdicts-json",
+        type=Path,
+        default=None,
+        help="Optional path to load saved Step A slow verdicts JSON for Step B (zero LLM calls).",
+    )
+    parser.add_argument(
         "--base-url",
         default=DEFAULT_GATEWAY_URL,
         help=f"Local/LAN llama-swap gateway base URL (default: {DEFAULT_GATEWAY_URL}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--n-sections",
         type=int,
         default=DEFAULT_N_SECTIONS,
         help=f"Number of held-out multi-sentence sections to sample (default: {DEFAULT_N_SECTIONS}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--max-sentences",
+        "--max-sentences-per-section",
+        dest="max_sentences",
         type=int,
         default=DEFAULT_MAX_SENTENCES_PER_SECTION,
         help=f"Max sentences per sampled section (default: {DEFAULT_MAX_SENTENCES_PER_SECTION}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--sample-seed",
         type=int,
         default=DEFAULT_SAMPLE_SEED,
         help=f"Deterministic section sampling seed (default: {DEFAULT_SAMPLE_SEED}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--split-seed",
         type=int,
         default=DEFAULT_SPLIT_SEED,
         help=f"Document held-out split seed (default: {DEFAULT_SPLIT_SEED}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--held-out-fraction",
         type=float,
         default=DEFAULT_HELD_OUT_FRACTION,
         help=f"Document held-out fraction (default: {DEFAULT_HELD_OUT_FRACTION}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT_S,
         help=f"Per-request timeout in seconds (default: {DEFAULT_TIMEOUT_S}).",
     )
-    run_p.add_argument(
+    parser.add_argument(
         "--max-retries",
         type=int,
         default=1,
         help="Max retries on slow-layer JSON parse error (default: 1).",
     )
-    args = parser.parse_args(argv)
+    return parser
 
-    if args.command == "run":
-        before_clf = load_onnx_fast_classifier(args.before_onnx)
-        after_clf = load_onnx_fast_classifier(args.after_onnx)
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Preserve backward compatibility with `python -m analysis.live_drift_pilot run ...`
+    if raw_argv and raw_argv[0] == "run":
+        raw_argv = raw_argv[1:]
+    parser = build_arg_parser()
+    args = parser.parse_args(raw_argv)
+
+    if args.collect_slow_only:
+        if args.slow_verdicts_json is not None:
+            parser.error("--collect-slow-only cannot be combined with --slow-verdicts-json")
+        if not args.model:
+            parser.error("--model is required with --collect-slow-only")
+        save_path = args.save_slow_verdicts or (args.out / "slow_verdicts.json")
         client = LocalDriftGatewayClient(
             model=args.model,
             base_url=args.base_url,
             timeout_s=args.timeout,
         )
-        summary = run_pilot(
+        step_a = collect_slow_verdicts(
             distill_dir=args.distill_dir,
             public_jsonl=args.public_jsonl,
-            out_dir=args.out,
+            save_path=save_path,
             model_version=args.model,
-            before_classifier=before_clf,
-            after_classifier=after_clf,
             slow_complete_fn=client,
-            before_model_label=args.before_onnx.name,
-            after_model_label=args.after_onnx.name,
             n_sections=args.n_sections,
             max_sentences_per_section=args.max_sentences,
             held_out_fraction=args.held_out_fraction,
@@ -1132,9 +1802,62 @@ def main(argv: Sequence[str] | None = None) -> int:
             sample_seed=args.sample_seed,
             max_retries=args.max_retries,
         )
-        print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
+        print(json.dumps(step_a, indent=2, sort_keys=True, ensure_ascii=False))
         return 0
-    return 2
+
+    if args.slow_verdicts_json is None and not args.model:
+        parser.error("--model is required unless --slow-verdicts-json is provided")
+
+    before_clf = load_onnx_fast_classifier(args.before_onnx)
+    after_clf: FastClassifierFn | None = None
+    after_sec_clf: SectionFastClassifierFn | None = None
+    after_meta: dict[str, Any] | None = None
+    if args.after_classifier == "modernbert-hf":
+        after_sec_clf, after_meta = load_modernbert_fast_classifier(
+            args.hf_model_dir,
+            device=args.device,
+        )
+        after_model_label = args.hf_model_dir.name
+        retrain_id = f"r313-{args.before_onnx.stem}-to-{args.hf_model_dir.name}-drift-pilot"
+    else:
+        after_clf = load_onnx_fast_classifier(args.after_onnx)
+        after_model_label = args.after_onnx.name
+        retrain_id = "r313-logreg-to-mlp-drift-pilot"
+
+    client_fn: Callable[[str], str] | None = None
+    if args.slow_verdicts_json is None:
+        assert args.model is not None
+        client_fn = LocalDriftGatewayClient(
+            model=args.model,
+            base_url=args.base_url,
+            timeout_s=args.timeout,
+        )
+
+    summary = run_pilot(
+        distill_dir=args.distill_dir,
+        public_jsonl=args.public_jsonl,
+        out_dir=args.out,
+        model_version=args.model,
+        before_classifier=before_clf,
+        after_classifier=after_clf,
+        after_section_classifier=after_sec_clf,
+        after_classifier_kind=args.after_classifier,
+        after_classifier_meta=after_meta,
+        slow_complete_fn=client_fn,
+        slow_verdicts_json=args.slow_verdicts_json,
+        save_slow_verdicts=args.save_slow_verdicts,
+        before_model_label=args.before_onnx.name,
+        after_model_label=after_model_label,
+        retrain_id=retrain_id,
+        n_sections=args.n_sections,
+        max_sentences_per_section=args.max_sentences,
+        held_out_fraction=args.held_out_fraction,
+        split_seed=args.split_seed,
+        sample_seed=args.sample_seed,
+        max_retries=args.max_retries,
+    )
+    print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":
