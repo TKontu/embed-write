@@ -94,6 +94,8 @@ let `gq` decide the order; chain dependent steps with a lane-side script that wa
 merge or audit counts as input where the row demands it) and then queues itself. Freeze and review two or
 three runs ahead. An empty queue is reported in the news as an issue.
 
+**Right-size GPU claims to A2000 for `< 10 GB` jobs (D-209).** Claim `gpu.a2000:6GB` (or `gpu.a2000:1` for `6–10 GB`) for all `< 10 GB` live/pilot/bench/service/inference GPU jobs (`analysis.live_*`, `service.live_analysis_server`, E2E runs) so they do not evict loaded 3090 LLM models. Reserve `gpu.3090:1` strictly for `> 10 GB` training or explicit 3090 latency benchmarks (note why in one line).
+
 **Claim the model, not the card (D-196).** Claim a plain model name, `llm=gemma-26b`, never
 `llm=c2.gemma-26b`, and send every request to the id the lease gives in `$GQ_MODEL` (several models:
 `$GQ_MODELS`, comma-separated in claim order); never hard-code a card-prefixed id. gq and llama-swap pick
