@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -141,8 +142,19 @@ def _make_synthetic_public_jsonl(root: Path, *, n_docs: int = 8) -> Path:
 
 class TestGuards(unittest.TestCase):
     def test_no_torch_imported(self) -> None:
-        self.assertNotIn("torch", sys.modules)
-        self.assertNotIn("transformers", sys.modules)
+        code = (
+            "import sys, analysis.live_pacing_envelope; "
+            "bad = [m for m in ('torch', 'transformers', 'onnxruntime') if m in sys.modules]; "
+            "assert not bad, f'I9 violation: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
     def test_public_input_path_guard_rejects_private_and_outside_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -394,8 +406,21 @@ def _deterministic_role_scorer(heading: str, sentences: list[str] | tuple[str, .
 class TestRoleAwarePacingEnvelope(unittest.TestCase):
     def test_i9_import_isolation_with_modernbert_helper_imported(self) -> None:
         self.assertTrue(callable(make_modernbert_role_scorer))
-        self.assertNotIn("torch", sys.modules)
-        self.assertNotIn("transformers", sys.modules)
+        code = (
+            "import sys; "
+            "from analysis.live_pacing_envelope import make_modernbert_role_scorer; "
+            "assert callable(make_modernbert_role_scorer); "
+            "bad = [m for m in ('torch', 'transformers', 'onnxruntime') if m in sys.modules]; "
+            "assert not bad, f'I9 violation: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
     def test_build_role_aware_envelope_populates_role_shares_and_suppresses_unsupported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

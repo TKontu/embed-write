@@ -13,6 +13,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -636,6 +637,8 @@ def _write_synthetic_public_and_rewrites(base_tmp: Path) -> tuple[Path, Path]:
 
 class TestModernBertScoreAndEvaluate(unittest.TestCase):
     def test_score_modernbert_in_section_vs_standalone_and_guards(self) -> None:
+        heavy_mods = ("torch", "transformers", "numpy", "onnxruntime")
+        preloaded = {m for m in heavy_mods if m in sys.modules}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             public_path, rewrites_dir = _write_synthetic_public_and_rewrites(root)
@@ -742,11 +745,28 @@ class TestModernBertScoreAndEvaluate(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden_snippet, raw_scores)
 
-            # Strict I9: heavy ML modules remain absent from sys.modules
-            for mod in ("torch", "transformers", "numpy", "onnxruntime"):
-                self.assertNotIn(mod, sys.modules)
+            # Strict I9: heavy ML modules remain absent from sys.modules (when not preloaded)
+            # and in a clean subprocess importing the module-under-test.
+            for mod in heavy_mods:
+                if mod not in preloaded:
+                    self.assertNotIn(mod, sys.modules)
+            code = (
+                "import sys, service.live_move_rewrite_pilot; "
+                "bad = [m for m in ('torch', 'transformers', 'numpy', 'onnxruntime') if m in sys.modules]; "
+                "assert not bad, f'I9 violation: {bad}'"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
     def test_evaluate_modernbert_hf_single_slow_call_and_validation(self) -> None:
+        heavy_mods = ("torch", "transformers", "numpy", "onnxruntime")
+        preloaded = {m for m in heavy_mods if m in sys.modules}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             public_path, rewrites_dir = _write_synthetic_public_and_rewrites(root)
@@ -927,9 +947,25 @@ class TestModernBertScoreAndEvaluate(unittest.TestCase):
                     f"Forbidden aggregate-score key found in summary.json: {key!r}",
                 )
 
-            # Strict I9: heavy ML modules remain absent from sys.modules
-            for mod in ("torch", "transformers", "numpy", "onnxruntime"):
-                self.assertNotIn(mod, sys.modules)
+            # Strict I9: heavy ML modules remain absent from sys.modules (when not preloaded)
+            # and in a clean subprocess importing the module-under-test.
+            for mod in heavy_mods:
+                if mod not in preloaded:
+                    self.assertNotIn(mod, sys.modules)
+            repo_root = Path(__file__).resolve().parent.parent
+            code = (
+                "import sys, service.live_move_rewrite_pilot; "
+                "bad = [m for m in ('torch', 'transformers', 'numpy', 'onnxruntime') if m in sys.modules]; "
+                "assert not bad, f'I9 violation: {bad}'"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
 
 if __name__ == "__main__":
