@@ -137,3 +137,29 @@
 - **R313/A845 Residuals:**
   1. **Shared-host CPU load during live RTX 3090 runs:** Host `os.getloadavg()` remained `50.44–60.18` during both `3e180ec83a` and `fd1e64d80c` (`0.4–0.9` avg effective threads of `4` claimed). Pure unloaded-host (`loadavg < 5`) dirty-edit wall-clock latency remains unmeasured until the shared host is idle.
   2. **Provisional basis:** LLM-built / public-OOD & synthetic benchmark (`expert_count = 0`, `$0.00` USD, not a gate verdict); `G-01` `move` remains gated off under `I6`.
+
+---
+
+## 5. R313/A848 Nit Fixes & Full-Stack RTX 3090 Async-NLI Workbench Browser E2E
+
+- **Round / Assignment:** R313 / A848 (`LY-01-async-nli-workbench-e2e-and-polish`; `LY-01`, `LY-02`, `LY-06`, `AP-03`, `AP-04`, `AP-05`, `D-192`, `D-197`, `D-198`, `D-199`, `D-206`, `I4`, `I6`, `I8`, `I9`, `D-069`, `D-081`)
+- **Basis:** **LLM-built / synthetic E2E browser verification (provisional)**, `expert_count = 0`, **`$0.00` USD**, strictly offline (`I9`, `local_files_only=True`), **not a gate verdict**. Zero private corpus text, zero `test_half`, zero copied prose in tracked artifacts.
+- **`PR #1937` Minor Nits Closed (TDD Red → Green):**
+  1. **Single `copy.deepcopy` per cached async-NLI signal (`service/live_analysis_server.py`):** Removed the redundant second `copy.deepcopy(sig_dict)` in `wrapped_handler` because `AsyncNliCoordinator.lookup_or_submit` already returns deep-copied signals on cache hits; verified with `tests.test_live_analysis_server.AsyncNliSlowPathTest.test_async_nli_wrapped_handler_single_deepcopy_per_cached_signal_with_isolation` (exact 1 `deepcopy` per cached signal + direct `wrapped_handler` nested-dict mutation isolation).
+  2. **AND-accumulated OOD invariants & unconditional `stage_timings` (`analysis/live_modernbert_nli_bench.py`):** Added `_accumulate_ood_verification` so `_run_ood_worker` AND-accumulates all boolean invariant fields across cold, warmup, dirty-edit, and post-settle requests (an early invariant failure is never masked by a clean final request) and passes `stage_timings=stage_state` unconditionally even when `--enable-async-nli` is off; verified with `tests.test_live_modernbert_nli_bench.TestPublicOodBenchmarkMode.test_accumulate_ood_verification_preserves_early_invariant_failure` and `test_run_ood_worker_accumulates_invariants_and_records_stage_timings_without_async_nli`.
+- **Full-Stack Live RTX 3090 Workbench Browser E2E (`gq` lease `5934ffc744`):**
+  - **`gq` lease (`D-069`, `D-081`):** **`5934ffc744`** (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `2m` of `4m` estimated, `4.2 / 24 GB` GPU memory reported by `gq`, peak `nvidia-smi` VRAM **`4,286.00 MB <= 5,500 MB`** (`1,214 MB` margin), `0.4` avg / `0.6` peak threads of `4` claimed).
+  - **Active Stage-1 Stack:** Python `service.live_analysis_server serve` (`/opt/venv/bin/python3`, co-resident `ModernBERT-large` `bf16` + `BGE-M3` `bf16` + async batched `DeBERTa-v3-large` NLI `fp16` with `--enable-nli`, `--enable-async-nli`, `--enable-marks`, `--enable-section-pacing`, `--enable-contextual-density`, `--enable-cross-section-consistency`, `--enable-source-coverage`) ↔ Node `editor/demo/server.js` (`--analysis-url`, `--settings-file`, `--genres-dir`, `--genre-store`) ↔ Headless Chromium (`chromium-1194`).
+  - **Artifact (tracked, strictly counts-only JSON):** `experiments/results/LY-01-async-nli-live-workbench-e2e-browser.json` — SHA-256: `faffe4114a068adc5fd06a5df0b2d97cc7fa160e6d4f80be88500432ba6106c1` (`schema: "stw.ly01.async_nli_live_workbench_e2e_browser/v1"`, `all_passed: true`, `viewports_passed: 4/4`).
+  - **Async NLI Telemetry (`/api/analysis/debug`):** `enabled: true`, `submitted: 6`, `completed: 6`, `cache_hits: 7`, `cache_misses: 6`, `stale_discards: 0`, `errors: 0`; post-settle `/api/analysis/batch` surfaced `4` confirmed NLI signals (`2` confirmed `source_coverage`, `2` confirmed `cross_section_consistency`).
+
+| Viewport | Theme | HTTP `/batch` & `/debug` | Signals (`v2` / `confirmed_nli`) | `move_count` (`I6`) | Paired Cards (`2`-col / `<mark>`) | Dual Highlight (`doc_steps`) | Descriptive (`sc` fact) | Panels (`debug`/`settings`/`genre`) | Overflow / `D-197` / Raw HTML / Console / Page Errs | Result |
+| --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
+| `1440x900` | `light` | `200 / 200` | `26` (`17` / `4`) | `0` | `3` (`true` / `6`) | `2` (`0`) | `22` (`true`) | `coexist, 0 overlap, toggles OK` | `0 px / 0 / 0 / 0 / 0` | **PASS** |
+| `1440x900` | `dark` | `200 / 200` | `26` (`17` / `4`) | `0` | `3` (`true` / `6`) | `2` (`0`) | `22` (`true`) | `coexist, 0 overlap, toggles OK` | `0 px / 0 / 0 / 0 / 0` | **PASS** |
+| `390x844` | `light` | `200 / 200` | `26` (`17` / `4`) | `0` | `3` (`true` / `6`) | `2` (`0`) | `22` (`true`) | `coexist, 0 overlap, toggles OK` | `0 px / 0 / 0 / 0 / 0` | **PASS** |
+| `390x844` | `dark` | `200 / 200` | `26` (`17` / `4`) | `0` | `3` (`true` / `6`) | `2` (`0`) | `22` (`true`) | `coexist, 0 overlap, toggles OK` | `0 px / 0 / 0 / 0 / 0` | **PASS** |
+
+- **R313/A848 Residuals:**
+  1. **Provisional synthetic E2E basis:** LLM-built / synthetic E2E browser verification (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict); `G-01` `move` and opt-in `D-192`/`--enable-marks`/`--enable-nli`/`--enable-async-nli` flags remain default-OFF (`I6`).
+  2. **Chromium sandbox:** Host Chromium launched with `--no-sandbox` fallback (`editor/demo/cdp.js`) due to host user-namespace restrictions; Tauri shell integration remains under `AP-01`.

@@ -3424,9 +3424,7 @@ def build_live_analysis_service(
                 )
                 if cached_async_nli is not None:
                     for sig_dict in cached_async_nli:
-                        extra_by_node.setdefault(sig_dict["node_id"], []).append(
-                            copy.deepcopy(sig_dict)
-                        )
+                        extra_by_node.setdefault(sig_dict["node_id"], []).append(sig_dict)
                     if stage_timings is not None:
                         if async_handles_density:
                             stage_timings["contextual_density_ms"] = 0.0

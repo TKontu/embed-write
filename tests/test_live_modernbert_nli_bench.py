@@ -822,6 +822,215 @@ class TestPublicOodBenchmarkMode(unittest.TestCase):
         self.assertTrue(ver["source_coverage_confirmed_layer"])
         self.assertTrue(ver["single_embed_call_per_request"])
 
+    def test_accumulate_ood_verification_preserves_early_invariant_failure(self) -> None:
+        from analysis.live_modernbert_nli_bench import _accumulate_ood_verification
+
+        cold = {
+            "signals_per_request": 4,
+            "emitted_kinds": ["redundancy", "source_coverage"],
+            "move_gated_off_under_i6": True,
+            "i4_all_valid": True,
+            "i8_d197_all_clean": False,  # early failure on cold pass
+            "d198_all_symmetric": True,
+            "d199_paired_context_valid": True,
+            "stw_signal_v2_valid": True,
+            "source_coverage_confirmed_layer": True,
+            "single_embed_call_per_request": True,
+        }
+        warmup = {
+            "signals_per_request": 5,
+            "emitted_kinds": ["redundancy", "source_coverage"],
+            "move_gated_off_under_i6": True,
+            "i4_all_valid": True,
+            "i8_d197_all_clean": True,
+            "d198_all_symmetric": False,  # early failure on warmup pass
+            "d199_paired_context_valid": True,
+            "stw_signal_v2_valid": True,
+            "source_coverage_confirmed_layer": True,
+            "single_embed_call_per_request": True,
+        }
+        final_clean = {
+            "signals_per_request": 6,
+            "emitted_kinds": ["mark", "redundancy", "source_coverage"],
+            "move_gated_off_under_i6": True,
+            "i4_all_valid": True,
+            "i8_d197_all_clean": True,
+            "d198_all_symmetric": True,
+            "d199_paired_context_valid": True,
+            "stw_signal_v2_valid": True,
+            "source_coverage_confirmed_layer": True,
+            "single_embed_call_per_request": True,
+        }
+        acc = _accumulate_ood_verification(None, cold)
+        acc = _accumulate_ood_verification(acc, warmup)
+        acc = _accumulate_ood_verification(acc, final_clean)
+        self.assertFalse(acc["i8_d197_all_clean"])
+        self.assertFalse(acc["d198_all_symmetric"])
+        self.assertTrue(acc["move_gated_off_under_i6"])
+        self.assertTrue(acc["i4_all_valid"])
+        self.assertEqual(acc["signals_per_request"], 6)
+        self.assertEqual(acc["emitted_kinds"], ["mark", "redundancy", "source_coverage"])
+
+    def test_run_ood_worker_accumulates_invariants_and_records_stage_timings_without_async_nli(self) -> None:
+        import argparse
+        import json
+        from unittest.mock import patch
+        import analysis.live_modernbert_nli_bench as bench
+        import service.live_analysis_server as las
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ood_jsonl = tmp_path / "public_ood_sections.jsonl"
+            records = [
+                {
+                    "doc_id": "ood-doc-001",
+                    "section_id": "intro",
+                    "section_heading": "Introduction",
+                    "text": (
+                        "First neutral sentence in introduction. "
+                        "Second neutral sentence in introduction. "
+                        "Third neutral sentence in introduction."
+                    ),
+                },
+                {
+                    "doc_id": "ood-doc-001",
+                    "section_id": "methods",
+                    "section_heading": "Methods",
+                    "text": (
+                        "First neutral sentence in methods. "
+                        "Second neutral sentence in methods. "
+                        "Third neutral sentence in methods."
+                    ),
+                },
+            ]
+            ood_jsonl.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+            raw_out = tmp_path / "ood_raw.json"
+
+            captured_stage_timings: list[object] = []
+            post_call_idx = {"n": 0}
+
+            class _FakeService:
+                address = ("127.0.0.1", 12345)
+                async_nli = None
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+            class _FakeHandler:
+                def shutdown(self):
+                    return None
+
+            def fake_build_service(**kwargs):
+                captured_stage_timings.append(kwargs.get("stage_timings"))
+                return _FakeService(), _FakeHandler()
+
+            def fake_post_batch(_host, _port, items):
+                post_call_idx["n"] += 1
+                # First (cold) request fails I6 by leaking a "move" signal; later requests are clean.
+                if post_call_idx["n"] == 1:
+                    sigs = [
+                        {
+                            "node_id": items[0]["id"],
+                            "level": "sentence",
+                            "kind": "move",
+                            "value": "report_finding",
+                            "confidence": 0.9,
+                            "method_ref": "fast/test",
+                            "layer": "provisional",
+                            "computed_at": "2026-12-27T00:00:00Z",
+                        }
+                    ]
+                else:
+                    sigs = [
+                        {
+                            "node_id": items[0]["id"],
+                            "level": "document",
+                            "kind": "source_coverage",
+                            "value": {
+                                "schema_version": "stw.signal/v2",
+                                "subkind": "unaddressed_source_item",
+                                "label": "Unaddressed source fact",
+                                "observation": "unaddressed",
+                                "provenance": {"basis": "llm_built", "expert_count": 0},
+                            },
+                            "confidence": 0.88,
+                            "method_ref": "d192/source_coverage",
+                            "layer": "confirmed",
+                            "computed_at": "2026-12-27T00:00:00Z",
+                        }
+                    ]
+                # Simulate timed_embed being called once per request via stage_timings
+                if captured_stage_timings and isinstance(captured_stage_timings[-1], dict):
+                    captured_stage_timings[-1]["embed_ms"] = 1.25
+                    captured_stage_timings[-1]["contextual_density_ms"] = 2.5
+                return 200, {
+                    "results": [
+                        {"id": it["id"], "result": {"signals": sigs if i == 0 else []}}
+                        for i, it in enumerate(items)
+                    ]
+                }
+
+            class _FakeEmbed:
+                model_id = "fake-bge"
+                cache = None
+
+                def __call__(self, nodes):
+                    return [[1.0, 0.0] for _ in nodes]
+
+                def cache_stats(self):
+                    return {}
+
+                def peak_vram_mb(self):
+                    return 1234.5
+
+            args = argparse.Namespace(
+                _worker_raw_out=raw_out,
+                ood_sections_jsonl=ood_jsonl,
+                ood_max_docs=1,
+                ood_max_sentences=12,
+                pacing_envelope_json=tmp_path / "env.json",
+                hf_model_dir=tmp_path / "hf",
+                device="cpu",
+                enable_async_nli=False,
+                warmup=1,
+                repeats=2,
+            )
+
+            with (
+                patch.object(las, "load_pacing_envelope", return_value=object()),
+                patch.object(las, "make_section_pacing_detector", return_value=lambda _n: ()),
+                patch.object(las, "ModernBertFastPathScorer", return_value=object()),
+                patch.object(
+                    las,
+                    "make_modernbert_move_and_marks_adapters",
+                    return_value=(lambda _n, _e: [], lambda _n, _v: ()),
+                ),
+                patch.object(las, "make_objective_redundancy_detector", return_value=lambda _n, _e: []),
+                patch.object(las, "make_bge_m3_embedder", return_value=_FakeEmbed()),
+                patch.object(las, "wrap_embedder_with_cache", side_effect=lambda fn, **_kw: fn),
+                patch.object(las, "load_local_nli_scorer", return_value=(lambda _p, _h: {}, {})),
+                patch.object(las, "embed_source_facts", return_value=()),
+                patch.object(las, "build_live_analysis_service", side_effect=fake_build_service),
+                patch.object(las, "_post_loopback_batch", side_effect=fake_post_batch),
+            ):
+                rc = bench._run_ood_worker(args)
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(captured_stage_timings), 1)
+            self.assertIsNotNone(
+                captured_stage_timings[0],
+                "stage_timings must be passed even when enable_async_nli=False",
+            )
+            payload = json.loads(raw_out.read_text(encoding="utf-8"))
+            doc0 = payload["docs"][0]
+            self.assertFalse(
+                doc0["move_gated_off_under_i6"],
+                "early I6 move violation on cold pass must not be masked by clean final request",
+            )
+            self.assertEqual(doc0["stage_medians_ms"]["contextual_density_ms"], 2.5)
+
 
 if __name__ == "__main__":
     unittest.main()

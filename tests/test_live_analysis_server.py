@@ -4135,6 +4135,113 @@ class AsyncNliSlowPathTest(unittest.TestCase):
         finally:
             coord.shutdown(wait=True)
 
+    def test_async_nli_wrapped_handler_single_deepcopy_per_cached_signal_with_isolation(self):
+        import copy as _copy
+        from unittest.mock import patch
+        import service.live_analysis_server as las
+
+        nli_calls = {"count": 0}
+
+        def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+            del premise, hypothesis
+            nli_calls["count"] += 1
+            return EntailmentResult(
+                label="neutral",
+                entailment_prob=0.05,
+                neutral_prob=0.90,
+                contradiction_prob=0.05,
+            )
+
+        def fake_embed(nodes):
+            return [[1.0, 0.0, 0.0] for _ in nodes]
+
+        def fake_classify(_nodes, _embs):
+            return []
+
+        source_facts = las.embed_source_facts(
+            las.SYNTHETIC_D192_SOURCE_FACTS[:1], fake_embed
+        )
+        txt = "The experiment evaluated 60 sentences across sections."
+        items = [
+            {
+                "id": "s1",
+                "text": txt,
+                "hash": node_hash(txt),
+                "section_id": "sec1",
+                "section_heading": "Methods",
+            }
+        ]
+        service, handler = las.build_live_analysis_service(
+            fast_classifier="onnx-mlp",
+            embedder="hash-stub",
+            host="127.0.0.1",
+            port=0,
+            enforce_gates=True,
+            embed_fn=fake_embed,
+            classify_fn=fake_classify,
+            enable_source_coverage=True,
+            source_facts=source_facts,
+            enable_nli=True,
+            enable_async_nli=True,
+            nli_fn=fake_nli,
+        )
+        try:
+            with service:
+                host, port = service.address
+                st1, _body1 = las._post_loopback_batch(host, port, items)
+                self.assertEqual(st1, 200)
+                self.assertIsNotNone(service.async_nli)
+                assert service.async_nli is not None
+                self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+                self.assertGreaterEqual(nli_calls["count"], 1)
+
+                # Count cached signals in the coordinator entry.
+                with service.async_nli._lock:
+                    cached_entries = list(service.async_nli._cache.values())
+                self.assertEqual(len(cached_entries), 1)
+                cached_sig_count = len(cached_entries[0])
+                self.assertGreaterEqual(cached_sig_count, 1)
+
+                deepcopy_calls = {"count": 0}
+                real_deepcopy = _copy.deepcopy
+
+                def counting_deepcopy(obj, memo=None):
+                    deepcopy_calls["count"] += 1
+                    return real_deepcopy(obj, memo)
+
+                with patch.object(las.copy, "deepcopy", side_effect=counting_deepcopy):
+                    st2, body2 = las._post_loopback_batch(host, port, items)
+                self.assertEqual(st2, 200)
+                self.assertEqual(
+                    deepcopy_calls["count"],
+                    cached_sig_count,
+                    f"expected 1 deepcopy per cached signal ({cached_sig_count}), got {deepcopy_calls['count']}",
+                )
+                # Verify deep-copy mutation isolation on wrapped_handler output directly.
+                res2 = service._handler(items)
+                sc_sigs_2 = [
+                    s
+                    for r in res2
+                    for s in r["signals"]
+                    if s.get("kind") == "source_coverage"
+                ]
+                self.assertGreaterEqual(len(sc_sigs_2), 1)
+                orig_obs = sc_sigs_2[0]["value"].get("observation")
+                orig_fact_id = sc_sigs_2[0]["value"]["evidence"]["fact_id"]
+                sc_sigs_2[0]["value"]["observation"] = "TAMPERED"
+                sc_sigs_2[0]["value"]["evidence"]["fact_id"] = "TAMPERED"
+                res3 = service._handler(items)
+                sc_sigs_3 = [
+                    s
+                    for r in res3
+                    for s in r["signals"]
+                    if s.get("kind") == "source_coverage"
+                ]
+                self.assertEqual(sc_sigs_3[0]["value"].get("observation"), orig_obs)
+                self.assertEqual(sc_sigs_3[0]["value"]["evidence"]["fact_id"], orig_fact_id)
+        finally:
+            handler.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

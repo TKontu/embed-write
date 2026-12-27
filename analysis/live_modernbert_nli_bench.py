@@ -857,6 +857,26 @@ def _verify_ood_batch_response(
     }
 
 
+def _accumulate_ood_verification(
+    acc: Mapping[str, Any] | None,
+    current: Mapping[str, Any],
+) -> dict[str, Any]:
+    """AND-accumulate boolean invariant fields across all OOD requests on a document."""
+    merged: dict[str, Any] = dict(current)
+    if "emitted_kinds" in merged and isinstance(merged["emitted_kinds"], (list, tuple, set)):
+        merged["emitted_kinds"] = list(merged["emitted_kinds"])
+    if acc is None:
+        return merged
+    for k, prev_val in acc.items():
+        if isinstance(prev_val, bool):
+            cur_val = merged.get(k)
+            if isinstance(cur_val, bool):
+                merged[k] = bool(prev_val and cur_val)
+            else:
+                merged[k] = prev_val
+    return merged
+
+
 def _run_ood_worker(args: argparse.Namespace) -> int:
     """Internal isolated subprocess worker that runs the 3-model live stack over public OOD docs."""
     if args._worker_raw_out is None:
@@ -1005,7 +1025,7 @@ def _run_ood_worker(args: argparse.Namespace) -> int:
         nli_fn=resolved_nli,
         enable_marks=True,
         marks_fn=timed_marks,
-        stage_timings=stage_state if enable_async else None,
+        stage_timings=stage_state,
     )
 
     peak_vram_fn = getattr(raw_embed, "peak_vram_mb", None)
@@ -1022,6 +1042,7 @@ def _run_ood_worker(args: argparse.Namespace) -> int:
                 e2e_samples: list[float] = []
                 hit_samples: list[float] = []
                 stage_samples: dict[str, list[float]] = {k: [] for k in stage_state}
+                ver: dict[str, Any] | None = None
 
                 # Cold pass
                 embed_call_tracker["count"] = 0
@@ -1030,12 +1051,15 @@ def _run_ood_worker(args: argparse.Namespace) -> int:
                 cold_ms = round((time.perf_counter() - t_cold) * 1000.0, 4)
                 if embed_call_tracker["count"] != 1:
                     all_single = False
-                ver = _verify_ood_batch_response(
-                    st,
-                    body,
-                    expected_ids,
-                    expect_confirmed_nli=not enable_async,
-                    single_embed_call_per_request=all_single,
+                ver = _accumulate_ood_verification(
+                    ver,
+                    _verify_ood_batch_response(
+                        st,
+                        body,
+                        expected_ids,
+                        expect_confirmed_nli=not enable_async,
+                        single_embed_call_per_request=all_single,
+                    ),
                 )
 
                 # Warmup dirty edits
@@ -1045,12 +1069,15 @@ def _run_ood_worker(args: argparse.Namespace) -> int:
                     st, body = las._post_loopback_batch(host, port, req_items)
                     if embed_call_tracker["count"] != 1:
                         all_single = False
-                    ver = _verify_ood_batch_response(
-                        st,
-                        body,
-                        expected_ids,
-                        expect_confirmed_nli=not enable_async,
-                        single_embed_call_per_request=all_single,
+                    ver = _accumulate_ood_verification(
+                        ver,
+                        _verify_ood_batch_response(
+                            st,
+                            body,
+                            expected_ids,
+                            expect_confirmed_nli=not enable_async,
+                            single_embed_call_per_request=all_single,
+                        ),
                     )
 
                 # Timed warm dirty edits
@@ -1064,12 +1091,15 @@ def _run_ood_worker(args: argparse.Namespace) -> int:
                     elapsed_ms = (time.perf_counter() - t0) * 1000.0
                     if embed_call_tracker["count"] != 1:
                         all_single = False
-                    ver = _verify_ood_batch_response(
-                        st,
-                        body,
-                        expected_ids,
-                        expect_confirmed_nli=not enable_async,
-                        single_embed_call_per_request=all_single,
+                    ver = _accumulate_ood_verification(
+                        ver,
+                        _verify_ood_batch_response(
+                            st,
+                            body,
+                            expected_ids,
+                            expect_confirmed_nli=not enable_async,
+                            single_embed_call_per_request=all_single,
+                        ),
                     )
                     e2e_samples.append(elapsed_ms)
                     for sk, sv in stage_state.items():
@@ -1089,12 +1119,15 @@ def _run_ood_worker(args: argparse.Namespace) -> int:
                         hit_ms = (time.perf_counter() - t_hit) * 1000.0
                         if embed_call_tracker["count"] != 1:
                             all_single = False
-                        ver = _verify_ood_batch_response(
-                            st,
-                            body,
-                            expected_ids,
-                            expect_confirmed_nli=True,
-                            single_embed_call_per_request=all_single,
+                        ver = _accumulate_ood_verification(
+                            ver,
+                            _verify_ood_batch_response(
+                                st,
+                                body,
+                                expected_ids,
+                                expect_confirmed_nli=True,
+                                single_embed_call_per_request=all_single,
+                            ),
                         )
                         hit_samples.append(hit_ms)
                     if coord is not None:
