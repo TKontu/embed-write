@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import tempfile
 import unittest
 
@@ -76,6 +77,92 @@ class SuppressionStoreTests(unittest.TestCase):
         SuppressionStore(self.path).mark('doc-a', 'n1', 'n2')
         self.assertEqual(SuppressionStore(self.path).suppressed('doc-a'),
                          frozenset({frozenset({'n1', 'n2'})}))
+
+    def test_legacy_three_key_records_without_action_load_identically(self):
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps({'document': 'doc-a', 'first': 'n1', 'second': 'n2'}) + '\n')
+            fh.write(json.dumps({'document': 'doc-a', 'first': 'n3', 'second': 'n4', 'action': 'mark'}) + '\n')
+        self.assertEqual(
+            SuppressionStore(self.path).suppressed('doc-a'),
+            frozenset({frozenset({'n1', 'n2'}), frozenset({'n3', 'n4'})}),
+        )
+
+    def test_unmark_removes_pair_regardless_of_order_and_remark_restores(self):
+        store = SuppressionStore(self.path)
+        store.mark('doc-a', 'n1', 'n2')
+        store.mark('doc-a', 'n3', 'n4')
+        store.unmark('doc-a', 'n2', 'n1')
+        self.assertEqual(store.suppressed('doc-a'), frozenset({frozenset({'n3', 'n4'})}))
+        # Unmarking an already unmarked pair is idempotent.
+        store.unmark('doc-a', 'n1', 'n2')
+        store.unmark('doc-a', 'n9', 'n8')
+        self.assertEqual(store.suppressed('doc-a'), frozenset({frozenset({'n3', 'n4'})}))
+        # Re-marking restores the pair.
+        store.mark('doc-a', 'n1', 'n2')
+        self.assertEqual(
+            store.suppressed('doc-a'),
+            frozenset({frozenset({'n1', 'n2'}), frozenset({'n3', 'n4'})}),
+        )
+        with open(self.path, encoding='utf-8') as fh:
+            records = [json.loads(line) for line in fh]
+        self.assertEqual(
+            records[2],
+            {'document': 'doc-a', 'first': 'n2', 'second': 'n1', 'action': 'unmark'},
+        )
+
+    def test_unmark_is_per_document_isolated(self):
+        store = SuppressionStore(self.path)
+        store.mark('doc-a', 'n1', 'n2')
+        store.mark('doc-b', 'n1', 'n2')
+        store.unmark('doc-a', 'n1', 'n2')
+        self.assertEqual(store.suppressed('doc-a'), frozenset())
+        self.assertEqual(store.suppressed('doc-b'), frozenset({frozenset({'n1', 'n2'})}))
+
+    def test_invalid_action_raises_line_numbered_value_error(self):
+        for bad_action in ('delete', '', None, 123, ['unmark']):
+            with self.subTest(bad_action=bad_action):
+                path = os.path.join(self.tmp.name, f'bad_{type(bad_action).__name__}_{bad_action}.jsonl')
+                with open(path, 'w', encoding='utf-8') as fh:
+                    fh.write(json.dumps({'document': 'doc-a', 'first': 'n1', 'second': 'n2'}) + '\n')
+                    fh.write(json.dumps({
+                        'document': 'doc-a', 'first': 'n1', 'second': 'n2', 'action': bad_action,
+                    }) + '\n')
+                with self.assertRaisesRegex(ValueError, 'line 2'):
+                    SuppressionStore(path).suppressed('doc-a')
+
+    def test_unmark_malformed_input_raises_and_writes_nothing(self):
+        store = SuppressionStore(self.path)
+        bad = [('', 'n1', 'n2'), ('d', '', 'n2'), ('d', 'n1', ''), (None, 'n1', 'n2'),
+               ('d', 1, 'n2'), ('d', 'n1', ['n2']), ('d', 'n1', 'n1')]
+        for args in bad:
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    store.unmark(*args)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_created_files_have_0600_permissions(self):
+        store = SuppressionStore(self.path)
+        store.mark('doc-a', 'n1', 'n2')
+        self.assertEqual(stat.S_IMODE(os.lstat(self.path).st_mode), 0o600)
+        unmark_path = os.path.join(self.tmp.name, 'unmark_only.jsonl')
+        SuppressionStore(unmark_path).unmark('doc-a', 'n1', 'n2')
+        self.assertEqual(stat.S_IMODE(os.lstat(unmark_path).st_mode), 0o600)
+
+    def test_symlink_target_is_refused_for_mark_unmark_and_suppressed(self):
+        target = os.path.join(self.tmp.name, 'target.jsonl')
+        with open(target, 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps({'document': 'doc-a', 'first': 'n1', 'second': 'n2'}) + '\n')
+        link = os.path.join(self.tmp.name, 'link.jsonl')
+        os.symlink(target, link)
+        store = SuppressionStore(link)
+        with self.assertRaises((OSError, ValueError)):
+            store.mark('doc-a', 'n3', 'n4')
+        with self.assertRaises((OSError, ValueError)):
+            store.unmark('doc-a', 'n1', 'n2')
+        with self.assertRaises((OSError, ValueError)):
+            store.suppressed('doc-a')
+        with open(target, encoding='utf-8') as fh:
+            self.assertEqual(len(fh.readlines()), 1)
 
 
 class FilterSuppressedTests(unittest.TestCase):
