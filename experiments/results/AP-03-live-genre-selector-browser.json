@@ -1,0 +1,83 @@
+{
+  "schema": "stw.ap03.live_genre_selector_browser/v1",
+  "basis": "LLM-built / synthetic E2E browser verification (provisional)",
+  "expert_count": 0,
+  "cost_usd": 0,
+  "gq_lease_id": "fda89b2095",
+  "thread_caps": {
+    "OPENBLAS_NUM_THREADS": 4,
+    "OMP_NUM_THREADS": 4,
+    "MKL_NUM_THREADS": 4
+  },
+  "device": "cpu",
+  "viewports_passed": 4,
+  "viewports_total": 4,
+  "viewport_results": [
+    {
+      "viewport": "1440x900",
+      "theme": "light",
+      "host_visible": true,
+      "starts_unassigned": true,
+      "saved_and_persisted_across_reload": true,
+      "doc_unmutated": true,
+      "cleared_to_unassigned": true,
+      "missing_genre_no_substitution": true,
+      "d197_i8_forbidden_hits": 0,
+      "raw_html_injection_count": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    },
+    {
+      "viewport": "1440x900",
+      "theme": "dark",
+      "host_visible": true,
+      "starts_unassigned": true,
+      "saved_and_persisted_across_reload": true,
+      "doc_unmutated": true,
+      "cleared_to_unassigned": true,
+      "missing_genre_no_substitution": true,
+      "d197_i8_forbidden_hits": 0,
+      "raw_html_injection_count": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    },
+    {
+      "viewport": "390x844",
+      "theme": "light",
+      "host_visible": true,
+      "starts_unassigned": true,
+      "saved_and_persisted_across_reload": true,
+      "doc_unmutated": true,
+      "cleared_to_unassigned": true,
+      "missing_genre_no_substitution": true,
+      "d197_i8_forbidden_hits": 0,
+      "raw_html_injection_count": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    },
+    {
+      "viewport": "390x844",
+      "theme": "dark",
+      "host_visible": true,
+      "starts_unassigned": true,
+      "saved_and_persisted_across_reload": true,
+      "doc_unmutated": true,
+      "cleared_to_unassigned": true,
+      "missing_genre_no_substitution": true,
+      "d197_i8_forbidden_hits": 0,
+      "raw_html_injection_count": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    }
+  ],
+  "all_passed": true,
+  "computed_at": "2026-12-27T00:13:52.887Z"
+}
