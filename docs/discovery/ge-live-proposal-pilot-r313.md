@@ -168,3 +168,50 @@ Pairwise candidate cosines across the `24` within-request pairs (`Level.BLOCK`):
 - **Replay residuals:**
   - **Public OOD / provisional only (`expert_count = 0`):** Not a `G-02`/`G-06`/`G-08` gate verdict; gates remain default-OFF.
   - **Dense `cutoff=0.95` collapses multi-candidate sets:** Because `BAAI/bge-m3` pairwise cosines across the `24` saved `gemma-26b-gguf` candidates were all `>= 0.9593`, only `1` candidate per request survived `cutoff=0.95`, leaving `0` multi-candidate proposals for live `VF-09` top-1 shift measurement (multi-candidate `VF-09` top-1 shifting is exercised in offline unit tests). Tuning dense dedup cutoffs (`0.985–0.995`) or increasing generation diversity remains a follow-up.
+
+---
+
+## 6. R313 / A866: RTX A2000 Dense `BAAI/bge-m3` Dedup Cutoff Calibration (`GE-03` / `VF-07` / `VF-09`)
+
+- **Round / Assignment:** R313 / A866 (`GE-03-dense-dedup-cutoff-calibration`)
+- **Basis & Provenance:** **LLM-built / public-OOD provisional** — single-pass 3-model scoring of all `24` raw candidates across the `8` saved `R313/A776` `GenerationRunRecord` entries (zero LLM re-generation) against a train-only `RG-01` `block_l2` (`alpha=0.25`) profile fit on the `32` disjoint `distill-r313` train documents (`6,243` sentences, `zero_doc_leakage = true`), followed by in-memory dense `BAAI/bge-m3` dedup cutoff calibration (`0.900..0.995`); **`expert_count = 0`, `$0.00` USD, strictly offline (`local_files_only = True`, `HF_HUB_OFFLINE = 1`, `I9`), `G-02`/`G-06`/`G-08` remain default-OFF (`I6`), not a gate verdict**.
+- **PR #1955 Nit Closures:** Hoisted `_kept_indices` to module level in `generation/live_proposal_pilot.py`, guarded `first_c_idx` in `run_full_panel_replay` against an empty `dense_primary_kept_indices[0]` (raises clear `ValueError` if all records are empty), and recorded observed `filt.gate_active` instead of hardcoded `True` in `provisional_filter_sweep[t_key]`.
+- **Exact command (`gq` D-069 / D-081 / D-209):**
+
+```sh
+/work/gpuqueue/bin/gq run -c gpu.a2000:6GB -c cpu:4 -e 10m -n "embed-write R313/A866 ge03 dense dedup calibration" -- bash -c 'OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 HF_HUB_OFFLINE=1 /opt/venv/bin/python3 -m generation.live_proposal_pilot --calibrate-dedup-cutoffs --run-records /work/embed-write/output/ge03-live-proposal-r313/run_records.jsonl --out /work/embed-write/output/ge03-live-proposal-r313/dedup-calibration'
+```
+
+- **`gq` lease ID:** `a879362702` (`gpu.a2000:6GB`, `cpu:4`, `CUDA_VISIBLE_DEVICES=2`, `NVIDIA RTX A2000 12GB`; `gq` reported `4.4 of 6 GB` GPU memory, `1.0` avg / `1.3` peak threads of `4` claimed, `1 m` of `10 m` estimated)
+- **D-081 thread cap:** `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`
+- **Co-resident RTX A2000 footprint & timing:** `co_resident_loaded_vram_mb = 3771.67 MB`, `peak_vram_mb = 4011.66 MB` (`<= 6,000 MB`, `vram_within_6gb_budget = true`), total wall time `53.6462 s` (`bge_pilot_s = 0.3570 s`, `modernbert_total_s = 17.8486 s`, `profile_fit_s = 12.7909 s`, `vf_eval_all_s = 3.2970 s` across `48` bidirectional NLI calls for all `24` raw candidates, `cutoff_sweep_s = 0.3357 s`).
+- **Untracked artifact (gitignored, `0o600` atomic write, zero raw prose/sentence/candidate text):**
+  - `/work/embed-write/output/ge03-live-proposal-r313/dedup-calibration/dedup_cutoff_calibration_summary.json` (`sha256`: `49f8487b0232f9909cb03573e6745ba7f20bcb45056bf0760873d1f20a478b58`, `38,813` bytes, mode `0o600`)
+
+### 6.1 Within-Request Dense `BAAI/bge-m3` Pairwise Cosine Distribution (`24` Pairs, `Level.BLOCK`)
+
+- `min = 0.959328` | `p10 = 0.967753` | `p25 = 0.978564` | `median = 0.984548` | `mean = 0.983749` | `p75 = 0.990650` | `p90 = 0.999669` | `max = 1.000000`
+- All-raw (`24` candidates) provisional panel baseline: `VF-01` move preserved `12 / 24` (`50.0%`), `VF-02` meaning preserved `20 / 24` (`83.3%`, `0` contradicted), `VF-03` literal support preserved `21 / 24` (`87.5%`), `VF-04` register fit improved `11 / 24` (`45.8%`).
+
+### 6.2 Dense `BAAI/bge-m3` Cutoff Sweep (`0.900`..`0.995`) & `VF-09` Critic-Rerank Shifts
+
+| Cutoff | Kept / Raw (`Retention`) | Multi-Cand Records | `VF-01` Move OK | `VF-02` Meaning OK | `VF-03` Support OK | `VF-04` Reg Impr | `VF-08` Prov `0.70` Vis / Hid | `VF-09` Prov `0.70` Overall Shift | `VF-09` Prov `0.70` Multi-Cand Shift |
+| --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| `0.900` | `8 / 24` (`33.3%`) | `0 / 8` | `3 / 8` (`37.5%`) | `7 / 8` (`87.5%`) | `7 / 8` (`87.5%`) | `4 / 8` (`50.0%`) | `7 / 1` | `0 / 7` (`0.0%`) | `0 / 0` (`0.0%`) |
+| `0.950` | `8 / 24` (`33.3%`) | `0 / 8` | `3 / 8` (`37.5%`) | `7 / 8` (`87.5%`) | `7 / 8` (`87.5%`) | `4 / 8` (`50.0%`) | `7 / 1` | `0 / 7` (`0.0%`) | `0 / 0` (`0.0%`) |
+| `0.960` | `9 / 24` (`37.5%`) | `1 / 8` | `4 / 9` (`44.4%`) | `7 / 9` (`77.8%`) | `7 / 9` (`77.8%`) | `5 / 9` (`55.6%`) | `7 / 2` | `0 / 7` (`0.0%`) | `0 / 0` (`0.0%`) |
+| `0.970` | `11 / 24` (`45.8%`) | `3 / 8` | `5 / 11` (`45.5%`) | `9 / 11` (`81.8%`) | `9 / 11` (`81.8%`) | `5 / 11` (`45.5%`) | `8 / 3` | `0 / 7` (`0.0%`) | `0 / 1` (`0.0%`) |
+| `0.980` | `13 / 24` (`54.2%`) | `4 / 8` | `7 / 13` (`53.8%`) | `9 / 13` (`69.2%`) | `10 / 13` (`76.9%`) | `6 / 13` (`46.2%`) | `8 / 5` | `0 / 7` (`0.0%`) | `0 / 1` (`0.0%`) |
+| `0.985` | `15 / 24` (`62.5%`) | `5 / 8` | `9 / 15` (`60.0%`) | `11 / 15` (`73.3%`) | `12 / 15` (`80.0%`) | `6 / 15` (`40.0%`) | `10 / 5` | `2 / 7` (`28.6%`) | `2 / 3` (`66.7%`) |
+| `0.990` | `18 / 24` (`75.0%`) | `6 / 8` | `9 / 18` (`50.0%`) | `14 / 18` (`77.8%`) | `15 / 18` (`83.3%`) | `8 / 18` (`44.4%`) | `13 / 5` | `3 / 7` (`42.9%`) | `3 / 4` (`75.0%`) |
+| `0.995` | `21 / 24` (`87.5%`) | `7 / 8` | `11 / 21` (`52.4%`) | `17 / 21` (`81.0%`) | `18 / 21` (`85.7%`) | `10 / 21` (`47.6%`) | `15 / 6` | `5 / 7` (`71.4%`) | `5 / 5` (`100.0%`) |
+
+*(Note: Under default-OFF `I6` (`require_gate=True`) across all `8` cutoffs: `gate_active = false`, `0` gated model calls, `0` active gated axes, `0` default hidden candidates, `0` default rerank shifts, and `ordering_kind == "default"` everywhere.)*
+
+### 6.3 `VF-09` Shift Analysis & Residuals
+
+- **Relaxing dense `BAAI/bge-m3` cutoff into `0.985–0.995` unlocks live multi-candidate `VF-09` critic reranking:** Below `0.985`, `VF-08` provisional filtering (`0.70`) leaves at most `1` multi-candidate proposal (`0` shifts). At `0.985`, `3` post-filter proposals retain `>= 2` candidates and `VF-09` promotes a higher-fit candidate on `2 / 3` (`66.7%`, `2 / 7` overall); at `0.990`, `3 / 4` (`75.0%`, `3 / 7` overall); and at `0.995`, `5 / 5` (`100.0%`, `5 / 7` overall), while still dropping exact duplicates (e.g., `arxiv_cs__2612.25141__sec-1__p0006` at cosine `1.0000`).
+- **Residuals:**
+  - **Public OOD / provisional only (`expert_count = 0`, `N = 8` requests / `24` raw candidates):** LLM-built provisional evaluation (`$0.00` USD, offline `I9`, `G-02`/`G-06`/`G-08` default-OFF `I6`); not a gate verdict and not sufficient on its own to freeze a production default cutoff without broader corpus/expert validation.
+  - **Unwired by design (`I5` / `I6`):** Proposal generation, filtering, and reranking remain unwired from `service/live_analysis_server.py` and the editor UI until `G-02`/`G-06`/`G-08` pass.
+  - **Large-scale bound untested:** Train profile streaming (`vectors.jsonl`) avoids holding corpus vectors in memory, but `100k`-sentence corpus scale and concurrent multi-session throughput remain untested residuals.
