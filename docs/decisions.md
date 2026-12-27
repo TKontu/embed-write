@@ -3019,3 +3019,11 @@ Mark-Dropped: states_a_limitation
      - **Discourse Marks** (matching each mark's dashed micro-tag): 1-line plain-English description of what each objective mark means (`hedged`, `cites source`, `quantified`, `evaluative`, `comparative`, `causal`, `signposting`, `own conclusion`).
   3. **Zero jargon, zero reflow, Chromium-verified:** Keep all descriptions plain-English and strictly descriptive (no internal gate/decision IDs, no edit instructions), verify `Legend` open/close in Chromium (desktop `1440×900` and mobile `390×844`, light & dark mode), and bundle cleanly with the `D-201`/`D-206` public HF checkpoint re-score of `embed-write-demo` (pure CPU, never delaying `A824`/`A825`).
 - **Overturn:** the operator only.
+
+## D-209 — Claim `gpu.a2000:6GB` (or `gpu.a2000:1`) for `< 10 GB` GPU jobs; reserve `gpu.3090` for `> 10 GB` training or explicit 3090 benchmarks (2026-12-27, lean tooling ruling via loop-manager; refines D-069, D-102, D-196)
+
+- **Observed telemetry (`gq.db`, 7d):** `embed-write` caused `544 min/wk` of RTX 3090 vLLM/llama-swap model-eviction cold-boot tax by claiming whole `gpu.3090:1` (`24 GB`) for sub-10 GB workloads: `analysis.live_*` (`1.3–4.7 GB`, `4.8%` util), `service.live_analysis_server` (`2.9 GB`), and `node`/shell runs (`3.2–3.9 GB`). Only `d206_public_modernbert_train` (`11.6 GB`) actually needed `> 11 GB`.
+- **Decided:**
+  1. **Default to A2000 for `< 10 GB` GPU jobs:** All `embed-write` live/pilot/bench/service/inference GPU jobs whose peak VRAM is `< 10 GB` (`analysis.live_*`, `service.live_analysis_server`, `ModernBertFastPathScorer` / `BGE-M3` / NLI inference, E2E browser/node runs) must claim `gpu.a2000:6GB` (or `gpu.a2000:1` if `6–10 GB`) instead of `gpu.3090:1`.
+  2. **Reserve `gpu.3090` strictly for `> 10 GB` training or explicit 3090 benchmarks:** Claim `gpu.3090:1` only when peak VRAM exceeds `10 GB` (e.g. `ModernBERT-large` fine-tuning) or when measuring an explicit RTX 3090 latency/throughput target (and note the reason in one line in the assignment).
+- **Overturn:** the operator only.
