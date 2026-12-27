@@ -114,3 +114,92 @@ test('(e) /api/register serves the sample file and refuses paths outside the fol
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('(f) registerFlag: optional layer and sourceLabel validation', () => {
+  const flags = [
+    { block: 3, feature: 'passive voice', note: 'many', distance: 0.5, layer: 'slow', sourceLabel: 'live analysis' },
+    { block: 4, feature: 'hedges' },
+  ];
+  assert.deepEqual(registerFlag(flags, 3), {
+    block: 3, feature: 'passive voice', note: 'many', distance: 0.5, layer: 'slow', sourceLabel: 'live analysis',
+  });
+  const bare = registerFlag(flags, 4);
+  assert.deepEqual(bare, { block: 4, feature: 'hedges' });
+  assert.equal('layer' in bare, false);
+  assert.equal('sourceLabel' in bare, false);
+
+  for (const bad of [
+    [{ block: 1, feature: 'x', layer: '' }],
+    [{ block: 1, feature: 'x', layer: '   ' }],
+    [{ block: 1, feature: 'x', layer: 3 }],
+    [{ block: 1, feature: 'x', layer: null }],
+    [{ block: 1, feature: 'x', sourceLabel: 3 }],
+    [{ block: 1, feature: 'x', sourceLabel: null }],
+  ]) {
+    assert.throws(() => registerFlag(bad, 1), TypeError, JSON.stringify(bad));
+  }
+});
+
+test('(g) renderRegisterFlag: sourceLabel, layer, I3/I8 sanitization, and XSS safety', () => {
+  // Custom sourceLabel + layer + feature + note + distance.
+  const live = renderRegisterFlag(document, {
+    block: 3,
+    feature: 'passive voice',
+    note: 'three passive clauses',
+    distance: 0.64,
+    layer: '  slow  ',
+    sourceLabel: '  live analysis  ',
+  });
+  assert.equal(live.querySelector('h3').textContent, 'Register (live analysis)');
+  assert.equal(live.querySelector('.inspector-register-feature').textContent, 'Feature: passive voice');
+  assert.equal(live.querySelector('.inspector-register-detail').textContent, 'Note: three passive clauses');
+  assert.equal(live.querySelector('.inspector-register-layer').textContent, 'Layer: slow');
+  assert.equal(live.querySelector('.inspector-register-distance').textContent, 'Distance: 0.64');
+  assert.equal(live.querySelector('.inspector-register-note').textContent, 'Pattern fit, not a verdict.');
+
+  // I3: zero inline colour styles anywhere in the rendered subtree.
+  for (const el of [live, ...live.querySelectorAll('*')]) {
+    assert.equal(/colou?r|background/i.test(el.getAttribute('style') ?? ''), false);
+  }
+
+  // I8/D-197: forbidden terms in feature/note/sourceLabel/layer are sanitized or omitted.
+  const sanitized = renderRegisterFlag(document, {
+    block: 3,
+    feature: 'quality_score verbose',
+    note: 'must_fix should_cut',
+    layer: 'overall_score',
+    sourceLabel: 'quality coherence verdict',
+  });
+  assert.equal(sanitized.querySelector('h3').textContent, 'Register (synthetic register flags, LLM-built)');
+  assert.equal(sanitized.querySelector('.inspector-register-feature').textContent, 'Feature: Register pattern');
+  assert.equal(sanitized.querySelector('.inspector-register-detail'), null);
+  assert.equal(sanitized.querySelector('.inspector-register-layer'), null);
+  assert.doesNotMatch(sanitized.textContent, /quality|score|coherence|verbose|must_fix|should_cut/i);
+
+  // Blank note or blank sourceLabel.
+  const blank = renderRegisterFlag(document, {
+    block: 4,
+    feature: 'hedges',
+    note: '   ',
+    sourceLabel: '   ',
+  });
+  assert.equal(blank.querySelector('h3').textContent, 'Register (synthetic register flags, LLM-built)');
+  assert.equal(blank.querySelector('.inspector-register-detail'), null);
+  assert.equal(blank.querySelector('.inspector-register-layer'), null);
+
+  // XSS safety: hostile HTML in feature, note, layer, and sourceLabel renders strictly via textContent.
+  const xssPayload = '<img src=x onerror=alert(1)>';
+  const xss = renderRegisterFlag(document, {
+    block: 3,
+    feature: xssPayload,
+    note: xssPayload,
+    layer: xssPayload,
+    sourceLabel: xssPayload,
+  });
+  assert.equal(xss.querySelector('img'), null);
+  assert.equal(xss.querySelector('script'), null);
+  assert.equal(xss.querySelector('h3').textContent, `Register (${xssPayload})`);
+  assert.equal(xss.querySelector('.inspector-register-feature').textContent, `Feature: ${xssPayload}`);
+  assert.equal(xss.querySelector('.inspector-register-detail').textContent, `Note: ${xssPayload}`);
+  assert.equal(xss.querySelector('.inspector-register-layer').textContent, `Layer: ${xssPayload}`);
+});

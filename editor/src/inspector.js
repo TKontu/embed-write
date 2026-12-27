@@ -124,15 +124,19 @@ export function signalAttrs(el) {
 const anchorId = (id) => `method-${id}`;
 
 const DEFAULT_SEQUENCE_SOURCE = 'synthetic samples, LLM-built';
+const DEFAULT_SUPPORT_SOURCE = 'synthetic support flags, LLM-built';
+const DEFAULT_REGISTER_SOURCE = 'synthetic register flags, LLM-built';
+const DEFAULT_REGISTER_FEATURE = 'Register pattern';
+const VALID_SUPPORT_RELATIONS = new Set(['supports', 'contradicts', 'neutral']);
 
 /**
- * Clean an optional sequence-evidence text field (`sectionType` or `sourceLabel`), enforcing
- * I8/D-197 non-directive phrasing. Returns `fallback` when absent, blank, or forbidden.
+ * Clean an optional inspector text field (`sectionType`, `sourceLabel`, `feature`, `note`, `layer`),
+ * enforcing I8/D-197 non-directive phrasing. Returns `fallback` when absent, blank, or forbidden.
  * @param {string | null | undefined} value
  * @param {string} fallback
  * @returns {string}
  */
-function sanitizeSequenceText(value, fallback) {
+function sanitizeInspectorText(value, fallback) {
   const cleaned = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
   if (!cleaned || FORBIDDEN_NON_DIRECTIVE_RE.test(cleaned)) return fallback;
   return cleaned;
@@ -154,7 +158,7 @@ export function evidenceSentence(ev) {
   const isReports = ev.unit === 'reports';
   const singular = isReports ? 'report' : 'sample';
   const plural = isReports ? 'reports' : 'samples';
-  const section = sanitizeSequenceText(ev.sectionType, '');
+  const section = sanitizeInspectorText(ev.sectionType, '');
   if (ev.from === null) {
     const target = section || 'the report';
     return `${to} opens ${target} in ${ev.count} of ${ev.of} ${plural}`;
@@ -173,7 +177,7 @@ export function renderSequenceEvidence(doc, ev) {
   const section = doc.createElement('section');
   section.className = 'inspector-evidence';
   const h = doc.createElement('h3');
-  const source = sanitizeSequenceText(ev.sourceLabel, DEFAULT_SEQUENCE_SOURCE);
+  const source = sanitizeInspectorText(ev.sourceLabel, DEFAULT_SEQUENCE_SOURCE);
   h.textContent = `Sequence evidence (${source})`;
   const p = doc.createElement('p');
   p.className = 'inspector-evidence-text';
@@ -186,7 +190,8 @@ export function renderSequenceEvidence(doc, ev) {
 }
 
 /**
- * @typedef {{ block: number, candidates: { block: number, score: number }[] }} SupportEvidence
+ * @typedef {{ block: number, score: number, relation?: 'supports' | 'contradicts' | 'neutral' }} SupportCandidate
+ * @typedef {{ block: number, candidates: SupportCandidate[], sourceLabel?: string }} SupportEvidence
  * @typedef {{ evidence: SupportEvidence, excerptOf: (block: number) => string }} SupportView
  */
 
@@ -195,9 +200,9 @@ const isBlock = (n) => Number.isInteger(n) && /** @type {number} */ (n) >= 0;
 
 /**
  * IN-03: the support flag for one block from a support-flag list
- * `[{ block, candidates: [{ block, score }] }]` (empty candidates = none found). Pure; validates
- * the whole list's shape and throws on malformed input. Candidates sorted by score desc, ties by
- * block. Null when the block has no flag. O(flags x candidates).
+ * `[{ block, candidates: [{ block, score, relation? }], sourceLabel? }]` (empty candidates = none
+ * found). Pure; validates the whole list's shape and throws on malformed input. Candidates sorted
+ * by score desc, ties by block. Null when the block has no flag. O(flags x candidates).
  * @param {unknown} flags @param {number} block @returns {SupportEvidence | null}
  */
 export function supportEvidence(flags, block) {
@@ -208,32 +213,45 @@ export function supportEvidence(flags, block) {
     if (!f || typeof f !== 'object' || !isBlock(f.block) || !Array.isArray(f.candidates)) {
       throw new TypeError('support flag must be { block: int >= 0, candidates: [] }');
     }
+    if (f.sourceLabel !== undefined && typeof f.sourceLabel !== 'string') {
+      throw new TypeError('support flag sourceLabel must be a string');
+    }
     const candidates = f.candidates.map((/** @type {any} */ c) => {
       if (!c || typeof c !== 'object' || !isBlock(c.block) || typeof c.score !== 'number'
         || !Number.isFinite(c.score) || c.score < 0 || c.score > 1) {
         throw new TypeError('support candidate must be { block: int >= 0, score: 0..1 }');
       }
-      return { block: c.block, score: c.score };
+      if (c.relation !== undefined && (typeof c.relation !== 'string' || !VALID_SUPPORT_RELATIONS.has(c.relation))) {
+        throw new TypeError("support candidate relation must be 'supports', 'contradicts', or 'neutral'");
+      }
+      /** @type {SupportCandidate} */
+      const cand = { block: c.block, score: c.score };
+      if (c.relation !== undefined) cand.relation = /** @type {'supports' | 'contradicts' | 'neutral'} */ (c.relation);
+      return cand;
     });
     if (f.block === block && !found) {
       candidates.sort((a, b) => b.score - a.score || a.block - b.block);
-      found = { block, candidates };
+      /** @type {SupportEvidence} */
+      const out = { block, candidates };
+      if (f.sourceLabel !== undefined) out.sourceLabel = f.sourceLabel;
+      found = out;
     }
   }
   return found;
 }
 
 /**
- * IN-03: the candidate-evidence section: each candidate's block number, a short excerpt and
- * score, or "No candidate evidence found". Labels say synthetic support flags, LLM-built, and
- * pattern fit, not a verdict (I8). No colours (I3).
+ * IN-03: the candidate-evidence section: each candidate's block number, a short excerpt, optional
+ * relation, and score, or "No candidate evidence found". Labels say synthetic support flags,
+ * LLM-built (or supplied non-directive sourceLabel), and pattern fit, not a verdict (I8). No colours (I3).
  * @param {Document} doc @param {SupportEvidence} ev @param {(block: number) => string} excerptOf
  */
 export function renderSupportEvidence(doc, ev, excerptOf) {
   const section = doc.createElement('section');
   section.className = 'inspector-support';
   const h = doc.createElement('h3');
-  h.textContent = 'Candidate evidence (synthetic support flags, LLM-built)';
+  const source = sanitizeInspectorText(ev.sourceLabel, DEFAULT_SUPPORT_SOURCE);
+  h.textContent = `Candidate evidence (${source})`;
   section.append(h);
   if (!ev.candidates.length) {
     const p = doc.createElement('p');
@@ -247,7 +265,10 @@ export function renderSupportEvidence(doc, ev, excerptOf) {
       li.className = 'inspector-support-candidate';
       li.dataset.block = String(c.block);
       const excerpt = excerptOf(c.block);
-      li.textContent = `Block ${c.block}: "${excerpt}" (score ${c.score.toFixed(2)})`;
+      const relation = typeof c.relation === 'string' && VALID_SUPPORT_RELATIONS.has(c.relation) ? c.relation : null;
+      li.textContent = relation
+        ? `Block ${c.block}: "${excerpt}" (${relation}, score ${c.score.toFixed(2)})`
+        : `Block ${c.block}: "${excerpt}" (score ${c.score.toFixed(2)})`;
       ul.append(li);
     }
     section.append(ul);
@@ -260,14 +281,15 @@ export function renderSupportEvidence(doc, ev, excerptOf) {
 }
 
 /**
- * @typedef {{ block: number, feature: string, note?: string, distance?: number }} RegisterFlag
+ * @typedef {{ block: number, feature: string, note?: string, distance?: number,
+ *   layer?: string, sourceLabel?: string }} RegisterFlag
  */
 
 /**
  * IN-04: the register flag for one block from a register-flag list
- * `[{ block, feature, note?, distance? }]` (the feature the slow layer named; D-009 slice: a
- * synthetic, LLM-built file). Pure; validates the whole list and throws on malformed input or a
- * duplicate block. Null when the block has no flag. O(flags).
+ * `[{ block, feature, note?, distance?, layer?, sourceLabel? }]` (the feature the slow layer named;
+ * D-009 slice: a synthetic, LLM-built file). Pure; validates the whole list and throws on malformed
+ * input or a duplicate block. Null when the block has no flag. O(flags).
  * @param {unknown} flags @param {number} block @returns {RegisterFlag | null}
  */
 export function registerFlag(flags, block) {
@@ -287,6 +309,12 @@ export function registerFlag(flags, block) {
       || f.distance < 0 || f.distance > 1)) {
       throw new TypeError('register flag distance must be a number 0..1');
     }
+    if (f.layer !== undefined && (typeof f.layer !== 'string' || !f.layer.trim())) {
+      throw new TypeError('register flag layer must be a non-empty string');
+    }
+    if (f.sourceLabel !== undefined && typeof f.sourceLabel !== 'string') {
+      throw new TypeError('register flag sourceLabel must be a string');
+    }
     if (seen.has(f.block)) throw new TypeError(`duplicate register flag for block ${f.block}`);
     seen.add(f.block);
     if (f.block === block) {
@@ -294,6 +322,8 @@ export function registerFlag(flags, block) {
       const out = { block: f.block, feature: f.feature };
       if (f.note !== undefined) out.note = f.note;
       if (f.distance !== undefined) out.distance = f.distance;
+      if (f.layer !== undefined) out.layer = f.layer;
+      if (f.sourceLabel !== undefined) out.sourceLabel = f.sourceLabel;
       found = out;
     }
   }
@@ -301,24 +331,38 @@ export function registerFlag(flags, block) {
 }
 
 /**
- * IN-04: the register section: the named off-register feature, plus note and distance when given.
- * Labels say synthetic register flags, LLM-built, and pattern fit, not a verdict (I8). No colours.
+ * IN-04: the register section: the named off-register feature, plus optional note, layer and
+ * distance when given. Labels say synthetic register flags, LLM-built (or supplied non-directive
+ * sourceLabel), and pattern fit, not a verdict (I8). No colours (I3).
  * @param {Document} doc @param {RegisterFlag} flag
  */
 export function renderRegisterFlag(doc, flag) {
   const section = doc.createElement('section');
   section.className = 'inspector-register';
   const h = doc.createElement('h3');
-  h.textContent = 'Register (synthetic register flags, LLM-built)';
+  const source = sanitizeInspectorText(flag.sourceLabel, DEFAULT_REGISTER_SOURCE);
+  h.textContent = `Register (${source})`;
   const feature = doc.createElement('p');
   feature.className = 'inspector-register-feature';
-  feature.textContent = `Feature: ${flag.feature}`;
+  feature.textContent = `Feature: ${sanitizeInspectorText(flag.feature, DEFAULT_REGISTER_FEATURE)}`;
   section.append(h, feature);
   if (flag.note !== undefined) {
-    const p = doc.createElement('p');
-    p.className = 'inspector-register-detail';
-    p.textContent = `Note: ${flag.note}`;
-    section.append(p);
+    const detail = sanitizeInspectorText(flag.note, '');
+    if (detail) {
+      const p = doc.createElement('p');
+      p.className = 'inspector-register-detail';
+      p.textContent = `Note: ${detail}`;
+      section.append(p);
+    }
+  }
+  if (flag.layer !== undefined) {
+    const layer = sanitizeInspectorText(flag.layer, '');
+    if (layer) {
+      const p = doc.createElement('p');
+      p.className = 'inspector-register-layer';
+      p.textContent = `Layer: ${layer}`;
+      section.append(p);
+    }
   }
   if (flag.distance !== undefined) {
     const p = doc.createElement('p');
