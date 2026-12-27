@@ -395,3 +395,87 @@ test('13. Python EL-01 schema compatibility: serialized JSON entries validate ag
   });
   assert.equal(out.trim(), 'EL01_OK 3');
 });
+
+test('14. isValidEl01Entry recursively rejects nested NaN/Infinity, non-JSON values, and cyclic panel_values', () => {
+  const changes = [
+    { node: 'n1', from: 'machine', to: 'machine-edited', run: 'r1', cause: 'edit' },
+  ];
+  const baseEntry = {
+    node_id: 'n1',
+    action: 'edit',
+    cause: 'edit',
+    from_kind: 'machine',
+    to_kind: 'machine-edited',
+    generation_run_id: 'r1',
+    genre: '',
+    section_type: '',
+    move: '',
+    original_text: '',
+    candidate: 'old',
+    final_text: 'new',
+    timestamp: '2026-12-15T19:00:00.000Z',
+  };
+
+  // Valid deeply nested finite JSON panel_values passes
+  assert.doesNotThrow(() => assertProvenanceChangesLogged(changes, [{
+    ...baseEntry,
+    panel_values: { nested: { list: [1, -2.5, 0, true, false, null, 'ok'] }, flag: true },
+  }]));
+
+  // Cyclic object and cyclic array must be rejected cleanly (no stack overflow)
+  const cyclicObj = { label: 'loop' };
+  cyclicObj.self = cyclicObj;
+  const cyclicArr = [];
+  cyclicArr.push(cyclicArr);
+
+  const badPanels = [
+    { nested: { score: Number.NaN } },
+    { nested: [1, Number.POSITIVE_INFINITY] },
+    { nested: { deep: { val: Number.NEGATIVE_INFINITY } } },
+    { nested: { missing: undefined } },
+    { nested: { fn: () => 1 } },
+    { nested: { sym: Symbol('s') } },
+    { nested: { big: 10n } },
+    cyclicObj,
+    { list: cyclicArr },
+  ];
+
+  for (const panel_values of badPanels) {
+    assert.throws(
+      () => assertProvenanceChangesLogged(changes, [{ ...baseEntry, panel_values }]),
+      /n1/,
+    );
+  }
+});
+
+test('15. invalid custom now() timestamp routes Error to onError without emitting corrupt entry or blocking edit', () => {
+  const badTimestamps = [
+    'not-a-timestamp',
+    '2026-12-15T19:00:00+02:00',
+    '2026-12-15T19:00:00',
+    '2026-02-30T00:00:00Z',
+    '',
+    12345,
+    null,
+  ];
+
+  for (const badTs of badTimestamps) {
+    const h = makeHarness({ now: () => badTs });
+    const first = findBlock(h.state.doc, 'First para.');
+    h.apply(h.state.tr.setMeta(provenanceKey, { machine: { run: 'run-bad-ts', ids: [first.id] } }));
+
+    // Edit must not throw (non-blocking per IA-03)
+    assert.doesNotThrow(() => {
+      h.apply(h.state.tr.insertText(' edited', first.pos + 1 + first.node.content.size));
+    });
+
+    // Document mutation succeeded
+    assert.equal(findBlock(h.state.doc, 'First para. edited').node.textContent, 'First para. edited');
+    // No corrupt entry emitted
+    assert.equal(h.entries.length, 0, `expected 0 entries for invalid now() value: ${String(badTs)}`);
+    // Descriptive Error routed to onError
+    assert.equal(h.errors.length, 1, `expected 1 error for invalid now() value: ${String(badTs)}`);
+    assert.ok(h.errors[0] instanceof Error);
+    assert.match(h.errors[0].message, /timestamp|UTC|ISO-8601/i);
+  }
+});

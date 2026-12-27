@@ -571,6 +571,222 @@ async function appendSuppressionStore(storePath, { document, first, second }) {
   return pairs.length;
 }
 
+const EDIT_LOG_SCHEMA_VERSION = 1;
+const EDIT_LOG_ACTIONS = new Set(['accept', 'reject', 'edit']);
+const EDIT_LOG_TEXT_FIELDS = /** @type {const} */ ([
+  'genre',
+  'section_type',
+  'move',
+  'original_text',
+  'candidate',
+  'final_text',
+  'generation_run_id',
+]);
+const EDIT_LOG_UTC_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]00:00)$/;
+const FORBIDDEN_EDIT_LOG_AGGREGATE_RE = /(aggregate|overall|combined|composite|total)_?score|score_?(sum|total|mean|avg)|weighted_(sum|score)/i;
+
+/**
+ * IA-05 / EL-01: strict UTC ISO-8601 timestamp check with explicit zero offset and valid calendar date.
+ * @param {unknown} ts
+ * @returns {boolean}
+ */
+function isValidEditLogTimestamp(ts) {
+  if (typeof ts !== 'string') return false;
+  const match = EDIT_LOG_UTC_ISO_RE.exec(ts);
+  if (!match) return false;
+  const ms = Date.parse(ts);
+  if (Number.isNaN(ms)) return false;
+  const d = new Date(ms);
+  return (
+    d.getUTCFullYear() === Number(match[1]) &&
+    d.getUTCMonth() + 1 === Number(match[2]) &&
+    d.getUTCDate() === Number(match[3]) &&
+    d.getUTCHours() === Number(match[4]) &&
+    d.getUTCMinutes() === Number(match[5]) &&
+    d.getUTCSeconds() === Number(match[6])
+  );
+}
+
+/**
+ * IA-05 / EL-01 / I8: recursively validate `panel_values` contains only finite JSON-serializable
+ * values with no cycles and no case-insensitive aggregate/combined score keys.
+ * @param {unknown} value
+ * @param {string} path
+ * @param {Set<object>} ancestors
+ */
+function validateEditLogPanelValue(value, path, ancestors) {
+  if (value === null) return;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return;
+  if (t === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new RangeError(`${path}: must contain only finite numbers`);
+    }
+    return;
+  }
+  if (t !== 'object') {
+    throw new RangeError(`${path}: must be JSON-serializable`);
+  }
+  const obj = /** @type {object} */ (value);
+  if (ancestors.has(obj)) {
+    throw new RangeError(`${path}: cyclic reference is not allowed`);
+  }
+  if (Array.isArray(obj)) {
+    ancestors.add(obj);
+    try {
+      for (let i = 0; i < obj.length; i += 1) {
+        if (!Object.prototype.hasOwnProperty.call(obj, i)) {
+          throw new RangeError(`${path}[${i}]: sparse array is not allowed`);
+        }
+        validateEditLogPanelValue(obj[i], `${path}[${i}]`, ancestors);
+      }
+    } finally {
+      ancestors.delete(obj);
+    }
+    return;
+  }
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`${path}: must be a plain object`);
+  }
+  ancestors.add(obj);
+  try {
+    for (const key of Object.keys(obj)) {
+      if (FORBIDDEN_GENRE_AGGREGATE_KEYS.has(key.toLowerCase()) || FORBIDDEN_EDIT_LOG_AGGREGATE_RE.test(key)) {
+        throw new RangeError(`Invariant I8 violation at ${path}.${key}: forbidden aggregate/score key`);
+      }
+      validateEditLogPanelValue(/** @type {Record<string, unknown>} */ (obj)[key], `${path}.${key}`, ancestors);
+    }
+  } finally {
+    ancestors.delete(obj);
+  }
+}
+
+/**
+ * IA-05 / EL-01: validate a raw JSON object against the 10-field EL-01 contract and return
+ * the canonical 10-field entry. Never echoes raw document text in error messages.
+ * @param {unknown} raw
+ */
+function validateEditLogEntry(raw) {
+  if (!isPlainObj(raw)) {
+    throw new RangeError('body must be a JSON object');
+  }
+  for (const field of EDIT_LOG_TEXT_FIELDS) {
+    if (typeof raw[field] !== 'string') {
+      throw new RangeError(`${field}: must be a string`);
+    }
+  }
+  if (typeof raw.action !== 'string' || !EDIT_LOG_ACTIONS.has(raw.action)) {
+    throw new RangeError('action: must be one of accept, edit, reject');
+  }
+  if (!isPlainObj(raw.panel_values)) {
+    throw new RangeError('panel_values: must be a plain object');
+  }
+  validateEditLogPanelValue(raw.panel_values, 'panel_values', new Set());
+  if (!isValidEditLogTimestamp(raw.timestamp)) {
+    throw new RangeError('timestamp: must be a valid UTC ISO-8601 string with Z or +/-00:00 offset');
+  }
+  return {
+    genre: raw.genre,
+    section_type: raw.section_type,
+    move: raw.move,
+    original_text: raw.original_text,
+    candidate: raw.candidate,
+    final_text: raw.final_text,
+    action: raw.action,
+    panel_values: raw.panel_values,
+    generation_run_id: raw.generation_run_id,
+    timestamp: raw.timestamp,
+  };
+}
+
+/**
+ * IA-05: Stream-read an append-only EL-01 JSONL edit-log store. Refuses symlinks, non-regular
+ * files, truncated lines, malformed JSON, and invalid EL-01 records fail-closed without leaking
+ * raw file contents.
+ * @param {string} storePath
+ * @returns {Promise<Array<ReturnType<typeof validateEditLogEntry>>>}
+ */
+async function readEditLogStore(storePath) {
+  let info = null;
+  try {
+    info = await lstat(storePath);
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  if (info === null) return [];
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error('refusing symlink or non-regular edit log store');
+  }
+  /** @type {Array<ReturnType<typeof validateEditLogEntry>>} */
+  const entries = [];
+  let remainder = '';
+  let lineno = 0;
+
+  /** @param {string} rawLine @param {number} num */
+  const processLine = (rawLine, num) => {
+    let record;
+    try {
+      record = JSON.parse(rawLine);
+    } catch {
+      throw new Error(`edit log store: line ${num}: malformed JSON record`);
+    }
+    try {
+      entries.push(validateEditLogEntry(record));
+    } catch {
+      throw new Error(`edit log store: line ${num}: invalid EL-01 record`);
+    }
+  };
+
+  await new Promise((resolveStream, rejectStream) => {
+    const stream = createReadStream(storePath, { encoding: 'utf8' });
+    stream.on('data', (chunk) => {
+      try {
+        remainder += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+        let idx = remainder.indexOf('\n');
+        while (idx !== -1) {
+          lineno += 1;
+          const line = remainder.slice(0, idx);
+          remainder = remainder.slice(idx + 1);
+          processLine(line, lineno);
+          idx = remainder.indexOf('\n');
+        }
+      } catch (err) {
+        stream.destroy();
+        rejectStream(err);
+      }
+    });
+    stream.on('error', rejectStream);
+    stream.on('end', () => {
+      if (remainder.length > 0) {
+        lineno += 1;
+        rejectStream(new Error(`edit log store: line ${lineno}: truncated record`));
+        return;
+      }
+      resolveStream(undefined);
+    });
+  });
+
+  return entries;
+}
+
+/**
+ * IA-05: Append one canonical 10-field EL-01 JSONL record with `0o600` permissions after
+ * validating existing store integrity fail-closed.
+ * @param {string} storePath
+ * @param {ReturnType<typeof validateEditLogEntry>} entry
+ * @returns {Promise<{ id: number, count: number }>}
+ */
+async function appendEditLogStore(storePath, entry) {
+  const existing = await readEditLogStore(storePath);
+  await mkdir(dirname(storePath), { recursive: true });
+  const line = JSON.stringify(entry) + '\n';
+  await appendFile(storePath, line, { encoding: 'utf8', mode: 0o600 });
+  await chmod(storePath, 0o600).catch(() => {});
+  const count = existing.length + 1;
+  return { id: count, count };
+}
+
 /**
  * The correction file of a sections.json document key (relative POSIX path under CONVERTED):
  * DIR/<key>.json. Python's intake reads the same path.
@@ -1567,6 +1783,50 @@ async function handle(req, res, ctx) {
   if (pathname === '/favicon.ico') return send(res, 204, MIME['.ico'], '');
   if (pathname === EMPTY_URL) return send(res, 200, MIME['.js'], 'export {};\n');
 
+  if (pathname === '/api/edit-log') {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      return sendError(res, 405, 'method not allowed');
+    }
+    if (!ctx.editLogFile) {
+      return send(res, 503, MIME['.json'], JSON.stringify({ enabled: false, error: 'edit log not configured' }));
+    }
+    if (req.method === 'GET') {
+      try {
+        const entries = await readEditLogStore(ctx.editLogFile);
+        return send(res, 200, MIME['.json'], JSON.stringify({
+          schema_version: EDIT_LOG_SCHEMA_VERSION,
+          count: entries.length,
+          entries,
+        }));
+      } catch {
+        return sendError(res, 500, 'edit log store is invalid or unreadable');
+      }
+    }
+    // POST /api/edit-log (append-only I7)
+    const rawBody = await readBody(req);
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    let entry;
+    try {
+      entry = validateEditLogEntry(parsed);
+    } catch (err) {
+      return sendError(res, 400, err instanceof Error ? err.message : 'invalid EL-01 entry');
+    }
+    try {
+      let result = { id: 0, count: 0 };
+      await ctx.serializeEditLogWrite(async () => {
+        result = await appendEditLogStore(ctx.editLogFile, entry);
+      });
+      return send(res, 201, MIME['.json'], JSON.stringify(result));
+    } catch {
+      return sendError(res, 500, 'failed to persist edit log entry');
+    }
+  }
+
   if (pathname === '/api/recent-files') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     if (!ctx.recentFilesFile) {
@@ -2197,8 +2457,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -2229,6 +2489,8 @@ export async function startServer(opts = {}) {
   const genreStoreFile = typeof rawGenreStoreFile === 'string' && rawGenreStoreFile.trim() ? resolve(rawGenreStoreFile.trim()) : null;
   const rawRecentFilesFile = opts.recentFilesFile !== undefined ? opts.recentFilesFile : null;
   const recentFilesFile = typeof rawRecentFilesFile === 'string' && rawRecentFilesFile.trim() ? resolve(rawRecentFilesFile.trim()) : null;
+  const rawEditLogFile = opts.editLogFile !== undefined ? opts.editLogFile : null;
+  const editLogFile = typeof rawEditLogFile === 'string' && rawEditLogFile.trim() ? resolve(rawEditLogFile.trim()) : null;
   const recentFilesMaxEntries = typeof opts.recentFilesMaxEntries === 'number' && Number.isInteger(opts.recentFilesMaxEntries) && opts.recentFilesMaxEntries >= 1
     ? opts.recentFilesMaxEntries
     : DEFAULT_RECENT_FILES_MAX;
@@ -2272,6 +2534,13 @@ export async function startServer(opts = {}) {
     recentFilesWriteChain = next.catch(() => {});
     return next;
   };
+  let editLogWriteChain = Promise.resolve();
+  /** @param {() => Promise<void>} fn */
+  const serializeEditLogWrite = (fn) => {
+    const next = editLogWriteChain.then(fn, fn);
+    editLogWriteChain = next.catch(() => {});
+    return next;
+  };
   const server = createServer((req, res) => {
     const refused = refusalReason(req, listenPort);
     if (refused) {
@@ -2280,7 +2549,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -2308,6 +2577,7 @@ export async function startServer(opts = {}) {
     genresDir,
     genreStoreFile,
     recentFilesFile,
+    editLogFile,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -2360,6 +2630,10 @@ if (isMain) {
     console.error('usage error: --recent-files requires a file path (e.g. --recent-files /tmp/recent-files.json)');
     process.exit(2);
   }
+  if (process.argv.includes('--edit-log') && argValue('--edit-log') === undefined) {
+    console.error('usage error: --edit-log requires a file path (e.g. --edit-log /tmp/edit-log.jsonl)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
@@ -2370,11 +2644,12 @@ if (isMain) {
   const genresDir = argValue('--genres-dir');
   const genreStoreFile = argValue('--genre-store');
   const recentFilesFile = argValue('--recent-files');
+  const editLogFile = argValue('--edit-log');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -2396,6 +2671,7 @@ if (isMain) {
   if (run.genresDir) console.log(`Demo genres dir: ${run.genresDir}`);
   if (run.genreStoreFile) console.log(`Demo genre store: ${run.genreStoreFile}`);
   if (run.recentFilesFile) console.log(`Demo recent files: ${run.recentFilesFile}`);
+  if (run.editLogFile) console.log(`Demo edit log: ${run.editLogFile}`);
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);
