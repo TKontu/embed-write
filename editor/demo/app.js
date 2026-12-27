@@ -8,6 +8,7 @@ import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFla
   buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
+import { mountGenreSelector } from '../src/genre-selector.js';
 import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
@@ -86,6 +87,7 @@ const ui = {
   descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
   debugPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('debug-panel-host')),
   settingsPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('settings-panel-host')),
+  genreSelectorHost: /** @type {HTMLElement | null} */ (document.getElementById('genre-selector-host')),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
   bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
   aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
@@ -974,6 +976,181 @@ async function probeSettingsPanel() {
   }
 }
 
+/**
+ * AP-03: opt-in per-document genre selector state; stays hidden unless GET /api/genre-selection
+ * returns enabled: true (I6). Changing or clearing a genre never mutates the ProseMirror doc (IA-02)
+ * and never invents legend colours (I3).
+ */
+/** @type {ReturnType<typeof mountGenreSelector> | null} */
+let localGenreSelector = null;
+/** @type {HTMLElement | null} */
+let genreSelectorMountEl = null;
+/** @type {HTMLElement | null} */
+let genreSelectorFeedbackEl = null;
+let genreSelectorToken = 0;
+let genreWriteChain = Promise.resolve();
+
+/** @param {string} message @param {boolean} [isError] */
+function setGenreSelectorFeedback(message, isError = false) {
+  if (!genreSelectorFeedbackEl) return;
+  genreSelectorFeedbackEl.textContent = message;
+  genreSelectorFeedbackEl.dataset.error = isError ? '1' : '0';
+  genreSelectorFeedbackEl.hidden = message.length === 0;
+}
+
+/**
+ * Mount or update the genre selector UI inside `#genre-selector-host`.
+ * @param {string} docKey
+ * @param {any} catalog
+ * @param {any} resolved
+ */
+function renderMountedGenreSelector(docKey, catalog, resolved) {
+  const host = ui.genreSelectorHost;
+  if (!host) return;
+  const entries = Array.isArray(catalog) ? catalog : catalog?.entries;
+  if (!Array.isArray(entries)) return;
+  const opts = {
+    docKey,
+    catalog: entries,
+    resolved,
+    document,
+    onSelect: (/** @type {string} */ genreId) => { void saveDocumentGenre(docKey, genreId); },
+    onClear: () => { void clearDocumentGenre(docKey); },
+  };
+  if (!localGenreSelector || !genreSelectorMountEl || !genreSelectorFeedbackEl) {
+    genreSelectorMountEl = document.createElement('div');
+    genreSelectorMountEl.className = 'genre-selector-mount';
+    genreSelectorFeedbackEl = document.createElement('div');
+    genreSelectorFeedbackEl.className = 'genre-selector-feedback';
+    genreSelectorFeedbackEl.setAttribute('role', 'status');
+    genreSelectorFeedbackEl.setAttribute('aria-live', 'polite');
+    genreSelectorFeedbackEl.hidden = true;
+    localGenreSelector = mountGenreSelector(genreSelectorMountEl, opts);
+    host.replaceChildren(genreSelectorMountEl, genreSelectorFeedbackEl);
+  } else {
+    localGenreSelector.update(opts);
+  }
+  host.hidden = false;
+}
+
+/**
+ * Persist a document's genre selection via PUT /api/genre-selection?doc=<doc> with serialized writes
+ * and monotonic token stale-response protection.
+ * @param {string} docKey
+ * @param {string} genreId
+ */
+function saveDocumentGenre(docKey, genreId) {
+  const reqToken = ++genreSelectorToken;
+  setGenreSelectorFeedback('Saving genre…', false);
+  genreWriteChain = genreWriteChain.then(async () => {
+    if (reqToken !== genreSelectorToken) return;
+    try {
+      const res = await pageRequest(`/api/genre-selection?doc=${encodeURIComponent(docKey)}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ genre_id: genreId }),
+      });
+      if (reqToken !== genreSelectorToken) return;
+      if (!res.ok) {
+        let reason = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body && typeof body.error === 'string' && body.error) reason = body.error;
+        } catch { /* fallback to status */ }
+        setGenreSelectorFeedback(`Genre not saved: ${reason}`, true);
+        return;
+      }
+      const data = await res.json();
+      if (reqToken !== genreSelectorToken) return;
+      if (data?.enabled === true && data.resolved) {
+        renderMountedGenreSelector(data.doc_key ?? docKey, data.catalog, data.resolved);
+        setGenreSelectorFeedback('Genre saved', false);
+      }
+    } catch (err) {
+      if (reqToken !== genreSelectorToken) return;
+      setGenreSelectorFeedback(`Genre not saved: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
+  });
+  return genreWriteChain;
+}
+
+/**
+ * Clear a document's genre selection via DELETE /api/genre-selection?doc=<doc> with serialized writes
+ * and monotonic token stale-response protection.
+ * @param {string} docKey
+ */
+function clearDocumentGenre(docKey) {
+  const reqToken = ++genreSelectorToken;
+  setGenreSelectorFeedback('Clearing genre…', false);
+  genreWriteChain = genreWriteChain.then(async () => {
+    if (reqToken !== genreSelectorToken) return;
+    try {
+      const res = await pageRequest(`/api/genre-selection?doc=${encodeURIComponent(docKey)}`, {
+        method: 'DELETE',
+      });
+      if (reqToken !== genreSelectorToken) return;
+      if (!res.ok) {
+        let reason = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body && typeof body.error === 'string' && body.error) reason = body.error;
+        } catch { /* fallback to status */ }
+        setGenreSelectorFeedback(`Genre not cleared: ${reason}`, true);
+        return;
+      }
+      const data = await res.json();
+      if (reqToken !== genreSelectorToken) return;
+      if (data?.enabled === true && data.resolved) {
+        renderMountedGenreSelector(data.doc_key ?? docKey, data.catalog, data.resolved);
+        setGenreSelectorFeedback('Genre cleared', false);
+      }
+    } catch (err) {
+      if (reqToken !== genreSelectorToken) return;
+      setGenreSelectorFeedback(`Genre not cleared: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
+  });
+  return genreWriteChain;
+}
+
+/**
+ * AP-03: non-blocking probe of GET /api/genre-selection?doc=<docKey> on startup and document switch.
+ * Stays hidden on 503/disabled/error (I6).
+ * @param {string} docKey
+ */
+async function probeGenreSelector(docKey) {
+  if (STATIC) return;
+  const host = ui.genreSelectorHost;
+  if (!host || !docKey) return;
+  const reqToken = ++genreSelectorToken;
+  try {
+    const res = await pageRequest(`/api/genre-selection?doc=${encodeURIComponent(docKey)}`);
+    if (reqToken !== genreSelectorToken) return;
+    if (!res.ok) {
+      if (res.status === 503 || res.status === 404) {
+        localGenreSelector?.destroy();
+        localGenreSelector = null;
+        genreSelectorMountEl = null;
+        genreSelectorFeedbackEl = null;
+        host.replaceChildren();
+        host.hidden = true;
+      } else {
+        setGenreSelectorFeedback(`Genre status unavailable: HTTP ${res.status}`, true);
+      }
+      return;
+    }
+    const data = await res.json();
+    if (reqToken !== genreSelectorToken) return;
+    if (!data || data.enabled !== true || !data.resolved) {
+      host.hidden = true;
+      return;
+    }
+    renderMountedGenreSelector(data.doc_key ?? docKey, data.catalog, data.resolved);
+    setGenreSelectorFeedback('', false);
+  } catch {
+    // Absent endpoint or mock fetch without /api/genre-selection: stay hidden silently.
+  }
+}
+
 /** LY-01: probe /api/analysis/status silently on startup so existing demos/tests stay unchanged when absent or disabled. */
 async function probeLiveAnalysis() {
   if (STATIC) return;
@@ -1195,6 +1372,7 @@ async function load(name) {
   if (liveAnalysisEnabled && liveAnalysisClient && editor.parsed) {
     void liveAnalysisClient.analyzeNow(editor.view.state.doc);
   }
+  void probeGenreSelector(name);
 }
 
 /** DE-12: the zone and score legends, a strip at the top of the text column that stays in view. @type {HTMLElement | null} */

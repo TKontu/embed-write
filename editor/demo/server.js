@@ -22,6 +22,13 @@ import { openMarkdown, parseSidecar, serializeSidecar, sidecarPath } from 'docmo
 import { atomicWrite } from '../src/autosave.js';
 import { checkCorrections } from '../src/corrections.js';
 import { SETTINGS_SCHEMA_VERSION, validateSettings } from '../src/settings-panel.js';
+import {
+  GENRE_STORE_SCHEMA_VERSION,
+  resolveDocumentGenre,
+  validateDocumentGenreSelection,
+  validateGenreCatalog,
+  validateGenreCatalogEntry,
+} from '../src/genre-selector.js';
 import { checkSectionCorrection, splitLines } from './sections.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -168,6 +175,281 @@ function plainSignalGates() {
     out[kind] = [...gates];
   }
   return out;
+}
+
+const GENRE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const GENRE_MAX_MOVES = 10;
+const FORBIDDEN_GENRE_AGGREGATE_KEYS = new Set([
+  'quality_score',
+  'overall_score',
+  'combined_score',
+  'aggregate_score',
+  'overall_disagreement',
+  'composite_score',
+  'total_score',
+  'overall_quality',
+  'document_score',
+  'writing_score',
+]);
+
+/** @param {unknown} value @returns {value is Record<string, any>} */
+function isPlainObj(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * AP-03 / I8: recursively reject forbidden aggregate/combined score keys (case-insensitive).
+ * @param {unknown} value @param {string} path @param {WeakSet<object>} [seen]
+ */
+function assertNoGenreAggregateKeys(value, path, seen = new WeakSet()) {
+  if (typeof value !== 'object' || value === null) return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertNoGenreAggregateKeys(value[i], `${path}[${i}]`, seen);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_GENRE_AGGREGATE_KEYS.has(key.toLowerCase())) {
+      throw new RangeError(`Invariant I8 violation at ${path}.${key}: forbidden aggregate/score key "${key}"`);
+    }
+    assertNoGenreAggregateKeys(/** @type {Record<string, unknown>} */ (value)[key], `${path}.${key}`, seen);
+  }
+}
+
+/**
+ * Strip `_`-prefixed comment keys and sort all object keys deterministically (code-point order)
+ * to mirror `service.genre._strip` + `json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=False)`.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function canonicalizeGenreValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalizeGenreValue);
+  if (!isPlainObj(value)) return value;
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  const keys = Object.keys(value)
+    .filter((k) => !k.startsWith('_'))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const k of keys) {
+    out[k] = canonicalizeGenreValue(value[k]);
+  }
+  return out;
+}
+
+/**
+ * AP-03: SHA-256 content hash matching Python `service.genre.content_hash`.
+ * @param {Record<string, any>} obj
+ * @returns {string}
+ */
+function genreContentHash(obj) {
+  const stripped = /** @type {Record<string, unknown>} */ (canonicalizeGenreValue(obj));
+  /** @type {Record<string, unknown>} */
+  const content = {};
+  for (const k of Object.keys(stripped)) {
+    if (k !== 'version') content[k] = stripped[k];
+  }
+  const blob = JSON.stringify(content);
+  return createHash('sha256').update(blob, 'utf8').digest('hex');
+}
+
+/** @param {unknown} legend @param {string[]} moveIds */
+function validateRawGenreLegend(legend, moveIds) {
+  if (!isPlainObj(legend)) throw new Error('legend must be an object');
+  if (!isPlainObj(legend.colors)) throw new Error('legend.colors must be an object');
+  if (typeof legend.other !== 'string' || !GENRE_HEX_RE.test(legend.other)) {
+    throw new Error('legend.other must be a hex colour');
+  }
+  const idSet = new Set(moveIds);
+  for (const key of Object.keys(legend.colors)) {
+    if (!key.startsWith('_') && !idSet.has(key)) throw new Error('legend.colors has unknown move');
+  }
+  for (const id of moveIds) {
+    const color = legend.colors[id];
+    if (typeof color !== 'string' || !GENRE_HEX_RE.test(color)) {
+      throw new Error('legend.colors entry invalid or missing');
+    }
+  }
+}
+
+/**
+ * Validate a parsed genre JSON file mirroring `service.genre.validate_genre`, returning a
+ * `validateGenreCatalogEntry`-validated summary entry.
+ * @param {unknown} obj
+ */
+function validateRawGenreFile(obj) {
+  if (!isPlainObj(obj)) throw new Error('genre file root must be a JSON object');
+  assertNoGenreAggregateKeys(obj, 'genre', new WeakSet());
+  if (typeof obj.genre !== 'string' || !obj.genre.trim()) throw new Error('genre must be a non-empty string');
+  if (obj.display_name !== undefined && (typeof obj.display_name !== 'string' || !obj.display_name.trim())) {
+    throw new Error('display_name must be a non-empty string');
+  }
+  if (typeof obj.version !== 'number' || !Number.isInteger(obj.version) || obj.version < 1) {
+    throw new Error('version must be an integer >= 1');
+  }
+  if (!Array.isArray(obj.moves) || obj.moves.length === 0 || obj.moves.length > GENRE_MAX_MOVES) {
+    throw new Error('moves must be a non-empty list');
+  }
+  /** @type {string[]} */
+  const moveIds = [];
+  for (const move of obj.moves) {
+    if (!isPlainObj(move)) throw new Error('move must be an object');
+    for (const field of ['id', 'name', 'definition', 'near_miss']) {
+      if (typeof move[field] !== 'string' || !move[field].trim()) {
+        throw new Error(`move.${field} must be a non-empty string`);
+      }
+    }
+    if (move.id === 'other' || moveIds.includes(move.id)) throw new Error('invalid or duplicate move id');
+    if (
+      !Array.isArray(move.positive_examples)
+      || move.positive_examples.length < 2
+      || !move.positive_examples.every((/** @type {unknown} */ e) => typeof e === 'string' && e.trim().length > 0)
+    ) {
+      throw new Error('move.positive_examples must have at least 2 non-empty strings');
+    }
+    moveIds.push(move.id);
+  }
+  validateRawGenreLegend(obj.legend, moveIds);
+  if (obj.legend.dark !== undefined) validateRawGenreLegend(obj.legend.dark, moveIds);
+
+  return validateGenreCatalogEntry({
+    genre_id: obj.genre,
+    display_name: obj.display_name || obj.genre,
+    version: obj.version,
+    content_hash: genreContentHash(obj),
+    moves: moveIds,
+  });
+}
+
+/**
+ * AP-03: Load immediate `*.json` genre files from `genresDir` (non-recursive, refusing symlinks,
+ * non-regular files, invalid JSON, and duplicate `genre_id`s), sorted by `genre_id`.
+ * @param {string} genresDir
+ * @returns {Promise<{ folder: string, entries: ReturnType<typeof validateGenreCatalog> }>}
+ */
+async function loadGenreCatalogFromDir(genresDir) {
+  const folderInfo = await lstat(genresDir);
+  if (folderInfo.isSymbolicLink() || !folderInfo.isDirectory()) {
+    throw new Error('genre folder must be a non-symlink directory');
+  }
+  const resolvedFolder = await realpath(genresDir);
+  const names = (await readdir(genresDir)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  /** @type {ReturnType<typeof validateGenreCatalogEntry>[]} */
+  const entries = [];
+  /** @type {Set<string>} */
+  const seenIds = new Set();
+
+  for (const name of names) {
+    if (name.startsWith('.') || !name.endsWith('.json')) continue;
+    const childPath = join(genresDir, name);
+    const childInfo = await lstat(childPath);
+    if (childInfo.isSymbolicLink()) throw new Error('refusing symlinked genre file');
+    if (childInfo.isDirectory()) continue;
+    if (!childInfo.isFile()) throw new Error('refusing non-regular genre file');
+    const resolvedChild = await realpath(childPath);
+    if (dirname(resolvedChild) !== resolvedFolder) throw new Error('refusing genre file outside folder');
+    const parsed = JSON.parse(await readFile(childPath, 'utf8'));
+    const entry = validateRawGenreFile(parsed);
+    if (seenIds.has(entry.genre_id)) throw new Error('duplicate genre id');
+    seenIds.add(entry.genre_id);
+    entries.push(entry);
+  }
+
+  entries.sort((a, b) => (a.genre_id < b.genre_id ? -1 : a.genre_id > b.genre_id ? 1 : 0));
+  return { folder: genresDir, entries: validateGenreCatalog(entries) };
+}
+
+/**
+ * AP-03: Validate `?doc=<doc_key>` for `/api/genre-selection`.
+ * Rejects empty strings, `/`, `\`, `..`, and ASCII control characters (0x00-0x1f, 0x7f).
+ * @param {unknown} rawDoc
+ * @returns {string}
+ */
+function validateGenreDocKey(rawDoc) {
+  if (typeof rawDoc !== 'string' || !rawDoc.trim()) {
+    throw Object.assign(new Error('doc query parameter must be a non-empty string'), { status: 400 });
+  }
+  if (/[/\\]/.test(rawDoc) || rawDoc.includes('..') || /[\x00-\x1f\x7f]/.test(rawDoc)) {
+    throw Object.assign(new Error('invalid doc query parameter'), { status: 400 });
+  }
+  return rawDoc;
+}
+
+/**
+ * AP-03: Read `STORE_SCHEMA_VERSION = 1` genre selection store compatible with `service/genre_folder.py`.
+ * Refuses symlinks, non-regular files, and corrupt payloads.
+ * @param {string} storeFile
+ * @returns {Promise<Record<string, ReturnType<typeof validateDocumentGenreSelection>>>}
+ */
+async function readGenreStore(storeFile) {
+  let info = null;
+  try {
+    info = await lstat(storeFile);
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  if (info === null) return {};
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error('refusing symlink or non-regular genre selection store');
+  }
+  const parsed = JSON.parse(await readFile(storeFile, 'utf8'));
+  if (!isPlainObj(parsed)) throw new Error('genre selection store root must be an object');
+  if (parsed.schema_version !== GENRE_STORE_SCHEMA_VERSION) {
+    throw new Error('unsupported genre selection store schema_version');
+  }
+  if (!isPlainObj(parsed.selections)) {
+    throw new Error('genre selection store selections must be an object');
+  }
+  /** @type {Record<string, ReturnType<typeof validateDocumentGenreSelection>>} */
+  const out = {};
+  for (const [docKey, record] of Object.entries(parsed.selections)) {
+    if (!isPlainObj(record)) throw new Error('genre selection entry must be an object');
+    out[docKey] = validateDocumentGenreSelection({
+      doc_key: docKey,
+      genre_id: record.genre_id,
+      version: record.version,
+      content_hash: record.content_hash,
+      selected_at: record.selected_at,
+    });
+  }
+  return out;
+}
+
+/**
+ * AP-03: Persist `STORE_SCHEMA_VERSION = 1` genre selection store atomically with `0o600` permissions,
+ * matching `service/genre_folder.py:DocumentGenreStore._write_selections`.
+ * @param {string} storeFile
+ * @param {Record<string, ReturnType<typeof validateDocumentGenreSelection>>} selections
+ */
+async function writeGenreStore(storeFile, selections) {
+  try {
+    const existing = await lstat(storeFile);
+    if (existing.isSymbolicLink() || !existing.isFile()) {
+      throw new Error('refusing symlink or non-regular genre selection store');
+    }
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  /** @type {Record<string, { genre_id: string, version: number, content_hash: string, selected_at: string }>} */
+  const sortedSelections = {};
+  for (const key of Object.keys(selections).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const sel = selections[key];
+    sortedSelections[key] = {
+      genre_id: sel.genre_id,
+      version: sel.version,
+      content_hash: sel.content_hash,
+      selected_at: sel.selected_at,
+    };
+  }
+  const payload = {
+    schema_version: GENRE_STORE_SCHEMA_VERSION,
+    selections: sortedSelections,
+  };
+  await mkdir(dirname(storeFile), { recursive: true });
+  await atomicWrite(storeFile, JSON.stringify(payload, null, 2) + '\n');
+  await chmod(storeFile, 0o600).catch(() => {});
 }
 
 /**
@@ -965,6 +1247,129 @@ async function handle(req, res, ctx) {
   if (pathname === '/favicon.ico') return send(res, 204, MIME['.ico'], '');
   if (pathname === EMPTY_URL) return send(res, 200, MIME['.js'], 'export {};\n');
 
+  if (pathname === '/api/genres') {
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    if (!ctx.genresDir) {
+      return send(res, 503, MIME['.json'], JSON.stringify({ enabled: false, error: 'genre catalog not configured' }));
+    }
+    try {
+      const catalog = await loadGenreCatalogFromDir(ctx.genresDir);
+      return send(res, 200, MIME['.json'], JSON.stringify({ enabled: true, catalog }));
+    } catch {
+      return sendError(res, 500, 'failed to load genre catalog');
+    }
+  }
+
+  if (pathname === '/api/genre-selection') {
+    if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') {
+      return sendError(res, 405, 'method not allowed');
+    }
+    if (!ctx.genresDir || !ctx.genreStoreFile) {
+      return send(res, 503, MIME['.json'], JSON.stringify({ enabled: false, error: 'genre selection store not configured' }));
+    }
+    let docKey;
+    try {
+      docKey = validateGenreDocKey(url.searchParams.get('doc'));
+    } catch (err) {
+      return sendError(res, 400, err instanceof Error ? err.message : 'invalid doc parameter');
+    }
+    let catalog;
+    try {
+      catalog = await loadGenreCatalogFromDir(ctx.genresDir);
+    } catch {
+      return sendError(res, 500, 'failed to load genre catalog');
+    }
+
+    if (req.method === 'GET') {
+      let selections;
+      try {
+        selections = await readGenreStore(ctx.genreStoreFile);
+      } catch {
+        return sendError(res, 500, 'stored genre selection file is invalid or unreadable');
+      }
+      const selection = Object.prototype.hasOwnProperty.call(selections, docKey) ? selections[docKey] : null;
+      const resolved = resolveDocumentGenre(docKey, selection, catalog.entries);
+      return send(res, 200, MIME['.json'], JSON.stringify({
+        enabled: true,
+        doc_key: docKey,
+        catalog,
+        selection,
+        resolved,
+      }));
+    }
+
+    if (req.method === 'PUT') {
+      const rawBody = await readBody(req);
+      let parsed;
+      try {
+        parsed = JSON.parse(rawBody);
+      } catch {
+        return sendError(res, 400, 'body must be valid JSON');
+      }
+      if (!isPlainObj(parsed)) {
+        return sendError(res, 400, 'body must be a JSON object');
+      }
+      try {
+        assertNoGenreAggregateKeys(parsed, 'body', new WeakSet());
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : 'forbidden aggregate key');
+      }
+      const genreId = parsed.genre_id;
+      if (typeof genreId !== 'string' || !genreId.trim()) {
+        return sendError(res, 400, 'genre_id must be a non-empty string');
+      }
+      const entry = catalog.entries.find((e) => e.genre_id === genreId);
+      if (!entry) {
+        return sendError(res, 400, `unknown genre_id: ${genreId}`);
+      }
+      const selection = validateDocumentGenreSelection({
+        doc_key: docKey,
+        genre_id: entry.genre_id,
+        version: entry.version,
+        content_hash: entry.content_hash,
+        selected_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      });
+      try {
+        await ctx.serializeGenreStoreWrite(async () => {
+          const selections = await readGenreStore(ctx.genreStoreFile);
+          selections[docKey] = selection;
+          await writeGenreStore(ctx.genreStoreFile, selections);
+        });
+      } catch {
+        return sendError(res, 500, 'failed to persist genre selection store');
+      }
+      const resolved = resolveDocumentGenre(docKey, selection, catalog.entries);
+      return send(res, 200, MIME['.json'], JSON.stringify({
+        enabled: true,
+        doc_key: docKey,
+        catalog,
+        selection,
+        resolved,
+      }));
+    }
+
+    // DELETE /api/genre-selection
+    try {
+      await ctx.serializeGenreStoreWrite(async () => {
+        const selections = await readGenreStore(ctx.genreStoreFile);
+        if (Object.prototype.hasOwnProperty.call(selections, docKey)) {
+          delete selections[docKey];
+          await writeGenreStore(ctx.genreStoreFile, selections);
+        }
+      });
+    } catch {
+      return sendError(res, 500, 'failed to update genre selection store');
+    }
+    const resolved = resolveDocumentGenre(docKey, null, catalog.entries);
+    return send(res, 200, MIME['.json'], JSON.stringify({
+      enabled: true,
+      doc_key: docKey,
+      catalog,
+      selection: null,
+      resolved,
+    }));
+  }
+
   if (pathname === '/api/settings') {
     if (req.method !== 'GET' && req.method !== 'PUT') return sendError(res, 405, 'method not allowed');
     if (!ctx.settingsFile) {
@@ -1313,8 +1718,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, genresDir?: string | null, genreStoreFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, genresDir: string | null, genreStoreFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -1331,6 +1736,10 @@ export async function startServer(opts = {}) {
   const rawSettingsFile = opts.settingsFile !== undefined ? opts.settingsFile : null;
   const settingsFile = typeof rawSettingsFile === 'string' && rawSettingsFile.trim() ? resolve(rawSettingsFile.trim()) : null;
   const resultsDir = resolve(opts.resultsDir ?? DEFAULT_RESULTS_DIR);
+  const rawGenresDir = opts.genresDir !== undefined ? opts.genresDir : null;
+  const genresDir = typeof rawGenresDir === 'string' && rawGenresDir.trim() ? resolve(rawGenresDir.trim()) : null;
+  const rawGenreStoreFile = opts.genreStoreFile !== undefined ? opts.genreStoreFile : null;
+  const genreStoreFile = typeof rawGenreStoreFile === 'string' && rawGenreStoreFile.trim() ? resolve(rawGenreStoreFile.trim()) : null;
   const sections = report && opts.sections !== undefined ? await resolveSections(opts.sections, report.file) : null;
   // In single-report mode the legend/genre lookup uses the report's folder (legend.json/genre.json there, else the demo's).
   const dir = report ? dirname(report.file) : resolve(opts.dir ?? DEFAULT_DIR);
@@ -1350,6 +1759,13 @@ export async function startServer(opts = {}) {
     settingsWriteChain = next.catch(() => {});
     return next;
   };
+  let genreStoreWriteChain = Promise.resolve();
+  /** @param {() => Promise<void>} fn */
+  const serializeGenreStoreWrite = (fn) => {
+    const next = genreStoreWriteChain.then(fn, fn);
+    genreStoreWriteChain = next.catch(() => {});
+    return next;
+  };
   const server = createServer((req, res) => {
     const refused = refusalReason(req, listenPort);
     if (refused) {
@@ -1358,7 +1774,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, serializeSettingsWrite, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -1382,6 +1798,8 @@ export async function startServer(opts = {}) {
     sections,
     analysisUrl,
     settingsFile,
+    genresDir,
+    genreStoreFile,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -1418,17 +1836,27 @@ if (isMain) {
     console.error('usage error: --settings-file requires a path (e.g. --settings-file /tmp/settings.json)');
     process.exit(2);
   }
+  if (process.argv.includes('--genres-dir') && argValue('--genres-dir') === undefined) {
+    console.error('usage error: --genres-dir requires a directory path (e.g. --genres-dir /tmp/genres)');
+    process.exit(2);
+  }
+  if (process.argv.includes('--genre-store') && argValue('--genre-store') === undefined) {
+    console.error('usage error: --genre-store requires a file path (e.g. --genre-store /tmp/genre-store.json)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
   const placementArg = argValue('--placement');
   const analysisUrl = argValue('--analysis-url') ?? process.env.DEMO_ANALYSIS_URL;
   const settingsFile = argValue('--settings-file');
+  const genresDir = argValue('--genres-dir');
+  const genreStoreFile = argValue('--genre-store');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, port }
-    : { dir, labels, analysisUrl, settingsFile, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, genresDir, genreStoreFile, port }
+    : { dir, labels, analysisUrl, settingsFile, genresDir, genreStoreFile, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -1446,6 +1874,8 @@ if (isMain) {
   } else console.log(`Demo samples: ${run.dir}`);
   if (run.analysisUrl) console.log(`Demo analysis URL: ${run.analysisUrl}`);
   if (run.settingsFile) console.log(`Demo settings file: ${run.settingsFile}`);
+  if (run.genresDir) console.log(`Demo genres dir: ${run.genresDir}`);
+  if (run.genreStoreFile) console.log(`Demo genre store: ${run.genreStoreFile}`);
   console.log(`Demo URL: ${run.url}`);
   const stop = async () => { await run.close(); process.exit(0); };
   process.on('SIGINT', stop);
