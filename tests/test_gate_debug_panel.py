@@ -140,6 +140,38 @@ class DefaultGatesAndVerdictTest(unittest.TestCase):
                 gdp.read_gate_verdict(bad)
             self.assertNotIn("SECRET_PAYLOAD", str(ctx.exception))
 
+    def test_read_gate_verdict_refuses_root_escape(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            results_root = base / "results"
+            results_root.mkdir()
+
+            outside = base / "outside.md"
+            outside.write_text("## Verdict\npassed — SECRET_OUTSIDE_TOKEN\n", encoding="utf-8")
+
+            sibling_dir = base / "results_sibling"
+            sibling_dir.mkdir()
+            sibling_file = sibling_dir / "G-01.md"
+            sibling_file.write_text("## Verdict\npassed — SECRET_SIBLING_TOKEN\n", encoding="utf-8")
+
+            traversal = results_root / ".." / "outside.md"
+            with self.assertRaises(gdp.GateDebugPanelError) as ctx_traversal:
+                gdp.read_gate_verdict(traversal, root=results_root)
+            msg_traversal = str(ctx_traversal.exception)
+            self.assertNotIn(str(base), msg_traversal)
+            self.assertNotIn("SECRET_OUTSIDE_TOKEN", msg_traversal)
+
+            with self.assertRaises(gdp.GateDebugPanelError) as ctx_sibling:
+                gdp.read_gate_verdict(sibling_file, root=results_root)
+            msg_sibling = str(ctx_sibling.exception)
+            self.assertNotIn(str(sibling_dir), msg_sibling)
+            self.assertNotIn("SECRET_SIBLING_TOKEN", msg_sibling)
+
+            missing_outside = results_root / ".." / "missing_outside.md"
+            with self.assertRaises(gdp.GateDebugPanelError) as ctx_missing:
+                gdp.read_gate_verdict(missing_outside, root=results_root)
+            self.assertNotIn(str(base), str(ctx_missing.exception))
+
 
 class FlagIntegrationAndInvariantsTest(RegistryRestore):
     def test_signal_flag_violations_match_signal_gates_check(self) -> None:
