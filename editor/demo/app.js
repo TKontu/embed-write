@@ -32,6 +32,8 @@ import { paletteCss, themeFromSearch } from '../src/palette.js';
 import { createAutosave } from '../src/autosave-core.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
   setDimension } from '../src/characterisation.js';
+import { currentProvenance, parseSidecar, provenanceKey, provenancePlugin } from 'docmodel';
+import { editLogHookPlugin } from '../src/edit-log.js';
 import { selectionHookKey, selectionHookPlugin } from '../src/selection.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -105,6 +107,14 @@ const ui = {
  *   selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null,
  *   checkExternalChange: () => Promise<import('../src/document-io-bar.js').ExternalChangePayload | null>,
  *   refreshRecentFiles: () => Promise<void>,
+ *   editLogPending: Set<Promise<void>>,
+ *   editLogEntries: Array<Record<string, unknown>>,
+ *   editLogErrors: string[],
+ *   flushEditLog: () => Promise<void>,
+ *   provenance: () => import('docmodel').SidecarProvenance[],
+ *   markMachine: (run: string, ids: string[]) => boolean,
+ *   acceptMachine: (ids: string[]) => boolean,
+ *   rejectMachine: (ids: string[]) => boolean,
  * }} */
 const state = {
   editor: null,
@@ -112,6 +122,14 @@ const state = {
   selectionSnapshot: null,
   checkExternalChange: () => checkExternalChange(),
   refreshRecentFiles: () => refreshRecentFiles(),
+  editLogPending: new Set(),
+  editLogEntries: [],
+  editLogErrors: [],
+  flushEditLog: () => flushEditLog(),
+  provenance: () => (state.editor && !STATIC && !placementActive ? currentProvenance(state.editor.view.state) : []),
+  markMachine: (run, ids) => dispatchProvenanceMeta({ machine: { run, ids } }),
+  acceptMachine: (ids) => dispatchProvenanceMeta({ accept: ids }),
+  rejectMachine: (ids) => dispatchProvenanceMeta({ reject: ids }),
 };
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
 export const demoState = state;
@@ -520,6 +538,169 @@ async function checkExternalChange() {
   } catch {
     return null;
   }
+}
+
+/** IA-05: live edit-log hook state (I6 opt-in, I7 append-only, I8 zero aggregate keys, I9 offline-only). */
+const EDIT_LOG_SESSION_MAX = 500;
+/** @type {'unknown' | 'enabled' | 'disabled'} */
+let editLogEnabled = STATIC ? 'disabled' : 'unknown';
+/** @type {Promise<void> | null} */
+let editLogProbePromise = null;
+let editLogSessionToken = 0;
+
+/** Reset per-document edit-log session state on sample switch or teardown. */
+function resetEditLogSession() {
+  editLogSessionToken += 1;
+  state.editLogEntries.length = 0;
+  state.editLogErrors.length = 0;
+}
+
+/** @param {unknown} err @param {number} sessionToken */
+function recordEditLogError(err, sessionToken) {
+  if (sessionToken !== editLogSessionToken) return;
+  const msg = err instanceof Error ? err.message : String(err);
+  if (state.editLogErrors.length >= 100) state.editLogErrors.shift();
+  state.editLogErrors.push(msg);
+}
+
+/**
+ * IA-05: non-blocking startup probe of GET /api/edit-log.
+ * Treats 503/404 gracefully as disabled with zero console errors (I6 opt-in, IA-03 non-blocking).
+ */
+function probeEditLog() {
+  if (STATIC) {
+    editLogEnabled = 'disabled';
+    return Promise.resolve();
+  }
+  const run = (async () => {
+    try {
+      const res = await pageRequest('/api/edit-log');
+      if (res.status === 503 || res.status === 404) {
+        editLogEnabled = 'disabled';
+        return;
+      }
+      editLogEnabled = res.ok ? 'enabled' : 'disabled';
+    } catch {
+      editLogEnabled = 'disabled';
+    } finally {
+      if (editLogProbePromise === run) editLogProbePromise = null;
+    }
+  })();
+  editLogProbePromise = run;
+  return run;
+}
+
+/** Deterministically await startup probe and all in-flight POST /api/edit-log requests. */
+async function flushEditLog() {
+  if (editLogProbePromise) await editLogProbePromise;
+  while (state.editLogPending.size > 0) {
+    await Promise.all([...state.editLogPending]);
+  }
+}
+
+/** @param {Record<string, unknown>} meta @returns {boolean} */
+function dispatchProvenanceMeta(meta) {
+  const editor = state.editor;
+  if (!editor || !editor.view || editor.view.isDestroyed || STATIC || placementActive) return false;
+  editor.view.dispatch(editor.view.state.tr.setMeta(provenanceKey, meta));
+  return true;
+}
+
+/**
+ * IA-05: deterministic EL-01 context fields from current demo state (zero I8 aggregate keys).
+ * @param {string} nodeId
+ * @param {import('prosemirror-state').EditorState} editorState
+ */
+function editLogContextFor(nodeId, editorState) {
+  const activeGenre = (typeof genre?.genre === 'string' && genre.genre.trim())
+    ? genre.genre.trim()
+    : (typeof genre?.id === 'string' && genre.id.trim() ? genre.id.trim() : 'unknown');
+  let sectionType = 'unknown';
+  let moveLabel = 'unknown';
+
+  for (const sig of liveSignals) {
+    if (!sig || sig.node_id !== nodeId) continue;
+    const rawVal = typeof sig.value === 'string'
+      ? sig.value.trim()
+      : (sig.value && typeof sig.value === 'object' && typeof /** @type {any} */ (sig.value).label === 'string'
+        ? /** @type {any} */ (sig.value).label.trim()
+        : '');
+    if ((sig.kind === 'section_type' || sig.kind === 'section') && rawVal) {
+      sectionType = rawVal;
+    } else if (sig.kind === 'move' && rawVal) {
+      moveLabel = rawVal;
+    }
+  }
+
+  if (moveLabel === 'unknown' && editorState?.doc) {
+    let blockIdx = -1;
+    editorState.doc.forEach((child, _offset, idx) => {
+      if (blockIdx === -1 && child.attrs?.id === nodeId) blockIdx = idx;
+    });
+    if (blockIdx >= 0) {
+      const match = moves.find((m) => isBlockMove(m) && m.block === blockIdx);
+      if (match && typeof match.move === 'string' && match.move.trim()) {
+        moveLabel = match.move.trim();
+      }
+    }
+  }
+
+  return {
+    genre: activeGenre,
+    section_type: sectionType,
+    move: moveLabel,
+    panel_values: {},
+  };
+}
+
+/**
+ * IA-05: fire-and-forget POST /api/edit-log handler (never blocks typing IA-03, never mutates doc IA-02).
+ * @param {import('../src/edit-log.js').EditLogHookEntry} entry
+ * @param {NonNullable<typeof state.editor>} editor
+ * @param {number} sessionToken
+ */
+function handleEditLogEntry(entry, editor, sessionToken) {
+  if (STATIC || placementActive || sessionToken !== editLogSessionToken || state.editor !== editor || editor.view?.isDestroyed) {
+    return;
+  }
+  const payload = {
+    genre: entry.genre,
+    section_type: entry.section_type,
+    move: entry.move,
+    original_text: entry.original_text,
+    candidate: entry.candidate,
+    final_text: entry.final_text,
+    action: entry.action,
+    panel_values: entry.panel_values,
+    generation_run_id: entry.generation_run_id,
+    timestamp: entry.timestamp,
+  };
+  if (state.editLogEntries.length >= EDIT_LOG_SESSION_MAX) state.editLogEntries.shift();
+  state.editLogEntries.push(payload);
+  if (editLogEnabled === 'disabled') return;
+
+  const task = (async () => {
+    if (editLogProbePromise) await editLogProbePromise;
+    if (editLogEnabled === 'disabled' || sessionToken !== editLogSessionToken || editor.view?.isDestroyed) return;
+    try {
+      const res = await pageRequest('/api/edit-log', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 503 || res.status === 404) {
+        editLogEnabled = 'disabled';
+        return;
+      }
+      if (!res.ok) {
+        recordEditLogError(`HTTP ${res.status}`, sessionToken);
+      }
+    } catch (err) {
+      recordEditLogError(err, sessionToken);
+    }
+  })();
+  state.editLogPending.add(task);
+  task.finally(() => { state.editLogPending.delete(task); });
 }
 
 /** LY-01: opt-in live analysis bridge state; disabled unless /api/analysis/status reports enabled: true. */
@@ -1638,6 +1819,7 @@ async function load(name) {
   placementActive = false;
   externalChangeState = null;
   externalChangeCheckToken += 1;
+  resetEditLogSession();
   syncDocumentIoBar();
   resetSelectionHookPanel();
   renderPairedSignalsPanel([], null);
@@ -1657,6 +1839,14 @@ async function load(name) {
   const version = sampleRes.headers.get('etag');
   const sampleSha256 = extractSampleSha256(sampleRes, null);
   const idFile = await fetchSidecar(name);
+  /** @type {import('docmodel').SidecarProvenance[]} */
+  let initialProvenance = [];
+  if (idFile.text !== null) {
+    try {
+      const parsedSidecar = parseSidecar(idFile.text);
+      if (Array.isArray(parsedSidecar.provenance)) initialProvenance = parsedSidecar.provenance;
+    } catch { /* createEditor surfaces malformed sidecar warnings */ }
+  }
   let sidecar = [];
   const movesRes = await pageRequest(`/api/moves/${encodeURIComponent(name)}`);
   if (movesRes.ok) sidecar = await movesRes.json();
@@ -1784,6 +1974,7 @@ async function load(name) {
       : `${shown?.dropped} machine suggestion(s) could not be placed in the text as shown and are not drawn.`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;
   }
+  const editLogToken = editLogSessionToken;
   editor.view.updateState(editor.view.state.reconfigure({
     // DE-10: undo and redo keys over the history src/index.js installs (never a second history plugin).
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
@@ -1793,18 +1984,26 @@ async function load(name) {
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
       ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
-      // IA-04: selection hook observes selection & signal changes without mutating the document.
+      // IA-04 & IA-05: selection hook, provenancePlugin, and editLogHookPlugin in live demo mode only.
       ...(!STATIC && !shown
-        ? [selectionHookPlugin({
-            getSignals: (editorState) => activeSelectionSignals(editorState),
-            isReadOnly: () => Boolean(editor.readOnly || !editor.view.editable),
-            isSourceView: () => editor.isSourceView(),
-            onSelectionChange: (snapshot) => {
-              if (state.editor === editor || state.editor === null) {
-                renderSelectionHookSnapshot(snapshot);
-              }
-            },
-          })]
+        ? [
+            selectionHookPlugin({
+              getSignals: (editorState) => activeSelectionSignals(editorState),
+              isReadOnly: () => Boolean(editor.readOnly || !editor.view.editable),
+              isSourceView: () => editor.isSourceView(),
+              onSelectionChange: (snapshot) => {
+                if (state.editor === editor || state.editor === null) {
+                  renderSelectionHookSnapshot(snapshot);
+                }
+              },
+            }),
+            provenancePlugin(),
+            editLogHookPlugin({
+              getContext: (nodeId, editorState) => editLogContextFor(nodeId, editorState),
+              onEntry: (entry) => handleEditLogEntry(entry, editor, editLogToken),
+              onError: (err) => recordEditLogError(err, editLogToken),
+            }),
+          ]
         : []),
       ...(liveAnalysisEnabled && editor.parsed ? [liveAnalysisPlugin(), pairedHighlightPlugin()] : []),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
@@ -1813,9 +2012,13 @@ async function load(name) {
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
         onChange: () => showPlacementInspector(editor, currentPlacement(editor)) })] : [])],
   }));
-  // A no-change transaction, so the overlay plugins added above draw.
-  editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
+  // A no-change transaction, so the overlay plugins added above draw (and sidecar provenance hydrates).
+  const loadedTr = editor.view.state.tr.setMeta('demo:loaded', true);
+  if (!STATIC && !shown && initialProvenance.length > 0) {
+    loadedTr.setMeta(provenanceKey, { restore: initialProvenance });
+  }
+  editor.view.dispatch(loadedTr);
   if (!STATIC && !shown) {
     renderSelectionHookSnapshot(selectionHookKey.getState(editor.view.state) ?? null);
   }
@@ -2756,6 +2959,7 @@ async function init() {
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await probeLiveAnalysis();
     void probeSettingsPanel();
+    void probeEditLog();
     await load(ordered[0]);
     startWatch();
   } catch (err) {
