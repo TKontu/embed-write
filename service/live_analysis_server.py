@@ -109,7 +109,8 @@ from analysis.visibility import VisibilityPolicy
 from service.analysis_handler import TwoLayerAnalysisHandler, create_analysis_service
 from service.contract import node_hash
 from service.debug_panel import LatencyTracker, build_debug_panel, panel_to_dict
-from service.network_guard import NetworkGuardError
+from service.network_guard import NetworkGuardError, NetworkPolicy, check_host
+from urllib.parse import urlsplit
 from service.server import AnalysisService
 from service.vectors import Level, LevelVector
 
@@ -399,9 +400,17 @@ _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 def _validate_candidate_labels_path(path: str | os.PathLike[str]) -> Path:
     """Fail-closed validation for slow-layer DS-01 candidate labels path."""
-    if isinstance(path, str) and not path.strip():
+    raw_str = os.fspath(path)
+    if not isinstance(raw_str, str) or not raw_str.strip():
         raise ValueError("candidate_labels_path must be non-empty")
-    resolved = validate_safe_out_path(path)
+    raw_path = Path(raw_str)
+    try:
+        raw_st = os.lstat(raw_path)
+    except FileNotFoundError:
+        raw_st = None
+    if raw_st is not None and (stat.S_ISLNK(raw_st.st_mode) or not stat.S_ISREG(raw_st.st_mode)):
+        raise ValueError(f"refused: candidate_labels_path {path} is a symlink or non-regular file")
+    resolved = validate_safe_out_path(raw_path)
     allowed_roots = (
         (REPO_ROOT / "output").resolve(),
         (MAIN_REPO_ROOT / "output").resolve(),
@@ -428,6 +437,18 @@ class _RestrictedCandidateLabelStore(CandidateLabelStore):
         self._lock = threading.Lock()
 
     def append(self, node_id: Any, label: Any, model_version: Any, timestamp: Any) -> None:
+        if not isinstance(node_id, str) or not node_id:
+            raise ValueError("node_id must be a non-empty str")
+        if not isinstance(label, str) or not label:
+            raise ValueError("label must be a non-empty str")
+        if not isinstance(model_version, str) or not model_version:
+            raise ValueError("model_version must be a non-empty str")
+        if (
+            _is_bool(timestamp)
+            or not isinstance(timestamp, (int, float))
+            or not math.isfinite(timestamp)
+        ):
+            raise ValueError("timestamp must be a finite int or float")
         with self._lock:
             parent = Path(self.path).parent
             parent.mkdir(parents=True, exist_ok=True)
@@ -3822,11 +3843,23 @@ def build_live_analysis_service(
         if async_nli_coordinator is not None:
             async_nli_coordinator.shutdown(wait=True)
 
+    # Enforce loopback-only bind host (I9) before opting in a validated RFC1918 LAN slow-LLM host.
+    check_host(host, port, NetworkPolicy())
+    service_policy = NetworkPolicy()
+    if validated_slow_url is not None:
+        slow_host = (urlsplit(validated_slow_url).hostname or "").strip().lower()
+        if slow_host:
+            try:
+                check_host(slow_host, 0, service_policy)
+            except NetworkGuardError:
+                service_policy = NetworkPolicy.allow_remote([slow_host])
+
     try:
         service = _LiveAnalysisService(
             wrapped_handler,
             host=host,
             port=port,
+            policy=service_policy,
             max_batch=max_batch,
             debug_handler=debug_handler,
             on_stop=_on_service_stop,

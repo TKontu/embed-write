@@ -116,3 +116,56 @@
 - **Targeted tests & lints:** `tests.test_live_slow_review` + `tests.test_slow_path` (`75/75` passed), `python -m analysis.signal_gates` (`0` violations), `scripts/lint_levels.py` (`0` violations), `scripts/lint_no_aggregate.py` (`0` violations).
 - **Full Python gate (`gq` lease `f987187f43`, `cpu:8`, `OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`, `--jobs 8`):** `Ran 9244 tests in 1017.9 s, skipped=64: OK` (`497` files, child math threads `1`, peak child RSS `2074 MiB`).
 - **Residuals:** Public-OOD provisional validation only (`expert_count = 0`, `$0.00` USD, not a gate verdict); `analysis/live_slow_review.py` remains unwired in `service/live_analysis_server.py` and the Tauri app shell by design until `G-01` passes (`I6`) and `AP-01` lands.
+
+---
+
+## 6. Live HTTP Server Slow-LLM Real E2E & PR #1981 Hardening (R313/A892)
+
+- **Round / Assignment:** R313 / A892 (`LY-02-03-live-slow-llm-server-real-e2e-and-hardening`, pinned base `d12cd510`)
+- **Basis:** **LLM-built / synthetic live-server E2E (provisional)** — newly invented 2-section / 8-sentence synthetic technical draft (`SYNTHETIC_SERVER_E2E_SECTIONS` in `analysis/live_slow_server_e2e.py`); `expert_count = 0`, `$0.00` USD, strictly offline (`I9`), zero private corpus text, zero `test_half`, not a gate verdict.
+- **Untracked artifacts (gitignored, atomic `0o600`, counts-only JSON + candidate store):**
+  - `/work/embed-write/output/ly02-live-slow-server-e2e-r313/summary.json` (`sha256`: `6e26994d11eaf37570bce271f93a624e68b5db56407878ffc41c310b5e61dd0b`, mode `0600`)
+  - `/work/embed-write/output/ly02-live-slow-server-e2e-r313/slow-candidate-labels.jsonl` (`14` stored `slow_layer` candidate records, mode `0600`)
+
+### 6.1 Hardening & Live-Run Wiring Fix (`service/live_analysis_server.py`)
+
+- `_validate_candidate_labels_path(path)` now inspects `os.lstat(raw_path)` and refuses symlinks/non-regular files BEFORE `validate_safe_out_path(path)` calls `Path(path).resolve()`, closing intra-tempdir and intra-`output/` symlink bypasses (PR #1981 nit).
+- `_RestrictedCandidateLabelStore.append(...)` now validates `node_id`, `label`, `model_version`, and finite non-bool `timestamp` BEFORE creating/touching the `0o600` file on disk (PR #1981 nit).
+- `build_live_analysis_service(...)` keeps bind-host enforcement strictly loopback-only (`check_host(host, port, NetworkPolicy())`), while scoping outbound `NetworkPolicy` to loopback plus ONLY the already-validated RFC1918 LAN slow-LLM host when `--slow-llm-url` targets the local LAN `llama-swap` gateway (`192.168.0.94:9292`, discovered during live E2E).
+
+### 6.2 Live Local-LLM HTTP Server E2E (`gemma-26b-gguf`)
+
+- **Exact command:**
+
+```sh
+/work/gpuqueue/bin/gq run -c llm=gemma-26b-gguf -e 10m -n "embed-write R313/A892 live slow-LLM server E2E" -- bash -c '
+  echo "GQ_LEASE_ID=${GQ_LEASE_ID:-$GQ_LEASE} GQ_MODEL=$GQ_MODEL"
+  /work/embed-write/.venv/bin/python -m analysis.live_slow_server_e2e \
+    --slow-llm-url http://192.168.0.94:9292/v1 \
+    --slow-llm-model "$GQ_MODEL" \
+    --out /work/embed-write/output/ly02-live-slow-server-e2e-r313/summary.json; rc=$?
+  python3 scripts/llm_unload.py "$GQ_MODEL" --own-leases 1
+  exit $rc'
+```
+
+- **`gq` lease ID:** `aacbdd73f2` (`llm=gemma-26b-gguf`, wall time `52 s` of `10 m` estimated)
+- **`$GQ_MODEL`:** `gemma-26b-gguf`
+- **Model unload (`D-089` / `D-196`):** `unloaded: c0.gemma-26b-gguf` (executed inside lease `aacbdd73f2` via `scripts/llm_unload.py "$GQ_MODEL" --own-leases 1`)
+- **`summary.json` SHA-256:** `6e26994d11eaf37570bce271f93a624e68b5db56407878ffc41c310b5e61dd0b`
+
+| Check / Metric | Observed Value | Requirement / Invariant |
+| --- | --- | --- |
+| `default_off_i6` | `slow_path_is_none=true`, `triage_is_none=true`, `http_status=200`, `move_gated_off=true`, `slow_calls=0` | `I6` (omitting slow-LLM flags keeps slow path OFF and `move` gated OFF) |
+| `fast_path_ly02.fast_path_ms` | `20.2466 ms` (`http_status=200`, `under_100ms=true`) | `LY-02` (`POST /v1/batch` returns `< 100 ms` without blocking on slow LLM) |
+| `triage_reconcile_ly03_ly04` | `triage_call_count=3`, `triage_busy_count=0`, `confirmed_count=8/8`, `batch_confirmed_count=8/8`, `slow_completion_ms=39075.6178 ms`, `i4_all_valid=true` | `LY-03` / `LY-04` / `I4` (cold load + initial section/sentence confirmation surfaced in HTTP `/v1/batch`) |
+| `cache_ly06` | `repeat_http_status=200`, `repeat_batch_ms=16.1152 ms`, `calls_before_repeat=3`, `calls_after_repeat=3`, `extra_llm_calls=0` | `LY-06` (repeat `POST /v1/batch` hits `SlowLayerCache` with `0` extra slow LLM HTTP calls) |
+| `staleness_ly05` | `edit1_http_status=200`, `edit2_http_status=200`, `in_flight_observed=true`, `discard_count=2`, `updated_revision_confirmed=true` | `LY-05` (`StalenessGuard` discarded in-flight review on concurrent edit and published Edit 2) |
+| `debug_disagreement_ly08` | `http_status=200`, `move_total=9`, `move_disagreements=9`, `move_disagreement_rate=1.0`, `i8_clean=true` | `LY-08` / `I8` (`GET /v1/debug` exposes `DisagreementMonitor` with zero aggregate score keys) |
+| `candidate_labels_ds01` | `file_exists=true`, `mode_octal="0o600"`, `record_count=14`, `all_slow_layer_source=true`, `all_model_version_match=true` | `DS-01` (`slow-candidate-labels.jsonl` written with `0o600` mode and valid `slow_layer` entries) |
+| `llm_calls` | `total_calls=7`, `error_count=0`, `latencies_ms=[36640.3591, 37917.9241, 1810.1258, 1226.9596, 2530.8481, 2070.8948, 822.2104]` | Live `c0.gemma-26b-gguf` (`2` cold-load concurrent calls + `5` warm calls `822..2531 ms`) |
+| `hygiene` / `all_checks_passed` | `i8_d197_clean=true`, `zero_prose=true`, `all_checks_passed=true` | `I8` / `D-197` counts-only `0o600` output |
+
+### 6.3 R313/A892 Residuals
+
+- **Synthetic live-server E2E only:** `expert_count = 0`, `$0.00` USD, zero private corpus text, not a gate verdict.
+- **Default-OFF preserved (`I6`):** `service/live_analysis_server.py` keeps the slow-LLM path opt-in (`--slow-llm-url` + `--slow-llm-model`) and `move` gated OFF by default until `G-01` passes.
