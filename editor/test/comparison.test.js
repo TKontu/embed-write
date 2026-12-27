@@ -172,3 +172,178 @@ test('OV-06 (6) the strip over the three sidecars never says undefined, whicheve
     });
   } finally { mount.remove(); }
 });
+
+// OV-02 section-scoped transition statistics & precomputed corpusStats rendering.
+const { sectionMoveSequence, sectionTransitionStats, typicalSequenceFromStats } =
+  await import('../src/comparison.js');
+
+test('OV-02 sectionMoveSequence filters block moves for one section_type and collapses repeats', () => {
+  const moves = [
+    { block: 0, move: 'context', section_type: 'introduction' },
+    { block: 1, move: 'context', section_type: 'introduction' },
+    { block: 2, move: 'gap', section_type: 'introduction', level: 'section' },
+    { block: 2, move: 'gap', section_type: 'introduction', level: 'sentence', sentence: 0 },
+    { block: 2, move: 'gap', section_type: 'introduction', overlay: 'register' },
+    { block: 3, move: 'gap', section_type: 'introduction' },
+    { block: 4, move: 'method', section_type: 'methods' },
+    { block: 5, move: 'finding', section_type: 'results' },
+  ];
+  assert.deepEqual(sectionMoveSequence(moves, 'introduction'), ['context', 'gap']);
+  assert.deepEqual(sectionMoveSequence(moves, 'methods'), ['method']);
+  assert.deepEqual(sectionMoveSequence(moves, 'results'), ['finding']);
+  assert.deepEqual(sectionMoveSequence(moves, 'discussion'), []);
+});
+
+test('OV-02 sectionTransitionStats groups block moves per section_type with distinct typical sequences', () => {
+  const records = [
+    {
+      section_type: 'introduction',
+      moves: [
+        { block: 0, move: 'context' },
+        { block: 1, move: 'context', overlay: 'register' },
+        { block: 1, move: 'gap', level: 'sentence', sentence: 0 },
+        { block: 2, move: 'gap' },
+      ],
+    },
+    {
+      section_type: 'introduction',
+      moves: [
+        { block: 0, move: 'context' },
+        { block: 1, move: 'gap', level: 'section' },
+        { block: 2, move: 'gap' },
+      ],
+    },
+    {
+      section_type: 'methods',
+      moves: [
+        { block: 0, move: 'method' },
+        { block: 1, move: 'method' },
+        { block: 2, move: 'context' },
+      ],
+    },
+    {
+      section_type: 'methods',
+      sequence: ['method', 'method', 'context'],
+    },
+    {
+      section_type: 'results',
+      sequence: ['finding', 'context'],
+    },
+    {
+      section_type: 'results',
+      moves: [
+        { block: 0, move: 'finding' },
+        { block: 1, overlay: 'support', kind: 'unsupported' },
+        { block: 2, move: 'finding' },
+      ],
+    },
+    // Ignored invalid/empty records
+    { section_type: '', moves: [{ block: 0, move: 'context' }] },
+    { section_type: 'discussion', moves: [{ block: 0, overlay: 'register', kind: 'formal' }] },
+  ];
+
+  const bySection = sectionTransitionStats(records);
+  assert.ok(bySection instanceof Map);
+  assert.deepEqual([...bySection.keys()].sort(), ['introduction', 'methods', 'results']);
+
+  const introStats = bySection.get('introduction');
+  const methodsStats = bySection.get('methods');
+  const resultsStats = bySection.get('results');
+
+  assert.equal(introStats.samples, 2);
+  assert.equal(methodsStats.samples, 2);
+  assert.equal(resultsStats.samples, 2);
+
+  const introTypical = typicalSequenceFromStats(introStats, order);
+  const methodsTypical = typicalSequenceFromStats(methodsStats, order);
+  const resultsTypical = typicalSequenceFromStats(resultsStats, order);
+
+  assert.deepEqual(introTypical.sequence, ['context', 'gap']);
+  assert.deepEqual(introTypical.support, [
+    { from: null, to: 'context', count: 2, of: 2 },
+    { from: 'context', to: 'gap', count: 2, of: 2 },
+  ]);
+
+  assert.deepEqual(methodsTypical.sequence, ['method', 'context']);
+  assert.deepEqual(methodsTypical.support, [
+    { from: null, to: 'method', count: 2, of: 2 },
+    { from: 'method', to: 'context', count: 2, of: 2 },
+  ]);
+
+  assert.deepEqual(resultsTypical.sequence, ['finding', 'context']);
+  assert.deepEqual(resultsTypical.support, [
+    { from: null, to: 'finding', count: 2, of: 2 },
+    { from: 'finding', to: 'context', count: 1, of: 2 },
+  ]);
+});
+
+test('OV-02 renderComparison and mountComparison accept precomputed corpusStats and sectionType', () => {
+  const bySection = sectionTransitionStats([
+    { section_type: 'introduction', sequence: ['context', 'gap'] },
+    { section_type: 'introduction', sequence: ['context', 'gap'] },
+    { section_type: 'methods', sequence: ['method', 'finding'] },
+    { section_type: 'methods', sequence: ['method', 'finding'] },
+  ]);
+  const introStats = bySection.get('introduction');
+  const methodsStats = bySection.get('methods');
+
+  const el = renderComparison(
+    document,
+    { draft: ['context', 'method'], genre },
+    { sectionType: 'introduction', corpusStats: introStats },
+  );
+  const labels = [...el.querySelectorAll('.comparison-label')].map((l) => l.textContent);
+  assert.equal(labels[0], 'This draft');
+  assert.match(labels[1], /introduction/i);
+  assert.match(labels[1], /2 samples/);
+  assert.deepEqual(
+    [...el.querySelectorAll('.comparison-draft .minimap-segment')].map((s) => s.getAttribute('data-signal-kind')),
+    ['context', 'method'],
+  );
+  assert.deepEqual(
+    [...el.querySelectorAll('.comparison-typical .minimap-segment')].map((s) => s.getAttribute('data-signal-kind')),
+    ['context', 'gap'],
+  );
+  const steps = [...el.querySelectorAll('.comparison-steps li')].map((li) => li.textContent);
+  assert.equal(steps.length, 2);
+  assert.match(steps[0], /2 of 2 samples/);
+  assert.match(steps[1], /2 of 2 samples/);
+  assert.match(el.textContent, /Pattern fit, not a verdict\./);
+  assert.doesNotMatch(el.textContent, /quality_score|overall_score|combined_score|aggregate_score|writing_score/i);
+  for (const node of el.querySelectorAll('*')) {
+    assert.doesNotMatch(node.getAttribute('style') ?? '', /colou?r|background/i);
+  }
+
+  // mountComparison uses corpusStats directly even when sampleMoves is empty.
+  const mount = document.body.appendChild(document.createElement('div'));
+  try {
+    mountComparison(
+      mount,
+      [{ block: 0, move: 'method' }, { block: 1, move: 'finding' }],
+      [],
+      genre,
+      { sectionType: 'methods', corpusStats: methodsStats },
+    );
+    assert.deepEqual(
+      [...mount.querySelectorAll('.comparison-typical .minimap-segment')].map((s) => s.getAttribute('data-signal-kind')),
+      ['method', 'finding'],
+    );
+    assert.match(mount.querySelector('.comparison-typical .comparison-label').textContent, /methods/i);
+    assert.match(mount.textContent, /Pattern fit, not a verdict\./);
+  } finally {
+    mount.remove();
+  }
+});
+
+test('OV-02 renderComparison renders hostile sectionType safely via textContent (XSS-safe)', () => {
+  const hostile = '<img src=x onerror=alert(1)><script>window.__xss=1</script>';
+  const stats = transitionStats([['context', 'gap']]);
+  const el = renderComparison(
+    document,
+    { draft: ['context'], genre },
+    { sectionType: hostile, corpusStats: stats },
+  );
+  assert.equal(el.querySelectorAll('img, script').length, 0);
+  const label = el.querySelector('.comparison-typical .comparison-label').textContent;
+  assert.ok(label.includes(hostile), 'hostile string must appear literally as textContent');
+});
