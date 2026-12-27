@@ -213,6 +213,54 @@
 
 - Parity lease ID: `62de505fc3` (`gpu.3090:1`, `cpu:4`, `OPENBLAS/OMP/MKL=4`), raw parity JSON SHA-256: `2c1541d2bc5a30ea772ce44aba827d8451f29f42ad02fbbdf78ad47811b4c95c`.
 
+## Opt-In Bucketed `torch.compile` Benchmark (`D-206` Part 1.2a item 4 / `R313/A843`)
+
+- **Basis & Provenance:** `LLM-built / public-OOD & synthetic scale provisional`, `expert_count = 0`, `$0.00` USD cloud spend, offline-only (`I9`), not a gate verdict. Synthetic `100,013`-word technical report (`seed=20261215`, zero private corpus text) plus `60` open-license public OOD sections (`1,773` sentences). Opt-in `compile_model=True` (`--compile-modernbert`, `compile_mode="default"`, `compile_buckets=(256, 512, 1024)`, default remains `compile_model=False` per `D-206`/`I6`; default signal flags remain OFF per `I6`).
+
+### Environment, Compile Status & Co-Resident Resource Usage
+
+| Field | Value |
+| --- | --- |
+| Lease ID (`gq`) | `8e30a7e00a` (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=1`) |
+| Raw Bench JSON SHA-256 | `a436d513f26e2bf362957aacaade5b32fcdaa646a4b22a7d6fcea53ecd7bbc9d` |
+| Raw Parity JSON SHA-256 | `6c2d3d25cb2f4eb04718ad29379c8e855027a268f6c1355ad68a7e9d53a55a2b` |
+| Device / Precision | `NVIDIA GeForce RTX 3090` / `bfloat16` (`ModernBERT-large` `bf16` weights + `BGE-M3` `bf16 autocast`) |
+| Platform | `Linux-7.0.0-48-generic-x86_64-with-glibc2.39` |
+| Python / PyTorch | `3.12.3` / `2.11.0+cu128` |
+| Thread caps (`D-081` BLAS/OMP/MKL) | `4` / `4` / `4` |
+| Compile settings | `compile_model=True`, `compile_mode="default"`, `compile_buckets=[256, 512, 1024]`, `compiled=True`, `compile_fallback_reason=None` |
+| Compile warmup time (cold / Inductor-cache-warm) | `224.64 s` (parity run) / `49.11 s` (100k bench run) |
+| Model load time (embedder / classifier / total) | `9.35 s` / `5.95 s` / `15.31 s` |
+| Co-resident Peak PyTorch VRAM (MB) | `2972.37` (target `<= 4,200 MB` — **PASS**, `-5.87 MB` vs eager `2978.24 MB`) |
+| Peak RSS (MB) | `3508.71` |
+| Document / LMDB scale | `100,013` words, `4,302` sentences, `131` sections, LMDB `4,302` -> `4,337` (`36,239,972` bytes) |
+
+### 100k-Word Keystroke Stage Breakdown & Compiled vs Eager Comparison
+
+| Stage / Metric | Eager `R313/A830` p50 (ms) | Eager `R313/A830` p95 (ms) | Compiled `R313/A843` p50 (ms) | Compiled `R313/A843` p95 (ms) | Compiled min / max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1. Segment + IR-02 dirty set (`SegmentationCache` + `dirty_set`) | 7.09 | 9.51 | 15.71 | 21.49 | 4.98 / 31.19 |
+| 2. Embed + LMDB persist (`BAAI/bge-m3` via `CachedEmbedder` + `VectorStore.put`) | 27.68 | 34.93 | 69.82 | 108.53 | 29.17 / 125.39 |
+| 3. Classify + Reconcile + Filter (`ModernBertFastPathScorer` dirty-section `bf16` + `LayerReconciler`) | 39.75 | 50.21 | 50.18 | 96.15 | 32.11 / 126.93 |
+| Dirty-section `ModernBERT-large` `bf16` (`L <= 1024`) | 39.56 | 50.01 | 49.98 | 95.89 | 31.93 / 126.73 |
+| Unchanged-section LRU cache hit (`max_sections=512`) | 0.0934 | 0.1208 | 0.0979 | 0.1343 | 0.0783 / 1.0592 |
+| **Total E2E (keystroke -> updated fast-layer signal)** | **74.42** | **92.23** | **144.60** | **213.87** | **68.06 / 252.47** |
+
+- **Shared-host CPU contention note:** During lease `8e30a7e00a`, concurrent CPU-heavy jobs on the shared box inflated all CPU-bound stages by ~2.2x–3.3x (`prepopulate_ms = 49,433 ms` vs `15,216 ms`, `segment_ms` p50 `15.71 ms` vs `7.09 ms`, and unchanged `BAAI/bge-m3` `embed_lmdb_ms` p50 `69.82 ms` vs `27.68 ms`). On uncontended samples (min), compiled dirty-section `ModernBERT-large` was `31.93 ms` vs eager `34.91 ms` (`-2.98 ms`, `-8.5%`), and unchanged-section cache hit remained `0.0979 ms` p50 / `0.1343 ms` p95 (`<= 0.2 ms` — **PASS**).
+
+### 60-Section Public OOD Parity: Compiled Bucketed `bf16` vs Eager `AutoModel.predict()` (`60` Sections, `1,773` Sentences)
+
+| Check | Eager `R313/A830` | Compiled Bucketed `R313/A843` | Notes |
+| --- | ---: | ---: | --- |
+| Role parity vs eager `AutoModel.predict()` (`bf16`) | `100.00%` (`1,773/1,773`) | `99.61%` (`1,766/1,773`) | `-0.39%` (`7` near-tie flips from Inductor fusion + right-padded SDPA) |
+| Role accepted parity vs eager `AutoModel.predict()` (`bf16`) | `100.00%` (`1,773/1,773`) | `99.83%` (`1,770/1,773`) | `3` boundary flips at `role_accept_tau = 0.8871` |
+| Mark parity vs eager `AutoModel.predict()` (`bf16`, 8 marks) | `100.00%` (`14,184/14,184`) | `99.98%` (`14,181/14,184`) | `3` flips across `14,184` mark decisions |
+| Max prob abs diff (`role` / `mark`) | `0.00e+00` / `0.00e+00` | `4.71e-02` / `6.88e-02` | `bf16` Inductor fusion + padded mask reassociation |
+| `D-191` `states_own_conclusion >= 0.50` floor | `0.50` (**PASS**) | `0.50` (**PASS**) | Preserved identically |
+| `bf16` vs `fp32` top-1 role parity | `99.32%` (`1,761/1,773`) | `98.87%` (`1,753/1,773`) | `-0.45%` vs eager `bf16` |
+
+- **Takeaway:** Bucketed `torch.compile` (`mode="default"`, `(256, 512, 1024)`) works cleanly on RTX 3090 with zero extra VRAM (`2,972.37 MB <= 4,200 MB`), but incurs `49–225 s` startup compile warmup, introduces `0.39%` `bf16` role drift (`max_role_prob_diff = 0.0471`), and only trims uncontended dirty-section minimum latency by `~3 ms` (`31.93 ms` vs `34.91 ms`). Keeping `compile_model=False` as the default (per `D-206`/`I6`) is confirmed as the right default; `--compile-modernbert` remains available opt-in.
+
 ## Residuals & Open Items
 
 - **`ModernBertFastPathScorer` dirty-section latency vs stretch target (`R313/A830`):** Eager uncompiled PyTorch `bf16` + SDPA on RTX 3090 with `max_live_tokens=1024` achieved `39.56 ms` p50 / `50.01 ms` p95 (`17/35` edits triggered paragraph-aligned live windowing; cold per-section sentence tokenization on 35 distinct sections), which exceeds the `<= 25 ms` p50 / `<= 35 ms` p95 classifier stretch target while still passing the `< 100 ms` E2E fast-path budget (`74.42 ms` p50 / `92.23 ms` p95 / `99.45 ms` max), unchanged-section cache hit (`0.0934 ms` p50 / `0.1208 ms` p95 `<= 0.2 ms`), and co-resident VRAM (`2,978.24 MB <= 4,200 MB`). Optional bucketed `torch.compile` (`--compile-modernbert`) or `max_live_tokens=512` remains available in Wave 2 (`R313/A833`) if tighter classifier p95 is desired.

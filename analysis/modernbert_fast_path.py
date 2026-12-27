@@ -52,6 +52,9 @@ from service.contract import node_hash
 
 DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 VALID_OPERATING_POINTS = ("strict_5pct", "balanced_10pct")
+DEFAULT_COMPILE_BUCKETS: tuple[int, ...] = (256, 512, 1024)
+VALID_COMPILE_MODES: tuple[str, ...] = ("default", "reduce-overhead", "max-autotune-no-cudagraphs")
+_SPAN_COMPILE_BUCKETS: tuple[int, ...] = (64, 128, 256)
 
 
 def _utc_now_iso() -> str:
@@ -85,6 +88,62 @@ def _check_non_negative_int(value: Any, name: str) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f"{name} must be a non-negative int, got {value!r}")
     return value
+
+
+def _validate_compile_buckets(buckets: Sequence[int]) -> tuple[int, ...]:
+    bucket_list = list(buckets)
+    if not bucket_list:
+        raise ValueError("compile_buckets must be non-empty")
+    prev = 0
+    out: list[int] = []
+    for b in bucket_list:
+        if type(b) is not int or b <= 0:
+            raise ValueError(f"compile_buckets entries must be positive ints, got {b!r}")
+        if b <= prev:
+            raise ValueError(f"compile_buckets must be strictly increasing, got {bucket_list!r}")
+        out.append(b)
+        prev = b
+    return tuple(out)
+
+
+def _validate_compile_options(
+    compile_model: Any,
+    compile_mode: Any,
+    compile_buckets: Sequence[int],
+) -> tuple[bool, str, tuple[int, ...]]:
+    if type(compile_model) is not bool:
+        raise ValueError(f"compile_model must be a bool, got {compile_model!r}")
+    if not isinstance(compile_mode, str) or compile_mode not in VALID_COMPILE_MODES:
+        raise ValueError(
+            f"unsupported compile_mode {compile_mode!r}; expected one of {VALID_COMPILE_MODES}"
+        )
+    validated_buckets = _validate_compile_buckets(compile_buckets)
+    return compile_model, compile_mode, validated_buckets
+
+
+def pad_to_bucket(
+    input_ids: Sequence[int],
+    pad_token_id: int,
+    buckets: Sequence[int] = DEFAULT_COMPILE_BUCKETS,
+) -> tuple[list[int], list[int]]:
+    """Right-pad ``input_ids`` to the smallest bucket ``b >= len(input_ids)``.
+
+    If ``len(input_ids) > buckets[-1]``, returns ``(list(input_ids), [1] * len(input_ids))``
+    unpadded so full-section passes (e.g. up to 4096 tokens) work without truncation.
+    """
+    validated_buckets = _validate_compile_buckets(buckets)
+    _check_non_negative_int(pad_token_id, "pad_token_id")
+    ids = list(input_ids)
+    if not ids:
+        raise ValueError("input_ids must be non-empty")
+    n = len(ids)
+    for b in validated_buckets:
+        if b >= n:
+            pad_n = b - n
+            if pad_n == 0:
+                return ids, [1] * n
+            return ids + [pad_token_id] * pad_n, [1] * n + [0] * pad_n
+    return ids, [1] * n
 
 
 @dataclass(frozen=True)
@@ -430,6 +489,9 @@ class _TorchHfBackend:
         *,
         device: str = "cuda",
         precision: str | None = None,
+        compile_model: bool = False,
+        compile_mode: str = "default",
+        compile_buckets: Sequence[int] = DEFAULT_COMPILE_BUCKETS,
     ) -> None:
         if device not in ("cpu", "cuda"):
             raise ValueError(f'device must be "cpu" or "cuda", got {device!r}')
@@ -438,6 +500,9 @@ class _TorchHfBackend:
             raise ValueError(f'precision must be "bf16" or "fp32", got {resolved_precision!r}')
         if device == "cpu" and resolved_precision != "fp32":
             raise ValueError('CPU execution supports precision="fp32" only')
+        compile_flag, resolved_mode, validated_buckets = _validate_compile_options(
+            compile_model, compile_mode, compile_buckets
+        )
 
         # Enforce I9 offline execution before importing transformers.
         os.environ["HF_HUB_OFFLINE"] = "1"
@@ -454,6 +519,11 @@ class _TorchHfBackend:
         self.device = device
         self.precision = resolved_precision
         self._dtype = torch.bfloat16 if (device == "cuda" and resolved_precision == "bf16") else torch.float32
+        self.compile_model = compile_flag
+        self.compile_mode = resolved_mode
+        self.compile_buckets = validated_buckets
+        self.compiled = False
+        self.compile_fallback_reason: str | None = None
 
         if device == "cuda":
             torch.cuda.init()
@@ -472,6 +542,24 @@ class _TorchHfBackend:
             attn_implementation="sdpa",
         )
         self._model = model.to(device=device, dtype=self._dtype).eval()
+        self._eager_model = self._model
+        self._compiled_model: Any | None = None
+        if self.compile_model:
+            if device == "cpu":
+                self.compiled = False
+                self.compile_fallback_reason = "cpu_eager_only"
+            else:
+                try:
+                    self._compiled_model = torch.compile(
+                        self._eager_model,
+                        mode=self.compile_mode,
+                        dynamic=False,
+                    )
+                    self.compiled = True
+                except Exception as exc:
+                    self._compiled_model = None
+                    self.compiled = False
+                    self.compile_fallback_reason = f"{type(exc).__name__}: {exc}"
         if device == "cuda":
             torch.cuda.synchronize()
         self.model_load_seconds = round(time.perf_counter() - t0, 4)
@@ -523,17 +611,56 @@ class _TorchHfBackend:
         span_ends: Sequence[int],
     ) -> tuple[list[list[float]], list[list[float]]]:
         torch = self._torch
-        ids_t = torch.tensor([list(input_ids)], dtype=torch.long, device=self.device)
-        mask_t = torch.ones_like(ids_t, dtype=torch.long)
-        st_t = torch.tensor([list(span_starts)], dtype=torch.long, device=self.device)
-        en_t = torch.tensor([list(span_ends)], dtype=torch.long, device=self.device)
         cast_ctx = (
             torch.autocast("cuda", dtype=torch.bfloat16)
             if (self.device == "cuda" and self.precision == "bf16")
             else contextlib.nullcontext()
         )
+        if (
+            self.compiled
+            and self._compiled_model is not None
+            and len(input_ids) <= self.compile_buckets[-1]
+        ):
+            padded_ids, attn_mask = pad_to_bucket(
+                input_ids, self.pad_token_id, self.compile_buckets
+            )
+            orig_spans = len(span_starts)
+            starts_list = list(span_starts)
+            ends_list = list(span_ends)
+            for sb in _SPAN_COMPILE_BUCKETS:
+                if sb >= orig_spans:
+                    pad_s = sb - orig_spans
+                    if pad_s > 0:
+                        starts_list.extend([-1] * pad_s)
+                        ends_list.extend([-1] * pad_s)
+                    break
+            ids_t = torch.tensor([padded_ids], dtype=torch.long, device=self.device)
+            mask_t = torch.tensor([attn_mask], dtype=torch.long, device=self.device)
+            st_t = torch.tensor([starts_list], dtype=torch.long, device=self.device)
+            en_t = torch.tensor([ends_list], dtype=torch.long, device=self.device)
+            try:
+                with torch.inference_mode(), cast_ctx:
+                    out = self._compiled_model(
+                        input_ids=ids_t,
+                        attention_mask=mask_t,
+                        span_starts=st_t,
+                        span_ends=en_t,
+                        return_dict=True,
+                    )
+                    role_logits = out.role_logits[0, :orig_spans].float().cpu().tolist()
+                    mark_logits = out.mark_logits[0, :orig_spans].float().cpu().tolist()
+                return role_logits, mark_logits
+            except Exception as exc:
+                self._compiled_model = None
+                self.compiled = False
+                self.compile_fallback_reason = f"{type(exc).__name__}: {exc}"
+
+        ids_t = torch.tensor([list(input_ids)], dtype=torch.long, device=self.device)
+        mask_t = torch.ones_like(ids_t, dtype=torch.long)
+        st_t = torch.tensor([list(span_starts)], dtype=torch.long, device=self.device)
+        en_t = torch.tensor([list(span_ends)], dtype=torch.long, device=self.device)
         with torch.inference_mode(), cast_ctx:
-            out = self._model(
+            out = self._eager_model(
                 input_ids=ids_t,
                 attention_mask=mask_t,
                 span_starts=st_t,
@@ -997,12 +1124,18 @@ class ModernBertFastPathScorer:
         warmup_passes: int = 2,
         warmup_seq_len: int = 1024,
         warmup_span_count: int = 32,
+        compile_model: bool = False,
+        compile_mode: str = "default",
+        compile_buckets: Sequence[int] = DEFAULT_COMPILE_BUCKETS,
         backend: ModernBertBackend | None = None,
         lock: threading.Lock | None = None,
     ) -> None:
         _check_positive_int(max_sections, "max_sections")
         _check_positive_int(max_live_tokens, "max_live_tokens")
         _check_non_negative_int(warmup_passes, "warmup_passes")
+        compile_flag, resolved_mode, validated_buckets = _validate_compile_options(
+            compile_model, compile_mode, compile_buckets
+        )
 
         self.metadata = load_modernbert_metadata(
             model_dir,
@@ -1016,11 +1149,22 @@ class ModernBertFastPathScorer:
             if max_section_tokens is not None
             else self.metadata.max_section_tokens
         )
+        self.compile_model = compile_flag
+        self.compile_mode = resolved_mode
+        self.compile_buckets = validated_buckets
+        self.compile_warmup_seconds: float = 0.0
 
         if backend is not None:
             self._backend: ModernBertBackend = backend
         elif self.metadata.layout == "hf":
-            self._backend = _TorchHfBackend(self.metadata, device=device, precision=precision)
+            self._backend = _TorchHfBackend(
+                self.metadata,
+                device=device,
+                precision=precision,
+                compile_model=compile_flag,
+                compile_mode=resolved_mode,
+                compile_buckets=validated_buckets,
+            )
         else:
             self._backend = _TorchLegacyBundleBackend(self.metadata, device=device, precision=precision)
 
@@ -1038,8 +1182,19 @@ class ModernBertFastPathScorer:
 
         if warmup_passes > 0:
             with self._lock:
-                for _ in range(warmup_passes):
-                    self._backend.warmup(seq_len=warmup_seq_len, span_count=warmup_span_count)
+                if self.compiled:
+                    warm_buckets = [b for b in self.compile_buckets if b <= self.max_live_tokens]
+                    if not warm_buckets:
+                        warm_buckets = [warmup_seq_len]
+                    t_warm_0 = time.perf_counter()
+                    for _ in range(warmup_passes):
+                        for b in warm_buckets:
+                            span_n = min(warmup_span_count, max(1, (b - 2) // 2))
+                            self._backend.warmup(seq_len=b, span_count=span_n)
+                    self.compile_warmup_seconds = round(time.perf_counter() - t_warm_0, 4)
+                else:
+                    for _ in range(warmup_passes):
+                        self._backend.warmup(seq_len=warmup_seq_len, span_count=warmup_span_count)
 
     @property
     def model_version(self) -> str:
@@ -1072,6 +1227,34 @@ class ModernBertFastPathScorer:
     @property
     def model_load_seconds(self) -> float:
         return self._backend.model_load_seconds
+
+    @property
+    def compiled(self) -> bool:
+        return bool(getattr(self._backend, "compiled", False))
+
+    @property
+    def compile_fallback_reason(self) -> str | None:
+        reason = getattr(self._backend, "compile_fallback_reason", None)
+        return str(reason) if reason is not None else None
+
+    def stats(self) -> dict[str, Any]:
+        """Return cache counters plus bucketed ``torch.compile`` status metadata."""
+        cs = self.cache_stats()
+        return {
+            "hits": cs.hits,
+            "misses": cs.misses,
+            "evictions": cs.evictions,
+            "size": cs.size,
+            "max_sections": cs.max_sections,
+            "forward_calls": cs.forward_calls,
+            "windowed_calls": cs.windowed_calls,
+            "compile_model": self.compile_model,
+            "compiled": self.compiled,
+            "compile_mode": self.compile_mode,
+            "compile_buckets": self.compile_buckets,
+            "compile_warmup_seconds": self.compile_warmup_seconds,
+            "compile_fallback_reason": self.compile_fallback_reason,
+        }
 
     def cache_stats(self) -> SectionCacheStats:
         with self._lock:

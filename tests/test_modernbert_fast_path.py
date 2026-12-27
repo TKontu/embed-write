@@ -16,10 +16,12 @@ from analysis.bundle_fast_path import BUNDLE_SCHEMA
 from analysis.fast_path import DirtyNode, FastPath
 from analysis.modernbert_fast_path import (
     CachedEmbedder,
+    DEFAULT_COMPILE_BUCKETS,
     ModernBertFastPathScorer,
     SectionNode,
     compute_section_hash,
     load_modernbert_metadata,
+    pad_to_bucket,
 )
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.visibility import VisibilityPolicy
@@ -630,6 +632,124 @@ class TestCachedEmbedder(unittest.TestCase):
         ce1.embed_sentence("same text")
         ce2.embed_sentence("same text")
         self.assertEqual(len(calls), 2)
+
+
+class TestPadToBucket(unittest.TestCase):
+    def test_bucket_selection_and_attention_mask(self) -> None:
+        self.assertEqual(DEFAULT_COMPILE_BUCKETS, (256, 512, 1024))
+        pad_id = 50283
+
+        for orig_len, expected_len in (
+            (10, 256),
+            (256, 256),
+            (257, 512),
+            (1024, 1024),
+            (1500, 1500),
+        ):
+            src = list(range(100, 100 + orig_len))
+            padded, mask = pad_to_bucket(src, pad_id)
+            self.assertEqual(len(padded), expected_len)
+            self.assertEqual(len(mask), expected_len)
+            self.assertEqual(padded[:orig_len], src)
+            self.assertEqual(padded[orig_len:], [pad_id] * (expected_len - orig_len))
+            self.assertEqual(mask[:orig_len], [1] * orig_len)
+            self.assertEqual(mask[orig_len:], [0] * (expected_len - orig_len))
+
+    def test_invalid_inputs_and_buckets_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            pad_to_bucket([], 50283)
+        for bad_buckets in (
+            (),
+            (0, 256),
+            (-16, 256),
+            (256, 256),
+            (512, 256),
+            (True, 256),
+        ):
+            with self.assertRaises(ValueError):
+                pad_to_bucket([1, 2, 3], 50283, buckets=bad_buckets)  # type: ignore[arg-type]
+        for bad_pad in (-1, True, "0"):
+            with self.assertRaises(ValueError):
+                pad_to_bucket([1, 2, 3], bad_pad)  # type: ignore[arg-type]
+
+
+class TestCompileModelOptions(unittest.TestCase):
+    def test_compile_model_validation_and_default_stats(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mb_comp_val_") as tmp_dir:
+            mdir = _write_hf_model_dir(Path(tmp_dir) / "hf")
+            for bad_flag in (1, 0, "true", None):
+                with self.assertRaises(ValueError):
+                    ModernBertFastPathScorer(
+                        mdir,
+                        backend=_FakeModernBertBackend(),
+                        compile_model=bad_flag,  # type: ignore[arg-type]
+                        warmup_passes=0,
+                    )
+            for bad_mode in ("fast", "", "eager", 123):
+                with self.assertRaises(ValueError):
+                    ModernBertFastPathScorer(
+                        mdir,
+                        backend=_FakeModernBertBackend(),
+                        compile_model=False,
+                        compile_mode=bad_mode,  # type: ignore[arg-type]
+                        warmup_passes=0,
+                    )
+            with self.assertRaises(ValueError):
+                ModernBertFastPathScorer(
+                    mdir,
+                    backend=_FakeModernBertBackend(),
+                    compile_buckets=(512, 256),
+                    warmup_passes=0,
+                )
+
+            backend = _FakeModernBertBackend()
+            scorer = ModernBertFastPathScorer(mdir, backend=backend, warmup_passes=1)
+            self.assertEqual(backend.warmup_calls, [(1024, 32)])
+            st = scorer.stats()
+            self.assertFalse(st["compiled"])
+            self.assertEqual(st["compile_mode"], "default")
+            self.assertEqual(st["compile_buckets"], (256, 512, 1024))
+            self.assertEqual(st["compile_warmup_seconds"], 0.0)
+            self.assertIsNone(st["compile_fallback_reason"])
+
+    def test_compiled_fake_backend_warms_configured_buckets_and_reports_stats(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mb_comp_warm_") as tmp_dir:
+            mdir = _write_hf_model_dir(Path(tmp_dir) / "hf")
+            backend = _FakeModernBertBackend()
+            backend.compiled = True  # type: ignore[attr-defined]
+            backend.compile_fallback_reason = None  # type: ignore[attr-defined]
+            scorer = ModernBertFastPathScorer(
+                mdir,
+                backend=backend,
+                compile_model=True,
+                compile_mode="reduce-overhead",
+                compile_buckets=(256, 512, 1024),
+                max_live_tokens=512,
+                warmup_passes=1,
+            )
+            self.assertEqual([seq for seq, _ in backend.warmup_calls], [256, 512])
+            st = scorer.stats()
+            self.assertTrue(st["compiled"])
+            self.assertEqual(st["compile_mode"], "reduce-overhead")
+            self.assertEqual(st["compile_buckets"], (256, 512, 1024))
+            self.assertGreaterEqual(st["compile_warmup_seconds"], 0.0)
+            self.assertIsNone(st["compile_fallback_reason"])
+
+    def test_fallback_reason_exposed_in_stats(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="mb_comp_fb_") as tmp_dir:
+            mdir = _write_hf_model_dir(Path(tmp_dir) / "hf")
+            backend = _FakeModernBertBackend()
+            backend.compiled = False  # type: ignore[attr-defined]
+            backend.compile_fallback_reason = "cpu_eager_only"  # type: ignore[attr-defined]
+            scorer = ModernBertFastPathScorer(
+                mdir,
+                backend=backend,
+                compile_model=True,
+                warmup_passes=0,
+            )
+            st = scorer.stats()
+            self.assertFalse(st["compiled"])
+            self.assertEqual(st["compile_fallback_reason"], "cpu_eager_only")
 
 
 if __name__ == "__main__":
