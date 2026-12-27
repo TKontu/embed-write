@@ -10,8 +10,8 @@ audit, calibration/prediction formatting, and INT8 quantization gating.
 from __future__ import annotations
 
 import ast
-import importlib
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -255,16 +255,22 @@ A824_EVAL_SUMMARY_V1 = {
 class TestD206PackageHfRelease(unittest.TestCase):
     def test_lazy_imports_i9(self) -> None:
         """Importing the CLI module must not eagerly import heavy ML deps (I9)."""
-        heavy = ("torch", "transformers", "onnx", "onnxruntime", "safetensors", "tokenizers", "numpy")
-        saved = {m: sys.modules.pop(m) for m in heavy if m in sys.modules}
-        sys.modules.pop("experiments.d206_package_hf_release", None)
-        try:
-            mod = importlib.import_module("experiments.d206_package_hf_release")
-            self.assertTrue(hasattr(mod, "package_hf_release"))
-            for dep in heavy:
-                self.assertNotIn(dep, sys.modules, f"{dep} was imported eagerly at module load")
-        finally:
-            sys.modules.update(saved)
+        repo_root = Path(__file__).resolve().parent.parent
+        code = (
+            "import sys, experiments.d206_package_hf_release as mod; "
+            "assert hasattr(mod, 'package_hf_release'); "
+            "heavy = ('torch', 'transformers', 'onnx', 'onnxruntime', 'safetensors', 'tokenizers', 'numpy'); "
+            "bad = [dep for dep in heavy if dep in sys.modules]; "
+            "assert not bad, f'Heavy ML deps imported eagerly at module load: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
     def test_non_directive_labels_d197_i8(self) -> None:
         from experiments import d206_package_hf_release as pkg

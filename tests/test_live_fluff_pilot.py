@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -156,8 +157,20 @@ class ModuleInvariantsTest(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top = node.module.split(".", 1)[0]
                 self.assertNotIn(top, forbidden, f"Forbidden top-level import: {top}")
-        self.assertNotIn("torch", sys.modules)
-        self.assertNotIn("transformers", sys.modules)
+        repo_root = Path(__file__).resolve().parent.parent
+        code = (
+            "import sys, analysis.live_fluff_pilot; "
+            "bad = [m for m in ('torch', 'transformers', 'onnxruntime') if m in sys.modules]; "
+            "assert not bad, f'I9 violation: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
     def test_i6_flag_remains_off_and_registry_unchanged(self) -> None:
         self.assertFalse(DEFAULT_FLUFF_FLAG.enabled)

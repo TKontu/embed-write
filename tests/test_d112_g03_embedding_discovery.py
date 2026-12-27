@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -217,6 +218,7 @@ class TestStep1BlindnessAndFreeze(unittest.TestCase):
             rec = root / 'prereg.json'
 
             # Corrupt role values in table_compat? No, hash is checked; instead assert np.load & torch are never called.
+            had_torch = 'torch' in sys.modules
             with mock.patch.object(np, 'load', side_effect=AssertionError('np.load forbidden in Step 1')):
                 res = emb.freeze(
                     mv84_dir=fx['mv84_dir'],
@@ -232,7 +234,22 @@ class TestStep1BlindnessAndFreeze(unittest.TestCase):
                     expected_sha256=fx['expected_sha'],
                 )
 
-            self.assertNotIn('torch', sys.modules)
+            if not had_torch:
+                self.assertNotIn('torch', sys.modules)
+            repo_root = Path(__file__).resolve().parent.parent
+            code = (
+                "import sys, experiments.d112_g03_embedding_discovery; "
+                "bad = [m for m in ('torch', 'transformers') if m in sys.modules]; "
+                "assert not bad, f'I9 violation: {bad}'"
+            )
+            proc = subprocess.run(
+                [sys.executable, '-c', code],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f'stderr={proc.stderr!r} stdout={proc.stdout!r}')
             self.assertEqual(res['files'], ['freeze.json'])
             self.assertEqual(sorted(p.name for p in out.iterdir()), ['freeze.json'])
             self.assertFalse(res['step2_run'])

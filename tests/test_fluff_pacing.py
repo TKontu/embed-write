@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+from pathlib import Path
+import subprocess
 import sys
 import unittest
 
@@ -68,7 +70,20 @@ def _assert_no_banned_i8_words(testcase: unittest.TestCase, obj: object) -> None
 
 class ModuleInvariantsTest(unittest.TestCase):
     def test_no_torch_imported(self) -> None:
-        self.assertNotIn("torch", sys.modules)
+        repo_root = Path(__file__).resolve().parent.parent
+        code = (
+            "import sys, analysis.fluff_pacing; "
+            "bad = [m for m in ('torch', 'transformers', 'onnxruntime') if m in sys.modules]; "
+            "assert not bad, f'I9 violation: {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
     def test_flags_default_off_and_registry_unchanged(self) -> None:
         self.assertFalse(DEFAULT_FLUFF_FLAG.enabled)

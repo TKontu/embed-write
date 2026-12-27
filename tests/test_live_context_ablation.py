@@ -279,6 +279,7 @@ class LiveContextAblationRunnerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             public_path, data_dir, out_dir = _build_synthetic_fixture(root, n_docs=15, dim=6)
+            had_torch = "torch" in sys.modules
             summary = run_context_ablation(
                 public_jsonl=public_path,
                 data_dir=data_dir,
@@ -302,7 +303,21 @@ class LiveContextAblationRunnerTest(unittest.TestCase):
             self.assertIn("LLM-built", disk_summary["basis"])
             self.assertTrue(disk_summary["offline"])
             self.assertEqual(disk_summary["embedding_dim"], 6)
-            self.assertNotIn("torch", sys.modules)
+            if not had_torch:
+                self.assertNotIn("torch", sys.modules)
+            code = (
+                "import sys, analysis.live_context_ablation; "
+                "bad = [m for m in ('torch', 'transformers', 'onnxruntime') if m in sys.modules]; "
+                "assert not bad, f'I9 violation: {bad}'"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}")
 
             _assert_no_forbidden_keys(disk_summary, _FORBIDDEN_I8_KEYS)
 
