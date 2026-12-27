@@ -163,3 +163,28 @@
 - **R313/A848 Residuals:**
   1. **Provisional synthetic E2E basis:** LLM-built / synthetic E2E browser verification (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict); `G-01` `move` and opt-in `D-192`/`--enable-marks`/`--enable-nli`/`--enable-async-nli` flags remain default-OFF (`I6`).
   2. **Chromium sandbox:** Host Chromium launched with `--no-sandbox` fallback (`editor/demo/cdp.js`) due to host user-namespace restrictions; Tauri shell integration remains under `AP-01`.
+
+---
+
+## 6. R313/A861 Live D-192 Widened Claim-Roles & Role-Aware Pacing Profile Benchmark
+
+- **Round / Assignment:** R313 / A861 (`LY-01-d192-live-claim-roles-pacing-bench`; `LY-01`, `D-192`, `D-197`, `D-206`, `I4`, `I6`, `I8`, `I9`, `D-069`, `D-081`)
+- **Basis:** **LLM-built / public-OOD provisional**, `expert_count = 0`, **`$0.00` USD**, strictly offline (`I9`, `local_files_only=True`), opt-in behind `--consistency-claim-roles` (default OFF per `I6`), **not a gate verdict**. Zero private corpus text, zero `test_half`, zero prose in JSON outputs (`0o600` counts-only JSON).
+- **Wiring:** Exported `WIDENED_CONSISTENCY_CLAIM_ROLES` and optional `target_roles`/`target_marks` (`consistency_target_roles`/`consistency_target_marks`) in `service/live_analysis_server.py` (sync + async-NLI paths, `/v1/debug` `consistency_filters` snapshot, opt-in `--consistency-claim-roles` CLI flag; `None` preserves `DEFAULT_TARGET_ROLES`/`DEFAULT_TARGET_MARKS` byte-for-byte). Added `--d192-modernbert-profile` to `analysis/live_modernbert_nli_bench.py`.
+- **`gq` lease (`D-069`, `D-081`):** **`1d774f22f1`** (`gpu.3090:1`, `cpu:4`, `CUDA_VISIBLE_DEVICES=0`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, `2m` of `12m` estimated, `5.5 / 24 GB` GPU memory reported by `gq`, `1.4` avg / `1.7` peak threads of `4` claimed; host `os.getloadavg()`: `11.61, 22.34, 32.67`; executed via `/opt/venv/bin/python3`).
+- **Inputs & SHA-256:**
+  - `/work/embed-write/output/moves/mv136-r313/public.jsonl` (`5` multi-section docs, `60` sentences/doc, `2` warmup + `5` timed dirty-edit + `5` confirmed cache-hit repeats/doc): `81f2d74e5b5c9d16e0c9815518b11faea723e1458a32e753e4a112f92d23d4e7`
+  - `/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope_roles.json`: `f1c5d18dfef916ed43c8b002b3b86533f474d1e035d890d3204b098c29e5636b`
+  - `/work/embed-write/output/hf-rhetorical-moves-v1/config.json`: `aae4d0d61f372a8456df7cba568e46ca6f89d4aeade84212d4a55854173a28c8`
+- **Artifact (gitignored, atomic `0o600` counts-only JSON):**
+  - `/work/embed-write/output/ly01-modernbert-nli-bench-r313/d192_profile_summary.json` — SHA-256: `e269617232b5e6b4fd0348417bb932478a61c00a4e98fe6829b13ef2c68e7add`
+
+| Profile | `consistency_claim_roles` | Peak VRAM (MiB) | `<= 5,500 MB` | Warm Dirty-Edit p50 / p95 (ms) | Confirmed Cache-Hit p50 / p95 (ms) | Async NLI (`sub`/`comp`/`hit`/`stale`/`err`) | `cross_section_consistency` (`total` / `num` / `fact`) | `section_pacing` (`total` / `len` / `role_share`) | Invariants |
+| --- | --- | ---: | --- | ---: | ---: | --- | --- | --- | --- |
+| **Profile A (`baseline`)** | `false` (`DEFAULT_TARGET_ROLES` + `DEFAULT_TARGET_MARKS`) | **`4,771.54`** | **PASS** | `377.34 / 615.00` | **`19.35 / 41.38`** | `40 / 13 / 25 / 27 / 0` | `194 / 194 / 0` | `30 / 10 / 20` | **CLEAN** |
+| **Profile B (`widened_claim_roles`)** | `true` (`WIDENED_CONSISTENCY_CLAIM_ROLES` + `DEFAULT_TARGET_MARKS`) | **`4,771.54`** | **PASS** | `389.64 / 761.35` | **`18.53 / 66.37`** | `40 / 14 / 25 / 26 / 0` | `194 / 194 / 0` | `30 / 10 / 20` | **CLEAN** |
+
+- **Key Observations (`1d774f22f1`):**
+  - **Role-aware `PacingEnvelope` live:** Emitted **`20`** `role_share_outside_envelope` signals alongside `10` `length_outside_envelope` signals (`30` total `section_pacing` signals across the 5 real public OOD-01 docs) with all `I4`/`I6`/`I8`/`I9`/`D-197`/`stw.signal/v2` checks clean.
+  - **Zero false-positive factual contradictions on unmodified public OOD-01 papers:** Widening claim roles from `2` default roles to `5` `WIDENED_CONSISTENCY_CLAIM_ROLES` added `0` spurious factual contradictions (`0` on both profiles, `194` numerical conflicts), `0` VRAM overhead (`4,771.54 MiB` on both profiles, `728.46 MiB` margin under `5,500 MB`), and `total_errors = 0`.
+  - **Residuals:** Provisional public-OOD benchmark (`expert_count = 0`, `$0.00` USD, offline `I9`, not a gate verdict); `--consistency-claim-roles` remains default-OFF (`I6`).

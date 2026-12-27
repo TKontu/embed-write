@@ -4243,5 +4243,319 @@ class AsyncNliSlowPathTest(unittest.TestCase):
             handler.shutdown()
 
 
+class D192ClaimRolesAndRolePacingTest(unittest.TestCase):
+    """R313/A861: opt-in widened consistency claim roles, /v1/debug, CLI flag, and role-aware pacing."""
+
+    def test_widened_consistency_claim_roles_constant_matches_a853(self):
+        from service.live_analysis_server import WIDENED_CONSISTENCY_CLAIM_ROLES
+
+        self.assertEqual(
+            WIDENED_CONSISTENCY_CLAIM_ROLES,
+            (
+                "report_finding_or_observation",
+                "explain_mechanism_or_cause",
+                "propose_or_recommend",
+                "state_limitation_or_caveat",
+                "define_or_classify",
+            ),
+        )
+
+    def test_consistency_detector_target_roles_and_marks_forwarding_and_validation(self):
+        from analysis.modernbert_fast_path import BundlePrediction
+        from service.live_analysis_server import (
+            WIDENED_CONSISTENCY_CLAIM_ROLES,
+            make_cross_section_consistency_detector,
+        )
+
+        # Validation errors on malformed target_roles / target_marks
+        for bad in ([], (), "", "report_finding_or_observation", [""], ["  "], [123]):
+            with self.assertRaises(ValueError):
+                make_cross_section_consistency_detector(target_roles=bad)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                make_cross_section_consistency_detector(target_marks=bad)  # type: ignore[arg-type]
+
+        def contra_nli(_premise: str, _hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(
+                label="contradicts",
+                entailment_prob=0.02,
+                neutral_prob=0.05,
+                contradiction_prob=0.93,
+            )
+
+        nodes = (
+            DirtyNode(
+                node_id="intro::s0",
+                text="Thermal expansion drives the observed manifold valve drift during cycling.",
+                section_id="intro",
+                content_hash="h1",
+            ),
+            DirtyNode(
+                node_id="discussion::s0",
+                text="Thermal expansion never drives the observed manifold valve drift during cycling.",
+                section_id="discussion",
+                content_hash="h2",
+            ),
+        )
+        preds = {
+            "intro::s0": BundlePrediction(
+                node_id="intro::s0",
+                role_label="explain_mechanism_or_cause",
+                role_confidence=0.91,
+                role_accepted=True,
+                role_probs={"explain_mechanism_or_cause": 0.91},
+                marks={"states_own_conclusion": {"prob": 0.1, "tau": 0.5, "positive": False}},
+            ),
+            "discussion::s0": BundlePrediction(
+                node_id="discussion::s0",
+                role_label="explain_mechanism_or_cause",
+                role_confidence=0.89,
+                role_accepted=True,
+                role_probs={"explain_mechanism_or_cause": 0.89},
+                marks={"states_own_conclusion": {"prob": 0.1, "tau": 0.5, "positive": False}},
+            ),
+        }
+
+        # Default (None) preserves DEFAULT_TARGET_ROLES: explain_mechanism_or_cause is NOT matched
+        default_det = make_cross_section_consistency_detector(
+            nli_fn=contra_nli,
+            min_similarity=0.1,
+            predictions_provider=lambda: preds,
+        )
+        self.assertEqual(default_det(nodes), ())
+
+        # Widened roles match explain_mechanism_or_cause and emit symmetric factual_contradiction pair
+        widened_det = make_cross_section_consistency_detector(
+            nli_fn=contra_nli,
+            min_similarity=0.1,
+            predictions_provider=lambda: preds,
+            target_roles=WIDENED_CONSISTENCY_CLAIM_ROLES,
+        )
+        widened_sigs = widened_det(nodes)
+        self.assertEqual(len(widened_sigs), 2)
+        self.assertTrue(
+            all(s["value"].get("observation") == "factual_contradiction" for s in widened_sigs)
+        )
+
+        # Custom target_marks forwarding also matches when role is not in DEFAULT_TARGET_ROLES
+        marked_preds = {
+            nid: BundlePrediction(
+                node_id=nid,
+                role_label="contextualize_or_motivate",
+                role_confidence=0.9,
+                role_accepted=True,
+                role_probs={"contextualize_or_motivate": 0.9},
+                marks={"custom_claim_mark": {"prob": 0.95, "tau": 0.5, "positive": True}},
+            )
+            for nid in ("intro::s0", "discussion::s0")
+        }
+        custom_mark_det = make_cross_section_consistency_detector(
+            nli_fn=contra_nli,
+            min_similarity=0.1,
+            predictions_provider=lambda: marked_preds,
+            target_marks=("custom_claim_mark",),
+        )
+        mark_sigs = custom_mark_det(nodes)
+        self.assertEqual(len(mark_sigs), 2)
+
+    def test_build_live_analysis_service_forwards_consistency_filters_sync_async_and_debug(self):
+        import http.client
+        import json as _json
+        import threading as _threading
+        from analysis.cross_section_consistency import DEFAULT_TARGET_MARKS, DEFAULT_TARGET_ROLES
+        from analysis.modernbert_fast_path import BundlePrediction
+        from service.live_analysis_server import WIDENED_CONSISTENCY_CLAIM_ROLES
+
+        def contra_nli(_premise: str, _hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(
+                label="contradicts",
+                entailment_prob=0.02,
+                neutral_prob=0.05,
+                contradiction_prob=0.93,
+            )
+
+        def fake_embed(nodes):
+            return [[1.0, 0.0, 0.0, 0.0] for _ in nodes]
+
+        items = [
+            {
+                "id": "intro::s0",
+                "text": "Thermal expansion drives the observed manifold valve drift during cycling.",
+                "hash": node_hash("Thermal expansion drives the observed manifold valve drift during cycling."),
+                "section_id": "intro",
+                "section_heading": "Introduction",
+            },
+            {
+                "id": "discussion::s0",
+                "text": "Thermal expansion never drives the observed manifold valve drift during cycling.",
+                "hash": node_hash("Thermal expansion never drives the observed manifold valve drift during cycling."),
+                "section_id": "discussion",
+                "section_heading": "Discussion",
+            },
+        ]
+
+        for enable_async in (False, True):
+            for use_widened in (False, True):
+                req_state = _threading.local()
+
+                def fake_classify(nodes, _embs, _st=req_state):
+                    _st.predictions = {
+                        n.node_id: BundlePrediction(
+                            node_id=n.node_id,
+                            role_label="explain_mechanism_or_cause",
+                            role_confidence=0.9,
+                            role_accepted=True,
+                            role_probs={"explain_mechanism_or_cause": 0.9},
+                            marks={"states_own_conclusion": {"prob": 0.1, "tau": 0.5, "positive": False}},
+                        )
+                        for n in nodes
+                    }
+                    return []
+
+                service, handler = build_live_analysis_service(
+                    fast_classifier="onnx-mlp",
+                    embedder="hash-stub",
+                    host="127.0.0.1",
+                    port=0,
+                    enforce_gates=True,
+                    request_state=req_state,
+                    embed_fn=fake_embed,
+                    classify_fn=fake_classify,
+                    enable_cross_section_consistency=True,
+                    consistency_target_roles=(
+                        WIDENED_CONSISTENCY_CLAIM_ROLES if use_widened else None
+                    ),
+                    enable_nli=True,
+                    enable_async_nli=enable_async,
+                    nli_fn=contra_nli,
+                )
+                try:
+                    with service:
+                        host, port = service.address
+                        st, body = _post_batch(host, port, items)
+                        self.assertEqual(st, 200)
+                        if enable_async:
+                            self.assertIsNotNone(service.async_nli)
+                            assert service.async_nli is not None
+                            self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+                            st, body = _post_batch(host, port, items)
+                            self.assertEqual(st, 200)
+
+                        csc_sigs = [
+                            s
+                            for r in body["results"]
+                            for s in r["result"]["signals"]
+                            if s.get("kind") == "cross_section_consistency"
+                        ]
+                        if use_widened:
+                            self.assertEqual(
+                                len(csc_sigs),
+                                2,
+                                f"expected 2 widened factual contradictions (async={enable_async})",
+                            )
+                        else:
+                            self.assertEqual(
+                                len(csc_sigs),
+                                0,
+                                f"expected 0 default factual contradictions (async={enable_async})",
+                            )
+
+                        conn = http.client.HTTPConnection(host, port, timeout=5.0)
+                        try:
+                            conn.request("GET", "/v1/debug")
+                            resp = conn.getresponse()
+                            self.assertEqual(resp.status, 200)
+                            dbg = _json.loads(resp.read().decode("utf-8"))
+                        finally:
+                            conn.close()
+                        self.assertIn("consistency_filters", dbg)
+                        cf = dbg["consistency_filters"]
+                        self.assertEqual(
+                            cf["target_roles"],
+                            list(WIDENED_CONSISTENCY_CLAIM_ROLES if use_widened else DEFAULT_TARGET_ROLES),
+                        )
+                        self.assertEqual(cf["target_marks"], list(DEFAULT_TARGET_MARKS))
+                        self.assertIs(cf["widened_claim_roles"], use_widened)
+                finally:
+                    handler.shutdown()
+
+    def test_cli_consistency_claim_roles_flag_defaults_off_and_forwards(self):
+        from service.live_analysis_server import build_parser
+
+        parser = build_parser()
+        serve_default = parser.parse_args(["serve"])
+        self.assertIs(serve_default.consistency_claim_roles, False)
+        serve_on = parser.parse_args(["serve", "--consistency-claim-roles"])
+        self.assertIs(serve_on.consistency_claim_roles, True)
+
+        bench_default = parser.parse_args(["bench", "--out", "/tmp/out.json"])
+        self.assertIs(bench_default.consistency_claim_roles, False)
+        bench_on = parser.parse_args(
+            ["bench", "--out", "/tmp/out.json", "--consistency-claim-roles"]
+        )
+        self.assertIs(bench_on.consistency_claim_roles, True)
+
+    def test_role_aware_pacing_envelope_emits_role_share_outside_envelope_with_stubbed_modernbert(self):
+        from analysis.fluff_pacing import PacingEnvelope, SectionProfile, fit_pacing_envelope
+        from analysis.modernbert_fast_path import BundlePrediction
+        from analysis.signal_contract import validate_signal_v2
+        from service.live_analysis_server import make_section_pacing_detector
+
+        # Build a role-aware envelope where "methods" normally has ~0.10-0.20 report_finding_or_observation
+        profiles = [
+            SectionProfile(
+                doc_id=f"d{i}",
+                section_id="methods",
+                section_type="methods",
+                word_count=80 + i,
+                sentence_count=10,
+                role_counts={
+                    "describe_method_or_procedure": 8 - (i % 3),
+                    "report_finding_or_observation": 2 + (i % 3),
+                },
+            )
+            for i in range(10)
+        ]
+        envelope = fit_pacing_envelope(profiles, min_support=3)
+        self.assertIsInstance(envelope, PacingEnvelope)
+
+        # Live "methods" section has 90% report_finding_or_observation (far above envelope)
+        nodes = tuple(
+            DirtyNode(
+                node_id=f"methods::s{i}",
+                text=f"Sample calibration measurement number {i} recorded at steady state.",
+                section_id="methods",
+                content_hash=f"h{i}",
+            )
+            for i in range(10)
+        )
+        preds = {
+            f"methods::s{i}": BundlePrediction(
+                node_id=f"methods::s{i}",
+                role_label=(
+                    "report_finding_or_observation" if i < 9 else "describe_method_or_procedure"
+                ),
+                role_confidence=0.9,
+                role_accepted=True,
+                role_probs={"report_finding_or_observation": 0.9},
+                marks={},
+            )
+            for i in range(10)
+        }
+        det = make_section_pacing_detector(
+            envelope,
+            predictions_provider=lambda: preds,
+            section_headings_provider=lambda: {"methods": "Methods"},
+        )
+        sigs = det(nodes)
+        role_share_sigs = [
+            s for s in sigs if s.get("subkind") == "role_share_outside_envelope"
+        ]
+        self.assertGreaterEqual(len(role_share_sigs), 1)
+        for sig in role_share_sigs:
+            self.assertEqual(sig["kind"], "section_pacing")
+            self.assertEqual(sig["value"]["observation"], "section_pacing_envelope")
+            validate_signal_v2(sig)
+
+
 if __name__ == "__main__":
     unittest.main()

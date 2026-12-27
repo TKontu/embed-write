@@ -1032,5 +1032,169 @@ class TestPublicOodBenchmarkMode(unittest.TestCase):
             self.assertEqual(doc0["stage_medians_ms"]["contextual_density_ms"], 2.5)
 
 
+class TestD192ModernbertProfileBench(unittest.TestCase):
+    """R313/A861: --d192-modernbert-profile orchestration, counts-only 0o600 JSON, and CLI."""
+
+    def test_validate_public_ood_path_allows_public_moves_jsonl(self) -> None:
+        from analysis.live_modernbert_nli_bench import validate_public_ood_path
+
+        p = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
+        self.assertEqual(validate_public_ood_path(p), p.resolve())
+
+    def test_cli_parser_d192_modernbert_profile_flag(self) -> None:
+        from analysis.live_modernbert_nli_bench import build_parser
+
+        parser = build_parser()
+        default_args = parser.parse_args(["--out-dir", "/tmp/out"])
+        self.assertIs(default_args.d192_modernbert_profile, False)
+
+        prof_args = parser.parse_args(["--d192-modernbert-profile"])
+        self.assertIs(prof_args.d192_modernbert_profile, True)
+
+    def test_run_d192_modernbert_profile_suite_orchestration_counts_only_0600(self) -> None:
+        from analysis.live_modernbert_nli_bench import run_d192_modernbert_profile_suite
+
+        secret_prose = "UNIQUE_OOD_PROSE_NEVER_ECHOED_IN_SUMMARY_861"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pub_jsonl = tmp_path / "public.jsonl"
+            env_json = tmp_path / "pacing_envelope_roles.json"
+            out_dir = tmp_path / "out_profile"
+            env_json.write_text('{"schema_version": 1, "min_support": 3, "sections": {}}\n', encoding="utf-8")
+
+            rows = []
+            for d_idx in range(5):
+                for sec in ("intro", "methods", "results"):
+                    rows.append(
+                        json.dumps(
+                            {
+                                "doc": f"pub-doc-{d_idx:02d}",
+                                "section": sec,
+                                "heading": sec.title(),
+                                "paragraphs": [
+                                    f"{secret_prose} doc {d_idx} section {sec} first sentence. "
+                                    f"Second analytical measurement sentence in {sec} for doc {d_idx}."
+                                ],
+                            }
+                        )
+                    )
+            pub_jsonl.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+            seen_profiles: list[str] = []
+
+            def fake_profile_runner(
+                *,
+                profile_name: str,
+                docs: tuple[dict[str, object], ...],
+                consistency_claim_roles: bool,
+                **_kwargs: object,
+            ) -> dict[str, object]:
+                seen_profiles.append(profile_name)
+                csc_per_doc = 4 if consistency_claim_roles else 2
+                return {
+                    "profile_name": profile_name,
+                    "consistency_claim_roles": consistency_claim_roles,
+                    "consistency_filters": {
+                        "target_roles": (
+                            [
+                                "report_finding_or_observation",
+                                "explain_mechanism_or_cause",
+                                "propose_or_recommend",
+                                "state_limitation_or_caveat",
+                                "define_or_classify",
+                            ]
+                            if consistency_claim_roles
+                            else ["report_finding_or_observation", "report_finding"]
+                        ),
+                        "target_marks": ["states_own_conclusion"],
+                        "widened_claim_roles": consistency_claim_roles,
+                    },
+                    "doc_count": len(docs),
+                    "peak_vram_mb": 4210.5,
+                    "vram_limit_mb": 5500.0,
+                    "vram_under_limit": True,
+                    "warm_e2e_median_ms": 115.2,
+                    "warm_e2e_p95_ms": 148.6,
+                    "confirmed_cache_hit_median_ms": 44.1,
+                    "confirmed_cache_hit_p95_ms": 62.3,
+                    "async_nli_totals": {
+                        "submitted": 50,
+                        "completed": 5,
+                        "cache_hits": 50,
+                        "cache_misses": 50,
+                        "stale_discards": 45,
+                        "errors": 0,
+                    },
+                    "signal_counts": {
+                        "cross_section_consistency_total": csc_per_doc * len(docs),
+                        "cross_section_consistency_numerical": 1 * len(docs),
+                        "cross_section_consistency_factual": (csc_per_doc - 1) * len(docs),
+                        "section_pacing_total": 3 * len(docs),
+                        "section_pacing_length_outside_envelope": 1 * len(docs),
+                        "section_pacing_role_share_outside_envelope": 2 * len(docs),
+                    },
+                    "all_invariants_clean": True,
+                    "docs": [
+                        {
+                            "doc_index": int(d["doc_index"]),  # type: ignore[arg-type]
+                            "doc_id_sha256": str(d["doc_id_sha256"]),
+                            "section_count": int(d["section_count"]),  # type: ignore[arg-type]
+                            "sentence_count": int(d["sentence_count"]),  # type: ignore[arg-type]
+                            "peak_vram_mb": 4210.5,
+                            "vram_under_limit": True,
+                            "warm_e2e_median_ms": 115.2,
+                            "warm_e2e_p95_ms": 148.6,
+                            "confirmed_cache_hit_median_ms": 44.1,
+                            "confirmed_cache_hit_p95_ms": 62.3,
+                            "cross_section_consistency_total": csc_per_doc,
+                            "section_pacing_total": 3,
+                            "section_pacing_role_share_outside_envelope": 2,
+                            "all_invariants_clean": True,
+                        }
+                        for d in docs
+                    ],
+                }
+
+            summary = run_d192_modernbert_profile_suite(
+                public_jsonl=pub_jsonl,
+                pacing_envelope_roles_path=env_json,
+                out_dir=out_dir,
+                max_docs=5,
+                max_sentences_per_doc=60,
+                warmup=1,
+                repeats=2,
+                device="cpu",
+                profile_runner_fn=fake_profile_runner,
+            )
+
+            self.assertEqual(seen_profiles, ["baseline", "widened_claim_roles"])
+            self.assertTrue(summary["all_vram_under_5500_mb"])
+            self.assertTrue(summary["all_invariants_clean"])
+            self.assertEqual(summary["total_errors"], 0)
+            self.assertEqual(summary["doc_count"], 5)
+            self.assertIn("input_sha256", summary)
+            self.assertIn("public_jsonl", summary["input_sha256"])
+            self.assertIn("pacing_envelope_roles_json", summary["input_sha256"])
+            self.assertEqual(
+                summary["delta"]["cross_section_consistency_total_delta"],
+                10,
+            )
+            self.assertEqual(
+                summary["profiles"]["baseline"]["signal_counts"][
+                    "section_pacing_role_share_outside_envelope"
+                ],
+                10,
+            )
+
+            summary_path = out_dir / "d192_profile_summary.json"
+            self.assertTrue(summary_path.is_file())
+            self.assertEqual(stat.S_IMODE(os.stat(summary_path).st_mode), 0o600)
+            raw = summary_path.read_text(encoding="utf-8")
+            self.assertNotIn(secret_prose, raw)
+            lint_non_directive_label(raw)
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, raw.lower())
+
+
 if __name__ == "__main__":
     unittest.main()
