@@ -2327,11 +2327,15 @@ async function handle(req, res, ctx) {
       const digest = sha256Hex(bytes);
       const mtime_ns = Number(st.mtimeNs);
       await recordRecentFile(ctx, ctx.report.file, digest);
-      return send(res, 200, MIME['.md'], bytes, {
+      const docDir = dirname(resolve(ctx.report.file));
+      /** @type {Record<string, string>} */
+      const headers = {
         etag: `"${digest}"`,
         'x-content-sha256': digest,
         'x-mtime-ns': String(mtime_ns),
-      });
+      };
+      if (docDir.startsWith('/')) headers['X-Doc-Dir'] = encodeURIComponent(docDir);
+      return send(res, 200, MIME['.md'], bytes, headers);
     }
     if (req.method === 'PUT') {
       const text = await readBody(req);
@@ -2437,11 +2441,15 @@ async function handle(req, res, ctx) {
         const digest = sha256Hex(bytes);
         const mtime_ns = Number(st.mtimeNs);
         await recordRecentFile(ctx, file, digest);
-        return send(res, 200, MIME['.md'], bytes, {
+        const docDir = dirname(resolve(file));
+        /** @type {Record<string, string>} */
+        const headers = {
           etag: `"${digest}"`,
           'x-content-sha256': digest,
           'x-mtime-ns': String(mtime_ns),
-        });
+        };
+        if (docDir.startsWith('/')) headers['X-Doc-Dir'] = encodeURIComponent(docDir);
+        return send(res, 200, MIME['.md'], bytes, headers);
       } catch (err) {
         if (/** @type {any} */ (err).code === 'ENOENT') return sendError(res, 404, `${name} not found`);
         throw err;

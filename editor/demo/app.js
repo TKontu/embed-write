@@ -104,6 +104,7 @@ const ui = {
 /** @type {{
  *   editor: Awaited<ReturnType<typeof createEditor>> | null,
  *   sample: string | null,
+ *   docDir: string | null,
  *   selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null,
  *   checkExternalChange: () => Promise<import('../src/document-io-bar.js').ExternalChangePayload | null>,
  *   refreshRecentFiles: () => Promise<void>,
@@ -119,6 +120,7 @@ const ui = {
 const state = {
   editor: null,
   sample: null,
+  docDir: null,
   selectionSnapshot: null,
   checkExternalChange: () => checkExternalChange(),
   refreshRecentFiles: () => refreshRecentFiles(),
@@ -1904,13 +1906,29 @@ async function load(name) {
 
   if (state.editor) await state.editor.destroy();
   state.editor = null;
+  state.docDir = null;
   insertBar?.refresh();
   ui.warning.hidden = true;
   supportFlags = flags;
   registerFlags = regFlags;
   state.sample = name;
+  // BH-05: forward document folder (absolute POSIX path) only in live non-placement mode.
+  /** @type {string | undefined} */
+  let docDir;
+  if (!STATIC && !placement) {
+    const rawDocDir = sampleRes.headers?.get?.('X-Doc-Dir');
+    if (typeof rawDocDir === 'string' && rawDocDir.length > 0) {
+      try {
+        const decoded = decodeURIComponent(rawDocDir);
+        if (decoded.startsWith('/')) docDir = decoded;
+      } catch {
+        // Ignore malformed URI encoding in X-Doc-Dir
+      }
+    }
+  }
+  state.docDir = docDir ?? null;
   ui.root.replaceChildren();
-  const editor = await createEditor({ root: ui.root, markdown, sidecar: idFile.text, onLinkRequest: requestLink });
+  const editor = await createEditor({ root: ui.root, markdown, sidecar: idFile.text, docDir, onLinkRequest: requestLink });
   if (token !== loadToken) { await editor.destroy(); return; }
   // AP-08: a source shown as plain text has no blocks, so no labels or section markers either.
   sidecarMoves = editor.parsed ? sidecar : [];
