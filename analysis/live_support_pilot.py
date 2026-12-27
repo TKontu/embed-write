@@ -77,11 +77,6 @@ from analysis.entailment import (
     llm_entailment_checker,
     to_support_map,
 )
-from analysis.live_distill import (
-    DEFAULT_PUBLIC_JSONL,
-    FORBIDDEN_PATH_TOKENS,
-    load_public_sentences,
-)
 from analysis.numbers import check_consistency, extract_quantities
 from analysis.retrieval import (
     Candidate,
@@ -104,11 +99,28 @@ from service.vectors import Level, LevelVector, cosine
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAIN_REPO_ROOT = Path("/work/embed-write")
 DEFAULT_DISTILL_DIR = Path("/work/embed-write/output/distill-r313")
+DEFAULT_PUBLIC_JSONL = Path("/work/embed-write/output/moves/mv136-r313/public.jsonl")
+DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
+DEFAULT_ONNX_MODEL = DEFAULT_DISTILL_DIR / "r313-mlp-candidate.onnx"
 DEFAULT_OUT_DIR = Path("/work/embed-write/output/g07-support-pilot-r313")
 DEFAULT_BENCH_OUT_DIR = Path("/work/embed-write/output/g07-support-retrieval-bench-r313")
+DEFAULT_ABLATION_OUT_DIR = Path(
+    "/work/embed-write/output/g07-support-modernbert-ablation-r313"
+)
 DEFAULT_BGE_M3_MODEL_ID = "BAAI/bge-m3"
 DEFAULT_GATEWAY_URL = "http://192.168.0.94:9292/v1"
 DEFAULT_TIMEOUT_S = 60.0
+
+FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "corpus",
+    "private",
+    "test_half",
+    "mv33",
+    "mv-33",
+    "annotations",
+    "edit_log",
+    ".env",
+)
 
 DEFAULT_PILOT_CLAIM_MOVES: frozenset[str] = frozenset(
     {
@@ -551,6 +563,8 @@ def _load_distill_metadata(
     node_to_area: dict[str, str] = {}
 
     if len(node_to_text) < len(node_to_doc):
+        from analysis.live_distill import load_public_sentences  # noqa: PLC0415
+
         effective_public = public_jsonl if public_jsonl is not None else DEFAULT_PUBLIC_JSONL
         pub_sents, _ = load_public_sentences(effective_public)
         for ps in pub_sents:
@@ -1583,6 +1597,673 @@ def run_bench_retrieval(
     return summary
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _extract_active_marks(pred: Any) -> frozenset[str]:
+    """Extract active mark names from BundlePrediction or test stub dict/object."""
+    if isinstance(pred, Mapping):
+        raw_active = pred.get("active_marks")
+        if raw_active is not None:
+            return frozenset(str(m) for m in raw_active)
+        marks_map = pred.get("marks")
+        if isinstance(marks_map, Mapping):
+            return frozenset(
+                str(m)
+                for m, info in marks_map.items()
+                if (bool(info.get("positive", False)) if isinstance(info, Mapping) else bool(info))
+            )
+        return frozenset()
+    raw_active = getattr(pred, "active_marks", None)
+    if raw_active is not None:
+        return frozenset(str(m) for m in raw_active)
+    marks_map = getattr(pred, "marks", None)
+    if isinstance(marks_map, Mapping):
+        return frozenset(
+            str(m)
+            for m, info in marks_map.items()
+            if (bool(info.get("positive", False)) if isinstance(info, Mapping) else bool(info))
+        )
+    return frozenset()
+
+
+def _extract_role_and_conf(pred: Any) -> tuple[str, float]:
+    if isinstance(pred, Mapping):
+        return str(pred["role_label"]), float(pred.get("role_confidence", 1.0))
+    return str(pred.role_label), float(getattr(pred, "role_confidence", 1.0))
+
+
+def _iter_public_sections(
+    public_jsonl: Path,
+    valid_node_ids: set[str],
+) -> Any:
+    """Stream public.jsonl into (doc_id, section_id, heading, list[SectionNode]) batches."""
+    from analysis.live_distill import (  # noqa: PLC0415
+        FORBIDDEN_SOURCE_VALUES,
+        FORBIDDEN_USE_VALUES,
+        segment_sentences_deterministic,
+        validate_public_input_path,
+    )
+    from analysis.modernbert_fast_path import SectionNode  # noqa: PLC0415
+
+    resolved = validate_public_input_path(public_jsonl)
+    seen_node_ids: set[str] = set()
+
+    with resolved.open("r", encoding="utf-8") as fh:
+        for lineno, line in enumerate(fh, start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            if not isinstance(row, dict):
+                raise ValueError(f"{resolved}: line {lineno}: expected JSON object")
+
+            doc_id = row.get("doc")
+            if not isinstance(doc_id, str) or not doc_id.strip():
+                raise ValueError(f"{resolved}: line {lineno}: missing or empty 'doc'")
+            doc_low = doc_id.lower()
+            for tok in FORBIDDEN_PATH_TOKENS:
+                if tok in doc_low:
+                    raise ValueError(
+                        f"{resolved}: line {lineno}: forbidden private token {tok!r} in doc"
+                    )
+
+            use_val = str(row.get("use", "")).strip()
+            if not use_val or use_val.lower() in FORBIDDEN_USE_VALUES:
+                raise ValueError(f"{resolved}: line {lineno}: invalid 'use' metadata {use_val!r}")
+
+            src_val = str(row.get("source", "public")).strip()
+            if src_val.lower() in FORBIDDEN_SOURCE_VALUES:
+                raise ValueError(
+                    f"{resolved}: line {lineno}: forbidden 'source' metadata {src_val!r}"
+                )
+
+            section_id = str(row.get("section", f"row-{lineno}")).strip() or f"row-{lineno}"
+            heading = str(row.get("heading", "")).strip()
+            paragraphs = row.get("paragraphs")
+            if not isinstance(paragraphs, list):
+                raise ValueError(f"{resolved}: line {lineno}: 'paragraphs' must be a list")
+
+            section_nodes: list[Any] = []
+            for p_idx, para in enumerate(paragraphs):
+                if not isinstance(para, dict):
+                    raise ValueError(
+                        f"{resolved}: line {lineno}: paragraph {p_idx} must be a JSON object"
+                    )
+                raw_frame = para.get("frame")
+                if isinstance(raw_frame, list) and all(isinstance(s, str) for s in raw_frame):
+                    para_sents = [s.strip() for s in raw_frame if s.strip()]
+                else:
+                    raw_text = para.get("text", "")
+                    if not isinstance(raw_text, str):
+                        raise ValueError(
+                            f"{resolved}: line {lineno}: paragraph {p_idx} 'text' must be str"
+                        )
+                    para_sents = segment_sentences_deterministic(raw_text)
+
+                for s_idx, sent_text in enumerate(para_sents):
+                    node_id = f"{doc_id}__{section_id}__p{p_idx:04d}__s{s_idx:04d}"
+                    if node_id in seen_node_ids:
+                        node_id = f"{node_id}__r{lineno}"
+                    seen_node_ids.add(node_id)
+                    if node_id in valid_node_ids:
+                        section_nodes.append(
+                            SectionNode(
+                                node_id=node_id,
+                                text=sent_text,
+                                paragraph_id=f"p{p_idx:04d}",
+                            )
+                        )
+
+            if section_nodes:
+                yield doc_id, section_id, heading, section_nodes
+
+
+def _predict_onnx_roles_streaming(
+    onnx_model_path: Path,
+    distill_dir: Path,
+    valid_node_ids: set[str],
+    *,
+    batch_size: int = 512,
+    intra_op_num_threads: int = 1,
+) -> tuple[dict[str, tuple[str, float]], dict[str, Any]]:
+    """Stream vectors.jsonl through DS-03 CPU ONNX MLP (lazy onnxruntime import)."""
+    from analysis.onnx_export import OnnxClassifier  # noqa: PLC0415
+
+    resolved_onnx = Path(onnx_model_path).resolve()
+    bad_tok = _has_forbidden_path_token(resolved_onnx)
+    if bad_tok is not None:
+        raise ValueError(f"Refused ONNX path {onnx_model_path}: forbidden token {bad_tok!r}")
+    if not resolved_onnx.is_file():
+        raise FileNotFoundError(f"ONNX model not found: {resolved_onnx}")
+
+    onnx_sha = _sha256_file(resolved_onnx)
+    t_load0 = time.perf_counter()
+    clf = OnnxClassifier.load(resolved_onnx, intra_op_num_threads=intra_op_num_threads)
+    load_s = time.perf_counter() - t_load0
+
+    preds: dict[str, tuple[str, float]] = {}
+    batch_ids: list[str] = []
+    batch_vecs: list[list[float]] = []
+    infer_s = 0.0
+
+    def _flush() -> None:
+        nonlocal infer_s
+        if not batch_ids:
+            return
+        t0 = time.perf_counter()
+        probs_batch = clf.predict_proba(batch_vecs, level="sentence")
+        infer_s += time.perf_counter() - t0
+        for nid, probs in zip(batch_ids, probs_batch):
+            best_idx = max(range(len(probs)), key=probs.__getitem__)
+            preds[nid] = (clf.labels[best_idx], float(probs[best_idx]))
+        batch_ids.clear()
+        batch_vecs.clear()
+
+    with (distill_dir / "vectors.jsonl").open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            nid = row["node_id"]
+            if nid not in valid_node_ids:
+                continue
+            batch_ids.append(nid)
+            batch_vecs.append(row["vector"])
+            if len(batch_ids) >= batch_size:
+                _flush()
+    _flush()
+
+    meta_out = {
+        "onnx_path": str(resolved_onnx),
+        "onnx_sha256": onnx_sha,
+        "kind": clf.kind,
+        "dim": clf.dim,
+        "calibrator_method": clf.calibrator_method,
+        "labels": list(clf.labels),
+        "load_s": round(load_s, 4),
+        "infer_s": round(infer_s, 4),
+        "sentences_scored": len(preds),
+    }
+    return preds, meta_out
+
+
+def _score_modernbert_live(
+    hf_model_dir: Path,
+    sections_iter: Any,
+    *,
+    device: str = "cuda",
+    precision: str | None = None,
+    operating_point: str = "strict_5pct",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run ModernBertFastPathScorer over streamed SectionNode batches (lazy torch)."""
+    from analysis.modernbert_fast_path import ModernBertFastPathScorer  # noqa: PLC0415
+
+    resolved_hf = Path(hf_model_dir).resolve()
+    bad_tok = _has_forbidden_path_token(resolved_hf)
+    if bad_tok is not None:
+        raise ValueError(f"Refused HF model dir {hf_model_dir}: forbidden token {bad_tok!r}")
+
+    torch_mod: Any = None
+    if device == "cuda":
+        import torch as torch_mod  # noqa: PLC0415
+
+        if not torch_mod.cuda.is_available():
+            raise RuntimeError("CUDA requested for ModernBertFastPathScorer but unavailable")
+        torch_mod.cuda.empty_cache()
+        torch_mod.cuda.reset_peak_memory_stats()
+
+    scorer = ModernBertFastPathScorer(
+        resolved_hf,
+        device=device,
+        precision=precision,
+        operating_point=operating_point,
+        apply_d191_overrides=True,
+        warmup_passes=1,
+    )
+
+    preds: dict[str, Any] = {}
+    sections_scored = 0
+    if torch_mod is not None:
+        torch_mod.cuda.synchronize()
+    t_infer0 = time.perf_counter()
+    for doc_id, section_id, heading, nodes in sections_iter:
+        sec_preds = scorer.score_section(
+            f"{doc_id}::{section_id}",
+            nodes,
+            section_heading=heading,
+            live=False,
+        )
+        preds.update(sec_preds)
+        sections_scored += 1
+    if torch_mod is not None:
+        torch_mod.cuda.synchronize()
+    infer_s = time.perf_counter() - t_infer0
+
+    peak_vram_mb = 0.0
+    device_name = "cpu"
+    if torch_mod is not None:
+        peak_vram_mb = round(
+            float(torch_mod.cuda.max_memory_allocated()) / (1024.0**2), 2
+        )
+        device_name = str(torch_mod.cuda.get_device_name(0))
+
+    n_scored = len(preds)
+    s_per_1k = round(infer_s * 1000.0 / n_scored, 4) if n_scored > 0 else 0.0
+    meta_out = {
+        "model_dir": str(resolved_hf),
+        "model_version": scorer.model_version,
+        "device": scorer.device,
+        "device_name": device_name,
+        "precision": scorer.precision,
+        "operating_point": scorer.operating_point,
+        "apply_d191_overrides": scorer.apply_d191_overrides,
+        "mark_thresholds": {k: round(float(v), 6) for k, v in scorer.mark_thresholds.items()},
+        "d191_applied_overrides": {
+            k: round(float(v), 6) for k, v in scorer.metadata.applied_overrides.items()
+        },
+        "load_s": round(float(scorer.model_load_seconds), 4),
+        "infer_s": round(infer_s, 4),
+        "s_per_1k_sentences": s_per_1k,
+        "peak_vram_mb": peak_vram_mb,
+        "sections_scored": sections_scored,
+        "sentences_scored": n_scored,
+    }
+
+    del scorer
+    if torch_mod is not None:
+        torch_mod.cuda.empty_cache()
+
+    return preds, meta_out
+
+
+def _compute_binary_classification_metrics(
+    reference_ids: set[str],
+    predicted_ids: set[str],
+    total_sentences: int,
+) -> dict[str, Any]:
+    tp = len(reference_ids & predicted_ids)
+    fp = len(predicted_ids - reference_ids)
+    fn = len(reference_ids - predicted_ids)
+    tn = total_sentences - tp - fp - fn
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    specificity = tn / (tn + fp) if (tn + fp) > 0 else 0.0
+    f1 = (2.0 * tp) / (2.0 * tp + fp + fn) if (2 * tp + fp + fn) > 0 else 0.0
+    balanced_accuracy = 0.5 * (recall + specificity)
+    return {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "tn": tn,
+        "precision": round(precision, 6),
+        "recall": round(recall, 6),
+        "f1": round(f1, 6),
+        "balanced_accuracy": round(balanced_accuracy, 6),
+    }
+
+
+def run_ablate_modernbert_claims(
+    *,
+    distill_dir: Path | str = DEFAULT_DISTILL_DIR,
+    public_jsonl: Path | str | None = None,
+    hf_model_dir: Path | str = DEFAULT_HF_MODEL_DIR,
+    onnx_model: Path | str = DEFAULT_ONNX_MODEL,
+    out_dir: Path | str = DEFAULT_ABLATION_OUT_DIR,
+    device: str = "cuda",
+    precision: str | None = None,
+    operating_point: str = "strict_5pct",
+    top_k: int = 5,
+    claim_moves: frozenset[str] = DEFAULT_PILOT_CLAIM_MOVES,
+    gq_lease_id: str | None = None,
+    onnx_predictor: Callable[
+        [Sequence[str], Sequence[Sequence[float]]],
+        tuple[dict[str, tuple[str, float]], dict[str, Any]],
+    ]
+    | None = None,
+    modernbert_scorer: Callable[
+        [list[tuple[str, str, str, list[Any]]]],
+        tuple[dict[str, Any], dict[str, Any]],
+    ]
+    | None = None,
+) -> dict[str, Any]:
+    """Run 4-arm SP-01 claim-selection & SP-02 retrieval ablation: ModernBERT vs ONNX MLP."""
+    resolved_distill = validate_distill_dir(distill_dir)
+    resolved_out = validate_safe_out_dir(out_dir)
+    effective_public = Path(public_jsonl) if public_jsonl is not None else DEFAULT_PUBLIC_JSONL
+    resolved_lease = (
+        gq_lease_id.strip()
+        if isinstance(gq_lease_id, str) and gq_lease_id.strip()
+        else (os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE") or "").strip()
+    )
+
+    meta = _load_distill_metadata(resolved_distill, effective_public)
+    valid_node_ids = set(meta.node_to_doc.keys())
+    total_sentences = len(valid_node_ids)
+    total_documents = len(meta.doc_to_nodes)
+
+    # 1. Teacher reference claim set from distill-r313/labels.jsonl via SP-01 select_claims
+    reference_claim_ids: set[str] = set()
+    for doc_id in sorted(meta.doc_to_nodes):
+        labelled = [
+            LabelledSentence(
+                node_id=nid,
+                level="sentence",
+                move=meta.node_to_label[nid],
+                confidence=1.0,
+            )
+            for nid in meta.doc_to_nodes[doc_id]
+            if nid in meta.node_to_label
+        ]
+        for claim in select_claims(labelled, claim_moves=claim_moves, min_confidence=0.0):
+            reference_claim_ids.add(claim.node_id)
+
+    qty_node_ids: set[str] = {
+        nid for nid, text in meta.node_to_text.items() if extract_quantities(text)
+    }
+
+    # 2. DS-03 ONNX MLP predictions
+    if onnx_predictor is not None:
+        all_nids: list[str] = []
+        all_vecs: list[list[float]] = []
+        with (resolved_distill / "vectors.jsonl").open("r", encoding="utf-8") as fh:
+            for line in fh:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                row = json.loads(stripped)
+                nid = row["node_id"]
+                if nid in valid_node_ids:
+                    all_nids.append(nid)
+                    all_vecs.append(row["vector"])
+        onnx_preds, onnx_meta = onnx_predictor(all_nids, all_vecs)
+    else:
+        onnx_preds, onnx_meta = _predict_onnx_roles_streaming(
+            Path(onnx_model),
+            resolved_distill,
+            valid_node_ids,
+        )
+
+    # 3. ModernBertFastPathScorer predictions over streamed public.jsonl SectionNode batches
+    sections_iter = _iter_public_sections(effective_public, valid_node_ids)
+    if modernbert_scorer is not None:
+        mb_preds, mb_meta = modernbert_scorer(list(sections_iter))
+    else:
+        mb_preds, mb_meta = _score_modernbert_live(
+            Path(hf_model_dir),
+            sections_iter,
+            device=device,
+            precision=precision,
+            operating_point=operating_point,
+        )
+
+    # Extract active marks and count corpus-level mark activations
+    active_marks_by_nid: dict[str, frozenset[str]] = {}
+    mark_activation_counts: Counter[str] = Counter()
+    for nid in valid_node_ids:
+        pred = mb_preds.get(nid)
+        marks_set = _extract_active_marks(pred) if pred is not None else frozenset()
+        active_marks_by_nid[nid] = marks_set
+        for m in marks_set:
+            mark_activation_counts[m] += 1
+    mark_activation_counts.setdefault("states_own_conclusion", 0)
+    mark_activation_counts.setdefault("cites_source", 0)
+
+    # 4. Build the 4 paired SP-01 claim-selection arms per document
+    arm_names = (
+        "arm_onnx_roles",
+        "arm_modernbert_roles",
+        "arm_modernbert_roles_plus_conclusion_mark",
+        "arm_modernbert_uncited_claims",
+    )
+    arm_doc_claims: dict[str, dict[str, list[str]]] = {name: {} for name in arm_names}
+    arm_claim_sets: dict[str, set[str]] = {name: set() for name in arm_names}
+
+    for doc_id in sorted(meta.doc_to_nodes):
+        doc_nids = meta.doc_to_nodes[doc_id]
+
+        # Arm 1: DS-03 ONNX MLP -> select_claims
+        onnx_labelled = [
+            LabelledSentence(
+                node_id=nid,
+                level="sentence",
+                move=onnx_preds[nid][0],
+                confidence=float(onnx_preds[nid][1]),
+            )
+            for nid in doc_nids
+            if nid in onnx_preds
+        ]
+        a1_ids = [
+            c.node_id
+            for c in select_claims(onnx_labelled, claim_moves=claim_moves, min_confidence=0.0)
+        ]
+
+        # Arm 2: ModernBERT role_label -> select_claims
+        mb_labelled: list[LabelledSentence] = []
+        for nid in doc_nids:
+            if nid in mb_preds:
+                role_lbl, role_conf = _extract_role_and_conf(mb_preds[nid])
+                mb_labelled.append(
+                    LabelledSentence(
+                        node_id=nid,
+                        level="sentence",
+                        move=role_lbl,
+                        confidence=role_conf,
+                    )
+                )
+        a2_ids = [
+            c.node_id
+            for c in select_claims(mb_labelled, claim_moves=claim_moves, min_confidence=0.0)
+        ]
+        a2_set = set(a2_ids)
+
+        # Arm 3: Arm 2 union states_own_conclusion mark (D-191 Option A >= 0.50)
+        a3_ids = [
+            nid
+            for nid in doc_nids
+            if nid in a2_set or "states_own_conclusion" in active_marks_by_nid.get(nid, frozenset())
+        ]
+
+        # Arm 4: Arm 3 excluding cites_source mark
+        a4_ids = [
+            nid
+            for nid in a3_ids
+            if "cites_source" not in active_marks_by_nid.get(nid, frozenset())
+        ]
+
+        for name, ids in (
+            ("arm_onnx_roles", a1_ids),
+            ("arm_modernbert_roles", a2_ids),
+            ("arm_modernbert_roles_plus_conclusion_mark", a3_ids),
+            ("arm_modernbert_uncited_claims", a4_ids),
+        ):
+            arm_doc_claims[name][doc_id] = ids
+            arm_claim_sets[name].update(ids)
+
+    # 5. Stream vectors.jsonl per document and run batched SP-02 retrieve_candidates for all 4 arms
+    expected_counts = {doc_id: len(meta.doc_to_nodes[doc_id]) for doc_id in meta.doc_to_nodes}
+    doc_vectors: dict[str, dict[str, LevelVector]] = {}
+    computed_at = _utc_now_iso()
+    flags_default = default_flags()
+    flags_opt_in = {
+        **flags_default,
+        "support": SignalFlag(kind="support", gates=("G-07",), enabled=True),
+    }
+
+    arm_doc_latencies_ms: dict[str, list[float]] = {name: [] for name in arm_names}
+    arm_top1_cosines: dict[str, list[float]] = {name: [] for name in arm_names}
+    arm_claims_with_cands: dict[str, int] = {name: 0 for name in arm_names}
+    arm_total_claims_retrieved: dict[str, int] = {name: 0 for name in arm_names}
+    arm_total_candidates: dict[str, int] = {name: 0 for name in arm_names}
+    arm_default_emitted: dict[str, int] = {name: 0 for name in arm_names}
+    all_opt_in_provenance_valid = True
+    opt_in_checked_docs = 0
+
+    def _run_doc_sp02(doc_id: str, vecs: dict[str, LevelVector]) -> None:
+        nonlocal all_opt_in_provenance_valid, opt_in_checked_docs
+        evidence_items = [
+            EvidenceItem(node_id=nid, vector=vec, source="document")
+            for nid, vec in vecs.items()
+        ]
+        evidence_ids_all = tuple(vecs.keys())
+
+        for name in arm_names:
+            c_ids = [nid for nid in arm_doc_claims[name].get(doc_id, ()) if nid in vecs]
+            if not c_ids:
+                continue
+            claim_vecs = {nid: vecs[nid] for nid in c_ids}
+            t0 = time.perf_counter()
+            retrieved = retrieve_candidates(claim_vecs, evidence_items, k=top_k)
+            arm_doc_latencies_ms[name].append((time.perf_counter() - t0) * 1000.0)
+            arm_total_claims_retrieved[name] += len(c_ids)
+
+            for cid in c_ids:
+                cands = retrieved.get(cid, [])
+                arm_total_candidates[name] += len(cands)
+                if cands:
+                    arm_claims_with_cands[name] += 1
+                    arm_top1_cosines[name].append(float(cands[0].score))
+
+            links = to_support_links(retrieved)
+            smap = SupportMap(
+                level="sentence",
+                claim_ids=tuple(c_ids),
+                evidence_ids=evidence_ids_all,
+                links=tuple(links),
+            )
+            default_emitted = emit_support_signals(
+                smap, computed_at=computed_at, flags=flags_default
+            )
+            arm_default_emitted[name] += len(default_emitted)
+            if opt_in_checked_docs < 4:
+                opt_in_emitted = emit_support_signals(
+                    smap, computed_at=computed_at, flags=flags_opt_in
+                )
+                if not _validate_signal_provenance(opt_in_emitted, "provisional"):
+                    all_opt_in_provenance_valid = False
+        opt_in_checked_docs += 1
+
+    with (resolved_distill / "vectors.jsonl").open("r", encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            row = json.loads(stripped)
+            nid = row["node_id"]
+            did = meta.node_to_doc.get(nid)
+            if did is None:
+                continue
+            bucket = doc_vectors.setdefault(did, {})
+            bucket[nid] = LevelVector(Level.SENTENCE, tuple(row["vector"]))
+            if len(bucket) == expected_counts[did]:
+                _run_doc_sp02(did, doc_vectors.pop(did))
+
+    for did in sorted(list(doc_vectors.keys())):
+        _run_doc_sp02(did, doc_vectors.pop(did))
+
+    # 6. Assemble counts-only paired arm metrics
+    arms_summary: dict[str, Any] = {}
+    total_default_emitted_all = 0
+    for name in arm_names:
+        cset = arm_claim_sets[name]
+        claim_count = len(cset)
+        cls_metrics = _compute_binary_classification_metrics(
+            reference_claim_ids, cset, total_sentences
+        )
+        qty_count = len(cset & qty_node_ids)
+        conc_in_claims = sum(
+            1 for nid in cset if "states_own_conclusion" in active_marks_by_nid.get(nid, frozenset())
+        )
+        cites_in_claims = sum(
+            1 for nid in cset if "cites_source" in active_marks_by_nid.get(nid, frozenset())
+        )
+        total_ret_ms = math.fsum(arm_doc_latencies_ms[name])
+        n_ret_claims = arm_total_claims_retrieved[name]
+        top1_vals = arm_top1_cosines[name]
+        top1_mean = (math.fsum(top1_vals) / len(top1_vals)) if top1_vals else 0.0
+        total_default_emitted_all += arm_default_emitted[name]
+
+        arms_summary[name] = {
+            **cls_metrics,
+            "claim_count": claim_count,
+            "claim_share": round(claim_count / total_sentences, 6) if total_sentences else 0.0,
+            "quantity_bearing_claim_count": qty_count,
+            "quantity_bearing_claim_share": round(qty_count / claim_count, 6) if claim_count else 0.0,
+            "states_own_conclusion_active_in_claims": conc_in_claims,
+            "cites_source_active_in_claims": cites_in_claims,
+            "sp02_retrieval": {
+                "level": "sentence",
+                "retrieval_method": "sp-02-bge-m3-cosine",
+                "top_k": top_k,
+                "documents_with_claims": len(arm_doc_latencies_ms[name]),
+                "total_claims_retrieved": n_ret_claims,
+                "total_candidates": arm_total_candidates[name],
+                "retrieval_coverage": (
+                    round(arm_claims_with_cands[name] / claim_count, 6) if claim_count else 0.0
+                ),
+                "doc_latency_ms": summarize_distribution(arm_doc_latencies_ms[name]),
+                "total_retrieval_ms": round(total_ret_ms, 4),
+                "claim_latency_mean_ms": (
+                    round(total_ret_ms / n_ret_claims, 6) if n_ret_claims else 0.0
+                ),
+                "top1_cosine_mean": round(top1_mean, 6),
+                "top1_cosine_dist": summarize_distribution(top1_vals),
+                "i6_default_flag_emitted_signals": arm_default_emitted[name],
+            },
+        }
+
+    ref_qty_count = len(reference_claim_ids & qty_node_ids)
+    summary: dict[str, Any] = {
+        "schema": "g07-support-modernbert-ablation/1",
+        "computed_at": computed_at,
+        "basis": BASIS_LABEL,
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "is_gate_verdict": False,
+        "gq_lease_id": resolved_lease,
+        "corpus": {
+            "total_documents": total_documents,
+            "total_sentences": total_sentences,
+            "claim_moves_targeted": sorted(claim_moves),
+            "reference_claim_count": len(reference_claim_ids),
+            "reference_claim_share": (
+                round(len(reference_claim_ids) / total_sentences, 6) if total_sentences else 0.0
+            ),
+            "reference_quantity_bearing_claims": ref_qty_count,
+            "reference_quantity_bearing_share": (
+                round(ref_qty_count / len(reference_claim_ids), 6) if reference_claim_ids else 0.0
+            ),
+        },
+        "onnx": onnx_meta,
+        "modernbert": {
+            **mb_meta,
+            "mark_activation_counts": dict(sorted(mark_activation_counts.items())),
+        },
+        "arms": arms_summary,
+        "invariants": {
+            "I2_same_level_sentence_only": True,
+            "I4_opt_in_provenance_valid": all_opt_in_provenance_valid,
+            "I6_default_flags_support_enabled": default_flags()["support"].enabled,
+            "I6_zero_default_emitted_signals": total_default_emitted_all == 0,
+            "I8_axes_kept_separate": True,
+            "D197_axes_uncombined": True,
+            "I9_offline_local_only": True,
+            "BM02_bge_m3_cosine_retrieval_only": True,
+        },
+    }
+
+    summary_path = resolved_out / "summary.json"
+    digest = write_json_atomic(summary_path, summary)
+    summary["summary_sha256"] = digest
+    return summary
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m analysis.live_support_pilot",
@@ -1590,23 +2271,43 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    for name in ("retrieve", "run-llm", "run", "bench-retrieval"):
+    for name in ("retrieve", "run-llm", "run", "bench-retrieval", "ablate-modernbert-claims"):
         p = sub.add_parser(name)
         p.add_argument("--distill-dir", type=Path, default=DEFAULT_DISTILL_DIR)
         p.add_argument("--public-jsonl", type=Path, default=None)
-        p.add_argument(
-            "--out",
-            type=Path,
-            default=DEFAULT_BENCH_OUT_DIR if name == "bench-retrieval" else DEFAULT_OUT_DIR,
-        )
+        if name == "bench-retrieval":
+            default_out = DEFAULT_BENCH_OUT_DIR
+        elif name == "ablate-modernbert-claims":
+            default_out = DEFAULT_ABLATION_OUT_DIR
+        else:
+            default_out = DEFAULT_OUT_DIR
+        p.add_argument("--out", type=Path, default=default_out)
         p.add_argument("--seed", type=int, default=42)
+        if name in ("retrieve", "run", "bench-retrieval", "ablate-modernbert-claims"):
+            p.add_argument("--top-k", type=int, default=5)
         if name in ("retrieve", "run", "bench-retrieval"):
             p.add_argument("--max-claims", type=int, default=40)
-            p.add_argument("--top-k", type=int, default=5)
         if name == "bench-retrieval":
             p.add_argument("--model-id", type=str, default=DEFAULT_BGE_M3_MODEL_ID)
             p.add_argument("--precision", type=str, default="bf16", choices=("bf16", "fp32"))
             p.add_argument("--batch-size", type=int, default=32)
+        if name == "ablate-modernbert-claims":
+            p.add_argument("--hf-model-dir", type=Path, default=DEFAULT_HF_MODEL_DIR)
+            p.add_argument("--onnx-model", type=Path, default=DEFAULT_ONNX_MODEL)
+            p.add_argument("--device", type=str, default="cuda", choices=("cuda", "cpu"))
+            p.add_argument(
+                "--precision",
+                type=str,
+                default=None,
+                choices=("bf16", "fp32"),
+            )
+            p.add_argument(
+                "--operating-point",
+                type=str,
+                default="strict_5pct",
+                choices=("strict_5pct", "balanced_10pct"),
+            )
+            p.add_argument("--gq-lease-id", type=str, default=None)
         if name in ("run-llm", "run"):
             p.add_argument("--model", type=str, required=True)
             p.add_argument("--base-url", type=str, default=DEFAULT_GATEWAY_URL)
@@ -1675,6 +2376,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_claims=args.max_claims,
             top_k=args.top_k,
             seed=args.seed,
+        )
+        print(json.dumps(res, sort_keys=True, indent=2))
+        return 0
+
+    if args.command == "ablate-modernbert-claims":
+        res = run_ablate_modernbert_claims(
+            distill_dir=args.distill_dir,
+            public_jsonl=args.public_jsonl,
+            hf_model_dir=args.hf_model_dir,
+            onnx_model=args.onnx_model,
+            out_dir=args.out,
+            device=args.device,
+            precision=args.precision,
+            operating_point=args.operating_point,
+            top_k=args.top_k,
+            gq_lease_id=args.gq_lease_id,
         )
         print(json.dumps(res, sort_keys=True, indent=2))
         return 0
