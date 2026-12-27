@@ -14,14 +14,15 @@ import { mountDocumentIoBar, RECENT_FILES_SCHEMA_VERSION, validateExternalChange
 import { isBlockMove } from '../src/block-moves.js';
 import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
-import { blockEvidence, moveSequence, mountComparison, transitionStats } from '../src/comparison.js';
+import { blockEvidence, moveSequence, mountComparison, sectionMoveSequence, sectionTransitionStats,
+  transitionStats, typicalSequenceFromStats } from '../src/comparison.js';
 import { Plugin, PluginKey, Selection } from '@milkdown/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/prose/view';
 import { keymap } from '@milkdown/prose/keymap';
 import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
 import { addCorrection, applyCorrections } from '../src/corrections.js';
-import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
+import { lineStarts, sectionMarkerPlugin, sectionMarkers } from './sections.js';
 import { orderPlacement, orderPlugin, orderTestOn, orderView, renderOrderPanel } from './order.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
@@ -32,7 +33,7 @@ import { paletteCss, themeFromSearch } from '../src/palette.js';
 import { createAutosave } from '../src/autosave-core.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
   setDimension } from '../src/characterisation.js';
-import { currentProvenance, parseSidecar, provenanceKey, provenancePlugin } from 'docmodel';
+import { currentProvenance, parseMarkdown, parseSidecar, provenanceKey, provenancePlugin } from 'docmodel';
 import { editLogHookPlugin } from '../src/edit-log.js';
 import { selectionHookKey, selectionHookPlugin } from '../src/selection.js';
 
@@ -105,6 +106,7 @@ const ui = {
  *   editor: Awaited<ReturnType<typeof createEditor>> | null,
  *   sample: string | null,
  *   docDir: string | null,
+ *   comparisonSectionType: string | null,
  *   selectionSnapshot: import('../src/selection.js').SelectionSnapshot | null,
  *   checkExternalChange: () => Promise<import('../src/document-io-bar.js').ExternalChangePayload | null>,
  *   refreshRecentFiles: () => Promise<void>,
@@ -121,6 +123,7 @@ const state = {
   editor: null,
   sample: null,
   docDir: null,
+  comparisonSectionType: null,
   selectionSnapshot: null,
   checkExternalChange: () => checkExternalChange(),
   refreshRecentFiles: () => refreshRecentFiles(),
@@ -1907,6 +1910,8 @@ async function load(name) {
   if (state.editor) await state.editor.destroy();
   state.editor = null;
   state.docDir = null;
+  currentSectionIndex = null;
+  state.comparisonSectionType = null;
   insertBar?.refresh();
   ui.warning.hidden = true;
   supportFlags = flags;
@@ -1960,8 +1965,18 @@ async function load(name) {
     (el, label) => { correctLabel(editor.view, el, label); });
   const current = inspector;
   // DE-07: no section badges on a placement report (none has labels the records support).
-  const markers = inferred && editor.parsed && !placement ? sectionMarkers(markdown, inferred) : null;
+  // OV-02: /api/sections/<name> may also carry section_type ranges without CO-14 inferred boundaries.
+  const isSectionTypeOnly = Array.isArray(inferred)
+    && inferred.length > 0
+    && inferred.every((s) => s && s.inferred !== true && !(s.inferred === false && s.method === 'expert')
+      && (typeof s.section_type === 'string' || typeof s.type === 'string'));
+  const markers = Array.isArray(inferred) && !isSectionTypeOnly && editor.parsed && !placement
+    ? sectionMarkers(markdown, inferred)
+    : null;
   mountSectionControls(name, markers);
+  currentSectionIndex = editor.parsed && !placement
+    ? buildSectionIndex(sidecarMoves, inferred, markdown, editor.view.state.doc.childCount)
+    : null;
   const shown = placement && editor.parsed ? resolvePlacement(markdown, placement, editor.view.state.doc) : null;
   placementActive = Boolean(shown);
   // DE-17: the placement page takes its background and text from the palette; other pages keep the system's.
@@ -1998,6 +2013,23 @@ async function load(name) {
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       // IN-07: a changed selection puts the side column back to its top, where the inspector is.
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.selection.eq(prev.selection)) ui.aside.scrollTop = 0; } }) }),
+      // OV-02: refresh section-scoped comparison strip only when the active section type changes (0 doc steps).
+      ...(!STATIC && !shown
+        ? [
+            new Plugin({
+              view: () => ({
+                update: (view, prev) => {
+                  if (view.state.selection.eq(prev.selection)) return;
+                  if (state.editor?.view !== view) return;
+                  const nextSectionType = resolveActiveSectionType(state.editor);
+                  if (nextSectionType !== state.comparisonSectionType) {
+                    mountComparisonStrip();
+                  }
+                },
+              }),
+            }),
+          ]
+        : []),
       // ED-05: a changed document schedules the autosave.
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
@@ -2056,6 +2088,7 @@ async function load(name) {
   if (shown) {
     // DE-07: no minimap, comparison strip or open-issues list on a placement report.
     ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); comparisonMount?.replaceChildren();
+    state.comparisonSectionType = null;
   } else {
     // OV-02 (D-009 slice): the draft's move order beside the typical order of all demo samples.
     mountComparisonStrip();
@@ -2459,15 +2492,214 @@ let issuesMount = null;
 /** @type {HTMLElement | null} */
 let comparisonMount = null;
 /** OV-02: every demo sample's labels (synthetic, LLM-built), fetched once in init(). */
-/** @type {Array<Array<{ block: number, move: string }>>} */
+/** @type {Array<Array<{ block: number, move: string, section_type?: string }>>} */
 let sampleMoves = [];
+/** OV-02: section-scoped corpus transition stats built once in init() from sample moves + sections. */
+/** @type {Map<string, import('../src/comparison.js').TransitionStats>} */
+let sampleSectionStats = new Map();
+/**
+ * @typedef {{
+ *   blockMap: Map<number, string>,
+ *   boundaries: Array<{ startBlock: number, endBlock: number | null, sectionType: string }>,
+ *   sectionTypes: string[],
+ * }} SectionIndex
+ */
+/** OV-02: section metadata index for the currently loaded draft, or null when unavailable. @type {SectionIndex | null} */
+let currentSectionIndex = null;
+
+/** @param {unknown} value @returns {string | null} */
+function normalizeSectionType(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * OV-02: build a block-to-section lookup index from per-move `section_type` fields and optional
+ * `/api/sections/<name>` entries (supporting `start_block`/`end_block`, `blocks`, `block`, or
+ * `start_line` when `markdown` is available). Pure; O(moves + sections).
+ * @param {any[]} movesList
+ * @param {unknown} sectionsRaw
+ * @param {string | null} [markdown]
+ * @param {number | null} [docBlockCount]
+ * @returns {SectionIndex | null}
+ */
+function buildSectionIndex(movesList, sectionsRaw, markdown = null, docBlockCount = null) {
+  /** @type {Map<number, string>} */
+  const blockMap = new Map();
+  /** @type {Array<{ startBlock: number, endBlock: number | null, sectionType: string }>} */
+  const explicitRanges = [];
+  /** @type {Array<{ startBlock: number, endBlock: null, sectionType: string }>} */
+  const openBoundaries = [];
+  /** @type {string[]} */
+  const sectionTypes = [];
+  const addType = (/** @type {string} */ st) => { if (!sectionTypes.includes(st)) sectionTypes.push(st); };
+
+  const rawList = Array.isArray(sectionsRaw)
+    ? sectionsRaw
+    : (sectionsRaw && typeof sectionsRaw === 'object' && Array.isArray(/** @type {any} */ (sectionsRaw).sections)
+      ? /** @type {any} */ (sectionsRaw).sections
+      : []);
+
+  /** @type {number[] | null} */
+  let mdLineStarts = null;
+  /** @type {number | null} */
+  let mdBlockTotal = docBlockCount;
+
+  for (const entry of rawList) {
+    if (!entry || typeof entry !== 'object') continue;
+    const st = normalizeSectionType(entry.section_type ?? entry.type);
+    if (!st) continue;
+    addType(st);
+    if (Array.isArray(entry.blocks)) {
+      for (const b of entry.blocks) {
+        if (Number.isInteger(b) && b >= 0) blockMap.set(b, st);
+      }
+      continue;
+    }
+    if (Number.isInteger(entry.start_block) && entry.start_block >= 0) {
+      if (Number.isInteger(entry.end_block) && entry.end_block >= entry.start_block) {
+        explicitRanges.push({ startBlock: entry.start_block, endBlock: entry.end_block, sectionType: st });
+      } else {
+        openBoundaries.push({ startBlock: entry.start_block, endBlock: null, sectionType: st });
+      }
+      continue;
+    }
+    if (Number.isInteger(entry.block) && entry.block >= 0) {
+      blockMap.set(entry.block, st);
+      continue;
+    }
+    if (Number.isInteger(entry.start_line) && entry.start_line >= 0 && typeof markdown === 'string') {
+      if (!mdLineStarts) mdLineStarts = lineStarts(markdown);
+      if (mdBlockTotal === null) mdBlockTotal = parseMarkdown(markdown).childCount;
+      if (entry.start_line < mdLineStarts.length) {
+        const block = entry.start_line === 0 ? 0 : parseMarkdown(markdown.slice(0, mdLineStarts[entry.start_line])).childCount;
+        if (block < mdBlockTotal) {
+          openBoundaries.push({ startBlock: block, endBlock: null, sectionType: st });
+        }
+      }
+    }
+  }
+
+  for (const m of movesList ?? []) {
+    if (!m || typeof m !== 'object') continue;
+    const st = normalizeSectionType(m.section_type);
+    if (!st || !Number.isInteger(m.block) || m.block < 0) continue;
+    addType(st);
+    if (!blockMap.has(m.block)) blockMap.set(m.block, st);
+  }
+
+  openBoundaries.sort((a, b) => a.startBlock - b.startBlock);
+  const boundaries = [...explicitRanges, ...openBoundaries];
+  if (blockMap.size === 0 && boundaries.length === 0) return null;
+  return { blockMap, boundaries, sectionTypes };
+}
+
+/**
+ * OV-02: resolve `section_type` for a top-level block index from a `SectionIndex`. Pure.
+ * @param {SectionIndex | null} index
+ * @param {number} block
+ * @returns {string | null}
+ */
+function sectionTypeForBlock(index, block) {
+  if (!index || !Number.isInteger(block) || block < 0) return null;
+  const direct = index.blockMap.get(block);
+  if (direct) return direct;
+  for (const b of index.boundaries) {
+    if (b.endBlock !== null && block >= b.startBlock && block <= b.endBlock) return b.sectionType;
+  }
+  /** @type {string | null} */
+  let matched = null;
+  for (const b of index.boundaries) {
+    if (b.endBlock === null && b.startBlock <= block) matched = b.sectionType;
+  }
+  return matched;
+}
+
+/**
+ * OV-02: attach `section_type` to each move entry from `sectionIndex` (preserving explicit
+ * per-entry `section_type` if already present). Pure; inputs are not mutated.
+ * @param {any[]} movesList
+ * @param {SectionIndex | null} sectionIndex
+ * @returns {any[]}
+ */
+function annotateMovesWithSections(movesList, sectionIndex) {
+  return (movesList ?? []).map((e) => {
+    if (!e || typeof e !== 'object') return e;
+    const existing = normalizeSectionType(e.section_type);
+    if (existing) return existing === e.section_type ? e : { ...e, section_type: existing };
+    if (!sectionIndex || !Number.isInteger(e.block)) return e;
+    const st = sectionTypeForBlock(sectionIndex, e.block);
+    return st ? { ...e, section_type: st } : e;
+  });
+}
+
+/**
+ * OV-02: resolve the active section type for the current draft at the editor selection block
+ * (falling back to the first section type present in the document that has corpus stats, or null).
+ * @param {typeof state.editor} editor
+ * @returns {string | null}
+ */
+function resolveActiveSectionType(editor) {
+  if (STATIC || placementActive || !editor || !editor.parsed || sampleSectionStats.size === 0) return null;
+  const doc = editor.view.state.doc;
+  let activeBlock = 0;
+  try {
+    activeBlock = doc.resolve(editor.view.state.selection.from).index(0);
+  } catch {
+    activeBlock = 0;
+  }
+  let candidate = sectionTypeForBlock(currentSectionIndex, activeBlock);
+  if (!candidate && liveAnalysisEnabled && activeBlock >= 0 && activeBlock < doc.childCount) {
+    const nodeId = doc.child(activeBlock)?.attrs?.id;
+    if (typeof nodeId === 'string' && nodeId) {
+      for (const sig of liveSignals) {
+        if (!sig || sig.node_id !== nodeId) continue;
+        if (sig.kind !== 'section_type' && sig.kind !== 'section') continue;
+        const val = typeof sig.value === 'string'
+          ? normalizeSectionType(sig.value)
+          : (sig.value && typeof sig.value === 'object' ? normalizeSectionType(/** @type {any} */ (sig.value).label) : null);
+        if (val) { candidate = val; break; }
+      }
+    }
+  }
+  if (candidate && sampleSectionStats.has(candidate)) return candidate;
+  for (const st of currentSectionIndex?.sectionTypes ?? []) {
+    if (sampleSectionStats.has(st)) return st;
+  }
+  for (const m of moves) {
+    if (!isBlockMove(m)) continue;
+    const st = normalizeSectionType(/** @type {any} */ (m).section_type);
+    if (st && sampleSectionStats.has(st)) return st;
+  }
+  return null;
+}
 
 function mountComparisonStrip() {
+  if (STATIC || placementActive) {
+    comparisonMount?.replaceChildren();
+    state.comparisonSectionType = null;
+    return;
+  }
   if (!comparisonMount) {
     comparisonMount = document.createElement('div');
     comparisonMount.className = 'comparison-mount';
     ui.minimap.after(comparisonMount);
   }
+  const sectionType = resolveActiveSectionType(state.editor);
+  const corpusStats = sectionType ? sampleSectionStats.get(sectionType) : undefined;
+  const order = (genre?.moves ?? []).map((/** @type {any} */ m) => m.id);
+  if (sectionType && corpusStats && typicalSequenceFromStats(corpusStats, order).sequence.length > 0) {
+    const annotatedDraft = annotateMovesWithSections(moves, currentSectionIndex);
+    const sectionDraftMoves = annotatedDraft.filter((e) => e?.section_type === sectionType);
+    state.comparisonSectionType = sectionType;
+    mountComparison(comparisonMount, sectionDraftMoves, sampleMoves, genre, {
+      corpusStats,
+      sectionType,
+    });
+    return;
+  }
+  state.comparisonSectionType = null;
   mountComparison(comparisonMount, moves, sampleMoves, genre);
 }
 
@@ -2551,14 +2783,62 @@ async function correctLabel(/** @type {any} */ view, /** @type {Element} */ el, 
   }
 }
 
-/** @param {string[]} names */
+/**
+ * OV-02: fetch per-sample moves (and, in live non-static mode, optional `/api/sections/<name>`
+ * metadata) to compute both whole-doc and section-scoped corpus transition statistics.
+ * @param {string[]} names
+ * @returns {Promise<{ allMoves: Array<Array<{ block: number, move: string, section_type?: string }>>, sectionStats: Map<string, import('../src/comparison.js').TransitionStats> }>}
+ */
 async function loadSampleMoves(names) {
-  const all = [];
+  /** @type {Array<Array<{ block: number, move: string, section_type?: string }>>} */
+  const allMoves = [];
+  /** @type {Array<{ section_type: string, sequence: string[] }>} */
+  const sectionRecords = [];
   for (const name of names) {
     const res = await pageRequest(`/api/moves/${encodeURIComponent(name)}`);
-    if (res.ok) all.push(await res.json());
+    if (!res.ok) continue;
+    const sampleMoveList = await res.json();
+    allMoves.push(sampleMoveList);
+    if (STATIC) continue;
+    /** @type {unknown} */
+    let sectionsRaw = null;
+    try {
+      const secRes = await pageRequest(`/api/sections/${encodeURIComponent(name)}`);
+      if (secRes.ok) sectionsRaw = await secRes.json();
+    } catch {
+      sectionsRaw = null;
+    }
+    const rawEntries = Array.isArray(sectionsRaw)
+      ? sectionsRaw
+      : (sectionsRaw && typeof sectionsRaw === 'object' && Array.isArray(/** @type {any} */ (sectionsRaw).sections)
+        ? /** @type {any} */ (sectionsRaw).sections
+        : []);
+    const needsMarkdown = rawEntries.some((s) =>
+      s && typeof s === 'object'
+      && normalizeSectionType(s.section_type ?? s.type)
+      && !Array.isArray(s.blocks)
+      && !Number.isInteger(s.start_block)
+      && !Number.isInteger(s.block)
+      && Number.isInteger(s.start_line));
+    /** @type {string | null} */
+    let sampleMd = null;
+    if (needsMarkdown) {
+      try {
+        const mdRes = await pageRequest(`/api/sample/${encodeURIComponent(name)}`);
+        if (mdRes.ok) sampleMd = await mdRes.text();
+      } catch {
+        sampleMd = null;
+      }
+    }
+    const secIndex = buildSectionIndex(sampleMoveList, sectionsRaw, sampleMd);
+    if (!secIndex) continue;
+    const annotated = annotateMovesWithSections(sampleMoveList, secIndex);
+    for (const st of secIndex.sectionTypes) {
+      const seq = sectionMoveSequence(annotated, st);
+      if (seq.length > 0) sectionRecords.push({ section_type: st, sequence: seq });
+    }
   }
-  return all;
+  return { allMoves, sectionStats: sectionTransitionStats(sectionRecords) };
 }
 /** @type {ReturnType<typeof mountInspector> | null} */
 let inspector = null;
@@ -2960,7 +3240,9 @@ async function init() {
       void refreshRecentFiles();
       return;
     }
-    sampleMoves = await loadSampleMoves(listing.samples);
+    const loadedSamples = await loadSampleMoves(listing.samples);
+    sampleMoves = loadedSamples.allMoves;
+    sampleSectionStats = loadedSamples.sectionStats;
     sampleStats = transitionStats(sampleMoves.map(moveSequence));
     ui.samples.addEventListener('change', () => {
       load(ui.samples.value).catch((err) => setStatus(`Load failed: ${err.message}`, true));
