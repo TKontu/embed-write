@@ -460,101 +460,119 @@ async function writeGenreStore(storeFile, selections) {
  * RD-03: Stream-read a `SuppressionStore` JSONL file (compatible byte-for-byte with
  * `analysis/redundancy_suppression.py:SuppressionStore.suppressed`) and return deduplicated,
  * deterministically sorted unordered `[first, second]` pairs for `docKey`.
+ * Opens with `O_RDONLY | O_NOFOLLOW` and checks `handle.stat().isFile()` before streaming from the
+ * handle, eliminating any `lstat`-to-open TOCTOU window.
  * Fails closed with line number on any truncated or malformed JSONL line (never leaking raw text).
  * @param {string} storePath
  * @param {string} docKey
  * @returns {Promise<Array<[string, string]>>}
  */
 async function readSuppressionStore(storePath, docKey) {
-  let info = null;
+  let fh;
   try {
-    info = await lstat(storePath);
+    const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+    fh = await openFile(storePath, flags);
   } catch (err) {
-    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+    const code = /** @type {any} */ (err)?.code;
+    if (code === 'ENOENT') return [];
+    if (code === 'ELOOP' || code === 'EISDIR') {
+      throw new Error('refusing symlink or non-regular suppression store');
+    }
+    throw err;
   }
-  if (info === null) return [];
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new Error('refusing symlink or non-regular suppression store');
-  }
-  /** @type {Map<string, [string, string]>} */
-  const pairsByKey = new Map();
-  let remainder = '';
-  let lineno = 0;
 
-  /** @param {string} rawLine @param {number} num */
-  const processLine = (rawLine, num) => {
-    let record;
-    try {
-      record = JSON.parse(rawLine);
-    } catch {
-      throw new Error(`suppression store: line ${num}: malformed JSON record`);
+  let streamStarted = false;
+  try {
+    const info = await fh.stat();
+    if (!info.isFile()) {
+      throw new Error('refusing symlink or non-regular suppression store');
     }
-    if (!isPlainObj(record)) {
-      throw new Error(`suppression store: line ${num}: malformed record: not a JSON object`);
-    }
-    const { document: recDoc, first, second } = record;
-    if (typeof recDoc !== 'string' || !recDoc) {
-      throw new Error(`suppression store: line ${num}: malformed record: document must be a non-empty string`);
-    }
-    if (typeof first !== 'string' || !first) {
-      throw new Error(`suppression store: line ${num}: malformed record: first must be a non-empty string`);
-    }
-    if (typeof second !== 'string' || !second) {
-      throw new Error(`suppression store: line ${num}: malformed record: second must be a non-empty string`);
-    }
-    if (first === second) {
-      throw new Error(`suppression store: line ${num}: malformed record: first and second must differ`);
-    }
-    const hasAction = Object.prototype.hasOwnProperty.call(record, 'action');
-    const action = hasAction ? record.action : 'mark';
-    if (typeof action !== 'string' || (action !== 'mark' && action !== 'unmark')) {
-      throw new Error(`suppression store: line ${num}: malformed record: action must be "mark" or "unmark"`);
-    }
-    if (recDoc === docKey) {
-      /** @type {[string, string]} */
-      const canon = first <= second ? [first, second] : [second, first];
-      const key = `${canon[0]}\0${canon[1]}`;
-      if (action === 'unmark') {
-        pairsByKey.delete(key);
-      } else {
-        pairsByKey.set(key, canon);
-      }
-    }
-  };
 
-  await new Promise((resolveStream, rejectStream) => {
-    const stream = createReadStream(storePath, { encoding: 'utf8' });
-    stream.on('data', (chunk) => {
+    /** @type {Map<string, [string, string]>} */
+    const pairsByKey = new Map();
+    let remainder = '';
+    let lineno = 0;
+
+    /** @param {string} rawLine @param {number} num */
+    const processLine = (rawLine, num) => {
+      let record;
       try {
-        remainder += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-        let idx = remainder.indexOf('\n');
-        while (idx !== -1) {
-          lineno += 1;
-          const line = remainder.slice(0, idx);
-          remainder = remainder.slice(idx + 1);
-          processLine(line, lineno);
-          idx = remainder.indexOf('\n');
+        record = JSON.parse(rawLine);
+      } catch {
+        throw new Error(`suppression store: line ${num}: malformed JSON record`);
+      }
+      if (!isPlainObj(record)) {
+        throw new Error(`suppression store: line ${num}: malformed record: not a JSON object`);
+      }
+      const { document: recDoc, first, second } = record;
+      if (typeof recDoc !== 'string' || !recDoc) {
+        throw new Error(`suppression store: line ${num}: malformed record: document must be a non-empty string`);
+      }
+      if (typeof first !== 'string' || !first) {
+        throw new Error(`suppression store: line ${num}: malformed record: first must be a non-empty string`);
+      }
+      if (typeof second !== 'string' || !second) {
+        throw new Error(`suppression store: line ${num}: malformed record: second must be a non-empty string`);
+      }
+      if (first === second) {
+        throw new Error(`suppression store: line ${num}: malformed record: first and second must differ`);
+      }
+      const hasAction = Object.prototype.hasOwnProperty.call(record, 'action');
+      const action = hasAction ? record.action : 'mark';
+      if (typeof action !== 'string' || (action !== 'mark' && action !== 'unmark')) {
+        throw new Error(`suppression store: line ${num}: malformed record: action must be "mark" or "unmark"`);
+      }
+      if (recDoc === docKey) {
+        /** @type {[string, string]} */
+        const canon = first <= second ? [first, second] : [second, first];
+        const key = `${canon[0]}\0${canon[1]}`;
+        if (action === 'unmark') {
+          pairsByKey.delete(key);
+        } else {
+          pairsByKey.set(key, canon);
         }
-      } catch (err) {
-        stream.destroy();
-        rejectStream(err);
       }
-    });
-    stream.on('error', rejectStream);
-    stream.on('end', () => {
-      if (remainder.length > 0) {
-        lineno += 1;
-        rejectStream(new Error(`suppression store: line ${lineno}: malformed record: truncated (no newline)`));
-        return;
-      }
-      resolveStream(undefined);
-    });
-  });
+    };
 
-  return [...pairsByKey.values()].sort((a, b) => (
-    (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
-    || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
-  ));
+    await new Promise((resolveStream, rejectStream) => {
+      const stream = fh.createReadStream({ encoding: 'utf8' });
+      streamStarted = true;
+      stream.on('data', (chunk) => {
+        try {
+          remainder += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+          let idx = remainder.indexOf('\n');
+          while (idx !== -1) {
+            lineno += 1;
+            const line = remainder.slice(0, idx);
+            remainder = remainder.slice(idx + 1);
+            processLine(line, lineno);
+            idx = remainder.indexOf('\n');
+          }
+        } catch (err) {
+          stream.destroy();
+          rejectStream(err);
+        }
+      });
+      stream.on('error', rejectStream);
+      stream.on('end', () => {
+        if (remainder.length > 0) {
+          lineno += 1;
+          rejectStream(new Error(`suppression store: line ${lineno}: malformed record: truncated (no newline)`));
+          return;
+        }
+        resolveStream(undefined);
+      });
+    });
+
+    return [...pairsByKey.values()].sort((a, b) => (
+      (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+      || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
+    ));
+  } finally {
+    if (!streamStarted) {
+      await fh.close().catch(() => {});
+    }
+  }
 }
 
 /**

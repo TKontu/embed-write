@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
@@ -18,6 +18,7 @@ import {
   buildPairedObservations,
   filterSuppressedRedundancy,
   makePairKey,
+  normalizeSuppressedEntries,
   renderPairedPanel,
 } from '../demo/live-analysis.js';
 
@@ -807,5 +808,204 @@ test('jsdom UI click flow: Mark intentional hides pair with 0 ProseMirror doc st
     assert.match(statusEl.textContent, /1 intentional pair hidden for this document/i);
   } finally {
     await run2.cleanup();
+  }
+});
+
+test('readSuppressionStore uses O_NOFOLLOW handle open and refuses symlinks and directories with HTTP 500 without leaking contents', async () => {
+  const serverSrc = await readFile(join(REPO_DIR, 'editor', 'demo', 'server.js'), 'utf8');
+  const fnMatch = /async function readSuppressionStore\([\s\S]*?\n\}/.exec(serverSrc);
+  assert.ok(fnMatch, 'readSuppressionStore function must exist in editor/demo/server.js');
+  const fnBody = fnMatch[0];
+  assert.match(fnBody, /O_NOFOLLOW/, 'readSuppressionStore must open with O_NOFOLLOW to eliminate TOCTOU');
+  assert.match(fnBody, /openFile\(/, 'readSuppressionStore must open via fs.promises.open');
+  assert.match(fnBody, /\.stat\(\)/, 'readSuppressionStore must verify handle.stat().isFile()');
+  assert.match(fnBody, /\.createReadStream\(/, 'readSuppressionStore must stream from the opened file handle');
+  assert.doesNotMatch(fnBody, /\blstat\(/, 'readSuppressionStore must not rely on racy lstat before open');
+
+  const dir = await mkdtemp(join(tmpdir(), 'ew-sup-nofollow-'));
+  try {
+    // Symlink refusal
+    const secretTarget = join(dir, 'secret-target.txt');
+    const linkStore = join(dir, 'suppressions-symlink.jsonl');
+    await writeFile(secretTarget, 'PRIVATE_SYMLINK_PAYLOAD_12345\n', 'utf8');
+    await symlink(secretTarget, linkStore);
+    const linkRun = await createDemoServer({ port: 0, suppressionStorePath: linkStore });
+    try {
+      const res = await fetch(`${linkRun.url}api/suppressions?doc=doc-a.md`);
+      assert.equal(res.status, 500);
+      const body = await res.text();
+      assert.ok(!body.includes('PRIVATE_SYMLINK_PAYLOAD_12345'), 'must not leak symlink target contents');
+    } finally {
+      await linkRun.close();
+    }
+
+    // Non-regular path (directory) refusal
+    const dirStore = join(dir, 'suppressions-as-dir');
+    await mkdir(dirStore);
+    const dirRun = await createDemoServer({ port: 0, suppressionStorePath: dirStore });
+    try {
+      const res = await fetch(`${dirRun.url}api/suppressions?doc=doc-a.md`);
+      assert.equal(res.status, 500);
+      const body = await res.text();
+      assert.ok(!body.includes('suppressions-as-dir'), 'must not leak raw path details');
+    } finally {
+      await dirRun.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('normalizeSuppressedEntries accepts objects, tuples, and canonical keys, deduplicates reversed pairs, and sorts deterministically', () => {
+  assert.deepEqual(normalizeSuppressedEntries(null), []);
+  assert.deepEqual(normalizeSuppressedEntries(undefined), []);
+  assert.deepEqual(normalizeSuppressedEntries('p-1\0p-2'), []);
+
+  const normalized = normalizeSuppressedEntries([
+    ['p-3', 'p-1'],
+    { first: 'p-1', second: 'p-3', label: 'Section 1 ↔ Section 3' },
+    makePairKey('p-4', 'p-2'),
+    { first: 'p-2', second: 'p-4', label: 'bad quality score label' }, // I8 banned -> falls back
+    ['p-5', 'p-5'], // self-pair -> rejected
+    ['', 'p-6'], // empty -> rejected
+    'not-a-valid-key',
+    null,
+  ]);
+
+  assert.deepEqual(normalized, [
+    {
+      key: makePairKey('p-1', 'p-3'),
+      first: 'p-1',
+      second: 'p-3',
+      label: 'Section 1 ↔ Section 3',
+    },
+    {
+      key: makePairKey('p-2', 'p-4'),
+      first: 'p-2',
+      second: 'p-4',
+      label: 'p-2 ↔ p-4',
+    },
+  ]);
+});
+
+test('renderPairedPanel renders collapsible suppressed pairs section, stays visible when pairs is empty, invokes onUnsuppressPair, is XSS-safe and I3/I6/I8/D-197 clean', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="mount" hidden></div></body></html>');
+  const { document } = dom.window;
+  const mount = document.getElementById('mount');
+
+  const activePairs = buildPairedObservations([
+    {
+      node_id: 'p-1',
+      level: 'paragraph',
+      kind: 'redundancy',
+      value: {
+        other_node_id: 'p-2',
+        observation: 'repeated_passage',
+        similarity: 0.91,
+        self_text: 'Synthetic passage one.',
+        other_text: 'Synthetic passage two.',
+      },
+      confidence: 0.91,
+      method_ref: 'redundancy/cosine',
+      layer: 'provisional',
+    },
+  ]);
+
+  // 1. Backward compatibility (I6): when suppressedPairs or onUnsuppressPair is omitted
+  renderPairedPanel(mount, [], { document, suppressedPairs: [['p-3', 'p-4']] });
+  assert.equal(mount.hidden, true, 'must stay hidden when onUnsuppressPair is omitted');
+  assert.equal(mount.children.length, 0);
+
+  renderPairedPanel(mount, [], { document, suppressedPairs: [], onUnsuppressPair: () => {} });
+  assert.equal(mount.hidden, true, 'must stay hidden when suppressedPairs is empty and pairs is empty');
+
+  renderPairedPanel(mount, activePairs, { document });
+  const baselineHtml = mount.innerHTML;
+  renderPairedPanel(mount, activePairs, { document, suppressedPairs: [] });
+  assert.equal(mount.innerHTML, baselineHtml, 'empty suppressedPairs must produce byte-for-byte identical DOM');
+  renderPairedPanel(mount, activePairs, { document, suppressedPairs: [['p-3', 'p-4']] });
+  assert.equal(mount.innerHTML, baselineHtml, 'omitting onUnsuppressPair must produce byte-for-byte identical DOM');
+
+  // 2. Empty active pairs + non-empty suppressedPairs + onUnsuppressPair: mount stays visible, omits "Paired passages (0)"
+  /** @type {Array<{ first: string, second: string }>} */
+  const unsuppressCalls = [];
+  const xssLabel = '<img src=x onerror=alert(1)>';
+  renderPairedPanel(mount, [], {
+    document,
+    suppressedPairs: [
+      ['p-9', 'p-7'],
+      { first: 'p-7', second: 'p-9', label: xssLabel }, // reversed duplicate with XSS label
+      ['p-4', 'p-3'],
+    ],
+    onUnsuppressPair: (pair) => unsuppressCalls.push(pair),
+  });
+
+  assert.equal(mount.hidden, false, 'mount must remain visible so writer can restore last marked pair');
+  assert.equal(mount.querySelector('.paired-signals-heading'), null, 'must omit Paired passages (0) heading');
+  assert.equal(mount.querySelectorAll('.paired-signal-card').length, 0);
+
+  const details = mount.querySelector('details.paired-suppressed-details');
+  assert.ok(details, 'must render <details class="paired-suppressed-details">');
+  assert.equal(details.open, false, 'suppressed details must be collapsed by default');
+
+  const summary = details.querySelector('summary.paired-suppressed-summary');
+  assert.ok(summary);
+  assert.equal(summary.textContent, 'Marked intentional (2)');
+
+  const items = [...details.querySelectorAll('ul.paired-suppressed-list > li.paired-suppressed-item')];
+  assert.equal(items.length, 2, 'must deduplicate reversed pairs');
+
+  // Deterministic order: p-3\0p-4 before p-7\0p-9
+  const labels = items.map((li) => li.querySelector('span.paired-suppressed-label')?.textContent);
+  assert.deepEqual(labels, ['p-3 ↔ p-4', xssLabel]);
+  assert.equal(mount.querySelector('img'), null, 'XSS payload must never be parsed as HTML');
+
+  const buttons = items.map((li) => li.querySelector('button.paired-signal-unsuppress'));
+  assert.equal(buttons.length, 2);
+  for (const btn of buttons) {
+    assert.ok(btn);
+    assert.equal(btn.getAttribute('type'), 'button');
+    assert.equal(btn.textContent, 'Show again');
+  }
+  assert.equal(buttons[0].dataset.unsuppressPair, makePairKey('p-3', 'p-4'));
+  assert.equal(buttons[1].dataset.unsuppressPair, makePairKey('p-7', 'p-9'));
+
+  // Clicking "Show again" calls onUnsuppressPair({ first, second }) and stops propagation
+  let parentClicked = false;
+  mount.addEventListener('click', () => { parentClicked = true; });
+  buttons[1].click();
+  assert.deepEqual(unsuppressCalls, [{ first: 'p-7', second: 'p-9' }]);
+  assert.equal(parentClicked, false, 'unsuppress click must stop propagation');
+
+  // I3 (zero inline styles) and I8/D-197 (non-directive wording)
+  for (const el of mount.querySelectorAll('*')) {
+    assert.equal(el.getAttribute('style'), null, `I3: element <${el.tagName.toLowerCase()}> must have no inline style`);
+  }
+  const cleanText = mount.textContent.replace(xssLabel, '');
+  assert.ok(!FORBIDDEN_I8_RE.test(cleanText), `I8 violation in panel text: ${cleanText}`);
+  assert.ok(!FORBIDDEN_D197_RE.test(cleanText), `D-197 violation in panel text: ${cleanText}`);
+
+  // 3. Active pairs + suppressed pairs rendered together
+  renderPairedPanel(mount, activePairs, {
+    document,
+    suppressedPairs: [makePairKey('p-3', 'p-4')],
+    onUnsuppressPair: (pair) => unsuppressCalls.push(pair),
+  });
+  assert.equal(mount.hidden, false);
+  assert.equal(mount.querySelector('.paired-signals-heading')?.textContent, 'Paired passages (1)');
+  assert.equal(mount.querySelectorAll('.paired-signal-card').length, 1);
+  assert.equal(mount.querySelector('details.paired-suppressed-details > summary')?.textContent, 'Marked intentional (1)');
+
+  // 4. CSS rules present in editor/demo/demo.css with zero hardcoded colours (I3)
+  const css = await readFile(join(REPO_DIR, 'editor', 'demo', 'demo.css'), 'utf8');
+  for (const cls of [
+    '.paired-suppressed-details',
+    '.paired-suppressed-summary',
+    '.paired-suppressed-list',
+    '.paired-suppressed-item',
+    '.paired-suppressed-label',
+    '.paired-signal-unsuppress',
+  ]) {
+    assert.ok(css.includes(cls), `editor/demo/demo.css must style ${cls}`);
   }
 });
