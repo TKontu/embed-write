@@ -37,6 +37,15 @@ DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_PACING_ENVELOPE = Path(
     "/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope.json"
 )
+DEFAULT_PACING_ENVELOPE_ROLES = Path(
+    "/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope_roles.json"
+)
+DEFAULT_PUBLIC_MOVES_JSONL = Path(
+    "/work/embed-write/output/moves/mv136-r313/public.jsonl"
+)
+DEFAULT_D192_PROFILE_OUT_DIR = Path(
+    "/work/embed-write/output/ly01-modernbert-nli-bench-r313"
+)
 DEFAULT_SCALES: tuple[int, ...] = (12, 30, 60)
 VRAM_LIMIT_MB: float = 5500.0
 _DIRTY_EDIT_P1_EXIT_CODE = 42
@@ -177,11 +186,11 @@ def validate_public_ood_path(path: Path) -> Path:
         output_root = (root / "output").resolve()
         if resolved.is_relative_to(output_root):
             rel_parts = resolved.relative_to(output_root).parts
-            if any("ood" in part.lower() for part in rel_parts):
+            if any(("ood" in part.lower() or "public" in part.lower()) for part in rel_parts):
                 return resolved
 
     raise ValueError(
-        f"refused public OOD path {path}: must reside under output/*ood* or system temp dir"
+        f"refused public OOD path {path}: must reside under output/*ood*, output/*public*, or system temp dir"
     )
 
 
@@ -1430,6 +1439,563 @@ def run_public_ood_suite(
     return combined
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _count_d192_signals(payload: Mapping[str, Any]) -> dict[str, int]:
+    """Count cross_section_consistency and section_pacing subkinds on a /v1/batch response."""
+    counts = {
+        "cross_section_consistency_total": 0,
+        "cross_section_consistency_numerical": 0,
+        "cross_section_consistency_factual": 0,
+        "section_pacing_total": 0,
+        "section_pacing_length_outside_envelope": 0,
+        "section_pacing_role_share_outside_envelope": 0,
+    }
+    results = payload.get("results")
+    if not isinstance(results, list):
+        return counts
+    for entry in results:
+        inner = entry.get("result", {}) if isinstance(entry, Mapping) else {}
+        sigs = inner.get("signals", []) if isinstance(inner, Mapping) else []
+        for sig in sigs:
+            if not isinstance(sig, Mapping):
+                continue
+            kind = sig.get("kind")
+            val = sig.get("value") if isinstance(sig.get("value"), Mapping) else {}
+            if kind == "cross_section_consistency":
+                counts["cross_section_consistency_total"] += 1
+                obs = str(val.get("observation") or val.get("subkind") or "")
+                if obs == "factual_contradiction":
+                    counts["cross_section_consistency_factual"] += 1
+                else:
+                    counts["cross_section_consistency_numerical"] += 1
+            elif kind == "section_pacing":
+                counts["section_pacing_total"] += 1
+                subkind = str(sig.get("subkind") or val.get("subkind") or "")
+                if subkind == "role_share_outside_envelope":
+                    counts["section_pacing_role_share_outside_envelope"] += 1
+                elif subkind == "length_outside_envelope":
+                    counts["section_pacing_length_outside_envelope"] += 1
+    return counts
+
+
+def _run_d192_profile_worker(args: argparse.Namespace) -> int:
+    """Isolated subprocess worker for one D-192 ModernBERT profile (baseline or widened_claim_roles)."""
+    if args._worker_raw_out is None:
+        raise ValueError("--_worker-raw-out is required when --_worker-d192-profile is set")
+    profile_name = str(args._worker_profile_name or "").strip()
+    if profile_name not in ("baseline", "widened_claim_roles"):
+        raise ValueError(
+            f"--_worker-profile-name must be 'baseline' or 'widened_claim_roles', got {profile_name!r}"
+        )
+    use_widened = profile_name == "widened_claim_roles"
+    raw_out = Path(args._worker_raw_out)
+    safe_parent = validate_output_dir(raw_out.parent)
+    raw_out = safe_parent / raw_out.name
+
+    docs = load_public_ood_documents(
+        args.d192_public_jsonl,
+        max_docs=args.ood_max_docs,
+        max_sentences_per_doc=args.ood_max_sentences,
+    )
+    if not docs:
+        raise RuntimeError(f"no eligible multi-section documents found in {args.d192_public_jsonl}")
+
+    import http.client
+    import threading
+    import service.live_analysis_server as las
+
+    shared_gpu_lock = threading.Lock()
+    request_state = threading.local()
+
+    def _get_predictions() -> Mapping[str, Any]:
+        return getattr(request_state, "predictions", None) or {}
+
+    def _get_section_headings() -> Mapping[str, str]:
+        return getattr(request_state, "section_headings", None) or {}
+
+    envelope = las.load_pacing_envelope(args.d192_pacing_envelope_roles_json)
+    base_pacing = las.make_section_pacing_detector(
+        envelope,
+        predictions_provider=_get_predictions,
+        section_headings_provider=_get_section_headings,
+    )
+    active_scorer = las.ModernBertFastPathScorer(
+        args.hf_model_dir,
+        device=args.device,
+        operating_point=las.DEFAULT_OPERATING_POINT,
+        max_live_tokens=las.DEFAULT_MAX_LIVE_TOKENS,
+        lock=shared_gpu_lock,
+    )
+    base_classify, modernbert_marks_fn = las.make_modernbert_move_and_marks_adapters(
+        active_scorer,
+        request_state=request_state,
+        live=True,
+    )
+    base_redundancy = las.make_objective_redundancy_detector(threshold=0.85)
+    raw_embed = las.make_bge_m3_embedder(
+        model_id=las.DEFAULT_BGE_M3_MODEL_ID,
+        device=args.device,
+        local_files_only=True,
+        gpu_lock=shared_gpu_lock,
+    )
+    base_embed = las.wrap_embedder_with_cache(
+        raw_embed,
+        model_id=getattr(raw_embed, "model_id", "bge-m3"),
+        max_entries=las.DEFAULT_EMBED_CACHE_MAX_ENTRIES,
+    )
+    resolved_nli, _nli_stats = las.load_local_nli_scorer(
+        las.DEFAULT_NLI_MODEL_ID,
+        gpu_lock=shared_gpu_lock,
+    )
+    embedded_source_facts = las.embed_source_facts(las.SYNTHETIC_D192_SOURCE_FACTS, base_embed)
+
+    embed_call_tracker = {"count": 0}
+
+    def tracked_embed(nodes: tuple[Any, ...]) -> list[list[float]]:
+        embed_call_tracker["count"] += 1
+        return base_embed(nodes)
+
+    tracked_embed.cache = base_embed.cache  # type: ignore[attr-defined]
+    tracked_embed.cache_stats = base_embed.cache_stats  # type: ignore[attr-defined]
+    tracked_embed.model_id = base_embed.model_id  # type: ignore[attr-defined]
+
+    max_len = max(len(d["items"]) for d in docs)
+    service, handler = las.build_live_analysis_service(
+        fast_classifier="modernbert-hf",
+        hf_model_dir=args.hf_model_dir,
+        fast_scorer=active_scorer,
+        gpu_lock=shared_gpu_lock,
+        request_state=request_state,
+        embedder="bge-m3",
+        device=args.device,
+        host="127.0.0.1",
+        port=0,
+        enforce_gates=True,
+        max_batch=max(256, max_len),
+        embed_fn=tracked_embed,
+        classify_fn=base_classify,
+        redundancy_fn=base_redundancy,
+        enable_contextual_density=True,
+        enable_cross_section_consistency=True,
+        consistency_target_roles=(
+            las.WIDENED_CONSISTENCY_CLAIM_ROLES if use_widened else None
+        ),
+        enable_section_pacing=True,
+        pacing_envelope=envelope,
+        pacing_fn=base_pacing,
+        enable_source_coverage=True,
+        source_facts=embedded_source_facts,
+        enable_nli=True,
+        enable_async_nli=True,
+        nli_fn=resolved_nli,
+        enable_marks=True,
+        marks_fn=modernbert_marks_fn,
+    )
+
+    peak_vram_fn = getattr(raw_embed, "peak_vram_mb", None)
+    all_e2e_samples: list[float] = []
+    all_hit_samples: list[float] = []
+    doc_records: list[dict[str, Any]] = []
+    totals = {
+        "cross_section_consistency_total": 0,
+        "cross_section_consistency_numerical": 0,
+        "cross_section_consistency_factual": 0,
+        "section_pacing_total": 0,
+        "section_pacing_length_outside_envelope": 0,
+        "section_pacing_role_share_outside_envelope": 0,
+    }
+    consistency_filters_snapshot: dict[str, Any] = {}
+    async_totals: dict[str, int] = {}
+
+    try:
+        with service:
+            host, port = service.address
+            conn = http.client.HTTPConnection(host, port, timeout=10.0)
+            try:
+                conn.request("GET", "/v1/debug")
+                resp = conn.getresponse()
+                if resp.status == 200:
+                    dbg = json.loads(resp.read().decode("utf-8"))
+                    if isinstance(dbg.get("consistency_filters"), Mapping):
+                        consistency_filters_snapshot = dict(dbg["consistency_filters"])
+            finally:
+                conn.close()
+
+            for doc in docs:
+                items = list(doc["items"])
+                expected_ids = [str(it["id"]) for it in items]
+                all_single = True
+                e2e_samples: list[float] = []
+                hit_samples: list[float] = []
+                ver: dict[str, Any] | None = None
+
+                # Cold pass
+                embed_call_tracker["count"] = 0
+                st, body = las._post_loopback_batch(host, port, items)
+                if embed_call_tracker["count"] != 1:
+                    all_single = False
+                ver = _accumulate_ood_verification(
+                    ver,
+                    _verify_ood_batch_response(
+                        st,
+                        body,
+                        expected_ids,
+                        expect_confirmed_nli=False,
+                        single_embed_call_per_request=all_single,
+                    ),
+                )
+
+                # Warmup dirty edits
+                for w_idx in range(args.warmup):
+                    req_items = _ood_dirty_edit_items(items, w_idx + 1)
+                    embed_call_tracker["count"] = 0
+                    st, body = las._post_loopback_batch(host, port, req_items)
+                    if embed_call_tracker["count"] != 1:
+                        all_single = False
+                    ver = _accumulate_ood_verification(
+                        ver,
+                        _verify_ood_batch_response(
+                            st,
+                            body,
+                            expected_ids,
+                            expect_confirmed_nli=False,
+                            single_embed_call_per_request=all_single,
+                        ),
+                    )
+
+                # Timed warm dirty edits
+                last_req_items = items
+                for r_idx in range(args.repeats):
+                    req_items = _ood_dirty_edit_items(items, args.warmup + r_idx + 1)
+                    last_req_items = req_items
+                    embed_call_tracker["count"] = 0
+                    t0 = time.perf_counter()
+                    st, body = las._post_loopback_batch(host, port, req_items)
+                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                    if embed_call_tracker["count"] != 1:
+                        all_single = False
+                    ver = _accumulate_ood_verification(
+                        ver,
+                        _verify_ood_batch_response(
+                            st,
+                            body,
+                            expected_ids,
+                            expect_confirmed_nli=False,
+                            single_embed_call_per_request=all_single,
+                        ),
+                    )
+                    e2e_samples.append(elapsed_ms)
+                    all_e2e_samples.append(elapsed_ms)
+
+                # Post-settle confirmed cache-hit repeats
+                coord = getattr(service, "async_nli", None)
+                if coord is not None and not coord.wait_idle(timeout=180.0):
+                    raise RuntimeError(
+                        f"async NLI background worker timed out on D-192 profile {profile_name}"
+                    )
+                last_confirmed_counts: dict[str, int] = _count_d192_signals({})
+                for _ in range(args.repeats):
+                    embed_call_tracker["count"] = 0
+                    t_hit = time.perf_counter()
+                    st, body = las._post_loopback_batch(host, port, last_req_items)
+                    hit_ms = (time.perf_counter() - t_hit) * 1000.0
+                    if embed_call_tracker["count"] != 1:
+                        all_single = False
+                    ver = _accumulate_ood_verification(
+                        ver,
+                        _verify_ood_batch_response(
+                            st,
+                            body,
+                            expected_ids,
+                            expect_confirmed_nli=True,
+                            single_embed_call_per_request=all_single,
+                        ),
+                    )
+                    last_confirmed_counts = _count_d192_signals(body)
+                    hit_samples.append(hit_ms)
+                    all_hit_samples.append(hit_ms)
+
+                for k, v in last_confirmed_counts.items():
+                    totals[k] += int(v)
+
+                assert ver is not None
+                doc_invariants_clean = bool(
+                    ver["move_gated_off_under_i6"]
+                    and ver["i4_all_valid"]
+                    and ver["i8_d197_all_clean"]
+                    and ver["d198_all_symmetric"]
+                    and ver["d199_paired_context_valid"]
+                    and ver["stw_signal_v2_valid"]
+                    and ver["source_coverage_confirmed_layer"]
+                    and ver["single_embed_call_per_request"]
+                )
+                e2e_s = las._summarize_ms(e2e_samples)
+                hit_s = las._summarize_ms(hit_samples)
+                peak_vram = (
+                    float(peak_vram_fn())
+                    if callable(peak_vram_fn) and peak_vram_fn() is not None
+                    else 0.0
+                )
+                doc_records.append(
+                    {
+                        "doc_index": int(doc["doc_index"]),
+                        "doc_id_sha256": str(doc["doc_id_sha256"]),
+                        "section_count": int(doc["section_count"]),
+                        "sentence_count": int(doc["sentence_count"]),
+                        "peak_vram_mb": round(peak_vram, 2),
+                        "vram_under_limit": bool(peak_vram <= VRAM_LIMIT_MB),
+                        "warm_e2e_median_ms": round(float(e2e_s["median_ms"]), 4),
+                        "warm_e2e_p95_ms": round(float(e2e_s["p95_ms"]), 4),
+                        "confirmed_cache_hit_median_ms": round(float(hit_s["median_ms"]), 4),
+                        "confirmed_cache_hit_p95_ms": round(float(hit_s["p95_ms"]), 4),
+                        **last_confirmed_counts,
+                        "all_invariants_clean": doc_invariants_clean,
+                    }
+                )
+
+            coord = getattr(service, "async_nli", None)
+            if coord is not None:
+                cur_stats = coord.stats()
+                async_totals = {
+                    k: int(cur_stats.get(k, 0))
+                    for k in (
+                        "submitted",
+                        "completed",
+                        "cache_hits",
+                        "cache_misses",
+                        "stale_discards",
+                        "errors",
+                    )
+                }
+    finally:
+        handler.shutdown()
+
+    overall_peak = max((float(d["peak_vram_mb"]) for d in doc_records), default=0.0)
+    overall_e2e = las._summarize_ms(all_e2e_samples)
+    overall_hit = las._summarize_ms(all_hit_samples)
+    profile_payload: dict[str, Any] = {
+        "profile_name": profile_name,
+        "consistency_claim_roles": use_widened,
+        "consistency_filters": consistency_filters_snapshot,
+        "doc_count": len(doc_records),
+        "peak_vram_mb": round(overall_peak, 2),
+        "vram_limit_mb": round(VRAM_LIMIT_MB, 2),
+        "vram_under_limit": bool(overall_peak <= VRAM_LIMIT_MB),
+        "warm_e2e_median_ms": round(float(overall_e2e["median_ms"]), 4),
+        "warm_e2e_p95_ms": round(float(overall_e2e["p95_ms"]), 4),
+        "confirmed_cache_hit_median_ms": round(float(overall_hit["median_ms"]), 4),
+        "confirmed_cache_hit_p95_ms": round(float(overall_hit["p95_ms"]), 4),
+        "async_nli_totals": async_totals,
+        "signal_counts": totals,
+        "all_invariants_clean": (
+            int(async_totals.get("errors", 0)) == 0
+            and all(bool(d["all_invariants_clean"]) for d in doc_records)
+        ),
+        "docs": doc_records,
+    }
+    _assert_i8_d197_clean(profile_payload, f"d192_profile_{profile_name}")
+    _write_json_atomic_0600(raw_out, profile_payload)
+    return 0
+
+
+def _run_d192_profile_in_isolated_subprocess(
+    *,
+    profile_name: str,
+    raw_out_path: Path,
+    public_jsonl: Path,
+    pacing_envelope_roles_path: Path,
+    hf_model_dir: Path,
+    max_docs: int,
+    max_sentences_per_doc: int,
+    warmup: int,
+    repeats: int,
+    device: str,
+) -> dict[str, Any]:
+    cmd = [
+        sys.executable,
+        "-m",
+        "analysis.live_modernbert_nli_bench",
+        "--out-dir",
+        str(raw_out_path.parent),
+        "--d192-modernbert-profile",
+        "--d192-public-jsonl",
+        str(public_jsonl),
+        "--d192-pacing-envelope-roles-json",
+        str(pacing_envelope_roles_path),
+        "--hf-model-dir",
+        str(hf_model_dir),
+        "--ood-max-docs",
+        str(max_docs),
+        "--ood-max-sentences",
+        str(max_sentences_per_doc),
+        "--warmup",
+        str(warmup),
+        "--repeats",
+        str(repeats),
+        "--device",
+        device,
+        "--_worker-d192-profile",
+        "--_worker-profile-name",
+        profile_name,
+        "--_worker-raw-out",
+        str(raw_out_path),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"isolated D-192 profile={profile_name} worker failed (rc={proc.returncode}): "
+            f"{proc.stderr.strip() or proc.stdout.strip()}"
+        )
+    if not raw_out_path.is_file():
+        raise RuntimeError(
+            f"isolated D-192 profile={profile_name} worker did not write {raw_out_path}"
+        )
+    os.chmod(raw_out_path, 0o600)
+    return json.loads(raw_out_path.read_text(encoding="utf-8"))
+
+
+def run_d192_modernbert_profile_suite(
+    *,
+    public_jsonl: Path = DEFAULT_PUBLIC_MOVES_JSONL,
+    pacing_envelope_roles_path: Path = DEFAULT_PACING_ENVELOPE_ROLES,
+    out_dir: Path = DEFAULT_D192_PROFILE_OUT_DIR,
+    hf_model_dir: Path = DEFAULT_HF_MODEL_DIR,
+    max_docs: int = 5,
+    max_sentences_per_doc: int = 60,
+    warmup: int = 2,
+    repeats: int = 5,
+    device: str = "cuda",
+    profile_runner_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Compare baseline vs A853 widened claim roles + role-aware PacingEnvelope on 5 public OOD-01 docs."""
+    safe_public_jsonl = validate_public_ood_path(Path(public_jsonl))
+    safe_out_dir = validate_output_dir(Path(out_dir))
+    env_path = Path(pacing_envelope_roles_path)
+    if not env_path.is_file():
+        raise FileNotFoundError(f"role-aware pacing envelope JSON not found: {env_path}")
+    if not _is_real_int(warmup) or warmup < 0:
+        raise ValueError(f"warmup must be an int >= 0, got {warmup!r}")
+    if not _is_real_int(repeats) or repeats < 1:
+        raise ValueError(f"repeats must be an int >= 1, got {repeats!r}")
+    if device not in ("cuda", "cpu"):
+        raise ValueError(f"device must be 'cuda' or 'cpu', got {device!r}")
+
+    docs = load_public_ood_documents(
+        safe_public_jsonl,
+        max_docs=max_docs,
+        max_sentences_per_doc=max_sentences_per_doc,
+    )
+    if not docs:
+        raise RuntimeError(f"no eligible multi-section public OOD-01 documents in {safe_public_jsonl}")
+
+    safe_out_dir.mkdir(parents=True, exist_ok=True)
+    profiles: dict[str, dict[str, Any]] = {}
+    for profile_name, use_widened in (("baseline", False), ("widened_claim_roles", True)):
+        raw_out_path = safe_out_dir / f"bench_raw_d192_profile_{profile_name}.json"
+        if profile_runner_fn is not None:
+            prof = profile_runner_fn(
+                profile_name=profile_name,
+                docs=docs,
+                consistency_claim_roles=use_widened,
+                public_jsonl=safe_public_jsonl,
+                pacing_envelope_roles_path=env_path,
+                hf_model_dir=Path(hf_model_dir),
+                warmup=warmup,
+                repeats=repeats,
+                device=device,
+            )
+        else:
+            prof = _run_d192_profile_in_isolated_subprocess(
+                profile_name=profile_name,
+                raw_out_path=raw_out_path,
+                public_jsonl=safe_public_jsonl,
+                pacing_envelope_roles_path=env_path,
+                hf_model_dir=Path(hf_model_dir),
+                max_docs=max_docs,
+                max_sentences_per_doc=max_sentences_per_doc,
+                warmup=warmup,
+                repeats=repeats,
+                device=device,
+            )
+        profiles[profile_name] = prof
+
+    base_sc = profiles["baseline"]["signal_counts"]
+    wide_sc = profiles["widened_claim_roles"]["signal_counts"]
+    max_peak = max(float(p["peak_vram_mb"]) for p in profiles.values())
+    total_errors = sum(
+        int(p.get("async_nli_totals", {}).get("errors", 0)) for p in profiles.values()
+    )
+    all_vram_under = all(bool(p["vram_under_limit"]) for p in profiles.values())
+    all_invariants_clean = total_errors == 0 and all(
+        bool(p["all_invariants_clean"]) for p in profiles.values()
+    )
+
+    input_hashes: dict[str, str] = {
+        "public_jsonl": _sha256_file(safe_public_jsonl),
+        "pacing_envelope_roles_json": _sha256_file(env_path),
+    }
+    hf_cfg = Path(hf_model_dir) / "config.json"
+    if hf_cfg.is_file():
+        input_hashes["hf_model_config_json"] = _sha256_file(hf_cfg)
+
+    combined: dict[str, Any] = {
+        "schema": "ly01-d192-modernbert-profile-bench/1",
+        "basis": "llm_built_public_ood_provisional",
+        "expert_count": 0,
+        "cost_usd": 0.0,
+        "offline": True,
+        "fast_classifier": "modernbert-hf",
+        "embedder": "bge-m3",
+        "device": device,
+        "enable_async_nli": True,
+        "public_jsonl": str(safe_public_jsonl),
+        "pacing_envelope_roles_path": str(env_path),
+        "hf_model_dir": str(Path(hf_model_dir)),
+        "input_sha256": input_hashes,
+        "doc_count": len(docs),
+        "max_docs": max_docs,
+        "max_sentences_per_doc": max_sentences_per_doc,
+        "warmup": warmup,
+        "repeats": repeats,
+        "vram_limit_mb": VRAM_LIMIT_MB,
+        "max_peak_vram_mb": round(max_peak, 2),
+        "all_vram_under_5500_mb": all_vram_under,
+        "all_invariants_clean": all_invariants_clean,
+        "total_errors": total_errors,
+        "profiles": profiles,
+        "delta": {
+            "cross_section_consistency_total_delta": int(wide_sc["cross_section_consistency_total"])
+            - int(base_sc["cross_section_consistency_total"]),
+            "cross_section_consistency_factual_delta": int(
+                wide_sc["cross_section_consistency_factual"]
+            )
+            - int(base_sc["cross_section_consistency_factual"]),
+            "section_pacing_total_baseline": int(base_sc["section_pacing_total"]),
+            "section_pacing_total_widened": int(wide_sc["section_pacing_total"]),
+            "section_pacing_role_share_baseline": int(
+                base_sc["section_pacing_role_share_outside_envelope"]
+            ),
+            "section_pacing_role_share_widened": int(
+                wide_sc["section_pacing_role_share_outside_envelope"]
+            ),
+        },
+        "host_loadavg": _host_loadavg(),
+        "gq_lease_id": os.environ.get("GQ_LEASE_ID") or os.environ.get("GQ_LEASE"),
+        "computed_at": _utc_now_iso(),
+    }
+    _assert_i8_d197_clean(combined, "d192_profile_summary.json")
+    summary_path = safe_out_dir / "d192_profile_summary.json"
+    _write_json_atomic_0600(summary_path, combined)
+    return combined
+
+
 def _run_worker(args: argparse.Namespace) -> int:
     """Internal single-scale worker for clean per-scale CUDA peak VRAM measurement."""
     if args._worker_raw_out is None:
@@ -1493,7 +2059,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out-dir",
         type=Path,
-        required=True,
+        default=None,
         help="Output directory for counts-only JSON summaries (must be under output/ or /tmp).",
     )
     parser.add_argument(
@@ -1557,8 +2123,30 @@ def build_parser() -> argparse.ArgumentParser:
         default=60,
         help="Max sentences per public OOD document (default: 60).",
     )
+    parser.add_argument(
+        "--d192-modernbert-profile",
+        action="store_true",
+        default=False,
+        help="Run D-192 ModernBERT profile comparison (baseline vs widened claim roles + role-aware pacing).",
+    )
+    parser.add_argument(
+        "--d192-public-jsonl",
+        type=Path,
+        default=DEFAULT_PUBLIC_MOVES_JSONL,
+        help="Public OOD-01 JSONL for --d192-modernbert-profile.",
+    )
+    parser.add_argument(
+        "--d192-pacing-envelope-roles-json",
+        type=Path,
+        default=DEFAULT_PACING_ENVELOPE_ROLES,
+        help="Role-aware pacing_envelope_roles.json for --d192-modernbert-profile.",
+    )
     parser.add_argument("--_worker-scale", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--_worker-ood", action="store_true", default=False, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--_worker-d192-profile", action="store_true", default=False, help=argparse.SUPPRESS
+    )
+    parser.add_argument("--_worker-profile-name", type=str, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--_worker-raw-out", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "--_worker-reorder-methods-first",
@@ -1572,6 +2160,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args._worker_d192_profile:
+        try:
+            return _run_d192_profile_worker(args)
+        except ValueError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
     if args._worker_ood:
         try:
             return _run_ood_worker(args)
@@ -1584,7 +2178,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as exc:
             sys.stderr.write(f"error: {exc}\n")
             return 2
-    if args.ood_sections_jsonl is not None:
+    if args.d192_modernbert_profile:
+        summary = run_d192_modernbert_profile_suite(
+            public_jsonl=args.d192_public_jsonl,
+            pacing_envelope_roles_path=args.d192_pacing_envelope_roles_json,
+            out_dir=args.out_dir if args.out_dir is not None else DEFAULT_D192_PROFILE_OUT_DIR,
+            hf_model_dir=args.hf_model_dir,
+            max_docs=args.ood_max_docs,
+            max_sentences_per_doc=args.ood_max_sentences,
+            warmup=args.warmup,
+            repeats=args.repeats,
+            device=args.device,
+        )
+    elif args.ood_sections_jsonl is not None:
+        if args.out_dir is None:
+            parser.error("--out-dir is required unless --d192-modernbert-profile is set")
         summary = run_public_ood_suite(
             sections_jsonl=args.ood_sections_jsonl,
             out_dir=args.out_dir,
@@ -1598,6 +2206,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_async_nli=args.enable_async_nli,
         )
     else:
+        if args.out_dir is None:
+            parser.error("--out-dir is required unless --d192-modernbert-profile is set")
         summary = run_coresident_scale_suite(
             out_dir=args.out_dir,
             hf_model_dir=args.hf_model_dir,

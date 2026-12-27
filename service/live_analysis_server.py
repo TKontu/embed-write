@@ -53,6 +53,8 @@ from typing import Any, Callable
 import numpy as np
 
 from analysis.cross_section_consistency import (
+    DEFAULT_TARGET_MARKS,
+    DEFAULT_TARGET_ROLES,
     SectionSentence,
     check_cross_section_consistency,
 )
@@ -130,6 +132,13 @@ DEFAULT_ASYNC_NLI_DEBOUNCE_MS = 50.0
 CONTEXTUAL_RESTATEMENT_NLI_THRESHOLD = 0.90
 DEFAULT_PROVENANCE_V2 = SignalProvenance(basis="LLM-built provisional", expert_count=0)
 TARGET_WARM_LATENCY_MS = 100.0
+WIDENED_CONSISTENCY_CLAIM_ROLES: tuple[str, ...] = (
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "define_or_classify",
+)
 
 FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
     "corpus",
@@ -1714,6 +1723,29 @@ def make_contextual_density_detector(
     return contextual_density_fn
 
 
+def _validate_nonempty_str_sequence(
+    name: str,
+    values: Sequence[str] | None,
+) -> tuple[str, ...] | None:
+    """Validate an optional non-empty sequence of non-empty strings."""
+    if values is None:
+        return None
+    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+        raise ValueError(
+            f"{name} must be a non-empty sequence of non-empty strings, got {values!r}"
+        )
+    cleaned: list[str] = []
+    for item in values:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(
+                f"{name} must contain only non-empty strings, got element {item!r}"
+            )
+        cleaned.append(item.strip())
+    if not cleaned:
+        raise ValueError(f"{name} must be a non-empty sequence of non-empty strings")
+    return tuple(cleaned)
+
+
 def make_cross_section_consistency_detector(
     *,
     rel_tol: float = 0.005,
@@ -1725,6 +1757,8 @@ def make_cross_section_consistency_detector(
     contradiction_threshold: float = 0.70,
     min_similarity: float = 0.25,
     max_pairs_factual: int = 200,
+    target_roles: Sequence[str] | None = None,
+    target_marks: Sequence[str] | None = None,
     predictions_provider: Callable[[], Mapping[str, BundlePrediction]] | None = None,
     section_headings_provider: Callable[[], Mapping[str, str]] | None = None,
 ) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
@@ -1762,6 +1796,8 @@ def make_cross_section_consistency_detector(
         raise ValueError(f"min_similarity must be in [0, 1], got {min_similarity!r}")
     if _is_bool(max_pairs_factual) or not isinstance(max_pairs_factual, int) or max_pairs_factual < 0:
         raise ValueError(f"max_pairs_factual must be an int >= 0, got {max_pairs_factual!r}")
+    validated_target_roles = _validate_nonempty_str_sequence("target_roles", target_roles)
+    validated_target_marks = _validate_nonempty_str_sequence("target_marks", target_marks)
 
     signal_kind = lint_non_directive_label("cross_section_consistency")
 
@@ -1827,6 +1863,10 @@ def make_cross_section_consistency_detector(
         }
         if nli_fn is not None:
             kwargs["target_section_types"] = tuple(grouped.keys())
+        if validated_target_roles is not None:
+            kwargs["target_roles"] = validated_target_roles
+        if validated_target_marks is not None:
+            kwargs["target_marks"] = validated_target_marks
 
         report = check_cross_section_consistency(sentences, **kwargs)
         if not report.numerical_conflicts and not report.factual_contradictions:
@@ -2861,6 +2901,8 @@ def build_live_analysis_service(
     redundancy_fn: Callable[[tuple[DirtyNode, ...], Any], Sequence[Signal]] | None = None,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    consistency_target_roles: Sequence[str] | None = None,
+    consistency_target_marks: Sequence[str] | None = None,
     contextual_density_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
     consistency_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
     enable_section_pacing: bool = False,
@@ -2959,6 +3001,12 @@ def build_live_analysis_service(
         raise TypeError("source_coverage_fn must be callable or None")
     if marks_fn is not None and not callable(marks_fn):
         raise TypeError("marks_fn must be callable or None")
+    validated_consistency_roles = _validate_nonempty_str_sequence(
+        "consistency_target_roles", consistency_target_roles
+    )
+    validated_consistency_marks = _validate_nonempty_str_sequence(
+        "consistency_target_marks", consistency_target_marks
+    )
 
     # Instant I6 rollback: onnx-mlp OR omitting hf_model_dir/fast_scorer stays on DS-03 CPU ONNX MLP.
     use_modernbert = fast_classifier == "modernbert-hf" and (
@@ -3123,6 +3171,8 @@ def build_live_analysis_service(
             if consistency_fn is not None
             else make_cross_section_consistency_detector(
                 nli_fn=sync_entailment_result_fn,
+                target_roles=validated_consistency_roles,
+                target_marks=validated_consistency_marks,
                 predictions_provider=_get_predictions,
                 section_headings_provider=_get_section_headings,
             )
@@ -3195,6 +3245,8 @@ def build_live_analysis_service(
         slow_consistency = (
             make_cross_section_consistency_detector(
                 nli_fn=shared_entailment_result_fn,
+                target_roles=validated_consistency_roles,
+                target_marks=validated_consistency_marks,
                 predictions_provider=_get_worker_predictions,
                 section_headings_provider=_get_worker_section_headings,
             )
@@ -3516,6 +3568,19 @@ def build_live_analysis_service(
         out = panel_to_dict(panel)
         if async_nli_coordinator is not None:
             out["async_nli"] = async_nli_coordinator.stats()
+        out["consistency_filters"] = {
+            "target_roles": list(
+                validated_consistency_roles
+                if validated_consistency_roles is not None
+                else DEFAULT_TARGET_ROLES
+            ),
+            "target_marks": list(
+                validated_consistency_marks
+                if validated_consistency_marks is not None
+                else DEFAULT_TARGET_MARKS
+            ),
+            "widened_claim_roles": validated_consistency_roles == WIDENED_CONSISTENCY_CLAIM_ROLES,
+        }
         return out
 
     if async_nli_coordinator is not None:
@@ -3584,6 +3649,8 @@ def _verify_batch_response(
     *,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    consistency_target_roles: Sequence[str] | None = None,
+    consistency_target_marks: Sequence[str] | None = None,
     enable_section_pacing: bool = False,
     pacing_envelope: PacingEnvelope | None = None,
     enable_source_coverage: bool = False,
@@ -3975,6 +4042,8 @@ def run_benchmark(
     intra_op_num_threads: int = 1,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    consistency_target_roles: Sequence[str] | None = None,
+    consistency_target_marks: Sequence[str] | None = None,
     enable_section_pacing: bool = False,
     pacing_envelope_path: Path | str | None = None,
     enable_source_coverage: bool = False,
@@ -4051,6 +4120,12 @@ def run_benchmark(
         raise TypeError("nli_fn must be callable or None")
     if marks_fn is not None and not callable(marks_fn):
         raise TypeError("marks_fn must be callable or None")
+    validated_consistency_roles = _validate_nonempty_str_sequence(
+        "consistency_target_roles", consistency_target_roles
+    )
+    validated_consistency_marks = _validate_nonempty_str_sequence(
+        "consistency_target_marks", consistency_target_marks
+    )
 
     use_modernbert = fast_classifier == "modernbert-hf" and (
         fast_scorer is not None or hf_model_dir is not None
@@ -4171,6 +4246,8 @@ def run_benchmark(
     base_consistency = (
         make_cross_section_consistency_detector(
             nli_fn=shared_entailment_result_fn,
+            target_roles=consistency_target_roles,
+            target_marks=consistency_target_marks,
             predictions_provider=_get_predictions,
             section_headings_provider=_get_section_headings,
         )
@@ -4353,6 +4430,8 @@ def run_benchmark(
         redundancy_fn=timed_redundancy,
         enable_contextual_density=enable_contextual_density,
         enable_cross_section_consistency=enable_cross_section_consistency,
+        consistency_target_roles=consistency_target_roles,
+        consistency_target_marks=consistency_target_marks,
         contextual_density_fn=None if enable_async_nli else timed_density,
         consistency_fn=None if enable_async_nli else timed_consistency,
         enable_section_pacing=enable_section_pacing,
@@ -4660,6 +4739,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         enforce_gates=True,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
+        consistency_target_roles=(
+            WIDENED_CONSISTENCY_CLAIM_ROLES if args.consistency_claim_roles else None
+        ),
         enable_section_pacing=args.enable_section_pacing,
         pacing_envelope_path=args.pacing_envelope_json,
         enable_source_coverage=args.enable_source_coverage,
@@ -4714,6 +4796,9 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         redundancy_threshold=args.redundancy_threshold,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
+        consistency_target_roles=(
+            WIDENED_CONSISTENCY_CLAIM_ROLES if args.consistency_claim_roles else None
+        ),
         enable_section_pacing=args.enable_section_pacing,
         pacing_envelope_path=args.pacing_envelope_json,
         enable_source_coverage=args.enable_source_coverage,
@@ -4780,6 +4865,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--consistency-claim-roles",
+        action="store_true",
+        default=False,
+        help="Opt-in widened D-192 P2 claim roles for cross-section consistency (default: off per I6)",
     )
     serve_p.add_argument(
         "--enable-section-pacing",
@@ -4873,6 +4964,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
+    bench_p.add_argument(
+        "--consistency-claim-roles",
+        action="store_true",
+        default=False,
+        help="Opt-in widened D-192 P2 claim roles for cross-section consistency (default: off per I6)",
     )
     bench_p.add_argument(
         "--enable-section-pacing",
