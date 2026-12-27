@@ -1193,6 +1193,19 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         ),
     },
     {
+        "item": "LY-08",
+        "path": "experiments/results/LY-08-live-debug-panel-browser.json",
+        "also": "experiments/results/UX-05-live-acceptance-stats-browser.json",
+        "kind": "ly08_stage1_workbench_refresh",
+        "gate": "D-210 / Stage-1",
+        "lead": "Stage-1 Workbench wave through LY-08 & UX-05",
+        "limit": "LLM-built / synthetic browser verification (provisional), no expert labels, opt-in flags off, move gated off",
+        "scope": (
+            "D-210 Stage-1 Workbench Chromium-verified closures "
+            "(AP-02, IA-05, IN-05, LG-03–LG-05, BH-05, RE-03, OV-02, IN-02–IN-04, UX-05, LY-08)"
+        ),
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1664,7 +1677,7 @@ _HELD_ROWS: frozenset[str] = frozenset()
 # and the rows of MV-67/71/73 and MV-76/80/81, figures without a word that MV-78 and MV-84 overtook,
 # and of MV-82, whose external figure is on the tile of the best student. Figure 1 draws those runs.
 _TLDR_NEWEST = 4
-_TLDR_CHARS = 1700
+_TLDR_CHARS = 1600
 # The results that are no longer in the paragraph share one table row. It names at most this many,
 # the newest of them: when a result joins, the oldest leaves the page. Its record stays where the
 # provenance pointer says, whose range covers every audited row. So the row does not grow with
@@ -1703,7 +1716,7 @@ _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:BM|MV|OOD)-\d+)\*\*", re.MULTILINE)
 _ROW_ID_RE = re.compile(r"(BM|MV|OOD)-(\d+)")
-_COVERS_ID_RE = re.compile(r"(BM|MV|OOD|D)-(\d+)")
+_COVERS_ID_RE = re.compile(r"(BM|MV|OOD|D|LY)-(\d+)")
 
 
 def _record_kind(file_name: str, heading: str) -> str:
@@ -1760,6 +1773,22 @@ _D210_CLOSED_ROWS: tuple[str, ...] = (
     "OV-04",
     "IN-01",
     "LY-01",
+)
+_LY08_STAGE1_CLOSED_ROWS: tuple[str, ...] = (
+    "AP-02",
+    "IA-05",
+    "IN-05",
+    "LG-03",
+    "LG-04",
+    "LG-05",
+    "BH-05",
+    "RE-03",
+    "OV-02",
+    "IN-02",
+    "IN-03",
+    "IN-04",
+    "UX-05",
+    "LY-08",
 )
 _D209_PROFILE_REL = pathlib.Path("output") / "ly01-modernbert-nli-bench-r313" / "d209_a2000_profile_summary.json"
 
@@ -10686,6 +10715,207 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 f"D-210 enforces Stage-1 Workbench priority & closes initial {len(_D210_CLOSED_ROWS)} wired rows "
                 f"({closed_csv}); active docs/todo-0*.md now {done_rows}/{active_total}, "
                 f"keeping backlog intact while deferring exploratory pilots until Stage-1 delivery finishes"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "D-192/opt-in flags off, G-01 move off (I6)",
+        }
+
+    if kind == "ly08_stage1_workbench_refresh":
+        also_rels = entry["also"].split()
+        if len(also_rels) != 1:
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted 1 secondary record for {entry['item']}, got {len(also_rels)}."
+            )
+        ux05_rel = also_rels[0]
+
+        def _is_int(v: Any) -> bool:
+            return isinstance(v, int) and not isinstance(v, bool)
+
+        def _load_stage1_browser_json(sec_rel: str, expected_check: str) -> tuple[dict[str, Any], list[str], list[str]]:
+            sec_path = repo_root / sec_rel
+            if not sec_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted the browser verification record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            try:
+                payload = json.loads(sec_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted valid JSON for {entry['item']}, got error ({exc}). The build stops."
+                ) from exc
+            if not isinstance(payload, dict):
+                raise SystemExit(f"dev-log: {sec_rel}: wanted JSON object for {entry['item']}. The build stops.")
+            if payload.get("check") != expected_check:
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted check={expected_check!r}, got {payload.get('check')!r}. The build stops."
+                )
+            if payload.get("all_passed") is not True:
+                raise SystemExit(f"dev-log: {sec_rel}: wanted all_passed=true. The build stops.")
+            expert_count = payload.get("expert_count")
+            if not _is_int(expert_count) or expert_count != 0:
+                raise SystemExit(f"dev-log: {sec_rel}: wanted expert_count=0. The build stops.")
+            provenance = payload.get("provenance")
+            if provenance != "LLM-built / synthetic browser verification (provisional)":
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted provisional synthetic provenance, got {provenance!r}. The build stops."
+                )
+            cases_total = payload.get("cases_total")
+            cases_passed = payload.get("cases_passed")
+            cases = payload.get("cases")
+            if (
+                not _is_int(cases_total)
+                or not _is_int(cases_passed)
+                or cases_total <= 0
+                or cases_passed != cases_total
+                or not isinstance(cases, list)
+                or len(cases) != cases_total
+            ):
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted all cases passing ({cases_passed}/{cases_total}). The build stops."
+                )
+            viewports: list[str] = []
+            themes: list[str] = []
+            for case in cases:
+                if (
+                    not isinstance(case, dict)
+                    or case.get("passed") is not True
+                    or not _is_int(case.get("console_or_page_errors_count"))
+                    or case.get("console_or_page_errors_count") != 0
+                    or not _is_int(case.get("horizontal_overflow_px"))
+                    or case.get("horizontal_overflow_px") != 0
+                    or not _is_int(case.get("external_requests_count"))
+                    or case.get("external_requests_count") != 0
+                    or not _is_int(case.get("banned_i8_d197_terms_count"))
+                    or case.get("banned_i8_d197_terms_count") != 0
+                    or not _is_int(case.get("mutation_controls_count"))
+                    or case.get("mutation_controls_count") != 0
+                    or case.get("i3_clean") is not True
+                    or case.get("i5_clean") is not True
+                    or case.get("i8_clean") is not True
+                    or case.get("i9_clean") is not True
+                    or not isinstance(case.get("viewport"), str)
+                    or not case["viewport"].strip()
+                    or not isinstance(case.get("theme"), str)
+                    or not case["theme"].strip()
+                ):
+                    raise SystemExit(
+                        f"dev-log: {sec_rel}: failed browser invariant or case check in {expected_check}. The build stops."
+                    )
+                if case["viewport"] not in viewports:
+                    viewports.append(case["viewport"])
+                if case["theme"] not in themes:
+                    themes.append(case["theme"])
+            return payload, viewports, themes
+
+        ly08_json, ly08_vps, ly08_themes = _load_stage1_browser_json(rel_path, "LY-08-live-debug-panel-browser")
+        for case in ly08_json["cases"]:
+            if (
+                case.get("disagreement_section_visible") is not True
+                or not _is_int(case.get("combined_disagreement_terms_count"))
+                or case.get("combined_disagreement_terms_count") != 0
+                or not _is_int(case.get("disagreement_rows_count"))
+                or case.get("disagreement_rows_count") <= 0
+            ):
+                raise SystemExit(
+                    f"dev-log: {rel_path}: missing or failed LY-08 DisagreementMonitor verification fields. The build stops."
+                )
+
+        ux05_json, ux05_vps, ux05_themes = _load_stage1_browser_json(ux05_rel, "UX-05-live-acceptance-stats-browser")
+        for case in ux05_json["cases"]:
+            if (
+                case.get("section_visible") is not True
+                or not _is_int(case.get("rows_count"))
+                or case.get("rows_count") <= 0
+                or not _is_int(case.get("stats_total"))
+                or case.get("stats_total") <= 0
+            ):
+                raise SystemExit(
+                    f"dev-log: {ux05_rel}: missing or failed UX-05 acceptance-stats verification fields. The build stops."
+                )
+
+        if ly08_vps != ux05_vps or ly08_themes != ux05_themes:
+            raise SystemExit(
+                f"dev-log: {rel_path}: viewport/theme matrix mismatch with {ux05_rel}. The build stops."
+            )
+
+        # Dynamic checkbox counts across docs/todo-0*.md (never hard-coded) + verify all 14 Stage-1 wave rows.
+        todo_files = sorted((repo_root / "docs").glob("todo-0*.md"))
+        if not todo_files:
+            raise SystemExit("dev-log: docs/todo-0*.md: wanted subsystem todo files, found none. The build stops.")
+        done_rows = 0
+        open_rows = 0
+        checked_ids: set[str] = set()
+        for tpath in todo_files:
+            ttxt = tpath.read_text(encoding="utf-8")
+            done_rows += len(re.findall(r"^- \[[xX]\] ", ttxt, re.M))
+            open_rows += len(re.findall(r"^- \[ \] ", ttxt, re.M))
+            for m in re.finditer(r"^- \[[xX]\] \*\*([A-Z]+-\d+(?:\.\d+)?)\*\*", ttxt, re.M):
+                checked_ids.add(m.group(1))
+        active_total = done_rows + open_rows
+        if active_total <= 0:
+            raise SystemExit("dev-log: docs/todo-0*.md: wanted active checkboxes, found 0. The build stops.")
+        missing_closed = [rid for rid in _LY08_STAGE1_CLOSED_ROWS if rid not in checked_ids]
+        if missing_closed:
+            raise SystemExit(
+                f"dev-log: docs/todo-0*.md: wanted Stage-1 Workbench wave rows ticked [x] ({', '.join(missing_closed)}). "
+                "The build stops."
+            )
+
+        ly08_passed = ly08_json["cases_passed"]
+        ly08_total = ly08_json["cases_total"]
+        ly08_rows = ly08_json["cases"][0]["disagreement_rows_count"]
+        ux05_passed = ux05_json["cases_passed"]
+        ux05_total = ux05_json["cases_total"]
+        ux05_stats_total = ux05_json["cases"][0]["stats_total"]
+        ux05_genres = ux05_json["cases"][0]["stats_genres_count"]
+        vp_csv = " & ".join(ly08_vps)
+        vp_slash = "/".join(ly08_vps)
+        theme_slash = "/".join(ly08_themes)
+        prov = ly08_json["provenance"]
+
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']}: "
+                f"D-210 Stage-1 Workbench closes +{len(_LY08_STAGE1_CLOSED_ROWS)} wired, Chromium-verified rows "
+                f"(AP-02 document I/O, IA-05 edit-log live wiring, IN-05 distillation bridge, "
+                f"LG-03–LG-05 CVD-safe light/dark palettes, BH-05 X-Doc-Dir image paste/drop, "
+                f"RE-03 section margin-ribbon markers, OV-02 section comparison strip, "
+                f"IN-02–IN-04 sequence/support/register inspector, UX-05 local acceptance statistics, "
+                f"and LY-08 live debug panel & DisagreementMonitor); active docs/todo-0*.md now {done_rows}/{active_total}; "
+                f"LY-08 ({ly08_passed}/{ly08_total}, {ly08_rows} disagreement rows) and "
+                f"UX-05 ({ux05_passed}/{ux05_total}, {ux05_stats_total} stats across {ux05_genres} genres) browser checks pass "
+                f"across {vp_csv} ({theme_slash}, 0 errors, 0 px overflow, 0 external requests, I3/I5/I8/I9 clean; "
+                f"{prov}, expert_count = 0, $0.00 USD, offline I9, not a gate verdict)."
+            ),
+            "population": f"{ly08_total}+{ux05_total} synthetic browser cases ({vp_slash}, {theme_slash}) + {active_total} active backlog rows (0 expert labels)",
+            "basis": f"{prov} (expert_count = 0, $0.00 USD, offline I9, not a gate verdict)",
+            "source": rel_path,
+            "verdict": f"{prov} (expert_count = 0, $0.00, offline I9, not a gate verdict) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"Stage-1 Workbench {done_rows}/{active_total} (+{len(_LY08_STAGE1_CLOSED_ROWS)} rows: "
+                f"AP-02/IA-05/IN-05/LG-03–05/BH-05/RE-03/OV-02/IN-02–04/UX-05/LY-08); "
+                f"LY-08 {ly08_passed}/{ly08_total} & UX-05 {ux05_passed}/{ux05_total} Chromium "
+                f"({vp_slash} {theme_slash}, 0 err, 0 px overflow)"
+            ),
+            "tldr": (
+                f"D-210 Stage-1 Workbench wave closes +{len(_LY08_STAGE1_CLOSED_ROWS)} wired, Chromium-verified rows "
+                f"(AP-02 document I/O, IA-05 edit-log live wiring, IN-05 distillation bridge, "
+                f"LG-03–LG-05 CVD-safe light/dark palettes, BH-05 X-Doc-Dir image paste/drop, "
+                f"RE-03 section margin-ribbon markers, OV-02 section comparison strip, "
+                f"IN-02–IN-04 sequence/support/register inspector, UX-05 local acceptance statistics, "
+                f"and LY-08 live debug panel & DisagreementMonitor); "
+                f"active docs/todo-0*.md now {done_rows}/{active_total}; "
+                f"tracked Chromium checks pass for LY-08 ({ly08_passed}/{ly08_total}, {ly08_rows} disagreement rows) "
+                f"& UX-05 ({ux05_passed}/{ux05_total}, {ux05_stats_total} stats / {ux05_genres} genres) "
+                f"across {vp_csv} ({theme_slash}, 0 errors, 0 px overflow, 0 external requests, I3/I5/I8/I9 clean; "
+                f"{prov}, 0 expert, $0.00 USD, offline I9, not a gate verdict)"
             ),
             "docs": "",
             "docs_said": "tracked",
