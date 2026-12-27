@@ -9,12 +9,18 @@ import { renderDiff } from './diff.js';
 
 /**
  * @typedef {{ action: 'accept'|'reject'|'edit', original: string, candidate: string,
- *   final: string|null, from: number, to: number }} ProposalAction
+ *   final: string|null, from: number, to: number, panel?: VerificationPanelData | null,
+ *   candidateIndex?: number | null, wasHidden?: boolean }} ProposalAction
  * @typedef {{ axis: string, status: string, value: Record<string, any> | null,
  *   confidence: string | null, method_link: string, implementation?: string | null,
  *   note?: string }} VerificationAxisEntry
  * @typedef {{ axes: VerificationAxisEntry[], methods?: string[] }} VerificationPanelData
+ * @typedef {{ text: string, ops: import('./diff.js').DiffOp[],
+ *   panel?: VerificationPanelData | null, hidden?: boolean,
+ *   filterReason?: string | null, reason?: string | null, index?: number }} ProposalCandidate
  */
+
+const DEFAULT_ORDERING_NOTE = 'Default order by move and register fit, not a verdict.';
 
 /** @param {number} n */
 function signedInt(n) {
@@ -142,21 +148,140 @@ export function renderVerificationPanel(panel, doc = document) {
  * @param {{ view: import('prosemirror-view').EditorView }} ed
  * @param {{ from: number, to: number, original: string, text: string,
  *   ops: import('./diff.js').DiffOp[], panel?: VerificationPanelData | null,
- *   generationRunId?: string | null }} proposal
+ *   generationRunId?: string | null, candidates?: ProposalCandidate[],
+ *   hiddenCount?: number, orderingNote?: string | null }} proposal
  * @param {{ doc?: Document, onAction?: (a: ProposalAction) => void }} [opts]
  * @returns {HTMLElement}
  */
 export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
-  const { from, to, original, text, ops, panel: verificationPanel, generationRunId } = proposal;
+  const {
+    from, to, original, text, ops, panel: verificationPanel, generationRunId,
+    candidates: rawCandidates, hiddenCount: rawHiddenCount, orderingNote: rawOrderingNote,
+  } = proposal;
+
+  const hasCandidatesList = Array.isArray(rawCandidates) && rawCandidates.length > 0;
+  /** @type {Array<{ text: string, ops: import('./diff.js').DiffOp[], panel: VerificationPanelData | null, hidden: boolean, filterReason: string | null, index: number }>} */
+  const normalizedCandidates = hasCandidatesList
+    ? rawCandidates.map((c, rawIdx) => ({
+        text: typeof c?.text === 'string' ? c.text : '',
+        ops: Array.isArray(c?.ops) ? c.ops : [],
+        panel: c?.panel && Array.isArray(c.panel.axes) ? c.panel : null,
+        hidden: Boolean(c?.hidden),
+        filterReason: typeof c?.filterReason === 'string' && c.filterReason.trim()
+          ? c.filterReason.trim()
+          : (typeof c?.reason === 'string' && c.reason.trim() ? c.reason.trim() : null),
+        index: Number.isInteger(c?.index) ? /** @type {number} */ (c.index) : rawIdx,
+      }))
+    : [{
+        text,
+        ops,
+        panel: verificationPanel && Array.isArray(verificationPanel.axes) ? verificationPanel : null,
+        hidden: false,
+        filterReason: null,
+        index: 0,
+      }];
+
+  const visibleCandidates = normalizedCandidates.filter((c) => !c.hidden);
+  const hiddenCandidates = normalizedCandidates.filter((c) => c.hidden);
+  const effectiveHiddenCount = Math.max(
+    hiddenCandidates.length,
+    Number.isInteger(rawHiddenCount) && /** @type {number} */ (rawHiddenCount) > 0
+      ? /** @type {number} */ (rawHiddenCount)
+      : 0,
+  );
+  const customOrderingNote = typeof rawOrderingNote === 'string' ? rawOrderingNote.trim() : '';
+  const showCandidatesBar = visibleCandidates.length > 1 || effectiveHiddenCount > 0 || customOrderingNote.length > 0;
+  const includeCandidateMeta = hasCandidatesList || effectiveHiddenCount > 0;
+
+  let active = visibleCandidates.length > 0 ? visibleCandidates[0] : null;
+  let showHidden = false;
+
   const panel = doc.createElement('div');
   panel.className = 'proposal';
-  panel.appendChild(renderDiff(ops, doc));
-  if (verificationPanel && Array.isArray(verificationPanel.axes)) {
-    panel.appendChild(renderVerificationPanel(verificationPanel, doc));
+
+  /** @type {HTMLElement | null} */
+  let bar = null;
+  /** @type {HTMLElement | null} */
+  let hiddenBtnGroup = null;
+  /** @type {HTMLButtonElement | null} */
+  let hiddenToggleBtn = null;
+  /** @type {Array<{ btn: HTMLButtonElement, cand: typeof normalizedCandidates[number] }>} */
+  const visibleBtnPairs = [];
+  /** @type {Array<{ btn: HTMLButtonElement, cand: typeof normalizedCandidates[number] }>} */
+  const hiddenBtnPairs = [];
+
+  if (showCandidatesBar) {
+    bar = doc.createElement('div');
+    bar.className = 'proposal-candidates-bar';
+
+    for (let i = 0; i < visibleCandidates.length; i += 1) {
+      const cand = visibleCandidates[i];
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'proposal-candidate-btn';
+      btn.dataset.candidateIndex = String(cand.index);
+      btn.setAttribute('aria-pressed', cand === active ? 'true' : 'false');
+      btn.textContent = `Candidate ${i + 1}`;
+      btn.addEventListener('click', () => selectCandidate(cand));
+      bar.appendChild(btn);
+      visibleBtnPairs.push({ btn, cand });
+    }
+
+    if (effectiveHiddenCount > 0) {
+      const counter = doc.createElement('span');
+      counter.className = 'proposal-hidden-counter';
+      counter.textContent = `${effectiveHiddenCount} hidden (meaning preservation)`;
+      bar.appendChild(counter);
+
+      hiddenToggleBtn = doc.createElement('button');
+      hiddenToggleBtn.type = 'button';
+      hiddenToggleBtn.className = 'proposal-hidden-toggle';
+      hiddenToggleBtn.setAttribute('aria-expanded', 'false');
+      hiddenToggleBtn.textContent = 'Show hidden';
+      hiddenToggleBtn.addEventListener('click', () => toggleHiddenCandidates());
+      bar.appendChild(hiddenToggleBtn);
+
+      hiddenBtnGroup = doc.createElement('span');
+      hiddenBtnGroup.className = 'proposal-hidden-group';
+      bar.appendChild(hiddenBtnGroup);
+    }
+
+    if (visibleCandidates.length > 1 || customOrderingNote.length > 0) {
+      const noteEl = doc.createElement('div');
+      noteEl.className = 'proposal-ordering-note';
+      noteEl.textContent = customOrderingNote || DEFAULT_ORDERING_NOTE;
+      bar.appendChild(noteEl);
+    }
+
+    panel.appendChild(bar);
   }
+
+  /** @type {HTMLElement | null} */
+  let allHiddenNotice = null;
+  if (visibleCandidates.length === 0 && effectiveHiddenCount > 0) {
+    allHiddenNotice = doc.createElement('div');
+    allHiddenNotice.className = 'proposal-all-hidden-notice';
+    allHiddenNotice.textContent = 'All candidates hidden (meaning preservation). Use Show hidden to inspect.';
+    panel.appendChild(allHiddenNotice);
+  }
+
+  /** @type {HTMLElement} */
+  let diffEl = active ? renderDiff(active.ops, doc) : doc.createElement('span');
+  if (!active) diffEl.className = 'diff';
+  panel.appendChild(diffEl);
+
+  /** @type {HTMLElement | null} */
+  let vpEl = null;
+  if (active?.panel && Array.isArray(active.panel.axes)) {
+    vpEl = renderVerificationPanel(active.panel, doc);
+    panel.appendChild(vpEl);
+  }
+
   const field = doc.createElement('textarea');
-  field.value = text;
+  field.value = active ? active.text : '';
+  if (!active) field.disabled = true;
   panel.appendChild(field);
+
   /** @param {'accept'|'reject'} action @param {string} label */
   const button = (action, label) => {
     const b = doc.createElement('button');
@@ -168,19 +293,86 @@ export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
   };
   const acceptBtn = button('accept', 'Accept');
   const rejectBtn = button('reject', 'Reject');
+  if (!active) acceptBtn.disabled = true;
+
+  function syncPressedStates() {
+    for (const { btn, cand } of visibleBtnPairs) {
+      btn.setAttribute('aria-pressed', cand === active ? 'true' : 'false');
+    }
+    for (const { btn, cand } of hiddenBtnPairs) {
+      btn.setAttribute('aria-pressed', cand === active ? 'true' : 'false');
+    }
+  }
+
+  /** @param {typeof normalizedCandidates[number] | null} next */
+  function selectCandidate(next) {
+    if (done) return;
+    active = next;
+    const nextDiff = active ? renderDiff(active.ops, doc) : doc.createElement('span');
+    if (!active) nextDiff.className = 'diff';
+    diffEl.replaceWith(nextDiff);
+    diffEl = nextDiff;
+
+    if (vpEl) {
+      vpEl.remove();
+      vpEl = null;
+    }
+    if (active?.panel && Array.isArray(active.panel.axes)) {
+      vpEl = renderVerificationPanel(active.panel, doc);
+      field.before(vpEl);
+    }
+
+    if (allHiddenNotice) {
+      allHiddenNotice.hidden = active !== null;
+    }
+    field.value = active ? active.text : '';
+    field.disabled = active === null;
+    acceptBtn.disabled = active === null;
+    syncPressedStates();
+  }
+
+  function toggleHiddenCandidates() {
+    if (done || !hiddenToggleBtn || !hiddenBtnGroup) return;
+    showHidden = !showHidden;
+    hiddenToggleBtn.setAttribute('aria-expanded', showHidden ? 'true' : 'false');
+    hiddenToggleBtn.textContent = showHidden ? 'Hide filtered' : 'Show hidden';
+    hiddenBtnPairs.length = 0;
+    hiddenBtnGroup.replaceChildren();
+    if (showHidden) {
+      for (let i = 0; i < hiddenCandidates.length; i += 1) {
+        const cand = hiddenCandidates[i];
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'proposal-candidate-btn';
+        btn.dataset.candidateIndex = String(cand.index);
+        btn.dataset.hidden = 'true';
+        btn.setAttribute('aria-pressed', cand === active ? 'true' : 'false');
+        btn.textContent = cand.filterReason
+          ? `Hidden ${i + 1} (${cand.filterReason})`
+          : `Hidden ${i + 1}`;
+        btn.addEventListener('click', () => selectCandidate(cand));
+        hiddenBtnGroup.appendChild(btn);
+        hiddenBtnPairs.push({ btn, cand });
+      }
+    } else if (active?.hidden) {
+      selectCandidate(visibleCandidates.length > 0 ? visibleCandidates[0] : null);
+    }
+  }
 
   let done = false;
   /** @param {boolean} accept */
   const act = (accept) => {
     if (done) return;
+    if (accept && !active) return;
     done = true;
+    const candidateText = active ? active.text : text;
     /** @type {string|null} */
     let final = null;
     /** @type {ProposalAction['action']} */
     let action = 'reject';
     if (accept) {
       final = field.value;
-      action = final === text ? 'accept' : 'edit';
+      action = final === candidateText ? 'accept' : 'edit';
       const provenance = typeof generationRunId === 'string' && generationRunId.trim()
         ? {
             run: generationRunId.trim(),
@@ -193,8 +385,25 @@ export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
       }
     }
     field.disabled = acceptBtn.disabled = rejectBtn.disabled = true;
+    for (const b of panel.querySelectorAll('button')) {
+      /** @type {HTMLButtonElement} */ (b).disabled = true;
+    }
     panel.remove();
-    onAction?.({ action, original, candidate: text, final, from, to });
+    if (includeCandidateMeta) {
+      onAction?.({
+        action,
+        original,
+        candidate: candidateText,
+        final,
+        from,
+        to,
+        panel: active ? active.panel : null,
+        candidateIndex: active ? active.index : null,
+        wasHidden: Boolean(active?.hidden),
+      });
+    } else {
+      onAction?.({ action, original, candidate: candidateText, final, from, to });
+    }
   };
   acceptBtn.addEventListener('click', () => act(true));
   rejectBtn.addEventListener('click', () => act(false));

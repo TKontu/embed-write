@@ -1428,3 +1428,77 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   overflow-wrap: anywhere;
 }
+
+/* VF-08 / VF-09 / DE-17: multi-candidate switcher bar, hidden-candidate toggle, and
+   non-directive default-ordering note (tokenized via CSS custom properties, zero literal colours). */
+.proposal-candidates-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: var(--panel-bg, color-mix(in srgb, currentColor 3%, transparent));
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.proposal-candidate-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: var(--panel-bg, color-mix(in srgb, currentColor 5%, transparent));
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.proposal-candidate-btn[aria-pressed="true"] {
+  border-color: var(--current-edge, currentColor);
+  background: var(--current-bg, color-mix(in srgb, currentColor 16%, transparent));
+  font-weight: 600;
+}
+
+.proposal-candidate-btn[data-hidden="true"] {
+  border-style: dashed;
+  opacity: 0.84;
+}
+
+.proposal-hidden-counter {
+  font-size: 0.76rem;
+  color: var(--panel-muted, inherit);
+  opacity: 0.86;
+  overflow-wrap: anywhere;
+}
+
+.proposal-hidden-toggle {
+  font: inherit;
+  font-size: 0.76rem;
+  padding: 0.18rem 0.45rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: var(--panel-bg, color-mix(in srgb, currentColor 6%, transparent));
+  color: inherit;
+  cursor: pointer;
+}
+
+.proposal-ordering-note {
+  flex-basis: 100%;
+  font-size: 0.74rem;
+  color: var(--panel-muted, inherit);
+  opacity: 0.82;
+  overflow-wrap: anywhere;
+}
+
+.proposal-all-hidden-notice {
+  font-size: 0.82rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px dashed var(--line, currentColor);
+  border-radius: 4px;
+  color: var(--panel-muted, inherit);
+  overflow-wrap: anywhere;
+}

@@ -2229,14 +2229,45 @@ function extractProposalPanelValues(panel) {
 }
 
 /**
+ * VF-08/VF-09: validate optional multi-candidate entries from POST /api/proposals.
+ * @param {unknown} raw
+ * @returns {import('../src/proposal.js').ProposalCandidate[] | null}
+ */
+function normalizeProposalCandidates(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  /** @type {import('../src/proposal.js').ProposalCandidate[]} */
+  const out = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = /** @type {Record<string, any>} */ (item);
+    if (typeof rec.text !== 'string' || !Array.isArray(rec.ops)) continue;
+    const rawReason = typeof rec.filterReason === 'string'
+      ? rec.filterReason
+      : (typeof rec.filter_reason === 'string'
+        ? rec.filter_reason
+        : (typeof rec.reason === 'string' ? rec.reason : null));
+    out.push({
+      text: rec.text,
+      ops: rec.ops,
+      panel: rec.panel && Array.isArray(rec.panel.axes) ? rec.panel : null,
+      hidden: Boolean(rec.hidden),
+      filterReason: rawReason && rawReason.trim() ? rawReason.trim() : null,
+      index: Number.isInteger(rec.index) ? rec.index : i,
+    });
+  }
+  return out.length > 0 ? out : null;
+}
+
+/**
  * UX-02 / EL-02 / I7 / UX-05: handle proposal accept / edit / reject without blocking or mutating the doc.
  * @param {import('../src/proposal.js').ProposalAction} action
  * @param {NonNullable<typeof state.editor>} editor
  * @param {string} generationRunId
- * @param {Record<string, unknown>} panelValues
+ * @param {import('../src/proposal.js').VerificationPanelData | null | undefined} fallbackPanel
  * @param {number} sessionToken
  */
-function handleProposalAction(action, editor, generationRunId, panelValues, sessionToken) {
+function handleProposalAction(action, editor, generationRunId, fallbackPanel, sessionToken) {
   activeProposalPanel = null;
   if (proposalMount) {
     proposalMount.replaceChildren();
@@ -2247,6 +2278,7 @@ function handleProposalAction(action, editor, generationRunId, panelValues, sess
     ? 'Proposal accepted'
     : (action.action === 'edit' ? 'Proposal edited and accepted' : 'Proposal rejected');
   setStatus(label);
+  const panelValues = extractProposalPanelValues(action.panel ?? fallbackPanel);
   if (!STATIC && !placementActive && !editor.view?.isDestroyed) {
     let nodeId = '';
     try {
@@ -2334,7 +2366,9 @@ async function handleProposalRequest(req, editor, docLoadToken) {
       || STATIC
       || placementActive
     ) return;
-    if (!data || typeof data.candidate !== 'string' || !Array.isArray(data.ops)) {
+    const candidates = normalizeProposalCandidates(data?.candidates);
+    const hasPrimaryCandidate = Boolean(data && typeof data.candidate === 'string' && Array.isArray(data.ops));
+    if (!data || (!hasPrimaryCandidate && !candidates)) {
       setStatus('Proposal response was invalid', true);
       return;
     }
@@ -2346,21 +2380,32 @@ async function handleProposalRequest(req, editor, docLoadToken) {
     const generationRunId = typeof data.generation_run_id === 'string' && data.generation_run_id.trim()
       ? data.generation_run_id.trim()
       : 'proposal-local';
-    const panelValues = extractProposalPanelValues(data.panel);
+    const rawHiddenCount = Number.isInteger(data.hidden_count) && data.hidden_count > 0
+      ? data.hidden_count
+      : (Number.isInteger(data.hiddenCount) && data.hiddenCount > 0 ? data.hiddenCount : undefined);
+    const rawOrderingNote = typeof data.ordering_note === 'string' && data.ordering_note.trim()
+      ? data.ordering_note.trim()
+      : (typeof data.orderingNote === 'string' && data.orderingNote.trim() ? data.orderingNote.trim() : undefined);
+    const primaryText = hasPrimaryCandidate ? data.candidate : (candidates?.[0]?.text ?? '');
+    const primaryOps = hasPrimaryCandidate ? data.ops : (candidates?.[0]?.ops ?? []);
+    const fallbackPanel = data.panel && Array.isArray(data.panel.axes) ? data.panel : null;
     const panel = showProposal(
       editor,
       {
         from: req.from,
         to: req.to,
         original: typeof data.original === 'string' ? data.original : req.text,
-        text: data.candidate,
-        ops: data.ops,
+        text: primaryText,
+        ops: primaryOps,
         generationRunId,
-        ...(data.panel && Array.isArray(data.panel.axes) ? { panel: data.panel } : {}),
+        ...(fallbackPanel ? { panel: fallbackPanel } : {}),
+        ...(candidates ? { candidates } : {}),
+        ...(rawHiddenCount !== undefined ? { hiddenCount: rawHiddenCount } : {}),
+        ...(rawOrderingNote !== undefined ? { orderingNote: rawOrderingNote } : {}),
       },
       {
         doc: document,
-        onAction: (action) => handleProposalAction(action, editor, generationRunId, panelValues, sessionToken),
+        onAction: (action) => handleProposalAction(action, editor, generationRunId, fallbackPanel, sessionToken),
       },
     );
     const mount = ensureProposalMount();
