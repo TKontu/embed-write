@@ -1679,10 +1679,77 @@ function renderPairedSegmentParagraph(doc, container, seg) {
 }
 
 /**
+ * RD-03: Normalize an iterable of suppressed redundancy pairs (`{ first, second, label? }`,
+ * `[first, second]`, or canonical `makePairKey` `"a\0b"` strings) into deduplicated,
+ * deterministically sorted entries with I8/D-197-sanitized display labels.
+ * Unwired from `editor/demo/app.js` by design until the follow-up `RD-03` app-wiring lane
+ * runs after `R313/A890`.
+ * @param {Iterable<string | readonly [string, string] | { first: string, second: string, label?: string }> | null | undefined} suppressedPairs
+ * @returns {Array<{ key: string, first: string, second: string, label: string }>}
+ */
+export function normalizeSuppressedEntries(suppressedPairs) {
+  if (!suppressedPairs || typeof suppressedPairs === 'string') return [];
+  if (typeof /** @type {any} */ (suppressedPairs)[Symbol.iterator] !== 'function') return [];
+
+  /** @type {Map<string, { key: string, first: string, second: string, customLabel: string }>} */
+  const byKey = new Map();
+  for (const item of suppressedPairs) {
+    /** @type {unknown} */
+    let rawFirst;
+    /** @type {unknown} */
+    let rawSecond;
+    /** @type {unknown} */
+    let rawLabel;
+
+    if (typeof item === 'string') {
+      const parts = item.split('\0');
+      if (parts.length !== 2) continue;
+      [rawFirst, rawSecond] = parts;
+    } else if (Array.isArray(item)) {
+      if (item.length !== 2) continue;
+      [rawFirst, rawSecond] = item;
+    } else if (item && typeof item === 'object') {
+      const obj = /** @type {Record<string, unknown>} */ (item);
+      rawFirst = obj.first;
+      rawSecond = obj.second;
+      rawLabel = obj.label;
+    } else {
+      continue;
+    }
+
+    const key = makePairKey(rawFirst, rawSecond);
+    if (!key) continue;
+    const [first, second] = key.split('\0');
+    const cleanLabel = sanitizeObjectiveText(rawLabel);
+
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, { key, first, second, customLabel: cleanLabel });
+    } else if (!existing.customLabel && cleanLabel) {
+      existing.customLabel = cleanLabel;
+    }
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ key, first, second, customLabel }) => ({
+      key,
+      first,
+      second,
+      label: customLabel || `${first} ↔ ${second}`,
+    }));
+}
+
+/**
  * LY-01 / D-198 / D-199 / D-197 / RD-03: Render side-by-side paired observation cards into `mount`.
  * When an observation has `kind === 'redundancy'` and `onSuppressPair` is provided, renders a quiet,
  * non-directive `"Mark intentional"` button (`data-suppress-pair`, `type="button"`) calling
  * `onSuppressPair({ first, second })`.
+ * When `suppressedPairs` is non-empty and `onUnsuppressPair` is provided, appends a quiet,
+ * collapsed-by-default `<details class="paired-suppressed-details">` section allowing the writer
+ * to restore marked pairs via `"Show again"`, keeping `mount` visible even when `pairs` is empty.
+ * Note: `suppressedPairs`/`onUnsuppressPair` are unwired from `editor/demo/app.js` by design until
+ * the follow-up `RD-03` app-wiring lane runs after `R313/A890`.
  * Production caller: `editor/demo/app.js`.
  * @param {HTMLElement | null} mount
  * @param {ReturnType<typeof buildPairedObservations>} pairs
@@ -1691,91 +1758,145 @@ function renderPairedSegmentParagraph(doc, container, seg) {
  *   onHighlight?: (pair: ReturnType<typeof buildPairedObservations>[number] | null) => void,
  *   onJump?: (pair: ReturnType<typeof buildPairedObservations>[number], nodeId: string) => void,
  *   onSuppressPair?: (pair: { first: string, second: string }) => void,
+ *   suppressedPairs?: Iterable<string | readonly [string, string] | { first: string, second: string, label?: string }> | null,
+ *   onUnsuppressPair?: (pair: { first: string, second: string }) => void,
  * }} [opts]
  */
 export function renderPairedPanel(mount, pairs, opts = {}) {
   if (!mount) return;
   const doc = opts.document ?? mount.ownerDocument ?? globalThis.document;
-  if (!Array.isArray(pairs) || pairs.length === 0) {
+  const activePairs = Array.isArray(pairs) ? pairs : [];
+  const suppressedEntries = typeof opts.onUnsuppressPair === 'function'
+    ? normalizeSuppressedEntries(opts.suppressedPairs)
+    : [];
+
+  if (activePairs.length === 0 && suppressedEntries.length === 0) {
     opts.onHighlight?.(null);
     mount.replaceChildren();
     mount.hidden = true;
     return;
   }
-  const heading = doc.createElement('h3');
-  heading.className = 'paired-signals-heading';
-  heading.textContent = `Paired passages (${pairs.length})`;
 
-  const cards = pairs.map((pair) => {
-    const card = doc.createElement('article');
-    card.className = 'paired-signal-card';
-    card.dataset.pairId = pair.id;
-    card.tabIndex = 0;
+  /** @type {Node[]} */
+  const children = [];
 
-    if (typeof opts.onHighlight === 'function') {
-      card.addEventListener('mouseenter', () => opts.onHighlight?.(pair));
-      card.addEventListener('focusin', () => opts.onHighlight?.(pair));
-      card.addEventListener('click', () => opts.onHighlight?.(pair));
-      card.addEventListener('mouseleave', () => {
-        if (!card.contains(doc.activeElement)) opts.onHighlight?.(null);
-      });
-      card.addEventListener('focusout', (event) => {
-        const next = /** @type {Node | null} */ (event.relatedTarget);
-        if (!next || !card.contains(next)) opts.onHighlight?.(null);
-      });
+  if (activePairs.length > 0) {
+    const heading = doc.createElement('h3');
+    heading.className = 'paired-signals-heading';
+    heading.textContent = `Paired passages (${activePairs.length})`;
+    children.push(heading);
+
+    for (const pair of activePairs) {
+      const card = doc.createElement('article');
+      card.className = 'paired-signal-card';
+      card.dataset.pairId = pair.id;
+      card.tabIndex = 0;
+
+      if (typeof opts.onHighlight === 'function') {
+        card.addEventListener('mouseenter', () => opts.onHighlight?.(pair));
+        card.addEventListener('focusin', () => opts.onHighlight?.(pair));
+        card.addEventListener('click', () => opts.onHighlight?.(pair));
+        card.addEventListener('mouseleave', () => {
+          if (!card.contains(doc.activeElement)) opts.onHighlight?.(null);
+        });
+        card.addEventListener('focusout', (event) => {
+          const next = /** @type {Node | null} */ (event.relatedTarget);
+          if (!next || !card.contains(next)) opts.onHighlight?.(null);
+        });
+      }
+
+      const header = doc.createElement('div');
+      header.className = 'paired-signal-header';
+
+      const meta = doc.createElement('p');
+      meta.className = 'paired-signal-meta';
+      meta.textContent = pair.meta;
+      header.append(meta);
+
+      if (pair.kind === 'redundancy' && typeof opts.onSuppressPair === 'function') {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'paired-signal-suppress';
+        btn.dataset.suppressPair = makePairKey(pair.segmentA.nodeId, pair.segmentB.nodeId);
+        btn.textContent = 'Mark intentional';
+        btn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          opts.onSuppressPair?.({ first: pair.segmentA.nodeId, second: pair.segmentB.nodeId });
+        });
+        header.append(btn);
+      }
+
+      const segs = doc.createElement('div');
+      segs.className = 'paired-signal-segments';
+
+      for (const [tag, seg] of /** @type {const} */ ([['Passage A', pair.segmentA], ['Passage B', pair.segmentB]])) {
+        const box = doc.createElement('div');
+        box.className = 'paired-signal-segment';
+        box.dataset.nodeId = seg.nodeId;
+
+        const jump = doc.createElement('button');
+        jump.type = 'button';
+        jump.className = 'paired-signal-jump';
+        jump.textContent = `${tag} — ${seg.sectionLabel}`;
+        jump.addEventListener('click', () => {
+          opts.onHighlight?.(pair);
+          opts.onJump?.(pair, seg.nodeId);
+        });
+
+        const body = doc.createElement('p');
+        body.className = 'paired-signal-text';
+        renderPairedSegmentParagraph(doc, body, seg);
+
+        box.append(jump, body);
+        segs.append(box);
+      }
+
+      card.append(header, segs);
+      children.push(card);
     }
+  } else {
+    opts.onHighlight?.(null);
+  }
 
-    const header = doc.createElement('div');
-    header.className = 'paired-signal-header';
+  if (suppressedEntries.length > 0 && typeof opts.onUnsuppressPair === 'function') {
+    const details = doc.createElement('details');
+    details.className = 'paired-suppressed-details';
 
-    const meta = doc.createElement('p');
-    meta.className = 'paired-signal-meta';
-    meta.textContent = pair.meta;
-    header.append(meta);
+    const summary = doc.createElement('summary');
+    summary.className = 'paired-suppressed-summary';
+    summary.textContent = `Marked intentional (${suppressedEntries.length})`;
+    details.append(summary);
 
-    if (pair.kind === 'redundancy' && typeof opts.onSuppressPair === 'function') {
+    const list = doc.createElement('ul');
+    list.className = 'paired-suppressed-list';
+
+    for (const entry of suppressedEntries) {
+      const li = doc.createElement('li');
+      li.className = 'paired-suppressed-item';
+
+      const labelSpan = doc.createElement('span');
+      labelSpan.className = 'paired-suppressed-label';
+      labelSpan.textContent = entry.label;
+
       const btn = doc.createElement('button');
       btn.type = 'button';
-      btn.className = 'paired-signal-suppress';
-      btn.dataset.suppressPair = makePairKey(pair.segmentA.nodeId, pair.segmentB.nodeId);
-      btn.textContent = 'Mark intentional';
+      btn.className = 'paired-signal-unsuppress';
+      btn.dataset.unsuppressPair = entry.key;
+      btn.textContent = 'Show again';
       btn.addEventListener('click', (event) => {
         event.stopPropagation();
-        opts.onSuppressPair?.({ first: pair.segmentA.nodeId, second: pair.segmentB.nodeId });
-      });
-      header.append(btn);
-    }
-
-    const segs = doc.createElement('div');
-    segs.className = 'paired-signal-segments';
-
-    for (const [tag, seg] of /** @type {const} */ ([['Passage A', pair.segmentA], ['Passage B', pair.segmentB]])) {
-      const box = doc.createElement('div');
-      box.className = 'paired-signal-segment';
-      box.dataset.nodeId = seg.nodeId;
-
-      const jump = doc.createElement('button');
-      jump.type = 'button';
-      jump.className = 'paired-signal-jump';
-      jump.textContent = `${tag} — ${seg.sectionLabel}`;
-      jump.addEventListener('click', () => {
-        opts.onHighlight?.(pair);
-        opts.onJump?.(pair, seg.nodeId);
+        opts.onUnsuppressPair?.({ first: entry.first, second: entry.second });
       });
 
-      const body = doc.createElement('p');
-      body.className = 'paired-signal-text';
-      renderPairedSegmentParagraph(doc, body, seg);
-
-      box.append(jump, body);
-      segs.append(box);
+      li.append(labelSpan, btn);
+      list.append(li);
     }
 
-    card.append(header, segs);
-    return card;
-  });
+    details.append(list);
+    children.push(details);
+  }
 
-  mount.replaceChildren(heading, ...cards);
+  mount.replaceChildren(...children);
   mount.hidden = false;
 }
 
