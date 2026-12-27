@@ -1945,6 +1945,9 @@ const VALID_PANEL_AXES = [
 ];
 const VALID_PANEL_STATUSES = new Set(['ok', 'not_available']);
 const PROPOSAL_PY_TIMEOUT_MS = 15_000;
+const DEFAULT_PROPOSAL_CANDIDATES = 2;
+const DEFAULT_PROPOSAL_TIMEOUT_MS = 45_000;
+const PROPOSAL_BRIDGE_MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 
 const PROPOSAL_ANALYSIS_PY = [
   'import json, sys',
@@ -2100,6 +2103,120 @@ function computePythonProposalAnalysis(original, candidate, timeoutMs = PROPOSAL
       }
     });
     child.stdin.end(JSON.stringify({ original, candidate }), 'utf8');
+  });
+}
+
+/**
+ * GE-03 / GE-04 / I9: invoke `python3 -m service.proposal_bridge` with bounded stdin/stdout
+ * and timeout. Maps I9 URL policy refusals (`disallowed_url:`) to an error with `status = 403`.
+ * @param {{
+ *   text: string,
+ *   baseUrl: string,
+ *   model: string,
+ *   allowLan: boolean,
+ *   nCandidates: number,
+ *   timeoutMs: number,
+ *   documentId?: string,
+ * }} params
+ * @returns {Promise<{
+ *   candidate: string,
+ *   ops: Array<{ kind: string, original_text: string, candidate_text: string }>,
+ *   panel: ReturnType<typeof validateProposalPanel>,
+ *   generation_run_id: string,
+ *   candidates_count: number,
+ *   dropped_count: number,
+ *   model: string,
+ * }>}
+ */
+function invokePythonProposalBridge(params) {
+  return new Promise((resolveOut, rejectOut) => {
+    const pyBin = resolveProposalPythonBin();
+    const env = { ...process.env };
+    env.PYTHONPATH = env.PYTHONPATH ? `${REPO_DIR}:${env.PYTHONPATH}` : REPO_DIR;
+    const child = spawn(pyBin, ['-m', 'service.proposal_bridge'], {
+      cwd: REPO_DIR,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let stdoutBytes = 0;
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) rejectOut(err);
+      else resolveOut(value);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGTERM'); } catch { /* already exited */ }
+      finish(new Error(`proposal bridge timed out after ${params.timeoutMs} ms`));
+    }, params.timeoutMs);
+    timer.unref?.();
+    child.stdout.on('data', (chunk) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > PROPOSAL_BRIDGE_MAX_STDOUT_BYTES) {
+        try { child.kill('SIGTERM'); } catch { /* already exited */ }
+        finish(new Error('proposal bridge output exceeded size limit'));
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
+    child.stdin.on('error', () => { /* guard EPIPE on early child exit */ });
+    child.on('error', (err) => finish(err));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+        const err = new Error(`proposal bridge exited with code ${code}${stderr ? `: ${stderr}` : ''}`);
+        if (stderr.startsWith('disallowed_url:')) {
+          /** @type {any} */ (err).status = 403;
+        }
+        finish(err);
+        return;
+      }
+      try {
+        const parsed = JSON.parse(Buffer.concat(stdoutChunks).toString('utf8'));
+        if (!isPlainObj(parsed)) throw new RangeError('proposal bridge returned a non-object');
+        if (typeof parsed.candidate !== 'string' || !parsed.candidate.trim()) {
+          throw new RangeError('proposal bridge returned an empty candidate');
+        }
+        if (typeof parsed.generation_run_id !== 'string' || !parsed.generation_run_id.trim()) {
+          throw new RangeError('proposal bridge returned an invalid generation_run_id');
+        }
+        if (!Number.isInteger(parsed.candidates_count) || parsed.candidates_count < 1) {
+          throw new RangeError('proposal bridge returned an invalid candidates_count');
+        }
+        if (!Number.isInteger(parsed.dropped_count) || parsed.dropped_count < 0) {
+          throw new RangeError('proposal bridge returned an invalid dropped_count');
+        }
+        if (typeof parsed.model !== 'string' || !parsed.model.trim()) {
+          throw new RangeError('proposal bridge returned an invalid model');
+        }
+        finish(null, {
+          candidate: parsed.candidate,
+          ops: validateProposalDiffOps(parsed.ops),
+          panel: validateProposalPanel(parsed.panel),
+          generation_run_id: parsed.generation_run_id.trim(),
+          candidates_count: parsed.candidates_count,
+          dropped_count: parsed.dropped_count,
+          model: parsed.model.trim(),
+        });
+      } catch (err) {
+        finish(err);
+      }
+    });
+    const reqPayload = {
+      text: params.text,
+      base_url: params.baseUrl,
+      model: params.model,
+      allow_lan: params.allowLan,
+      n_candidates: params.nCandidates,
+      timeout_s: Math.max(1, params.timeoutMs / 1000),
+      document_id: params.documentId || 'demo-doc',
+    };
+    child.stdin.end(JSON.stringify(reqPayload), 'utf8');
   });
 }
 
@@ -2535,7 +2652,9 @@ async function handle(req, res, ctx) {
 
   if (pathname === '/api/proposals/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
-    return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.enableProposals) }));
+    const enabled = Boolean(ctx.enableProposals);
+    const mode = enabled ? (ctx.proposalLlmUrl ? 'local-llm' : 'offline-stub') : 'disabled';
+    return send(res, 200, MIME['.json'], JSON.stringify({ enabled, mode }));
   }
   if (pathname === '/api/proposals') {
     if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
@@ -2572,6 +2691,12 @@ async function handle(req, res, ctx) {
     let panel = null;
     /** @type {string | null} */
     let generationRunId = null;
+    /** @type {number | null} */
+    let candidatesCount = null;
+    /** @type {number | null} */
+    let droppedCount = null;
+    /** @type {string | null} */
+    let proposalModel = null;
     try {
       if (ctx.proposalHandler) {
         const result = await ctx.proposalHandler({
@@ -2592,6 +2717,26 @@ async function handle(req, res, ctx) {
         } else {
           return sendError(res, 500, 'proposal handler returned an invalid payload');
         }
+      } else if (ctx.proposalLlmUrl) {
+        if (!ctx.proposalLlmModel) {
+          return sendError(res, 500, 'proposal LLM model is required when --proposal-llm-url is set');
+        }
+        const bridged = await invokePythonProposalBridge({
+          text,
+          baseUrl: ctx.proposalLlmUrl,
+          model: ctx.proposalLlmModel,
+          allowLan: Boolean(ctx.proposalAllowLan),
+          nCandidates: ctx.proposalCandidates ?? DEFAULT_PROPOSAL_CANDIDATES,
+          timeoutMs: ctx.proposalTimeoutMs ?? DEFAULT_PROPOSAL_TIMEOUT_MS,
+          documentId: typeof parsedBody.sample === 'string' && parsedBody.sample.trim() ? parsedBody.sample.trim() : 'demo-doc',
+        });
+        candidate = bridged.candidate;
+        ops = bridged.ops;
+        panel = bridged.panel;
+        generationRunId = bridged.generation_run_id;
+        candidatesCount = bridged.candidates_count;
+        droppedCount = bridged.dropped_count;
+        proposalModel = bridged.model;
       } else {
         candidate = deterministicOfflineCandidate(text);
       }
@@ -2601,7 +2746,8 @@ async function handle(req, res, ctx) {
         if (panel === null) panel = computed.panel;
       }
     } catch (err) {
-      return sendError(res, 500, `proposal generation failed: ${err instanceof Error ? err.message : String(err)}`);
+      const status = typeof (/** @type {any} */ (err)?.status) === 'number' ? /** @type {any} */ (err).status : 500;
+      return sendError(res, status, `proposal generation failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     const responsePayload = {
       from,
@@ -2611,6 +2757,9 @@ async function handle(req, res, ctx) {
       ops,
       panel,
       ...(generationRunId ? { generation_run_id: generationRunId } : {}),
+      ...(candidatesCount !== null ? { candidates_count: candidatesCount } : {}),
+      ...(droppedCount !== null ? { dropped_count: droppedCount } : {}),
+      ...(proposalModel ? { model: proposalModel } : {}),
     };
     try {
       assertNoGenreAggregateKeys(responsePayload, 'proposal_response', new WeakSet());
@@ -2985,8 +3134,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalLlmUrl?: string | null, proposalLlmModel?: string | null, proposalAllowLan?: boolean, proposalCandidates?: number, proposalTimeoutMs?: number, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, proposalLlmUrl: string | null, proposalLlmModel: string | null, proposalAllowLan: boolean, proposalCandidates: number, proposalTimeoutMs: number, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -3024,6 +3173,19 @@ export async function startServer(opts = {}) {
     ? resolve(rawCandidateLabelsFile.trim())
     : null;
   const enableProposals = opts.enableProposals === true;
+  const rawProposalLlmUrl = opts.proposalLlmUrl !== undefined ? opts.proposalLlmUrl : null;
+  const proposalLlmUrl = typeof rawProposalLlmUrl === 'string' && rawProposalLlmUrl.trim() ? rawProposalLlmUrl.trim() : null;
+  const rawProposalLlmModel = opts.proposalLlmModel !== undefined ? opts.proposalLlmModel : null;
+  const proposalLlmModel = typeof rawProposalLlmModel === 'string' && rawProposalLlmModel.trim() ? rawProposalLlmModel.trim() : null;
+  const proposalAllowLan = opts.proposalAllowLan === true;
+  const proposalCandidates = opts.proposalCandidates === undefined ? DEFAULT_PROPOSAL_CANDIDATES : Number(opts.proposalCandidates);
+  if (!Number.isInteger(proposalCandidates) || proposalCandidates < 1 || proposalCandidates > 4) {
+    throw new RangeError('proposalCandidates must be an integer between 1 and 4');
+  }
+  const proposalTimeoutMs = opts.proposalTimeoutMs === undefined ? DEFAULT_PROPOSAL_TIMEOUT_MS : Number(opts.proposalTimeoutMs);
+  if (!Number.isInteger(proposalTimeoutMs) || proposalTimeoutMs < 1000) {
+    throw new RangeError('proposalTimeoutMs must be an integer >= 1000');
+  }
   const proposalHandler = typeof opts.proposalHandler === 'function' ? opts.proposalHandler : null;
   const recentFilesMaxEntries = typeof opts.recentFilesMaxEntries === 'number' && Number.isInteger(opts.recentFilesMaxEntries) && opts.recentFilesMaxEntries >= 1
     ? opts.recentFilesMaxEntries
@@ -3090,7 +3252,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalHandler, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalHandler, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -3121,6 +3283,11 @@ export async function startServer(opts = {}) {
     editLogFile,
     candidateLabelsFile,
     enableProposals,
+    proposalLlmUrl,
+    proposalLlmModel,
+    proposalAllowLan,
+    proposalCandidates,
+    proposalTimeoutMs,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -3181,6 +3348,22 @@ if (isMain) {
     console.error('usage error: --candidate-labels requires a file path (e.g. --candidate-labels /tmp/candidate-labels.jsonl)');
     process.exit(2);
   }
+  if (process.argv.includes('--proposal-llm-url') && argValue('--proposal-llm-url') === undefined) {
+    console.error('usage error: --proposal-llm-url requires a local OpenAI-compatible URL (e.g. --proposal-llm-url http://127.0.0.1:9292/v1)');
+    process.exit(2);
+  }
+  if (process.argv.includes('--proposal-llm-model') && argValue('--proposal-llm-model') === undefined) {
+    console.error('usage error: --proposal-llm-model requires a model identifier');
+    process.exit(2);
+  }
+  if (process.argv.includes('--proposal-candidates') && argValue('--proposal-candidates') === undefined) {
+    console.error('usage error: --proposal-candidates requires an integer 1..4');
+    process.exit(2);
+  }
+  if (process.argv.includes('--proposal-timeout-ms') && argValue('--proposal-timeout-ms') === undefined) {
+    console.error('usage error: --proposal-timeout-ms requires a timeout in milliseconds');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
@@ -3194,11 +3377,16 @@ if (isMain) {
   const editLogFile = argValue('--edit-log');
   const candidateLabelsFile = argValue('--candidate-labels');
   const enableProposals = process.argv.includes('--enable-proposals');
+  const proposalLlmUrl = argValue('--proposal-llm-url') ?? null;
+  const proposalLlmModel = argValue('--proposal-llm-model') ?? null;
+  const proposalAllowLan = process.argv.includes('--proposal-allow-lan');
+  const proposalCandidates = argValue('--proposal-candidates') !== undefined ? Number(argValue('--proposal-candidates')) : undefined;
+  const proposalTimeoutMs = argValue('--proposal-timeout-ms') !== undefined ? Number(argValue('--proposal-timeout-ms')) : undefined;
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);

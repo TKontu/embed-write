@@ -13,6 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createServer as createHttpServer } from 'node:http';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -770,6 +771,176 @@ test('EL-02 / I7 / VF-07 real round-trip: accept sets machine provenance + panel
   } finally {
     ctx.cleanup();
     await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. GE-03 / GE-04 / I6 / I9: opt-in local-LLM proposal bridge wiring
+// ---------------------------------------------------------------------------
+function startFakeLocalLlmServer() {
+  let callIndex = 0;
+  const server = createHttpServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      callIndex += 1;
+      const candidate = callIndex % 2 === 1
+        ? 'Revised local-LLM synthetic paragraph for testing proposals.'
+        : 'Alternative local-LLM synthetic paragraph for testing proposals.';
+      const payload = JSON.stringify({
+        id: `chatcmpl-test-${callIndex}`,
+        choices: [{ index: 0, message: { role: 'assistant', content: candidate } }],
+      });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(payload);
+    });
+  });
+  return new Promise((resolveStart, rejectStart) => {
+    server.once('error', rejectStart);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      resolveStart({
+        url: `http://127.0.0.1:${port}/v1`,
+        close: () => new Promise((done) => server.close(() => done(undefined))),
+      });
+    });
+  });
+}
+
+test('GE-03/04 I6 default-OFF: --proposal-llm-url without --enable-proposals stays disabled (403 + mode=disabled)', async () => {
+  const dir = makeTempSamplesDir('ge03-off-');
+  const fakeLlm = await startFakeLocalLlmServer();
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    proposalLlmUrl: fakeLlm.url,
+    proposalLlmModel: 'test-model',
+  });
+  try {
+    const statusBody = await (await REAL_FETCH(`${srv.url}api/proposals/status`)).json();
+    assert.equal(statusBody.enabled, false);
+    assert.equal(statusBody.mode, 'disabled');
+
+    const postRes = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 1, to: 10, text: 'Initial synthetic' }),
+    });
+    assert.equal(postRes.status, 403);
+  } finally {
+    await srv.close();
+    await fakeLlm.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GE-03/04 I9: disallowed remote proposalLlmUrl returns 403 fail-closed', async () => {
+  const dir = makeTempSamplesDir('ge03-remote-refuse-');
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    proposalLlmUrl: 'https://api.openai.com/v1',
+    proposalLlmModel: 'test-model',
+  });
+  try {
+    const postRes = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 1, to: 20, text: 'Initial synthetic paragraph.' }),
+    });
+    assert.equal(postRes.status, 403);
+  } finally {
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GE-03/04 local-LLM bridge round-trip: POST /api/proposals + app.js diff-first open, accept + manual edit EL-02 with 64-hex generation_run_id', async () => {
+  const dir = makeTempSamplesDir('ge03-local-llm-rt-');
+  const editLogFile = join(dir, 'edit-log.jsonl');
+  const fakeLlm = await startFakeLocalLlmServer();
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    proposalLlmUrl: fakeLlm.url,
+    proposalLlmModel: 'test-model',
+    proposalCandidates: 2,
+    proposalTimeoutMs: 15000,
+    editLogFile,
+  });
+  const ctx = await bootDemo('ge03-app-local-llm-rt', { baseUrl: srv.url });
+  try {
+    const statusBody = await (await REAL_FETCH(`${srv.url}api/proposals/status`)).json();
+    assert.equal(statusBody.enabled, true);
+    assert.equal(statusBody.mode, 'local-llm');
+
+    // Direct API check
+    const original = 'Initial synthetic paragraph for testing proposals.';
+    const apiRes = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 16, to: 66, text: original }),
+    });
+    assert.equal(apiRes.status, 200);
+    const apiData = await apiRes.json();
+    assert.equal(apiData.model, 'test-model');
+    assert.match(apiData.generation_run_id, /^[0-9a-f]{64}$/);
+    assert.ok(apiData.candidates_count >= 1);
+    assert.equal(typeof apiData.dropped_count, 'number');
+    assert.equal(apiData.ops.map((o) => o.original_text).join(''), original);
+    assert.equal(apiData.ops.map((o) => o.candidate_text).join(''), apiData.candidate);
+    assert.equal(apiData.panel.axes.length, 6);
+    assert.equal(FORBIDDEN_I8_KEY_RE.test(JSON.stringify(apiData)), false);
+
+    // Full app.js round-trip: Mod-Shift-P -> 0 doc steps -> Accept -> manual edit -> EL-02 shares generation_run_id
+    const { demoState } = ctx;
+    const view = demoState.editor.view;
+    const origMd = demoState.editor.getMarkdown();
+    const range = findTextRange(view.state.doc, original);
+    assert.ok(range);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+
+    pressModShiftP(view);
+    for (let i = 0; i < 200 && !demoState.activeProposalPanel; i += 1) await wait(15);
+    assert.ok(demoState.activeProposalPanel, 'local-LLM proposal panel must mount');
+    assert.ok(demoState.activeProposalPanel.querySelector('.diff del'));
+    assert.ok(demoState.activeProposalPanel.querySelector('.diff ins'));
+    assert.equal(demoState.editor.getMarkdown(), origMd, '0 doc mutations on diff-first open (I5)');
+    assert.equal(undo(demoState.editor), false, '0 doc steps on open (I5)');
+
+    /** @type {HTMLButtonElement} */ (demoState.activeProposalPanel.querySelector('button[data-action="accept"]')).click();
+    await demoState.flushEditLog();
+
+    const provAfterAccept = demoState.provenance();
+    assert.equal(provAfterAccept.length, 1);
+    assert.equal(provAfterAccept[0].kind, 'machine');
+    assert.match(provAfterAccept[0].run, /^[0-9a-f]{64}$/);
+
+    // Subsequent manual edit logs action: "edit" with the same generation_run_id
+    let endPos = null;
+    view.state.doc.descendants((node, pos) => {
+      if (endPos === null && node.isTextblock && node.attrs?.id === provAfterAccept[0].node) {
+        endPos = pos + 1 + node.content.size;
+      }
+    });
+    assert.ok(typeof endPos === 'number');
+    view.dispatch(view.state.tr.insertText(' (edited)', endPos));
+    await demoState.flushEditLog();
+
+    const logData = await (await REAL_FETCH(`${srv.url}api/edit-log`)).json();
+    assert.equal(logData.count, 2);
+    assert.equal(logData.entries[0].action, 'accept');
+    assert.equal(logData.entries[0].generation_run_id, provAfterAccept[0].run);
+    assert.equal(logData.entries[1].action, 'edit');
+    assert.equal(logData.entries[1].generation_run_id, provAfterAccept[0].run);
+  } finally {
+    ctx.cleanup();
+    await srv.close();
+    await fakeLlm.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
