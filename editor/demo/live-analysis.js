@@ -1541,3 +1541,240 @@ export function buildLiveRegisterFlags(signals, doc) {
       return out;
     });
 }
+
+/**
+ * RD-03: Canonical unordered pair key so `{a, b}` and `{b, a}` match identically.
+ * Returns `''` for invalid or self-referential pairs.
+ * Production caller: `editor/demo/app.js` and `filterSuppressedRedundancy`.
+ * @param {unknown} first
+ * @param {unknown} second
+ * @returns {string}
+ */
+export function makePairKey(first, second) {
+  if (typeof first !== 'string' || typeof second !== 'string') return '';
+  const a = first.trim();
+  const b = second.trim();
+  if (!a || !b || a === b) return '';
+  return a <= b ? `${a}\0${b}` : `${b}\0${a}`;
+}
+
+/**
+ * Extract the canonical unordered pair key of a `redundancy` signal, supporting `stw.signal/v2`
+ * `value.pair.{anchor_a, anchor_b}`, legacy `value.{other_node_id, paired_node_id, peer_node_id}`,
+ * and `meta.{peer_node_id, paired_node_id}`.
+ * @param {Record<string, unknown>} sig
+ * @returns {string}
+ */
+function redundancyPairKeyOf(sig) {
+  const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
+    ? /** @type {Record<string, unknown>} */ (sig.value)
+    : null;
+  const pairObj = val?.pair && typeof val.pair === 'object' && !Array.isArray(val.pair)
+    ? /** @type {Record<string, unknown>} */ (val.pair)
+    : null;
+  const anchorA = pairObj?.anchor_a && typeof pairObj.anchor_a === 'object' && !Array.isArray(pairObj.anchor_a)
+    ? /** @type {Record<string, unknown>} */ (pairObj.anchor_a)
+    : null;
+  const anchorB = pairObj?.anchor_b && typeof pairObj.anchor_b === 'object' && !Array.isArray(pairObj.anchor_b)
+    ? /** @type {Record<string, unknown>} */ (pairObj.anchor_b)
+    : null;
+  if (anchorA && anchorB) {
+    return makePairKey(anchorA.node_id, anchorB.node_id);
+  }
+  const meta = sig.meta && typeof sig.meta === 'object' && !Array.isArray(sig.meta)
+    ? /** @type {Record<string, unknown>} */ (sig.meta)
+    : null;
+  const peer = val?.other_node_id
+    ?? val?.paired_node_id
+    ?? val?.peer_node_id
+    ?? meta?.peer_node_id
+    ?? meta?.paired_node_id;
+  return makePairKey(sig.node_id, peer);
+}
+
+/**
+ * RD-03: Drop only `redundancy` signals whose unordered `{node_id, peer_node_id}` is in
+ * `suppressedPairs` (a `Set<string>` of `makePairKey` keys or an iterable of `[first, second]` tuples),
+ * leaving all non-redundancy signals and non-suppressed redundancy signals untouched.
+ * Production caller: `editor/demo/app.js`.
+ * @template T
+ * @param {T[]} signals
+ * @param {Iterable<string | readonly [string, string]> | null | undefined} suppressedPairs
+ * @returns {T[]}
+ */
+export function filterSuppressedRedundancy(signals, suppressedPairs) {
+  if (!Array.isArray(signals) || signals.length === 0) return [];
+  if (!suppressedPairs) return [...signals];
+
+  /** @type {Set<string>} */
+  const keys = new Set();
+  for (const item of suppressedPairs) {
+    if (typeof item === 'string') {
+      if (item) keys.add(item);
+    } else if (Array.isArray(item) && item.length === 2) {
+      const k = makePairKey(item[0], item[1]);
+      if (k) keys.add(k);
+    }
+  }
+  if (keys.size === 0) return [...signals];
+
+  return signals.filter((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+    const sig = /** @type {Record<string, unknown>} */ (raw);
+    if (sig.kind !== 'redundancy') return true;
+    const key = redundancyPairKeyOf(sig);
+    return !key || !keys.has(key);
+  });
+}
+
+/**
+ * Strictly XSS-safe `<mark>` renderer for a paired segment's surrounding paragraph context
+ * (`document.createTextNode` + `document.createElement('mark')` + `textContent`; ZERO `innerHTML`).
+ * @param {Document} doc
+ * @param {HTMLElement} container
+ * @param {ReturnType<typeof buildPairedObservations>[number]['segmentA']} seg
+ */
+function renderPairedSegmentParagraph(doc, container, seg) {
+  const contextText = seg.contextText || seg.sentenceText || seg.text || '';
+  if (!contextText) {
+    container.textContent = '(passage text unavailable)';
+    return;
+  }
+  /** @type {[number, number] | null} */
+  let range = null;
+  if (
+    Array.isArray(seg.highlightSpan)
+    && seg.highlightSpan.length === 2
+    && seg.highlightSpan[0] >= 0
+    && seg.highlightSpan[1] > seg.highlightSpan[0]
+    && seg.highlightSpan[1] <= contextText.length
+  ) {
+    range = [seg.highlightSpan[0], seg.highlightSpan[1]];
+  } else if (
+    Array.isArray(seg.mentionSpan)
+    && seg.mentionSpan.length === 2
+    && seg.mentionSpan[0] >= 0
+    && seg.mentionSpan[1] > seg.mentionSpan[0]
+    && seg.mentionSpan[1] <= contextText.length
+  ) {
+    range = [seg.mentionSpan[0], seg.mentionSpan[1]];
+  } else if (seg.sentenceText && seg.sentenceText.length > 0 && seg.sentenceText.length <= contextText.length) {
+    const idx = contextText.indexOf(seg.sentenceText);
+    if (idx >= 0) range = [idx, idx + seg.sentenceText.length];
+  }
+
+  if (!range) {
+    container.textContent = contextText;
+    return;
+  }
+  const [start, end] = range;
+  const frag = doc.createDocumentFragment();
+  if (start > 0) frag.append(doc.createTextNode(contextText.slice(0, start)));
+  const mark = doc.createElement('mark');
+  mark.className = 'paired-signal-mark';
+  mark.textContent = contextText.slice(start, end);
+  frag.append(mark);
+  if (end < contextText.length) frag.append(doc.createTextNode(contextText.slice(end)));
+  container.replaceChildren(frag);
+}
+
+/**
+ * LY-01 / D-198 / D-199 / D-197 / RD-03: Render side-by-side paired observation cards into `mount`.
+ * When an observation has `kind === 'redundancy'` and `onSuppressPair` is provided, renders a quiet,
+ * non-directive `"Mark intentional"` button (`data-suppress-pair`, `type="button"`) calling
+ * `onSuppressPair({ first, second })`.
+ * Production caller: `editor/demo/app.js`.
+ * @param {HTMLElement | null} mount
+ * @param {ReturnType<typeof buildPairedObservations>} pairs
+ * @param {{
+ *   document?: Document,
+ *   onHighlight?: (pair: ReturnType<typeof buildPairedObservations>[number] | null) => void,
+ *   onJump?: (pair: ReturnType<typeof buildPairedObservations>[number], nodeId: string) => void,
+ *   onSuppressPair?: (pair: { first: string, second: string }) => void,
+ * }} [opts]
+ */
+export function renderPairedPanel(mount, pairs, opts = {}) {
+  if (!mount) return;
+  const doc = opts.document ?? mount.ownerDocument ?? globalThis.document;
+  if (!Array.isArray(pairs) || pairs.length === 0) {
+    opts.onHighlight?.(null);
+    mount.replaceChildren();
+    mount.hidden = true;
+    return;
+  }
+  const heading = doc.createElement('h3');
+  heading.className = 'paired-signals-heading';
+  heading.textContent = `Paired passages (${pairs.length})`;
+
+  const cards = pairs.map((pair) => {
+    const card = doc.createElement('article');
+    card.className = 'paired-signal-card';
+    card.dataset.pairId = pair.id;
+    card.tabIndex = 0;
+
+    if (typeof opts.onHighlight === 'function') {
+      card.addEventListener('mouseenter', () => opts.onHighlight?.(pair));
+      card.addEventListener('focusin', () => opts.onHighlight?.(pair));
+      card.addEventListener('click', () => opts.onHighlight?.(pair));
+      card.addEventListener('mouseleave', () => {
+        if (!card.contains(doc.activeElement)) opts.onHighlight?.(null);
+      });
+      card.addEventListener('focusout', (event) => {
+        const next = /** @type {Node | null} */ (event.relatedTarget);
+        if (!next || !card.contains(next)) opts.onHighlight?.(null);
+      });
+    }
+
+    const header = doc.createElement('div');
+    header.className = 'paired-signal-header';
+
+    const meta = doc.createElement('p');
+    meta.className = 'paired-signal-meta';
+    meta.textContent = pair.meta;
+    header.append(meta);
+
+    if (pair.kind === 'redundancy' && typeof opts.onSuppressPair === 'function') {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'paired-signal-suppress';
+      btn.dataset.suppressPair = makePairKey(pair.segmentA.nodeId, pair.segmentB.nodeId);
+      btn.textContent = 'Mark intentional';
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        opts.onSuppressPair?.({ first: pair.segmentA.nodeId, second: pair.segmentB.nodeId });
+      });
+      header.append(btn);
+    }
+
+    const segs = doc.createElement('div');
+    segs.className = 'paired-signal-segments';
+
+    for (const [tag, seg] of /** @type {const} */ ([['Passage A', pair.segmentA], ['Passage B', pair.segmentB]])) {
+      const box = doc.createElement('div');
+      box.className = 'paired-signal-segment';
+      box.dataset.nodeId = seg.nodeId;
+
+      const jump = doc.createElement('button');
+      jump.type = 'button';
+      jump.className = 'paired-signal-jump';
+      jump.textContent = `${tag} — ${seg.sectionLabel}`;
+      jump.addEventListener('click', () => {
+        opts.onHighlight?.(pair);
+        opts.onJump?.(pair, seg.nodeId);
+      });
+
+      const body = doc.createElement('p');
+      body.className = 'paired-signal-text';
+      renderPairedSegmentParagraph(doc, body, seg);
+
+      box.append(jump, body);
+      segs.append(box);
+    }
+
+    card.append(header, segs);
+    return card;
+  });
+
+  mount.replaceChildren(heading, ...cards);
+  mount.hidden = false;
+}

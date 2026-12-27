@@ -443,11 +443,53 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   outline-offset: 2px;
 }
 
+.paired-signal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin: 0 0 0.4rem;
+  min-width: 0;
+}
+
 .paired-signal-meta {
   font-size: 0.74rem;
   font-weight: 600;
   opacity: 0.85;
-  margin: 0 0 0.4rem;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.paired-signal-suppress {
+  font: inherit;
+  font-size: 0.7rem;
+  line-height: 1.25;
+  padding: 0.14rem 0.4rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  cursor: pointer;
+  flex: none;
+  max-width: 100%;
+}
+
+.paired-signal-suppress:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.suppressed-pairs-status[hidden] {
+  display: none;
+}
+
+.suppressed-pairs-status {
+  margin: 0.45rem 0 0;
+  font-size: 0.74rem;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
 }
 
 .paired-signal-segments {

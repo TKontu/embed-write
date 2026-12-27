@@ -5,7 +5,8 @@ import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMo
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
-  buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals } from './live-analysis.js';
+  buildPairedObservations, createLiveAnalysisClient, filterLiveNonMoveSignals, filterSuppressedRedundancy,
+  makePairKey, renderPairedPanel } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
@@ -84,6 +85,7 @@ const ui = {
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
   pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
+  suppressedPairsStatus: /** @type {HTMLElement | null} */ (document.getElementById('suppressed-pairs-status')),
   descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
   debugPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('debug-panel-host')),
   settingsPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('settings-panel-host')),
@@ -321,7 +323,14 @@ let liveAnalysisEnabled = false;
 /** @type {ReturnType<typeof createLiveAnalysisClient> | null} */
 let liveAnalysisClient = null;
 /** @type {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} */
+let rawLiveSignals = [];
+/** @type {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} */
 let liveSignals = [];
+/** RD-03: per-document redundancy pair suppression state (opt-in via /api/suppressions). */
+let suppressionApiEnabled = false;
+/** @type {Set<string>} */
+let suppressedPairKeys = new Set();
+let suppressionLoadToken = 0;
 /** @type {ReturnType<typeof buildLiveBlockMoves>} */
 let liveBlockMoves = [];
 /** @type {ReturnType<typeof buildLiveSupportFlags>} */
@@ -581,59 +590,98 @@ function setPairedHighlight(editor, pair) {
 }
 
 /**
- * Strictly XSS-safe `<mark>` renderer for a paired segment's surrounding paragraph context
- * (`document.createTextNode` + `document.createElement('mark')` + `textContent`; ZERO `innerHTML`).
- * @param {HTMLElement} container
- * @param {ReturnType<typeof buildPairedObservations>[number]['segmentA']} seg
+ * RD-03: update the quiet, non-directive suppressed-pairs counter (hidden when 0 or disabled).
  */
-function renderHighlightedParagraph(container, seg) {
-  const contextText = seg.contextText || seg.sentenceText || seg.text || '';
-  if (!contextText) {
-    container.textContent = '(passage text unavailable)';
+function updateSuppressedPairsStatus() {
+  const el = ui.suppressedPairsStatus;
+  if (!el) return;
+  const count = liveAnalysisEnabled && suppressionApiEnabled ? suppressedPairKeys.size : 0;
+  if (count <= 0) {
+    el.textContent = '';
+    el.hidden = true;
     return;
   }
-  /** @type {[number, number] | null} */
-  let range = null;
-  if (
-    Array.isArray(seg.highlightSpan)
-    && seg.highlightSpan.length === 2
-    && seg.highlightSpan[0] >= 0
-    && seg.highlightSpan[1] > seg.highlightSpan[0]
-    && seg.highlightSpan[1] <= contextText.length
-  ) {
-    range = [seg.highlightSpan[0], seg.highlightSpan[1]];
-  } else if (
-    Array.isArray(seg.mentionSpan)
-    && seg.mentionSpan.length === 2
-    && seg.mentionSpan[0] >= 0
-    && seg.mentionSpan[1] > seg.mentionSpan[0]
-    && seg.mentionSpan[1] <= contextText.length
-  ) {
-    range = [seg.mentionSpan[0], seg.mentionSpan[1]];
-  } else if (seg.sentenceText && seg.sentenceText.length > 0 && seg.sentenceText.length <= contextText.length) {
-    const idx = contextText.indexOf(seg.sentenceText);
-    if (idx >= 0) range = [idx, idx + seg.sentenceText.length];
-  }
-
-  if (!range) {
-    container.textContent = contextText;
-    return;
-  }
-  const [start, end] = range;
-  const frag = document.createDocumentFragment();
-  if (start > 0) frag.append(document.createTextNode(contextText.slice(0, start)));
-  const mark = document.createElement('mark');
-  mark.className = 'paired-signal-mark';
-  mark.textContent = contextText.slice(start, end);
-  frag.append(mark);
-  if (end < contextText.length) frag.append(document.createTextNode(contextText.slice(end)));
-  container.replaceChildren(frag);
+  el.textContent = `${count} intentional pair${count === 1 ? '' : 's'} hidden for this document`;
+  el.hidden = false;
 }
 
 /**
- * LY-01 / D-198 / D-199 / D-197: render both paired segments side-by-side inside `#paired-signals-panel`
- * with full surrounding paragraph context and `<mark>` highlights so the writer never needs to scroll
- * back and forth across sections to compare them.
+ * RD-03: load per-document suppressed pairs from `GET /api/suppressions?doc=<docKey>`.
+ * Clears any previous document's suppressions before loading; stays disabled silently on 404.
+ * @param {string} docKey
+ * @param {number} docLoadToken
+ */
+async function loadSuppressions(docKey, docLoadToken) {
+  if (STATIC || !liveAnalysisEnabled || !docKey) return;
+  const reqToken = ++suppressionLoadToken;
+  try {
+    const res = await pageRequest(`/api/suppressions?doc=${encodeURIComponent(docKey)}`);
+    if (reqToken !== suppressionLoadToken || docLoadToken !== loadToken || state.sample !== docKey) return;
+    if (!res.ok) {
+      if (res.status === 404) {
+        suppressionApiEnabled = false;
+        suppressedPairKeys = new Set();
+        updateSuppressedPairsStatus();
+      }
+      return;
+    }
+    const data = await res.json();
+    if (reqToken !== suppressionLoadToken || docLoadToken !== loadToken || state.sample !== docKey) return;
+    suppressionApiEnabled = true;
+    const nextKeys = new Set();
+    if (Array.isArray(data?.pairs)) {
+      for (const pair of data.pairs) {
+        if (Array.isArray(pair) && pair.length === 2) {
+          const key = makePairKey(pair[0], pair[1]);
+          if (key) nextKeys.add(key);
+        }
+      }
+    }
+    suppressedPairKeys = nextKeys;
+    updateSuppressedPairsStatus();
+    if (rawLiveSignals.length > 0) {
+      refreshVisibleLiveSignals();
+    }
+  } catch {
+    // Absent endpoint or mock fetch without /api/suppressions: stay disabled silently.
+  }
+}
+
+/**
+ * RD-03: mark a redundancy pair as intentional for the active document.
+ * Immediately hides the pair with 0 ProseMirror doc steps and persists via POST /api/suppressions.
+ * @param {{ first: string, second: string }} pair
+ */
+async function handleSuppressPair({ first, second }) {
+  const docKey = state.sample;
+  if (!docKey || !suppressionApiEnabled) return;
+  const key = makePairKey(first, second);
+  if (!key) return;
+  suppressedPairKeys.add(key);
+  updateSuppressedPairsStatus();
+  refreshVisibleLiveSignals();
+  try {
+    const res = await pageRequest('/api/suppressions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ document: docKey, first, second }),
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errBody = await res.json();
+        if (errBody && typeof errBody.error === 'string') detail = `${detail}: ${errBody.error}`;
+      } catch { /* non-JSON error body */ }
+      setStatus(`Could not save intentional pair (${detail})`, true);
+    }
+  } catch (err) {
+    setStatus(`Could not save intentional pair: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+}
+
+/**
+ * LY-01 / D-198 / D-199 / D-197 / RD-03: render both paired segments side-by-side inside
+ * `#paired-signals-panel` with full surrounding paragraph context and `<mark>` highlights.
  * Stays hidden whenever live analysis is off or zero paired observations exist.
  * @param {ReturnType<typeof buildPairedObservations>} pairs
  * @param {typeof state.editor} editor
@@ -647,60 +695,12 @@ function renderPairedSignalsPanel(pairs, editor) {
     mount.hidden = true;
     return;
   }
-  const heading = document.createElement('h3');
-  heading.className = 'paired-signals-heading';
-  heading.textContent = `Paired passages (${pairs.length})`;
-  const cards = pairs.map((pair) => {
-    const card = document.createElement('article');
-    card.className = 'paired-signal-card';
-    card.dataset.pairId = pair.id;
-    card.tabIndex = 0;
-
-    card.addEventListener('mouseenter', () => setPairedHighlight(editor, pair));
-    card.addEventListener('focusin', () => setPairedHighlight(editor, pair));
-    card.addEventListener('click', () => setPairedHighlight(editor, pair));
-    card.addEventListener('mouseleave', () => {
-      if (!card.contains(document.activeElement)) setPairedHighlight(editor, null);
-    });
-    card.addEventListener('focusout', (event) => {
-      const next = /** @type {Node | null} */ (event.relatedTarget);
-      if (!next || !card.contains(next)) setPairedHighlight(editor, null);
-    });
-
-    const meta = document.createElement('p');
-    meta.className = 'paired-signal-meta';
-    meta.textContent = pair.meta;
-
-    const segs = document.createElement('div');
-    segs.className = 'paired-signal-segments';
-
-    for (const [tag, seg] of /** @type {const} */ ([['Passage A', pair.segmentA], ['Passage B', pair.segmentB]])) {
-      const box = document.createElement('div');
-      box.className = 'paired-signal-segment';
-      box.dataset.nodeId = seg.nodeId;
-
-      const jump = document.createElement('button');
-      jump.type = 'button';
-      jump.className = 'paired-signal-jump';
-      jump.textContent = `${tag} — ${seg.sectionLabel}`;
-      jump.addEventListener('click', () => {
-        setPairedHighlight(editor, pair);
-        scrollToPairedSegment(editor, seg.nodeId);
-      });
-
-      const body = document.createElement('p');
-      body.className = 'paired-signal-text';
-      renderHighlightedParagraph(body, seg);
-
-      box.append(jump, body);
-      segs.append(box);
-    }
-
-    card.append(meta, segs);
-    return card;
+  renderPairedPanel(mount, pairs, {
+    document,
+    onHighlight: (pair) => setPairedHighlight(editor, pair),
+    onJump: (_pair, nodeId) => scrollToPairedSegment(editor, nodeId),
+    onSuppressPair: suppressionApiEnabled ? (pair) => { void handleSuppressPair(pair); } : undefined,
   });
-  mount.replaceChildren(heading, ...cards);
-  mount.hidden = false;
 }
 
 /**
@@ -822,12 +822,15 @@ function initLiveDebugPanel() {
   void refreshLiveDebugPanel();
 }
 
-/** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
-function applyLiveSignals(signals) {
+/**
+ * Recompute visible live signals (applying RD-03 per-document redundancy suppressions),
+ * update non-mutating ProseMirror decorations (0 doc steps), and re-render panels.
+ */
+function refreshVisibleLiveSignals() {
   const editor = state.editor;
   if (!editor || !editor.parsed) return;
   if (!liveAnalysisKey.getState(editor.view.state)) return;
-  liveSignals = Array.isArray(signals) ? signals : [];
+  liveSignals = filterSuppressedRedundancy(rawLiveSignals, suppressedPairKeys);
   if (liveAnalysisEnabled && !placementActive) {
     liveBlockMoves = buildLiveBlockMoves(liveSignals, editor.view.state.doc);
     liveSupportFlags = buildLiveSupportFlags(liveSignals, editor.view.state.doc);
@@ -842,8 +845,18 @@ function applyLiveSignals(signals) {
   }
   const pairs = buildPairedObservations(liveSignals, editor.view.state.doc);
   renderPairedSignalsPanel(pairs, editor);
+  updateSuppressedPairsStatus();
   const descriptive = buildDescriptiveObservations(liveSignals, editor.view.state.doc);
   renderDescriptiveSignalsPanel(descriptive, editor);
+}
+
+/** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
+function applyLiveSignals(signals) {
+  const editor = state.editor;
+  if (!editor || !editor.parsed) return;
+  if (!liveAnalysisKey.getState(editor.view.state)) return;
+  rawLiveSignals = Array.isArray(signals) ? signals : [];
+  refreshVisibleLiveSignals();
   if (liveSignals.length > 0) {
     const kinds = [...new Set(liveSignals.map((s) => s.kind))].sort().join(', ');
     setStatus(`Live analysis: ${liveSignals.length} signal${liveSignals.length === 1 ? '' : 's'} (${kinds})`);
@@ -1176,12 +1189,16 @@ async function probeLiveAnalysis() {
 async function load(name) {
   const token = ++loadToken;
   liveAnalysisClient?.cancel();
+  rawLiveSignals = [];
   liveSignals = [];
   liveBlockMoves = [];
   liveSupportFlags = [];
   liveRegisterFlags = [];
+  suppressedPairKeys = new Set();
+  suppressionLoadToken += 1;
   placementActive = false;
   renderPairedSignalsPanel([], null);
+  updateSuppressedPairsStatus();
   renderDescriptiveSignalsPanel([], null);
   // ED-05: the old document's pending edit goes to the old file (or nowhere), never the new one.
   const closing = autosave;
@@ -1370,6 +1387,7 @@ async function load(name) {
   if (shown) setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown`);
   else setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
   if (liveAnalysisEnabled && liveAnalysisClient && editor.parsed) {
+    void loadSuppressions(name, token);
     void liveAnalysisClient.analyzeNow(editor.view.state.doc);
   }
   void probeGenreSelector(name);

@@ -1,0 +1,83 @@
+{
+  "schema": "stw.rd03.live_redundancy_suppression_browser/v1",
+  "basis": "LLM-built / synthetic E2E browser verification (provisional)",
+  "expert_count": 0,
+  "cost_usd": 0,
+  "gq_lease_id": "7c7545e4bc",
+  "thread_caps": {
+    "OPENBLAS_NUM_THREADS": 2,
+    "OMP_NUM_THREADS": 2,
+    "MKL_NUM_THREADS": 2
+  },
+  "device": "cpu",
+  "viewports_passed": 4,
+  "viewports_total": 4,
+  "viewport_results": [
+    {
+      "viewport": "1440x900",
+      "theme": "light",
+      "initial_paired_cards": 1,
+      "immediate_hide_on_click": true,
+      "persisted_across_reload": true,
+      "per_document_isolation": true,
+      "python_suppression_store_round_trip": true,
+      "doc_steps_total": 0,
+      "doc_unchanged": true,
+      "d197_i8_forbidden_hits": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    },
+    {
+      "viewport": "1440x900",
+      "theme": "dark",
+      "initial_paired_cards": 1,
+      "immediate_hide_on_click": true,
+      "persisted_across_reload": true,
+      "per_document_isolation": true,
+      "python_suppression_store_round_trip": true,
+      "doc_steps_total": 0,
+      "doc_unchanged": true,
+      "d197_i8_forbidden_hits": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    },
+    {
+      "viewport": "390x844",
+      "theme": "light",
+      "initial_paired_cards": 1,
+      "immediate_hide_on_click": true,
+      "persisted_across_reload": true,
+      "per_document_isolation": true,
+      "python_suppression_store_round_trip": true,
+      "doc_steps_total": 0,
+      "doc_unchanged": true,
+      "d197_i8_forbidden_hits": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    },
+    {
+      "viewport": "390x844",
+      "theme": "dark",
+      "initial_paired_cards": 1,
+      "immediate_hide_on_click": true,
+      "persisted_across_reload": true,
+      "per_document_isolation": true,
+      "python_suppression_store_round_trip": true,
+      "doc_steps_total": 0,
+      "doc_unchanged": true,
+      "d197_i8_forbidden_hits": 0,
+      "horizontal_overflow_px": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "passed": true
+    }
+  ],
+  "all_passed": true,
+  "computed_at": "2026-12-27T06:30:45.837Z"
+}

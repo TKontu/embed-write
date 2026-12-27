@@ -14,8 +14,8 @@
 // No new dependency is used: the import map is generated from the installed module graph.
 import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
-import { chmod, lstat, mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { appendFile, chmod, lstat, mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, existsSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openMarkdown, parseSidecar, serializeSidecar, sidecarPath } from 'docmodel';
@@ -450,6 +450,121 @@ async function writeGenreStore(storeFile, selections) {
   await mkdir(dirname(storeFile), { recursive: true });
   await atomicWrite(storeFile, JSON.stringify(payload, null, 2) + '\n');
   await chmod(storeFile, 0o600).catch(() => {});
+}
+
+/**
+ * RD-03: Stream-read a `SuppressionStore` JSONL file (compatible byte-for-byte with
+ * `analysis/redundancy_suppression.py:SuppressionStore.suppressed`) and return deduplicated,
+ * deterministically sorted unordered `[first, second]` pairs for `docKey`.
+ * Fails closed with line number on any truncated or malformed JSONL line (never leaking raw text).
+ * @param {string} storePath
+ * @param {string} docKey
+ * @returns {Promise<Array<[string, string]>>}
+ */
+async function readSuppressionStore(storePath, docKey) {
+  let info = null;
+  try {
+    info = await lstat(storePath);
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  if (info === null) return [];
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error('refusing symlink or non-regular suppression store');
+  }
+  /** @type {Map<string, [string, string]>} */
+  const pairsByKey = new Map();
+  let remainder = '';
+  let lineno = 0;
+
+  /** @param {string} rawLine @param {number} num */
+  const processLine = (rawLine, num) => {
+    let record;
+    try {
+      record = JSON.parse(rawLine);
+    } catch {
+      throw new Error(`suppression store: line ${num}: malformed JSON record`);
+    }
+    if (!isPlainObj(record)) {
+      throw new Error(`suppression store: line ${num}: malformed record: not a JSON object`);
+    }
+    const { document: recDoc, first, second } = record;
+    if (typeof recDoc !== 'string' || !recDoc) {
+      throw new Error(`suppression store: line ${num}: malformed record: document must be a non-empty string`);
+    }
+    if (typeof first !== 'string' || !first) {
+      throw new Error(`suppression store: line ${num}: malformed record: first must be a non-empty string`);
+    }
+    if (typeof second !== 'string' || !second) {
+      throw new Error(`suppression store: line ${num}: malformed record: second must be a non-empty string`);
+    }
+    if (first === second) {
+      throw new Error(`suppression store: line ${num}: malformed record: first and second must differ`);
+    }
+    if (recDoc === docKey) {
+      /** @type {[string, string]} */
+      const canon = first <= second ? [first, second] : [second, first];
+      pairsByKey.set(`${canon[0]}\0${canon[1]}`, canon);
+    }
+  };
+
+  await new Promise((resolveStream, rejectStream) => {
+    const stream = createReadStream(storePath, { encoding: 'utf8' });
+    stream.on('data', (chunk) => {
+      try {
+        remainder += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+        let idx = remainder.indexOf('\n');
+        while (idx !== -1) {
+          lineno += 1;
+          const line = remainder.slice(0, idx);
+          remainder = remainder.slice(idx + 1);
+          processLine(line, lineno);
+          idx = remainder.indexOf('\n');
+        }
+      } catch (err) {
+        stream.destroy();
+        rejectStream(err);
+      }
+    });
+    stream.on('error', rejectStream);
+    stream.on('end', () => {
+      if (remainder.length > 0) {
+        lineno += 1;
+        rejectStream(new Error(`suppression store: line ${lineno}: malformed record: truncated (no newline)`));
+        return;
+      }
+      resolveStream(undefined);
+    });
+  });
+
+  return [...pairsByKey.values()].sort((a, b) => (
+    (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+    || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
+  ));
+}
+
+/**
+ * RD-03: Append one exact `SuppressionStore` JSONL record (`{"document":...,"first":...,"second":...}\n`,
+ * UTF-8, `0o600`) and return the deduplicated pair count for `document`.
+ * @param {string} storePath
+ * @param {{ document: string, first: string, second: string }} entry
+ * @returns {Promise<number>}
+ */
+async function appendSuppressionStore(storePath, { document, first, second }) {
+  try {
+    const existing = await lstat(storePath);
+    if (existing.isSymbolicLink() || !existing.isFile()) {
+      throw new Error('refusing symlink or non-regular suppression store');
+    }
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+  }
+  await mkdir(dirname(storePath), { recursive: true });
+  const line = JSON.stringify({ document, first, second }) + '\n';
+  await appendFile(storePath, line, { encoding: 'utf8', mode: 0o600 });
+  await chmod(storePath, 0o600).catch(() => {});
+  const pairs = await readSuppressionStore(storePath, document);
+  return pairs.length;
 }
 
 /**
@@ -1247,6 +1362,65 @@ async function handle(req, res, ctx) {
   if (pathname === '/favicon.ico') return send(res, 204, MIME['.ico'], '');
   if (pathname === EMPTY_URL) return send(res, 200, MIME['.js'], 'export {};\n');
 
+  if (pathname === '/api/suppressions') {
+    if (!ctx.suppressionStorePath) {
+      return sendError(res, 404, 'suppression store not configured');
+    }
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      return sendError(res, 405, 'method not allowed');
+    }
+    if (req.method === 'GET') {
+      let docKey;
+      try {
+        docKey = validateGenreDocKey(url.searchParams.get('doc'));
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : 'invalid doc parameter');
+      }
+      try {
+        const pairs = await readSuppressionStore(ctx.suppressionStorePath, docKey);
+        return send(res, 200, MIME['.json'], JSON.stringify({ document: docKey, pairs }));
+      } catch (err) {
+        return sendError(res, 500, err instanceof Error ? err.message : 'failed to read suppression store');
+      }
+    }
+    // POST /api/suppressions
+    const rawBody = await readBody(req);
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    if (!isPlainObj(parsed)) {
+      return sendError(res, 400, 'body must be a JSON object');
+    }
+    let docKey;
+    try {
+      docKey = validateGenreDocKey(parsed.document);
+    } catch (err) {
+      return sendError(res, 400, err instanceof Error ? err.message : 'invalid document field');
+    }
+    const { first, second } = parsed;
+    if (typeof first !== 'string' || !first.trim()) {
+      return sendError(res, 400, 'first must be a non-empty string');
+    }
+    if (typeof second !== 'string' || !second.trim()) {
+      return sendError(res, 400, 'second must be a non-empty string');
+    }
+    if (first === second) {
+      return sendError(res, 400, 'first and second must differ');
+    }
+    try {
+      let count = 0;
+      await ctx.serializeSuppressionWrite(async () => {
+        count = await appendSuppressionStore(ctx.suppressionStorePath, { document: docKey, first, second });
+      });
+      return send(res, 201, MIME['.json'], JSON.stringify({ ok: true, document: docKey, first, second, count }));
+    } catch (err) {
+      return sendError(res, 500, err instanceof Error ? err.message : 'failed to persist suppression');
+    }
+  }
+
   if (pathname === '/api/genres') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     if (!ctx.genresDir) {
@@ -1718,8 +1892,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, genresDir?: string | null, genreStoreFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, genresDir: string | null, genreStoreFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -1735,7 +1909,15 @@ export async function startServer(opts = {}) {
   const analysisTimeoutMs = opts.analysisTimeoutMs ?? DEFAULT_ANALYSIS_TIMEOUT_MS;
   const rawSettingsFile = opts.settingsFile !== undefined ? opts.settingsFile : null;
   const settingsFile = typeof rawSettingsFile === 'string' && rawSettingsFile.trim() ? resolve(rawSettingsFile.trim()) : null;
+  const hasExplicitResultsDir = typeof opts.resultsDir === 'string' && opts.resultsDir.trim().length > 0;
   const resultsDir = resolve(opts.resultsDir ?? DEFAULT_RESULTS_DIR);
+  /** @type {string | null} */
+  let suppressionStorePath = null;
+  if (typeof opts.suppressionStorePath === 'string' && opts.suppressionStorePath.trim()) {
+    suppressionStorePath = resolve(opts.suppressionStorePath.trim());
+  } else if (opts.suppressionStorePath === undefined && hasExplicitResultsDir) {
+    suppressionStorePath = join(resultsDir, 'suppressions.jsonl');
+  }
   const rawGenresDir = opts.genresDir !== undefined ? opts.genresDir : null;
   const genresDir = typeof rawGenresDir === 'string' && rawGenresDir.trim() ? resolve(rawGenresDir.trim()) : null;
   const rawGenreStoreFile = opts.genreStoreFile !== undefined ? opts.genreStoreFile : null;
@@ -1766,6 +1948,13 @@ export async function startServer(opts = {}) {
     genreStoreWriteChain = next.catch(() => {});
     return next;
   };
+  let suppressionWriteChain = Promise.resolve();
+  /** @param {() => Promise<void>} fn */
+  const serializeSuppressionWrite = (fn) => {
+    const next = suppressionWriteChain.then(fn, fn);
+    suppressionWriteChain = next.catch(() => {});
+    return next;
+  };
   const server = createServer((req, res) => {
     const refused = refusalReason(req, listenPort);
     if (refused) {
@@ -1774,7 +1963,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -1798,6 +1987,7 @@ export async function startServer(opts = {}) {
     sections,
     analysisUrl,
     settingsFile,
+    suppressionStorePath,
     genresDir,
     genreStoreFile,
     importMap,
@@ -1844,19 +2034,24 @@ if (isMain) {
     console.error('usage error: --genre-store requires a file path (e.g. --genre-store /tmp/genre-store.json)');
     process.exit(2);
   }
+  if (process.argv.includes('--suppression-store') && argValue('--suppression-store') === undefined) {
+    console.error('usage error: --suppression-store requires a file path (e.g. --suppression-store /tmp/suppressions.jsonl)');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
   const placementArg = argValue('--placement');
   const analysisUrl = argValue('--analysis-url') ?? process.env.DEMO_ANALYSIS_URL;
   const settingsFile = argValue('--settings-file');
+  const suppressionStorePath = argValue('--suppression-store');
   const genresDir = argValue('--genres-dir');
   const genreStoreFile = argValue('--genre-store');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, genresDir, genreStoreFile, port }
-    : { dir, labels, analysisUrl, settingsFile, genresDir, genreStoreFile, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
@@ -1874,6 +2069,7 @@ if (isMain) {
   } else console.log(`Demo samples: ${run.dir}`);
   if (run.analysisUrl) console.log(`Demo analysis URL: ${run.analysisUrl}`);
   if (run.settingsFile) console.log(`Demo settings file: ${run.settingsFile}`);
+  if (run.suppressionStorePath) console.log(`Demo suppression store: ${run.suppressionStorePath}`);
   if (run.genresDir) console.log(`Demo genres dir: ${run.genresDir}`);
   if (run.genreStoreFile) console.log(`Demo genre store: ${run.genreStoreFile}`);
   console.log(`Demo URL: ${run.url}`);
