@@ -2269,6 +2269,7 @@ async function handleProposalRequest(req, editor, docLoadToken) {
       || docLoadToken !== loadToken
       || state.editor !== editor
       || editor.view?.isDestroyed
+      || editor.isSourceView()
       || !proposalsEnabled
       || STATIC
       || placementActive
@@ -2283,6 +2284,7 @@ async function handleProposalRequest(req, editor, docLoadToken) {
       || docLoadToken !== loadToken
       || state.editor !== editor
       || editor.view?.isDestroyed
+      || editor.isSourceView()
       || !proposalsEnabled
       || STATIC
       || placementActive
@@ -2307,6 +2309,7 @@ async function handleProposalRequest(req, editor, docLoadToken) {
         original: typeof data.original === 'string' ? data.original : req.text,
         text: data.candidate,
         ops: data.ops,
+        ...(data.panel && Array.isArray(data.panel.axes) ? { panel: data.panel } : {}),
       },
       {
         doc: document,
@@ -3762,6 +3765,7 @@ function toggleSource() {
       state.editor.showRich();
       setStatus('Rich view');
     } else {
+      dismissActiveProposal();
       state.editor.showSource();
       setStatus('Source view (raw Markdown, byte-for-byte)');
     }

@@ -1919,6 +1919,220 @@ function genrePath(ctx) {
   return fallback && existsSync(fallback) ? fallback : null;
 }
 
+/**
+ * UX-01 / VF-07 / I9: resolve local Python interpreter for `service.word_diff` and
+ * `service.verify_panel` (works under both default `PYTHON_BIN` and `env -u PYTHON_BIN`).
+ * @returns {string}
+ */
+function resolveProposalPythonBin() {
+  const fromEnv = typeof process.env.PYTHON_BIN === 'string' ? process.env.PYTHON_BIN.trim() : '';
+  if (fromEnv) return fromEnv;
+  const localVenv = join(REPO_DIR, '.venv', 'bin', 'python');
+  if (existsSync(localVenv)) return localVenv;
+  const sharedVenv = '/work/embed-write/.venv/bin/python';
+  if (existsSync(sharedVenv)) return sharedVenv;
+  return 'python3';
+}
+
+const VALID_DIFF_KINDS = new Set(['equal', 'delete', 'insert', 'replace']);
+const VALID_PANEL_AXES = [
+  'Move preserved',
+  'Meaning preserved',
+  'Support preserved',
+  'Register fit',
+  'Grammar',
+  'Length delta',
+];
+const VALID_PANEL_STATUSES = new Set(['ok', 'not_available']);
+const PROPOSAL_PY_TIMEOUT_MS = 15_000;
+
+const PROPOSAL_ANALYSIS_PY = [
+  'import json, sys',
+  'from service.word_diff import word_diff',
+  'from service.verify_panel import build_panel',
+  'data = json.load(sys.stdin)',
+  'original, candidate = data["original"], data["candidate"]',
+  'ops = [{"kind": op.kind, "original_text": op.original_text, "candidate_text": op.candidate_text} for op in word_diff(original, candidate)]',
+  'panel = build_panel(original, candidate).to_dict()',
+  'json.dump({"ops": ops, "panel": panel}, sys.stdout, ensure_ascii=False)',
+].join('\n');
+
+/**
+ * UX-01: validate DiffOp rows returned by Python `service.word_diff` or an injected handler.
+ * @param {unknown} rawOps
+ * @returns {Array<{ kind: string, original_text: string, candidate_text: string }>}
+ */
+function validateProposalDiffOps(rawOps) {
+  if (!Array.isArray(rawOps)) throw new RangeError('ops must be an array');
+  /** @type {Array<{ kind: string, original_text: string, candidate_text: string }>} */
+  const out = [];
+  for (const op of rawOps) {
+    if (!isPlainObj(op)) throw new RangeError('each diff op must be an object');
+    if (typeof op.kind !== 'string' || !VALID_DIFF_KINDS.has(op.kind)) {
+      throw new RangeError(`invalid diff op kind: ${String(op.kind)}`);
+    }
+    if (typeof op.original_text !== 'string' || typeof op.candidate_text !== 'string') {
+      throw new RangeError('diff op texts must be strings');
+    }
+    out.push({
+      kind: op.kind,
+      original_text: op.original_text,
+      candidate_text: op.candidate_text,
+    });
+  }
+  return out;
+}
+
+/**
+ * VF-07 / VF-10 / VF-11: validate the 6-axis verification panel returned by Python
+ * `service.verify_panel.build_panel` fail-closed.
+ * @param {unknown} rawPanel
+ * @returns {{ axes: Array<{ axis: string, status: string, value: Record<string, unknown> | null, confidence: string | null, method_link: string, implementation: string | null, note: string }>, methods: string[] }}
+ */
+function validateProposalPanel(rawPanel) {
+  if (!isPlainObj(rawPanel)) throw new RangeError('panel must be an object');
+  if (!Array.isArray(rawPanel.axes) || rawPanel.axes.length !== VALID_PANEL_AXES.length) {
+    throw new RangeError(`panel.axes must have exactly ${VALID_PANEL_AXES.length} entries`);
+  }
+  /** @type {Array<{ axis: string, status: string, value: Record<string, unknown> | null, confidence: string | null, method_link: string, implementation: string | null, note: string }>} */
+  const axes = [];
+  for (let i = 0; i < VALID_PANEL_AXES.length; i += 1) {
+    const entry = rawPanel.axes[i];
+    if (!isPlainObj(entry)) throw new RangeError(`panel.axes[${i}] must be an object`);
+    if (entry.axis !== VALID_PANEL_AXES[i]) {
+      throw new RangeError(`panel.axes[${i}].axis expected ${VALID_PANEL_AXES[i]}, got ${String(entry.axis)}`);
+    }
+    if (typeof entry.status !== 'string' || !VALID_PANEL_STATUSES.has(entry.status)) {
+      throw new RangeError(`panel.axes[${i}].status invalid: ${String(entry.status)}`);
+    }
+    if (entry.value !== null && !isPlainObj(entry.value)) {
+      throw new RangeError(`panel.axes[${i}].value must be null or an object`);
+    }
+    if (entry.confidence !== null && (typeof entry.confidence !== 'string' || !entry.confidence.trim())) {
+      throw new RangeError(`panel.axes[${i}].confidence must be null or a non-empty string`);
+    }
+    if (typeof entry.method_link !== 'string' || !entry.method_link.trim()) {
+      throw new RangeError(`panel.axes[${i}].method_link must be a non-empty string`);
+    }
+    if (entry.implementation !== null && typeof entry.implementation !== 'string') {
+      throw new RangeError(`panel.axes[${i}].implementation must be null or a string`);
+    }
+    if (typeof entry.note !== 'string') {
+      throw new RangeError(`panel.axes[${i}].note must be a string`);
+    }
+    axes.push({
+      axis: entry.axis,
+      status: entry.status,
+      value: entry.value,
+      confidence: entry.confidence,
+      method_link: entry.method_link,
+      implementation: entry.implementation,
+      note: entry.note,
+    });
+  }
+  if (!Array.isArray(rawPanel.methods) || rawPanel.methods.length === 0) {
+    throw new RangeError('panel.methods must be a non-empty array');
+  }
+  /** @type {string[]} */
+  const methods = [];
+  for (const m of rawPanel.methods) {
+    if (typeof m !== 'string' || !m.trim()) {
+      throw new RangeError('panel.methods entries must be non-empty strings');
+    }
+    methods.push(m);
+  }
+  return { axes, methods };
+}
+
+/**
+ * UX-01 / VF-07 / I9: compute word-level diff ops (`service.word_diff.word_diff`) and the
+ * 6-axis verification panel (`service.verify_panel.build_panel`) via one local Python call.
+ * Never re-implements VF-03/VF-06/VF-07 in JS and never makes any network call.
+ * @param {string} original
+ * @param {string} candidate
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ ops: Array<{ kind: string, original_text: string, candidate_text: string }>, panel: ReturnType<typeof validateProposalPanel> }>}
+ */
+function computePythonProposalAnalysis(original, candidate, timeoutMs = PROPOSAL_PY_TIMEOUT_MS) {
+  return new Promise((resolveOut, rejectOut) => {
+    const pyBin = resolveProposalPythonBin();
+    const env = { ...process.env };
+    env.PYTHONPATH = env.PYTHONPATH ? `${REPO_DIR}:${env.PYTHONPATH}` : REPO_DIR;
+    const child = spawn(pyBin, ['-c', PROPOSAL_ANALYSIS_PY], {
+      cwd: REPO_DIR,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) rejectOut(err);
+      else resolveOut(value);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGTERM'); } catch { /* already exited */ }
+      finish(new Error(`proposal python helper timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
+    child.stdin.on('error', () => { /* guard EPIPE on early child exit */ });
+    child.on('error', (err) => finish(err));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+        finish(new Error(`proposal python helper exited with code ${code}${stderr ? `: ${stderr}` : ''}`));
+        return;
+      }
+      try {
+        const parsed = JSON.parse(Buffer.concat(stdoutChunks).toString('utf8'));
+        if (!isPlainObj(parsed)) throw new RangeError('proposal python helper returned a non-object');
+        finish(null, {
+          ops: validateProposalDiffOps(parsed.ops),
+          panel: validateProposalPanel(parsed.panel),
+        });
+      } catch (err) {
+        finish(err);
+      }
+    });
+    child.stdin.end(JSON.stringify({ original, candidate }), 'utf8');
+  });
+}
+
+/**
+ * UX-01 / I9: deterministic offline synthetic candidate generator for Stage-1 local proposals
+ * when no `proposalHandler` is injected. Never makes network calls and emits zero I8 words.
+ * @param {string} original
+ * @returns {string}
+ */
+function deterministicOfflineCandidate(original) {
+  /** @type {Array<[RegExp, string]>} */
+  const replacements = [
+    [/\bInitial\b/, 'Revised'],
+    [/\bsynthetic\b/, 'updated'],
+    [/\bparagraph\b/, 'passage'],
+    [/\bin order to\b/i, 'to'],
+    [/\bvery\s+/i, ''],
+  ];
+  for (const [re, rep] of replacements) {
+    if (re.test(original)) {
+      const next = original.replace(re, rep);
+      if (next !== original) return next;
+    }
+  }
+  const wordMatch = /[A-Za-z]{2,}/.exec(original);
+  if (wordMatch) {
+    const w = wordMatch[0];
+    const replacement = w.toLowerCase() === 'revised' ? 'updated' : 'revised';
+    return original.slice(0, wordMatch.index) + replacement + original.slice(wordMatch.index + w.length);
+  }
+  return `${original} (revised)`;
+}
+
 async function handle(req, res, ctx) {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const pathname = url.pathname;
@@ -2319,126 +2533,6 @@ async function handle(req, res, ctx) {
     }));
   }
 
-/**
- * UX-01 / I9: resolve local Python interpreter for `service.word_diff.word_diff`
- * (works under both default `PYTHON_BIN` and `env -u PYTHON_BIN`).
- * @returns {string}
- */
-function resolveProposalPythonBin() {
-  const fromEnv = typeof process.env.PYTHON_BIN === 'string' ? process.env.PYTHON_BIN.trim() : '';
-  if (fromEnv) return fromEnv;
-  const localVenv = join(REPO_DIR, '.venv', 'bin', 'python');
-  if (existsSync(localVenv)) return localVenv;
-  const sharedVenv = '/work/embed-write/.venv/bin/python';
-  if (existsSync(sharedVenv)) return sharedVenv;
-  return 'python3';
-}
-
-const VALID_DIFF_KINDS = new Set(['equal', 'delete', 'insert', 'replace']);
-
-const WORD_DIFF_PY = [
-  'import json, sys',
-  'from service.word_diff import word_diff',
-  'data = json.load(sys.stdin)',
-  'ops = [{"kind": op.kind, "original_text": op.original_text, "candidate_text": op.candidate_text} for op in word_diff(data["original"], data["candidate"])]',
-  'json.dump(ops, sys.stdout, ensure_ascii=False)',
-].join('\n');
-
-/**
- * UX-01: validate DiffOp rows returned by Python `service.word_diff` or an injected handler.
- * @param {unknown} rawOps
- * @returns {Array<{ kind: string, original_text: string, candidate_text: string }>}
- */
-function validateProposalDiffOps(rawOps) {
-  if (!Array.isArray(rawOps)) throw new RangeError('ops must be an array');
-  /** @type {Array<{ kind: string, original_text: string, candidate_text: string }>} */
-  const out = [];
-  for (const op of rawOps) {
-    if (!isPlainObj(op)) throw new RangeError('each diff op must be an object');
-    if (typeof op.kind !== 'string' || !VALID_DIFF_KINDS.has(op.kind)) {
-      throw new RangeError(`invalid diff op kind: ${String(op.kind)}`);
-    }
-    if (typeof op.original_text !== 'string' || typeof op.candidate_text !== 'string') {
-      throw new RangeError('diff op texts must be strings');
-    }
-    out.push({
-      kind: op.kind,
-      original_text: op.original_text,
-      candidate_text: op.candidate_text,
-    });
-  }
-  return out;
-}
-
-/**
- * UX-01 / I9: compute word-level diff ops via local Python `service.word_diff.word_diff`.
- * Never implements a JS diff algorithm and never makes any network call.
- * @param {string} original
- * @param {string} candidate
- * @returns {Promise<Array<{ kind: string, original_text: string, candidate_text: string }>>}
- */
-function computePythonWordDiff(original, candidate) {
-  return new Promise((resolveOps, rejectOps) => {
-    const pyBin = resolveProposalPythonBin();
-    const env = { ...process.env };
-    env.PYTHONPATH = env.PYTHONPATH ? `${REPO_DIR}:${env.PYTHONPATH}` : REPO_DIR;
-    const child = spawn(pyBin, ['-c', WORD_DIFF_PY], {
-      cwd: REPO_DIR,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    const stdoutChunks = [];
-    const stderrChunks = [];
-    child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
-    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
-    child.on('error', rejectOps);
-    child.on('close', (code) => {
-      if (code !== 0) {
-        const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
-        rejectOps(new Error(`service.word_diff exited with code ${code}${stderr ? `: ${stderr}` : ''}`));
-        return;
-      }
-      try {
-        const parsed = JSON.parse(Buffer.concat(stdoutChunks).toString('utf8'));
-        resolveOps(validateProposalDiffOps(parsed));
-      } catch (err) {
-        rejectOps(err);
-      }
-    });
-    child.stdin.end(JSON.stringify({ original, candidate }), 'utf8');
-  });
-}
-
-/**
- * UX-01 / I9: deterministic offline synthetic candidate generator for Stage-1 local proposals
- * when no `proposalHandler` is injected. Never makes network calls and emits zero I8 words.
- * @param {string} original
- * @returns {string}
- */
-function deterministicOfflineCandidate(original) {
-  /** @type {Array<[RegExp, string]>} */
-  const replacements = [
-    [/\bInitial\b/, 'Revised'],
-    [/\bsynthetic\b/, 'updated'],
-    [/\bparagraph\b/, 'passage'],
-    [/\bin order to\b/i, 'to'],
-    [/\bvery\s+/i, ''],
-  ];
-  for (const [re, rep] of replacements) {
-    if (re.test(original)) {
-      const next = original.replace(re, rep);
-      if (next !== original) return next;
-    }
-  }
-  const wordMatch = /[A-Za-z]{2,}/.exec(original);
-  if (wordMatch) {
-    const w = wordMatch[0];
-    const replacement = w.toLowerCase() === 'revised' ? 'updated' : 'revised';
-    return original.slice(0, wordMatch.index) + replacement + original.slice(wordMatch.index + w.length);
-  }
-  return `${original} (revised)`;
-}
-
   if (pathname === '/api/proposals/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.enableProposals) }));
@@ -2474,6 +2568,8 @@ function deterministicOfflineCandidate(original) {
     let candidate;
     /** @type {Array<{ kind: string, original_text: string, candidate_text: string }> | null} */
     let ops = null;
+    /** @type {ReturnType<typeof validateProposalPanel> | null} */
+    let panel = null;
     /** @type {string | null} */
     let generationRunId = null;
     try {
@@ -2489,6 +2585,7 @@ function deterministicOfflineCandidate(original) {
         } else if (isPlainObj(result) && typeof result.candidate === 'string') {
           candidate = result.candidate;
           if (result.ops !== undefined) ops = validateProposalDiffOps(result.ops);
+          if (result.panel !== undefined) panel = validateProposalPanel(result.panel);
           if (typeof result.generation_run_id === 'string' && result.generation_run_id.trim()) {
             generationRunId = result.generation_run_id.trim();
           }
@@ -2498,8 +2595,10 @@ function deterministicOfflineCandidate(original) {
       } else {
         candidate = deterministicOfflineCandidate(text);
       }
-      if (ops === null) {
-        ops = await computePythonWordDiff(text, candidate);
+      if (ops === null || panel === null) {
+        const computed = await computePythonProposalAnalysis(text, candidate);
+        if (ops === null) ops = computed.ops;
+        if (panel === null) panel = computed.panel;
       }
     } catch (err) {
       return sendError(res, 500, `proposal generation failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -2510,6 +2609,7 @@ function deterministicOfflineCandidate(original) {
       original: text,
       candidate,
       ops,
+      panel,
       ...(generationRunId ? { generation_run_id: generationRunId } : {}),
     };
     try {

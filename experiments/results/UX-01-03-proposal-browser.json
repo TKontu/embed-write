@@ -1,12 +1,12 @@
 {
   "check": "UX-01-03-proposal-browser",
-  "assignment": "R313/A907",
+  "assignment": "R313/A908",
   "provenance": {
     "basis": "LLM-built / synthetic browser verification (provisional)",
     "expert_count": 0,
     "cost_usd": 0,
     "offline_i9": true,
-    "note": "Provisional synthetic Headless Chromium E2E verification; not a G-02 gate verdict."
+    "note": "Provisional synthetic Headless Chromium E2E verification; not a G-02/G-08 gate verdict."
   },
   "all_passed": true,
   "cases_total": 4,
@@ -19,6 +19,14 @@
       "default_off_zero_requests": true,
       "del_count": 1,
       "ins_count": 1,
+      "verification_axes_count": 6,
+      "verification_axes_ok": [
+        "Support preserved",
+        "Length delta"
+      ],
+      "verification_axes_not_available_count": 4,
+      "vf11_methods_visible": true,
+      "verification_panel_non_zero_bbox": true,
       "zero_doc_steps_on_open": true,
       "zero_doc_steps_on_escape_reject": true,
       "accept_mutated_doc": true,
@@ -39,6 +47,14 @@
       "default_off_zero_requests": true,
       "del_count": 1,
       "ins_count": 1,
+      "verification_axes_count": 6,
+      "verification_axes_ok": [
+        "Support preserved",
+        "Length delta"
+      ],
+      "verification_axes_not_available_count": 4,
+      "vf11_methods_visible": true,
+      "verification_panel_non_zero_bbox": true,
       "zero_doc_steps_on_open": true,
       "zero_doc_steps_on_escape_reject": true,
       "accept_mutated_doc": true,
@@ -59,6 +75,14 @@
       "default_off_zero_requests": true,
       "del_count": 1,
       "ins_count": 1,
+      "verification_axes_count": 6,
+      "verification_axes_ok": [
+        "Support preserved",
+        "Length delta"
+      ],
+      "verification_axes_not_available_count": 4,
+      "vf11_methods_visible": true,
+      "verification_panel_non_zero_bbox": true,
       "zero_doc_steps_on_open": true,
       "zero_doc_steps_on_escape_reject": true,
       "accept_mutated_doc": true,
@@ -79,6 +103,14 @@
       "default_off_zero_requests": true,
       "del_count": 1,
       "ins_count": 1,
+      "verification_axes_count": 6,
+      "verification_axes_ok": [
+        "Support preserved",
+        "Length delta"
+      ],
+      "verification_axes_not_available_count": 4,
+      "vf11_methods_visible": true,
+      "verification_panel_non_zero_bbox": true,
       "zero_doc_steps_on_open": true,
       "zero_doc_steps_on_escape_reject": true,
       "accept_mutated_doc": true,

@@ -558,3 +558,118 @@ test('UX-01/02/03/04 + I7 real round-trip: app.js <-> server.js (Python word_dif
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// 6. VF-07: server returns validated Python service.verify_panel.build_panel
+//    and app.js renders the 6-axis panel + closes PR #1996 source-view nit
+// ---------------------------------------------------------------------------
+test('VF-07 server opt-in: POST /api/proposals returns validated 6-axis panel from Python service.verify_panel.build_panel', async () => {
+  const dir = makeTempSamplesDir('vf07-srv-panel-');
+  const srv = await startDemoServer({ dir, port: 0, enableProposals: true });
+  try {
+    const original = 'Initial synthetic paragraph with 5 kg and 12% change.';
+    const res = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 16, to: 69, text: original }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.ok(data.panel && typeof data.panel === 'object', 'response must include panel');
+    assert.ok(Array.isArray(data.panel.axes), 'panel.axes must be an array');
+    assert.equal(data.panel.axes.length, 6);
+    assert.deepEqual(
+      data.panel.axes.map((a) => a.axis),
+      ['Move preserved', 'Meaning preserved', 'Support preserved', 'Register fit', 'Grammar', 'Length delta'],
+    );
+    assert.deepEqual(
+      data.panel.axes.map((a) => a.status),
+      ['not_available', 'not_available', 'ok', 'not_available', 'not_available', 'ok'],
+    );
+    const supportAxis = data.panel.axes[2];
+    assert.equal(supportAxis.confidence, 'deterministic-literal');
+    assert.equal(supportAxis.value.preserved, true);
+    const lengthAxis = data.panel.axes[5];
+    assert.equal(lengthAxis.confidence, 'deterministic');
+    assert.equal(typeof lengthAxis.value.word_delta, 'number');
+    assert.equal(typeof lengthAxis.value.char_delta, 'number');
+    assert.ok(Array.isArray(data.panel.methods) && data.panel.methods.includes('docs/methods/llm-not-final-judge.md'));
+    assert.equal(FORBIDDEN_I8_KEY_RE.test(JSON.stringify(data)), false);
+  } finally {
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('VF-07 real round-trip: app.js renders 6-axis verification panel from server.js and source-view toggle dismisses/discards proposals', async () => {
+  const dir = makeTempSamplesDir('vf07-app-rt-');
+  const srv = await startDemoServer({ dir, port: 0, enableProposals: true });
+  const ctx = await bootDemo('vf07-app-real-rt', { baseUrl: srv.url });
+  try {
+    const { demoState } = ctx;
+    const view = demoState.editor.view;
+    const range = findTextRange(view.state.doc, 'Initial synthetic paragraph for testing proposals.');
+    assert.ok(range);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+
+    pressModShiftP(view);
+    for (let i = 0; i < 200 && !demoState.activeProposalPanel; i += 1) await wait(15);
+    assert.ok(demoState.activeProposalPanel, 'proposal panel must mount');
+
+    const vp = demoState.activeProposalPanel.querySelector('.proposal-verification-panel');
+    assert.ok(vp, 'verification panel must render inside .proposal');
+    assert.equal(vp.querySelectorAll('.proposal-axis').length, 6);
+    assert.equal(vp.querySelectorAll('.proposal-axis[data-status="ok"]').length, 2);
+    assert.equal(vp.querySelectorAll('.proposal-axis[data-status="not_available"]').length, 4);
+    assert.match(vp.textContent ?? '', /docs\/methods\/llm-not-final-judge\.md/);
+
+    // PR #1996 nit #3: switching to source view dismisses the open proposal panel
+    /** @type {HTMLButtonElement} */ (document.getElementById('source-btn')).click();
+    assert.equal(demoState.editor.isSourceView(), true);
+    assert.equal(demoState.activeProposalPanel, null);
+    assert.equal(document.querySelector('.proposal'), null);
+  } finally {
+    ctx.cleanup();
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR #1996 nit #3: switching to source view discards an in-flight proposal response', async () => {
+  /** @type {Array<(res: Response) => void>} */
+  const resolvers = [];
+  const ctx = await bootDemo('vf07-app-source-inflight', {
+    proposalsEnabled: true,
+    proposalResponse: () => new Promise((resolve) => { resolvers.push(resolve); }),
+  });
+  try {
+    const { demoState } = ctx;
+    const view = demoState.editor.view;
+    const range = findTextRange(view.state.doc, 'Initial synthetic paragraph');
+    assert.ok(range);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+
+    pressModShiftP(view);
+    for (let i = 0; i < 100 && resolvers.length < 1; i += 1) await wait(10);
+    assert.equal(resolvers.length, 1);
+
+    // Switch into source view while the request is in-flight
+    /** @type {HTMLButtonElement} */ (document.getElementById('source-btn')).click();
+    assert.equal(demoState.editor.isSourceView(), true);
+
+    // Resolve the in-flight response — must be discarded and not mount a panel
+    resolvers[0](jsonRes({
+      from: range.from,
+      to: range.to,
+      original: 'Initial synthetic paragraph',
+      candidate: 'Revised synthetic paragraph',
+      ops: [{ kind: 'replace', original_text: 'Initial', candidate_text: 'Revised' }],
+    }));
+    await wait(50);
+
+    assert.equal(demoState.activeProposalPanel, null);
+    assert.equal(document.querySelector('.proposal'), null);
+  } finally {
+    ctx.cleanup();
+  }
+});

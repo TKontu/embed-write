@@ -5,6 +5,7 @@ import { setupDom } from './dom.js';
 
 setupDom();
 const { createEditor, showProposal, undo } = await import('../src/index.js');
+const { renderVerificationPanel } = await import('../src/proposal.js');
 
 const MD = '# Title\n\nThe cat sat on the mat.\n';
 const mount = () => document.body.appendChild(document.createElement('div'));
@@ -116,6 +117,150 @@ test('accept then undo restores the original markdown exactly', async () => {
   try {
     accept.click();
     assert.equal(undo(ed), true);
+    assert.equal(ed.getMarkdown(), MD);
+  } finally { await ed.destroy(); }
+});
+
+const SAMPLE_PANEL = {
+  axes: [
+    {
+      axis: 'Move preserved',
+      status: 'not_available',
+      value: null,
+      confidence: null,
+      method_link: 'docs/architecture.md#59-proposals-and-verification',
+      implementation: null,
+      note: 'no implementation yet (VF-01)',
+    },
+    {
+      axis: 'Meaning preserved',
+      status: 'not_available',
+      value: null,
+      confidence: null,
+      method_link: 'docs/architecture.md#59-proposals-and-verification',
+      implementation: null,
+      note: 'no implementation yet (VF-02)',
+    },
+    {
+      axis: 'Support preserved',
+      status: 'ok',
+      value: { preserved: false, missing: { 'num:5 kg': 1 }, added: { 'num:6 kg': 1 } },
+      confidence: 'deterministic-literal',
+      method_link: 'docs/architecture.md#59-proposals-and-verification',
+      implementation: 'service/support_check.py',
+      note: 'literal token diff only',
+    },
+    {
+      axis: 'Register fit',
+      status: 'not_available',
+      value: null,
+      confidence: null,
+      method_link: 'docs/architecture.md#59-proposals-and-verification',
+      implementation: null,
+      note: 'no implementation yet (VF-04)',
+    },
+    {
+      axis: 'Grammar',
+      status: 'not_available',
+      value: null,
+      confidence: null,
+      method_link: 'docs/architecture.md#59-proposals-and-verification',
+      implementation: null,
+      note: 'no implementation yet (VF-05)',
+    },
+    {
+      axis: 'Length delta',
+      status: 'ok',
+      value: {
+        original_words: 10,
+        candidate_words: 12,
+        word_delta: 2,
+        word_ratio: 1.2,
+        original_chars: 50,
+        candidate_chars: 58,
+        char_delta: 8,
+        char_ratio: 1.16,
+      },
+      confidence: 'deterministic',
+      method_link: 'docs/architecture.md#59-proposals-and-verification',
+      implementation: 'service/length_delta.py',
+      note: 'reported counts and deltas',
+    },
+  ],
+  methods: ['docs/methods/llm-not-final-judge.md'],
+};
+
+test('VF-07: renderVerificationPanel renders all 6 §5.9 axes, VF-11 methods, zero inline styles, zero mutation controls, and XSS-safe textContent', () => {
+  assert.equal(typeof renderVerificationPanel, 'function');
+  const xssPanel = {
+    ...SAMPLE_PANEL,
+    axes: SAMPLE_PANEL.axes.map((a) => (
+      a.axis === 'Support preserved'
+        ? {
+            ...a,
+            value: { preserved: false, missing: { '<img src=x onerror=alert(1)>': 1 }, added: {} },
+            method_link: '<script>alert(1)</script>docs/architecture.md#59-proposals-and-verification',
+          }
+        : a
+    )),
+    methods: ['docs/methods/llm-not-final-judge.md', '<b>unsafe</b>'],
+  };
+
+  const el = renderVerificationPanel(xssPanel, document);
+  assert.equal(el.className, 'proposal-verification-panel');
+
+  const rows = [...el.querySelectorAll('.proposal-axis')];
+  assert.equal(rows.length, 6);
+  assert.deepEqual(
+    rows.map((r) => r.getAttribute('data-axis')),
+    ['Move preserved', 'Meaning preserved', 'Support preserved', 'Register fit', 'Grammar', 'Length delta'],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.getAttribute('data-status')),
+    ['not_available', 'not_available', 'ok', 'not_available', 'not_available', 'ok'],
+  );
+
+  // Support preserved & Length delta values rendered human-readably
+  const supportRow = rows[2];
+  assert.match(supportRow.querySelector('.proposal-axis-value').textContent, /missing/i);
+  assert.match(supportRow.querySelector('.proposal-axis-value').textContent, /<img src=x onerror=alert\(1\)>/);
+  assert.equal(supportRow.querySelector('.proposal-axis-confidence').textContent, 'deterministic-literal');
+
+  const lengthRow = rows[5];
+  assert.match(lengthRow.querySelector('.proposal-axis-value').textContent, /\+2 words/);
+  assert.match(lengthRow.querySelector('.proposal-axis-value').textContent, /\+8 chars/);
+  assert.equal(lengthRow.querySelector('.proposal-axis-confidence').textContent, 'deterministic');
+
+  // 4 gated axes show not available
+  for (const idx of [0, 1, 3, 4]) {
+    assert.match(rows[idx].querySelector('.proposal-axis-value').textContent, /not available/i);
+  }
+
+  // VF-11 methods reference rendered as plain text
+  const methodsEl = el.querySelector('.proposal-verification-methods');
+  assert.ok(methodsEl);
+  assert.match(methodsEl.textContent, /docs\/methods\/llm-not-final-judge\.md/);
+
+  // Zero innerHTML/XSS injection, zero mutation controls (I5), zero inline styles (I3), zero banned I8 words
+  assert.equal(el.querySelectorAll('img, script, b, button, input, textarea, select, a').length, 0);
+  const inlineStyled = [el, ...el.querySelectorAll('*')].filter((n) => Boolean(n.getAttribute('style')));
+  assert.equal(inlineStyled.length, 0);
+  assert.equal(/quality|score|coherence|correct/i.test(el.textContent), false);
+  assert.equal(/\bundefined\b/.test(el.textContent), false);
+});
+
+test('VF-07: showProposal renders verification panel when proposal.panel is provided and omits it when absent', async () => {
+  const ed = await createEditor({ root: mount(), markdown: MD });
+  try {
+    const r = find(ed, 'cat');
+    const withoutPanel = showProposal(ed, { ...r, original: 'cat', text: 'dog', ops });
+    assert.equal(withoutPanel.querySelector('.proposal-verification-panel'), null);
+
+    const withPanel = showProposal(ed, { ...r, original: 'cat', text: 'dog', ops, panel: SAMPLE_PANEL });
+    const vp = withPanel.querySelector('.proposal-verification-panel');
+    assert.ok(vp, 'verification panel must render when proposal.panel is provided');
+    assert.equal(vp.querySelectorAll('.proposal-axis').length, 6);
+    assert.match(vp.textContent, /docs\/methods\/llm-not-final-judge\.md/);
     assert.equal(ed.getMarkdown(), MD);
   } finally { await ed.destroy(); }
 });

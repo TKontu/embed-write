@@ -1,6 +1,6 @@
 // @ts-check
-// R313/A907 (UX-01, UX-02, UX-03, UX-04, I3, I5, I6, I7, I8, I9, D-197):
-// Real 4/4 Headless Chromium E2E verification for Stage-1 proposal panel app wiring:
+// R313/A908 (UX-01, UX-02, UX-03, UX-04, UX-05, VF-03, VF-06, VF-07, VF-10, VF-11, I3, I5, I6, I7, I8, I9, D-197):
+// Real 4/4 Headless Chromium E2E verification for Stage-1 proposal panel + 6-axis verification panel:
 // Matrix: 1440x900 & 390x844 x light & dark themes (4/4 PASS).
 // Provenance: LLM-built / synthetic browser verification (provisional), expert_count = 0, $0.00 USD, offline I9.
 // Developer bench, unwired by design; CI has no browser.
@@ -198,14 +198,33 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
     `);
 
     await waitFor(cdp, async () => Boolean(await cdp.eval(`
-      Boolean(document.querySelector('.proposal .diff del') && document.querySelector('.proposal .diff ins'))
-    `)), `proposal diff panel visible (${tag})`);
+      Boolean(
+        document.querySelector('.proposal .diff del')
+        && document.querySelector('.proposal .diff ins')
+        && document.querySelector('.proposal .proposal-verification-panel')
+      )
+    `)), `proposal diff + verification panel visible (${tag})`);
 
     const openCheck = await cdp.eval(`
       (async () => {
         const m = await import('/@app/demo/app.js');
         const { undo } = await import('/@app/src/index.js');
         const panel = document.querySelector('.proposal');
+        const vp = panel?.querySelector('.proposal-verification-panel');
+        const axisNodes = vp ? [...vp.querySelectorAll('.proposal-axis')] : [];
+        const axisNames = axisNodes.map((n) => n.getAttribute('data-axis'));
+        const okAxes = axisNodes
+          .filter((n) => n.getAttribute('data-status') === 'ok')
+          .map((n) => n.getAttribute('data-axis'));
+        const notAvailableCount = axisNodes.filter((n) => n.getAttribute('data-status') === 'not_available').length;
+        const vpRect = vp ? vp.getBoundingClientRect() : null;
+        const vpNonZeroBbox = Boolean(vpRect && vpRect.width > 0 && vpRect.height > 0);
+        const allAxesNonZeroBbox = axisNodes.length === 6 && axisNodes.every((n) => {
+          const r = n.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        const methodsText = vp?.querySelector('.proposal-verification-methods')?.textContent ?? '';
+        const vf11MethodsVisible = methodsText.includes('llm-not-final-judge.md');
         const delCount = panel?.querySelectorAll('.diff del').length ?? 0;
         const insCount = panel?.querySelectorAll('.diff ins').length ?? 0;
         const inlineStyled = panel
@@ -217,6 +236,13 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
         return {
           delCount,
           insCount,
+          verificationAxesCount: axisNodes.length,
+          axisNames,
+          okAxes,
+          notAvailableCount,
+          vf11MethodsVisible,
+          vpNonZeroBbox,
+          allAxesNonZeroBbox,
           inlineStyled,
           hasBannedI8,
           hasUndefined,
@@ -302,9 +328,32 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
     const externalRequestsCount = caseRequests.filter((r) => !isLoopbackOrLocalUrl(r.url)).length;
     const maxOverflowPx = Math.max(openCheck.overflowPx, rejectCheck.overflowPx, acceptUndoCheck.overflowPx);
 
+    const expectedAxisOrder = [
+      'Move preserved',
+      'Meaning preserved',
+      'Support preserved',
+      'Register fit',
+      'Grammar',
+      'Length delta',
+    ];
+    const axisOrderOk = Array.isArray(openCheck.axisNames)
+      && openCheck.axisNames.length === expectedAxisOrder.length
+      && expectedAxisOrder.every((name, idx) => openCheck.axisNames[idx] === name);
+    const okAxesMatch = Array.isArray(openCheck.okAxes)
+      && openCheck.okAxes.length === 2
+      && openCheck.okAxes[0] === 'Support preserved'
+      && openCheck.okAxes[1] === 'Length delta';
+
     const passed = defaultOffOk
       && openCheck.delCount > 0
       && openCheck.insCount > 0
+      && openCheck.verificationAxesCount === 6
+      && axisOrderOk
+      && okAxesMatch
+      && openCheck.notAvailableCount === 4
+      && openCheck.vf11MethodsVisible
+      && openCheck.vpNonZeroBbox
+      && openCheck.allAxesNonZeroBbox
       && openCheck.mdUnchangedOnOpen
       && openCheck.zeroStepsOnOpen
       && openCheck.inlineStyled === 0
@@ -343,6 +392,11 @@ async function runCase(cdp, errors, networkLog, root, vp, theme) {
       default_off_zero_requests: defaultOffOk && defaultOffProposalRequests === 0,
       del_count: openCheck.delCount,
       ins_count: openCheck.insCount,
+      verification_axes_count: openCheck.verificationAxesCount,
+      verification_axes_ok: openCheck.okAxes,
+      verification_axes_not_available_count: openCheck.notAvailableCount,
+      vf11_methods_visible: openCheck.vf11MethodsVisible,
+      verification_panel_non_zero_bbox: openCheck.vpNonZeroBbox && openCheck.allAxesNonZeroBbox,
       zero_doc_steps_on_open: openCheck.mdUnchangedOnOpen && openCheck.zeroStepsOnOpen,
       zero_doc_steps_on_escape_reject: rejectCheck.mdUnchangedOnReject && rejectCheck.zeroStepsOnReject,
       accept_mutated_doc: acceptUndoCheck.mutatedOnAccept,
@@ -391,13 +445,13 @@ async function main() {
   const allPassed = cases.length === 4 && cases.every((c) => c.passed);
   const record = {
     check: 'UX-01-03-proposal-browser',
-    assignment: 'R313/A907',
+    assignment: 'R313/A908',
     provenance: {
       basis: 'LLM-built / synthetic browser verification (provisional)',
       expert_count: 0,
       cost_usd: 0.0,
       offline_i9: true,
-      note: 'Provisional synthetic Headless Chromium E2E verification; not a G-02 gate verdict.',
+      note: 'Provisional synthetic Headless Chromium E2E verification; not a G-02/G-08 gate verdict.',
     },
     all_passed: allPassed,
     cases_total: cases.length,
