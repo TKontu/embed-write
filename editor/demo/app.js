@@ -576,15 +576,22 @@ async function checkExternalChange() {
 
 /** IA-05: live edit-log hook state (I6 opt-in, I7 append-only, I8 zero aggregate keys, I9 offline-only). */
 const EDIT_LOG_SESSION_MAX = 500;
+const FORBIDDEN_PANEL_KEY_RE = /quality_score|overall_score|combined_score|aggregate_score|composite_score|total_score|weighted_sum|score_mean/i;
 /** @type {'unknown' | 'enabled' | 'disabled'} */
 let editLogEnabled = STATIC ? 'disabled' : 'unknown';
 /** @type {Promise<void> | null} */
 let editLogProbePromise = null;
 let editLogSessionToken = 0;
+/** EL-02: per-node proposal context so subsequent manual edits retain original_text, candidate, and VF-07 panel_values. @type {Map<string, { original_text: string, candidate: string, panel_values: Record<string, unknown> }>} */
+const proposalContextByNode = new Map();
+/** Guard suppressing duplicate editLogHookPlugin emission during acceptProposal transactions. */
+let inProposalAcceptTx = false;
 
 /** Reset per-document edit-log session state on sample switch or teardown. */
 function resetEditLogSession() {
   editLogSessionToken += 1;
+  proposalContextByNode.clear();
+  inProposalAcceptTx = false;
   state.editLogEntries.length = 0;
   state.editLogErrors.length = 0;
 }
@@ -860,11 +867,13 @@ function editLogContextFor(nodeId, editorState) {
     }
   }
 
+  const proposalCtx = nodeId ? proposalContextByNode.get(nodeId) : undefined;
   return {
     genre: activeGenre,
     section_type: sectionType,
     move: moveLabel,
-    panel_values: {},
+    ...(proposalCtx ? { original_text: proposalCtx.original_text, candidate: proposalCtx.candidate } : {}),
+    panel_values: proposalCtx ? { ...proposalCtx.panel_values } : {},
   };
 }
 
@@ -2197,13 +2206,37 @@ async function probeProposals() {
 }
 
 /**
- * UX-02 / I7 / UX-05: handle proposal accept / edit / reject without blocking or mutating the doc.
+ * EL-01 / VF-07 / I8: extract a per-axis panel_values map from VF-07 panel.axes.
+ * Never emits aggregate/combined quality score keys.
+ * @param {import('../src/proposal.js').VerificationPanelData | null | undefined} panel
+ * @returns {Record<string, unknown>}
+ */
+function extractProposalPanelValues(panel) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  if (!panel || !Array.isArray(panel.axes)) return out;
+  for (const entry of panel.axes) {
+    if (!entry || typeof entry !== 'object') continue;
+    const axis = typeof entry.axis === 'string' ? entry.axis.trim() : '';
+    if (!axis || FORBIDDEN_PANEL_KEY_RE.test(axis)) continue;
+    out[axis] = {
+      status: typeof entry.status === 'string' ? entry.status : 'not_available',
+      value: entry.value ?? null,
+      confidence: typeof entry.confidence === 'string' ? entry.confidence : null,
+    };
+  }
+  return out;
+}
+
+/**
+ * UX-02 / EL-02 / I7 / UX-05: handle proposal accept / edit / reject without blocking or mutating the doc.
  * @param {import('../src/proposal.js').ProposalAction} action
  * @param {NonNullable<typeof state.editor>} editor
  * @param {string} generationRunId
+ * @param {Record<string, unknown>} panelValues
  * @param {number} sessionToken
  */
-function handleProposalAction(action, editor, generationRunId, sessionToken) {
+function handleProposalAction(action, editor, generationRunId, panelValues, sessionToken) {
   activeProposalPanel = null;
   if (proposalMount) {
     proposalMount.replaceChildren();
@@ -2214,30 +2247,42 @@ function handleProposalAction(action, editor, generationRunId, sessionToken) {
     ? 'Proposal accepted'
     : (action.action === 'edit' ? 'Proposal edited and accepted' : 'Proposal rejected');
   setStatus(label);
-  if (editLogEnabled === 'enabled' && !STATIC && !placementActive && !editor.view?.isDestroyed) {
+  if (!STATIC && !placementActive && !editor.view?.isDestroyed) {
     let nodeId = '';
     try {
       const doc = editor.view.state.doc;
       const safePos = Math.max(0, Math.min(action.from, doc.content.size));
       const $pos = doc.resolve(safePos);
-      if ($pos.depth >= 1) {
-        const id = $pos.node(1)?.attrs?.id;
-        if (typeof id === 'string') nodeId = id;
+      for (let d = $pos.depth; d >= 1; d -= 1) {
+        const id = $pos.node(d)?.attrs?.id;
+        if (typeof id === 'string' && id.length > 0) {
+          nodeId = id;
+          break;
+        }
       }
     } catch { /* fallback to unknown context */ }
-    const ctx = editLogContextFor(nodeId, editor.view.state);
-    handleEditLogEntry({
-      genre: ctx.genre,
-      section_type: ctx.section_type,
-      move: ctx.move,
-      original_text: action.original,
-      candidate: action.candidate,
-      final_text: action.final ?? action.original,
-      action: action.action,
-      panel_values: ctx.panel_values,
-      generation_run_id: generationRunId,
-      timestamp: new Date().toISOString(),
-    }, editor, sessionToken);
+    if ((action.action === 'accept' || action.action === 'edit') && nodeId) {
+      proposalContextByNode.set(nodeId, {
+        original_text: action.original,
+        candidate: action.candidate,
+        panel_values: { ...panelValues },
+      });
+    }
+    if (editLogEnabled !== 'disabled') {
+      const ctx = editLogContextFor(nodeId, editor.view.state);
+      handleEditLogEntry({
+        genre: ctx.genre,
+        section_type: ctx.section_type,
+        move: ctx.move,
+        original_text: action.original,
+        candidate: action.candidate,
+        final_text: action.final ?? action.original,
+        action: action.action,
+        panel_values: { ...panelValues },
+        generation_run_id: generationRunId,
+        timestamp: new Date().toISOString(),
+      }, editor, sessionToken);
+    }
   }
 }
 
@@ -2301,6 +2346,7 @@ async function handleProposalRequest(req, editor, docLoadToken) {
     const generationRunId = typeof data.generation_run_id === 'string' && data.generation_run_id.trim()
       ? data.generation_run_id.trim()
       : 'proposal-local';
+    const panelValues = extractProposalPanelValues(data.panel);
     const panel = showProposal(
       editor,
       {
@@ -2309,11 +2355,12 @@ async function handleProposalRequest(req, editor, docLoadToken) {
         original: typeof data.original === 'string' ? data.original : req.text,
         text: data.candidate,
         ops: data.ops,
+        generationRunId,
         ...(data.panel && Array.isArray(data.panel.axes) ? { panel: data.panel } : {}),
       },
       {
         doc: document,
-        onAction: (action) => handleProposalAction(action, editor, generationRunId, sessionToken),
+        onAction: (action) => handleProposalAction(action, editor, generationRunId, panelValues, sessionToken),
       },
     );
     const mount = ensureProposalMount();
@@ -2587,11 +2634,32 @@ async function load(name) {
                 }
               },
             }),
+            new Plugin({
+              state: {
+                init: () => null,
+                apply(tr) {
+                  inProposalAcceptTx = Boolean(tr.getMeta('proposalAccept'));
+                  return null;
+                },
+              },
+            }),
             provenancePlugin(),
             editLogHookPlugin({
               getContext: (nodeId, editorState) => editLogContextFor(nodeId, editorState),
-              onEntry: (entry) => handleEditLogEntry(entry, editor, editLogToken),
+              onEntry: (entry) => {
+                if (inProposalAcceptTx) return;
+                handleEditLogEntry(entry, editor, editLogToken);
+              },
               onError: (err) => recordEditLogError(err, editLogToken),
+            }),
+            new Plugin({
+              state: {
+                init: () => null,
+                apply() {
+                  inProposalAcceptTx = false;
+                  return null;
+                },
+              },
             }),
           ]
         : []),

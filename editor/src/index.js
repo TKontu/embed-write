@@ -10,7 +10,7 @@ import {
 import { createTimer } from '@milkdown/ctx';
 import {
   schema, parseMarkdown, serializeMarkdown, overlayPlugin, idPlugin, referencePlugin, openMarkdown, assignIds,
-  buildSidecar, parseSidecar, reattachIds, serializeSidecar,
+  buildSidecar, parseSidecar, reattachIds, serializeSidecar, currentProvenance, provenanceKey,
 } from 'docmodel';
 import { Plugin } from '@milkdown/prose/state';
 import { history, undo as pmUndo, closeHistory } from '@milkdown/prose/history';
@@ -169,18 +169,65 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
 }
 
 /**
+ * Collect unique non-empty block ids touched by [from, to] in `doc`, in document order.
+ * @param {import('prosemirror-model').Node} doc
+ * @param {number} from
+ * @param {number} to
+ * @returns {string[]}
+ */
+function touchedBlockIds(doc, from, to) {
+  /** @type {Set<string>} */
+  const ids = new Set();
+  const lo = Math.max(0, Math.min(from, doc.content.size));
+  const hi = Math.max(lo, Math.min(to, doc.content.size));
+  doc.nodesBetween(lo, hi, (node) => {
+    const id = node.type.spec.attrs && 'id' in node.type.spec.attrs ? node.attrs.id : null;
+    if (typeof id === 'string' && id.length > 0) ids.add(id);
+    return !node.isTextblock;
+  });
+  if (ids.size === 0 && doc.content.size > 0) {
+    const $pos = doc.resolve(lo);
+    for (let d = $pos.depth; d >= 1; d -= 1) {
+      const node = $pos.node(d);
+      const id = node.type.spec.attrs && 'id' in node.type.spec.attrs ? node.attrs.id : null;
+      if (typeof id === 'string' && id.length > 0) {
+        ids.add(id);
+        break;
+      }
+    }
+  }
+  return [...ids];
+}
+
+/**
  * UX-04: replace [from, to) with candidate `text` in one undoable transaction. closeHistory makes
  * each accept its own undo step even when accepts follow each other within history's group delay.
- * Unwired by design until UX-02 (accept/reject UI) calls it.
+ * When `provenance` (`{ run, kind? }`) is supplied, updates affected blocks' docmodel provenance
+ * in the same single-undo-step transaction (EL-02 / I7).
  * @param {{ view: import('prosemirror-view').EditorView }} ed
- * @param {{ from: number, to: number, text: string }} proposal
+ * @param {{ from: number, to: number, text: string, provenance?: { run: string, kind?: 'machine' | 'machine-edited' } | null }} proposal
  * @returns {boolean} false, and no change, for a bad range or a read-only document (AP-08)
  */
-export function acceptProposal({ view }, { from, to, text }) {
+export function acceptProposal({ view }, { from, to, text, provenance = null }) {
   if (view.editable === false) return false;
   const { state } = view;
   if (!(0 <= from && from <= to && to <= state.doc.content.size)) return false;
   const tr = text ? state.tr.insertText(text, from, to) : state.tr.delete(from, to);
+  tr.setMeta('proposalAccept', true);
+  if (provenance && typeof provenance.run === 'string' && provenance.run.trim()) {
+    const run = provenance.run.trim();
+    const kind = provenance.kind === 'machine-edited' ? 'machine-edited' : 'machine';
+    const endPos = text ? from + text.length : from;
+    const ids = touchedBlockIds(tr.doc, from, endPos);
+    if (ids.length > 0) {
+      const touched = new Set(ids);
+      const restored = [
+        ...currentProvenance(state).filter((e) => !touched.has(e.node)),
+        ...ids.map((node) => ({ node, kind, run })),
+      ];
+      tr.setMeta(provenanceKey, { restore: restored });
+    }
+  }
   view.dispatch(closeHistory(tr).scrollIntoView());
   return true;
 }
