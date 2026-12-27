@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "item": "IN-02-section-sequence-evidence-and-browser",
+  "assignment": "R313/A883",
+  "invariants_checked": [
+    "I3",
+    "I6",
+    "I8",
+    "I9"
+  ],
+  "math_threads": {
+    "OPENBLAS_NUM_THREADS": "4",
+    "OMP_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4"
+  },
+  "case_count": 4,
+  "passed_count": 4,
+  "all_passed": true,
+  "cases": [
+    {
+      "case_id": "light_desktop",
+      "theme": "light",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": false,
+      "move_mark_count": 8,
+      "opening_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 223,
+          "height": 122.16
+        },
+        "text_rect": {
+          "width": 223,
+          "height": 36
+        },
+        "sentence_length": 42,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "following_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 223,
+          "height": 104.16
+        },
+        "text_rect": {
+          "width": 223,
+          "height": 18
+        },
+        "sentence_length": 40,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 321,
+      "external_requests_count": 0,
+      "passed": true
+    },
+    {
+      "case_id": "light_mobile",
+      "theme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": false,
+      "move_mark_count": 8,
+      "opening_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 320.5,
+          "height": 83.09
+        },
+        "text_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "sentence_length": 42,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "following_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 320.5,
+          "height": 83.09
+        },
+        "text_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "sentence_length": 40,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 318,
+      "external_requests_count": 0,
+      "passed": true
+    },
+    {
+      "case_id": "dark_desktop",
+      "theme": "dark",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "media_matches_dark": true,
+      "move_mark_count": 8,
+      "opening_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 223,
+          "height": 122.16
+        },
+        "text_rect": {
+          "width": 223,
+          "height": 36
+        },
+        "sentence_length": 42,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "following_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 223,
+          "height": 104.16
+        },
+        "text_rect": {
+          "width": 223,
+          "height": 18
+        },
+        "sentence_length": 40,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 318,
+      "external_requests_count": 0,
+      "passed": true
+    },
+    {
+      "case_id": "dark_mobile",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "media_matches_dark": true,
+      "move_mark_count": 8,
+      "opening_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 320.5,
+          "height": 83.09
+        },
+        "text_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "sentence_length": 42,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "following_block": {
+        "present": true,
+        "boxes_visible": true,
+        "evidence_rect": {
+          "width": 320.5,
+          "height": 83.09
+        },
+        "text_rect": {
+          "width": 320.5,
+          "height": 18
+        },
+        "sentence_length": 40,
+        "sentence_format_valid": true,
+        "pattern_fit_caption_present": true,
+        "undefined_text_detected": false,
+        "inline_color_violations": 0,
+        "banned_i8_hits": 0,
+        "passed": true
+      },
+      "doc_steps": 0,
+      "horizontal_overflow_px": 0,
+      "console_and_page_error_count": 0,
+      "expected_optional_404_count": 2,
+      "total_network_requests": 318,
+      "external_requests_count": 0,
+      "passed": true
+    }
+  ]
+}

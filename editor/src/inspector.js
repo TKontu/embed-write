@@ -123,9 +123,25 @@ export function signalAttrs(el) {
 /** @param {string} id */
 const anchorId = (id) => `method-${id}`;
 
+const DEFAULT_SEQUENCE_SOURCE = 'synthetic samples, LLM-built';
+
+/**
+ * Clean an optional sequence-evidence text field (`sectionType` or `sourceLabel`), enforcing
+ * I8/D-197 non-directive phrasing. Returns `fallback` when absent, blank, or forbidden.
+ * @param {string | null | undefined} value
+ * @param {string} fallback
+ * @returns {string}
+ */
+function sanitizeSequenceText(value, fallback) {
+  const cleaned = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  if (!cleaned || FORBIDDEN_NON_DIRECTIVE_RE.test(cleaned)) return fallback;
+  return cleaned;
+}
+
 /**
  * @typedef {{ from: string | null, to: string, count: number, of: number,
- *   fromName?: string, toName?: string }} SequenceEvidence
+ *   fromName?: string, toName?: string, unit?: 'samples' | 'reports',
+ *   sectionType?: string, sourceLabel?: string }} SequenceEvidence
  */
 
 /**
@@ -135,21 +151,30 @@ const anchorId = (id) => `method-${id}`;
 export function evidenceSentence(ev) {
   const to = ev.toName ?? ev.to;
   const from = ev.fromName ?? ev.from;
-  if (ev.from === null) return `${to} opens the report in ${ev.count} of ${ev.of} samples`;
-  if (!ev.count) return `No sample has ${to} after ${from}`;
-  return `${to} follows ${from} in ${ev.count} of ${ev.of} samples`;
+  const isReports = ev.unit === 'reports';
+  const singular = isReports ? 'report' : 'sample';
+  const plural = isReports ? 'reports' : 'samples';
+  const section = sanitizeSequenceText(ev.sectionType, '');
+  if (ev.from === null) {
+    const target = section || 'the report';
+    return `${to} opens ${target} in ${ev.count} of ${ev.of} ${plural}`;
+  }
+  const scope = section ? ` (${section})` : '';
+  if (!ev.count) return `No ${singular} has ${to} after ${from}${scope}`;
+  return `${to} follows ${from} in ${ev.count} of ${ev.of} ${plural}${scope}`;
 }
 
 /**
  * IN-02: the sequence-evidence section of the inspector. Labels say synthetic, LLM-built samples
- * and pattern fit, not a verdict (I8). No colours (I3).
+ * (or supplied non-directive sourceLabel) and pattern fit, not a verdict (I8). No colours (I3).
  * @param {Document} doc @param {SequenceEvidence} ev
  */
 export function renderSequenceEvidence(doc, ev) {
   const section = doc.createElement('section');
   section.className = 'inspector-evidence';
   const h = doc.createElement('h3');
-  h.textContent = 'Sequence evidence (synthetic samples, LLM-built)';
+  const source = sanitizeSequenceText(ev.sourceLabel, DEFAULT_SEQUENCE_SOURCE);
+  h.textContent = `Sequence evidence (${source})`;
   const p = doc.createElement('p');
   p.className = 'inspector-evidence-text';
   p.textContent = evidenceSentence(ev);
