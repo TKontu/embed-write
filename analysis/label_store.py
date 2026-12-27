@@ -4,16 +4,30 @@ Append-only JSON Lines (UTF-8, one object per line). Records match the
 analysis.label_precedence.resolve_labels and analysis.distill_scheduler candidate contracts
 with source "slow_layer" or "expert".
 
+Writer hardening:
+- Both append() and append_expert() share a single hardened writer that refuses symlinks
+  and non-regular files (lstat + O_NOFOLLOW + fstat), creates missing parent directories,
+  and enforces 0o600 file permissions.
+- Concurrent writers are serialized within a process via a per-instance threading.Lock and
+  across processes via POSIX advisory file locking (fcntl.flock LOCK_EX when available).
+
 Connections:
 - Production callers: editor/demo/server.js (--candidate-labels) and ingest_demo_corrections()
-  feed expert corrections; analysis/distill_scheduler.py (DS-03) consumes CandidateLabelStore.
-Residual: single writer only; no file locking and no rotation.
+  feed expert corrections; analysis/slow_path.py feeds slow-layer verdicts;
+  analysis/distill_scheduler.py (DS-03) consumes CandidateLabelStore.
+Residual: no log rotation.
 """
 
 import json
 import math
 import os
 import stat
+import threading
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None
 
 _CORRECTIONS_SUFFIX = ".corrections.json"
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -43,9 +57,47 @@ def _refuse_symlink_or_nonregular(path, *, allow_missing=True):
 class CandidateLabelStore:
     def __init__(self, path):
         self.path = path
+        self._lock = threading.Lock()
+        # Keep a name-mangled alias so subclasses defining their own self._lock
+        # (e.g. _RestrictedCandidateLabelStore) cannot self-deadlock around super().append().
+        self.__write_lock = self._lock
+
+    def _append_line(self, line: str) -> None:
+        """Refuse symlinks/non-regular files, lock in-process and cross-process, enforce 0o600, and append."""
+        _refuse_symlink_or_nonregular(self.path, allow_missing=True)
+        parent = os.path.dirname(os.path.abspath(self.path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | _O_NOFOLLOW
+        data = line.encode("utf-8")
+        with self.__write_lock:
+            _refuse_symlink_or_nonregular(self.path, allow_missing=True)
+            fd = os.open(self.path, flags, 0o600)
+            locked = False
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError("refusing symlink or non-regular file")
+                if fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    locked = True
+                os.chmod(fd, 0o600)
+                view = memoryview(data)
+                written = 0
+                while written < len(data):
+                    n = os.write(fd, view[written:])
+                    if n <= 0:
+                        raise OSError("short write while appending candidate label")
+                    written += n
+            finally:
+                if locked and fcntl is not None:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+                os.close(fd)
 
     def append(self, node_id, label, model_version, timestamp):
-        """Validate, then append one full line and flush. Nothing is written on ValueError."""
+        """Validate, refuse symlinks, and append one slow_layer JSONL line with 0o600 mode."""
         _require_str("node_id", node_id)
         _require_str("label", label)
         _require_str("model_version", model_version)
@@ -58,16 +110,13 @@ class CandidateLabelStore:
             "timestamp": timestamp,
         }
         line = json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n"
-        with open(self.path, "a", encoding="utf-8") as fh:
-            fh.write(line)
-            fh.flush()
+        self._append_line(line)
 
     def append_expert(self, node_id, label, timestamp):
         """Validate, refuse symlinks, and append one canonical expert JSONL line with 0o600 mode."""
         _require_str("node_id", node_id)
         _require_str("label", label)
         _require_timestamp(timestamp)
-        _refuse_symlink_or_nonregular(self.path, allow_missing=True)
         record = {
             "node_id": node_id,
             "label": label,
@@ -75,28 +124,23 @@ class CandidateLabelStore:
             "timestamp": timestamp,
         }
         line = json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n"
-        parent = os.path.dirname(os.path.abspath(self.path))
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | _O_NOFOLLOW
-        fd = os.open(self.path, flags, 0o600)
-        try:
-            os.chmod(fd, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fd = -1
-                fh.write(line)
-                fh.flush()
-        finally:
-            if fd >= 0:
-                os.close(fd)
+        self._append_line(line)
 
     def iter_candidates(self):
         """Yield stored records in file order, streaming line by line."""
         _refuse_symlink_or_nonregular(self.path, allow_missing=True)
         try:
-            fh = open(self.path, encoding="utf-8")
+            fd = os.open(self.path, os.O_RDONLY | _O_NOFOLLOW)
         except FileNotFoundError:
             return
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("refusing symlink or non-regular file")
+            fh = os.fdopen(fd, "r", encoding="utf-8")
+            fd = -1
+        finally:
+            if fd >= 0:
+                os.close(fd)
         with fh:
             for lineno, line in enumerate(fh, start=1):
                 try:
