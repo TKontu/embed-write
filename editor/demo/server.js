@@ -1948,6 +1948,11 @@ const PROPOSAL_PY_TIMEOUT_MS = 15_000;
 const DEFAULT_PROPOSAL_CANDIDATES = 2;
 const DEFAULT_PROPOSAL_TIMEOUT_MS = 45_000;
 const PROPOSAL_BRIDGE_MAX_STDOUT_BYTES = 4 * 1024 * 1024;
+const PROPOSAL_BRIDGE_MAX_STDERR_BYTES = 64 * 1024;
+const FORBIDDEN_I8_NOTE_RE = new RegExp(
+  `\\b(?:${[...FORBIDDEN_GENRE_AGGREGATE_KEYS, 'weighted_sum', 'score_mean'].join('|')})\\b`,
+  'i',
+);
 
 const PROPOSAL_ANALYSIS_PY = [
   'import json, sys',
@@ -2048,6 +2053,82 @@ function validateProposalPanel(rawPanel) {
 }
 
 /**
+ * VF-08 / VF-09 / I8: validate multi-candidate proposal array fail-closed.
+ * @param {unknown} rawCandidates
+ * @returns {Array<{
+ *   text: string,
+ *   ops: Array<{ kind: string, original_text: string, candidate_text: string }>,
+ *   panel: ReturnType<typeof validateProposalPanel>,
+ *   hidden: boolean,
+ *   filterReason: string | null,
+ *   index: number,
+ * }>}
+ */
+function validateProposalCandidates(rawCandidates) {
+  if (!Array.isArray(rawCandidates) || rawCandidates.length === 0) {
+    throw new RangeError('candidates must be a non-empty array');
+  }
+  /** @type {Array<{ text: string, ops: Array<{ kind: string, original_text: string, candidate_text: string }>, panel: ReturnType<typeof validateProposalPanel>, hidden: boolean, filterReason: string | null, index: number }>} */
+  const out = [];
+  for (let i = 0; i < rawCandidates.length; i += 1) {
+    const entry = rawCandidates[i];
+    if (!isPlainObj(entry)) throw new RangeError(`candidates[${i}] must be an object`);
+    assertNoGenreAggregateKeys(entry, `candidates[${i}]`, new WeakSet());
+    if (typeof entry.text !== 'string' || !entry.text.trim()) {
+      throw new RangeError(`candidates[${i}].text must be a non-empty string`);
+    }
+    const ops = validateProposalDiffOps(entry.ops);
+    const panel = validateProposalPanel(entry.panel);
+    assertNoGenreAggregateKeys(panel, `candidates[${i}].panel`, new WeakSet());
+    if (typeof entry.hidden !== 'boolean') {
+      throw new RangeError(`candidates[${i}].hidden must be a boolean`);
+    }
+    if (entry.filterReason !== undefined && entry.filterReason !== null && typeof entry.filterReason !== 'string') {
+      throw new RangeError(`candidates[${i}].filterReason must be a string or null`);
+    }
+    if (entry.index !== undefined && (!Number.isInteger(entry.index) || entry.index < 0)) {
+      throw new RangeError(`candidates[${i}].index must be a non-negative integer`);
+    }
+    out.push({
+      text: entry.text,
+      ops,
+      panel,
+      hidden: entry.hidden,
+      filterReason: entry.filterReason ?? null,
+      index: entry.index !== undefined ? entry.index : i,
+    });
+  }
+  return out;
+}
+
+/**
+ * VF-08: validate hidden_count as a non-negative integer.
+ * @param {unknown} rawHiddenCount
+ * @returns {number}
+ */
+function validateProposalHiddenCount(rawHiddenCount) {
+  if (!Number.isInteger(rawHiddenCount) || /** @type {number} */ (rawHiddenCount) < 0) {
+    throw new RangeError('hidden_count must be a non-negative integer');
+  }
+  return /** @type {number} */ (rawHiddenCount);
+}
+
+/**
+ * VF-09 / I8 / D-197: validate ordering_note as a string with zero banned I8 aggregate keys.
+ * @param {unknown} rawOrderingNote
+ * @returns {string}
+ */
+function validateProposalOrderingNote(rawOrderingNote) {
+  if (typeof rawOrderingNote !== 'string') {
+    throw new RangeError('ordering_note must be a string');
+  }
+  if (FORBIDDEN_I8_NOTE_RE.test(rawOrderingNote)) {
+    throw new RangeError('Invariant I8 violation in ordering_note: contains forbidden aggregate key');
+  }
+  return rawOrderingNote;
+}
+
+/**
  * UX-01 / VF-07 / I9: compute word-level diff ops (`service.word_diff.word_diff`) and the
  * 6-axis verification panel (`service.verify_panel.build_panel`) via one local Python call.
  * Never re-implements VF-03/VF-06/VF-07 in JS and never makes any network call.
@@ -2141,6 +2222,7 @@ function invokePythonProposalBridge(params) {
     const stdoutChunks = [];
     const stderrChunks = [];
     let stdoutBytes = 0;
+    let stderrBytes = 0;
     let settled = false;
     const finish = (err, value) => {
       if (settled) return;
@@ -2163,7 +2245,13 @@ function invokePythonProposalBridge(params) {
       }
       stdoutChunks.push(chunk);
     });
-    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
+    child.stderr.on('data', (chunk) => {
+      if (stderrBytes >= PROPOSAL_BRIDGE_MAX_STDERR_BYTES) return;
+      const remaining = PROPOSAL_BRIDGE_MAX_STDERR_BYTES - stderrBytes;
+      const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+      stderrChunks.push(slice);
+      stderrBytes += slice.length;
+    });
     child.stdin.on('error', () => { /* guard EPIPE on early child exit */ });
     child.on('error', (err) => finish(err));
     child.on('close', (code) => {
@@ -2194,10 +2282,22 @@ function invokePythonProposalBridge(params) {
         if (typeof parsed.model !== 'string' || !parsed.model.trim()) {
           throw new RangeError('proposal bridge returned an invalid model');
         }
+        const candidates = parsed.candidates !== undefined
+          ? validateProposalCandidates(parsed.candidates)
+          : null;
+        const hiddenCount = parsed.hidden_count !== undefined
+          ? validateProposalHiddenCount(parsed.hidden_count)
+          : null;
+        const orderingNote = parsed.ordering_note !== undefined
+          ? validateProposalOrderingNote(parsed.ordering_note)
+          : null;
         finish(null, {
           candidate: parsed.candidate,
           ops: validateProposalDiffOps(parsed.ops),
           panel: validateProposalPanel(parsed.panel),
+          ...(candidates !== null ? { candidates } : {}),
+          ...(hiddenCount !== null ? { hidden_count: hiddenCount } : {}),
+          ...(orderingNote !== null ? { ordering_note: orderingNote } : {}),
           generation_run_id: parsed.generation_run_id.trim(),
           candidates_count: parsed.candidates_count,
           dropped_count: parsed.dropped_count,
@@ -2689,6 +2789,12 @@ async function handle(req, res, ctx) {
     let ops = null;
     /** @type {ReturnType<typeof validateProposalPanel> | null} */
     let panel = null;
+    /** @type {ReturnType<typeof validateProposalCandidates> | null} */
+    let candidates = null;
+    /** @type {number | null} */
+    let hiddenCount = null;
+    /** @type {string | null} */
+    let orderingNote = null;
     /** @type {string | null} */
     let generationRunId = null;
     /** @type {number | null} */
@@ -2711,6 +2817,9 @@ async function handle(req, res, ctx) {
           candidate = result.candidate;
           if (result.ops !== undefined) ops = validateProposalDiffOps(result.ops);
           if (result.panel !== undefined) panel = validateProposalPanel(result.panel);
+          if (result.candidates !== undefined) candidates = validateProposalCandidates(result.candidates);
+          if (result.hidden_count !== undefined) hiddenCount = validateProposalHiddenCount(result.hidden_count);
+          if (result.ordering_note !== undefined) orderingNote = validateProposalOrderingNote(result.ordering_note);
           if (typeof result.generation_run_id === 'string' && result.generation_run_id.trim()) {
             generationRunId = result.generation_run_id.trim();
           }
@@ -2733,6 +2842,9 @@ async function handle(req, res, ctx) {
         candidate = bridged.candidate;
         ops = bridged.ops;
         panel = bridged.panel;
+        if (bridged.candidates !== undefined) candidates = bridged.candidates;
+        if (bridged.hidden_count !== undefined) hiddenCount = bridged.hidden_count;
+        if (bridged.ordering_note !== undefined) orderingNote = bridged.ordering_note;
         generationRunId = bridged.generation_run_id;
         candidatesCount = bridged.candidates_count;
         droppedCount = bridged.dropped_count;
@@ -2756,6 +2868,9 @@ async function handle(req, res, ctx) {
       candidate,
       ops,
       panel,
+      ...(candidates !== null ? { candidates } : {}),
+      ...(hiddenCount !== null ? { hidden_count: hiddenCount } : {}),
+      ...(orderingNote !== null ? { ordering_note: orderingNote } : {}),
       ...(generationRunId ? { generation_run_id: generationRunId } : {}),
       ...(candidatesCount !== null ? { candidates_count: candidatesCount } : {}),
       ...(droppedCount !== null ? { dropped_count: droppedCount } : {}),

@@ -238,12 +238,6 @@ async function runCase(cdp, errors, networkLog, root, theme, llmCfg) {
         const afterUndoAfterAcceptMd = m.demoState.editor.getMarkdown();
         await m.demoState.flushEditLog();
 
-        // Now redo? No, re-apply via redo or just run manual edit BEFORE undo!
-        // Instead, let's check: redo is available in ProseMirror history, or even cleaner:
-        // Do manual edit BEFORE undo, then undo twice to confirm full restoration, OR
-        // check redo! Let's import redo from @milkdown/prose/history? No, simpler:
-        // Wait: we already ran undoAfterAcceptOk above — let's check if we should do manual edit
-        // BEFORE undo so edit-log has exact [accept, edit] cleanly.
         return {
           panelRemoved: !document.querySelector('.proposal'),
           mutatedOnAccept: afterAcceptMd !== ${JSON.stringify(origMd)},
@@ -259,22 +253,12 @@ async function runCase(cdp, errors, networkLog, root, theme, llmCfg) {
       })()
     `);
 
-    // Wait: let's do the clean sequence in ONE pass:
-    // Accept -> check accept entry (count=1, machine provenance, 64-hex run_id, VF-07 panel_values)
-    // -> manual edit -> check edit entry (count=2, same 64-hex run_id, machine-edited provenance)
-    // -> undo manual edit -> undo accept -> check exact original Markdown hash!
-    // Let's check: in ProseMirror, if we also want 1-step undo right after accept, we just tested
-    // undoAfterAcceptOk above! Now let's trigger redo? Actually, let's check if redo works or
-    // even simpler: put manual edit BEFORE undo and test undo-of-manual-edit + undo-of-accept,
-    // OR redo after undoAfterAcceptOk? Let's test in a clean single-pass helper below!
-
+    // Verify the immediate post-accept undo restored the exact original Markdown and SHA-256 hash.
     const undoExactMatch = acceptEditUndoCheck.afterUndoAfterAcceptMd === origMd
       && sha256(acceptEditUndoCheck.afterUndoAfterAcceptMd) === origHash;
 
-    // Now test subsequent manual edit on a fresh accepted live proposal? No, we can redo in ProseMirror!
-    // Let's check if redo restores the accepted machine paragraph, OR even cleaner:
-    // Let's do manual edit FIRST (before undo), then undo manual edit, then undo accept!
-    // Wait — let's keep the flow super clean by editing this eval block right now before saving.
+    // Re-apply the accepted proposal via ProseMirror redo, then append a manual edit to the
+    // accepted machine paragraph and verify EL-02 machine-edited provenance and edit-log capture.
     const manualEditCheck = await cdp.eval(`
       (async () => {
         const m = await import('/@app/demo/app.js');

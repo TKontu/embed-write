@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import unittest
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BRIDGE_PATH = REPO_ROOT / "service" / "proposal_bridge.py"
@@ -241,6 +242,175 @@ class ProposalBridgeTests(unittest.TestCase):
             self.assertNotEqual(proc_empty.returncode, 0)
             self.assertNotIn("PRIVATE_CANARY_TEXT_XYZ", proc_empty.stderr)
             self.assertNotIn("do-not-leak-api-key-999", proc_empty.stderr)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_multi_candidate_vf08_vf09_output(self) -> None:
+        from service.proposal_bridge import generate_proposal
+
+        call_counter = {"n": 0}
+        distinct_candidates = [
+            "Revised synthetic passage retaining 5 kg and 12% change.",
+            "Alternative rewritten passage retaining 5 kg and 12% change.",
+            "Concise updated paragraph retaining 5 kg and 12% change.",
+        ]
+
+        class MultiHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                idx = call_counter["n"]
+                call_counter["n"] += 1
+                candidate = distinct_candidates[idx % len(distinct_candidates)]
+                payload = {
+                    "id": f"chatcmpl-multi-{idx}",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": candidate}}],
+                }
+                raw = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(MultiHandler)
+        try:
+            original = "Initial synthetic paragraph retaining 5 kg and 12% change."
+            res = generate_proposal(
+                text=original,
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=3,
+                seed=7,
+                temperature=0.4,
+            )
+
+            self.assertIn("candidates", res)
+            self.assertIn("hidden_count", res)
+            self.assertIn("ordering_note", res)
+
+            candidates = res["candidates"]
+            self.assertIsInstance(candidates, list)
+            self.assertGreaterEqual(len(candidates), 2)
+            self.assertEqual(len(candidates), res["candidates_count"])
+            self.assertEqual(res["hidden_count"], 0)
+            self.assertIsInstance(res["ordering_note"], str)
+            self.assertIn("not a verdict", res["ordering_note"].lower())
+
+            for expected_idx, item in enumerate(candidates):
+                self.assertEqual(item["index"], expected_idx)
+                self.assertIsInstance(item["text"], str)
+                self.assertTrue(item["text"].strip())
+                self.assertEqual("".join(op["original_text"] for op in item["ops"]), original)
+                self.assertEqual("".join(op["candidate_text"] for op in item["ops"]), item["text"])
+                self.assertEqual(len(item["panel"]["axes"]), 6)
+                self.assertIs(item["hidden"], False)
+                self.assertIsNone(item["filterReason"])
+
+            self.assertEqual(res["candidate"], candidates[0]["text"])
+            self.assertEqual(res["ops"], candidates[0]["ops"])
+            self.assertEqual(res["panel"], candidates[0]["panel"])
+            self.assertIsNone(FORBIDDEN_I8_KEY_RE.search(json.dumps(res)))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_vf08_hidden_candidate_propagation(self) -> None:
+        from service.proposal_bridge import generate_proposal
+        from service.proposal_filter import (
+            HIDDEN_REASON_MEANING,
+            FilteredCandidate,
+            FilteredProposal,
+        )
+
+        call_counter = {"n": 0}
+        distinct_candidates = [
+            "First candidate that fails meaning filter with 5 kg.",
+            "Second candidate that stays visible with 5 kg.",
+        ]
+
+        class TwoCandidateHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                idx = call_counter["n"]
+                call_counter["n"] += 1
+                candidate = distinct_candidates[idx % len(distinct_candidates)]
+                payload = {
+                    "id": f"chatcmpl-vf08-{idx}",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": candidate}}],
+                }
+                raw = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        def fake_filter_candidates(candidates, panels, *, threshold=0.8, **kwargs):
+            # Mark candidate 0 hidden and candidate 1 visible to verify visible-first ordering
+            # and top-level selection of the first visible candidate.
+            hidden_item = FilteredCandidate(
+                index=0,
+                text=candidates[0],
+                panel=panels[0],
+                hidden=True,
+                reason=HIDDEN_REASON_MEANING,
+            )
+            visible_item = FilteredCandidate(
+                index=1,
+                text=candidates[1],
+                panel=panels[1],
+                hidden=False,
+                reason=None,
+            )
+            return FilteredProposal(
+                visible=(visible_item,),
+                hidden=(hidden_item,),
+                hidden_count=1,
+                gate_active=True,
+                threshold=threshold,
+            )
+
+        server, base_url = _start_fake_openai_server(TwoCandidateHandler)
+        try:
+            original = "Initial synthetic paragraph with 5 kg."
+            with mock.patch("service.proposal_bridge.filter_candidates", side_effect=fake_filter_candidates):
+                res = generate_proposal(
+                    text=original,
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=2,
+                    seed=7,
+                    temperature=0.4,
+                )
+
+            self.assertEqual(res["hidden_count"], 1)
+            candidates = res["candidates"]
+            self.assertEqual(len(candidates), 2)
+            # Visible candidate comes first, hidden candidate follows
+            self.assertEqual(candidates[0]["index"], 0)
+            self.assertEqual(candidates[0]["text"], distinct_candidates[1])
+            self.assertIs(candidates[0]["hidden"], False)
+            self.assertIsNone(candidates[0]["filterReason"])
+
+            self.assertEqual(candidates[1]["index"], 1)
+            self.assertEqual(candidates[1]["text"], distinct_candidates[0])
+            self.assertIs(candidates[1]["hidden"], True)
+            self.assertEqual(candidates[1]["filterReason"], HIDDEN_REASON_MEANING)
+
+            # Top-level candidate/ops/panel matches the first visible candidate
+            self.assertEqual(res["candidate"], candidates[0]["text"])
+            self.assertEqual(res["ops"], candidates[0]["ops"])
+            self.assertEqual(res["panel"], candidates[0]["panel"])
+            self.assertIsNone(FORBIDDEN_I8_KEY_RE.search(json.dumps(res)))
         finally:
             server.shutdown()
             server.server_close()
