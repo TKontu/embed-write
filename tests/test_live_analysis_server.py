@@ -3647,5 +3647,352 @@ class LiveDebugEndpointTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"I9 import check failed: {proc.stderr}")
 
 
+class DirtyEditItemsSelectionTest(unittest.TestCase):
+    """R313/A842: _dirty_edit_items targets methods::s2 on scaled fixtures and preserves introduction::s2."""
+
+    def test_dirty_edit_items_targets_methods_s2_on_scaled_fixture_and_preserves_introduction_s2(self):
+        from service.live_analysis_server import _dirty_edit_items
+
+        scaled = [dict(it) for it in build_scaled_bench_items(12)]
+        intro_s2_before = next(it for it in scaled if it["id"] == "introduction::s2")
+        methods_s2_before = next(it for it in scaled if it["id"] == "methods::s2")
+
+        edited = _dirty_edit_items(scaled, 7)
+        intro_s2_after = next(it for it in edited if it["id"] == "introduction::s2")
+        methods_s2_after = next(it for it in edited if it["id"] == "methods::s2")
+
+        self.assertEqual(intro_s2_after["text"], intro_s2_before["text"])
+        self.assertEqual(intro_s2_after["hash"], intro_s2_before["hash"])
+        self.assertNotEqual(methods_s2_after["text"], methods_s2_before["text"])
+        self.assertIn("cycle 7", methods_s2_after["text"])
+        self.assertEqual(methods_s2_after["hash"], node_hash(methods_s2_after["text"]))
+
+        # Built-in D-192 fixture still targets sec1::s2
+        d192 = [
+            {"id": nid, "text": txt, "hash": node_hash(txt)}
+            for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+        ]
+        edited_d192 = _dirty_edit_items(d192, 3)
+        sec1_s2_after = next(it for it in edited_d192 if it["id"] == "sec1::s2")
+        self.assertIn("cycle 3", sec1_s2_after["text"])
+
+        # Short list without sec1::s2 or methods::s2 falls back safely to index 0
+        short = [
+            {"id": "a::s0", "text": "alpha sentence text here.", "hash": node_hash("alpha sentence text here.")},
+            {"id": "a::s1", "text": "beta sentence text here.", "hash": node_hash("beta sentence text here.")},
+        ]
+        edited_short = _dirty_edit_items(short, 2)
+        self.assertIn("cycle 2", edited_short[0]["text"])
+        self.assertEqual(edited_short[1]["text"], short[1]["text"])
+
+
+class AsyncNliSlowPathTest(unittest.TestCase):
+    """R313/A842: opt-in async background NLI slow-path routing, LY-05 staleness, LY-06 cache, clean shutdown."""
+
+    def _get_debug(self, host: str, port: int) -> tuple[int, dict]:
+        conn = http.client.HTTPConnection(host, port, timeout=10.0)
+        try:
+            conn.request("GET", "/v1/debug")
+            resp = conn.getresponse()
+            raw = resp.read()
+            return resp.status, json.loads(raw.decode("utf-8"))
+        finally:
+            conn.close()
+
+    def test_enable_async_nli_strict_validation_and_default_off(self):
+        parser = build_parser()
+        serve_default = parser.parse_args(["serve", "--onnx-model", "dummy.onnx"])
+        bench_default = parser.parse_args(["bench", "--onnx-model", "dummy.onnx", "--out", "/tmp/x.json"])
+        self.assertIs(serve_default.enable_async_nli, False)
+        self.assertIs(bench_default.enable_async_nli, False)
+
+        serve_opt = parser.parse_args(["serve", "--onnx-model", "dummy.onnx", "--enable-nli", "--enable-async-nli"])
+        bench_opt = parser.parse_args(
+            ["bench", "--onnx-model", "dummy.onnx", "--out", "/tmp/x.json", "--enable-nli", "--enable-async-nli"]
+        )
+        self.assertIs(serve_opt.enable_async_nli, True)
+        self.assertIs(bench_opt.enable_async_nli, True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            for bad in (1, 0, "true", None, np.bool_(True)):
+                with self.assertRaises(ValueError):
+                    build_live_analysis_service(
+                        onnx_path=onnx_path,
+                        embedder="hash-stub",
+                        device="cpu",
+                        enable_nli=True,
+                        enable_async_nli=bad,  # type: ignore[arg-type]
+                    )
+                with self.assertRaises(ValueError):
+                    run_benchmark(
+                        onnx_path=onnx_path,
+                        out_path=Path(tmp) / "out.json",
+                        embedder="hash-stub",
+                        device="cpu",
+                        warmup=0,
+                        repeats=1,
+                        enable_nli=True,
+                        enable_async_nli=bad,  # type: ignore[arg-type]
+                    )
+
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_nli=False,
+                    enable_async_nli=True,
+                )
+            with self.assertRaises(ValueError):
+                run_benchmark(
+                    onnx_path=onnx_path,
+                    out_path=Path(tmp) / "out.json",
+                    embedder="hash-stub",
+                    device="cpu",
+                    warmup=0,
+                    repeats=1,
+                    enable_nli=False,
+                    enable_async_nli=True,
+                )
+
+    def test_async_nli_non_blocking_fast_path_then_confirmed_cache_hit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            embedder = make_hash_stub_embedder(dim=16)
+            embedded_facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embedder)
+            nli_calls = {"count": 0}
+
+            def slow_fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                nli_calls["count"] += 1
+                if nli_calls["count"] == 1:
+                    time.sleep(0.25)
+                if "cooling manifold" in premise.lower() and "cooling manifold" in hypothesis.lower():
+                    return EntailmentResult(
+                        label="contradicts",
+                        entailment_prob=0.02,
+                        neutral_prob=0.05,
+                        contradiction_prob=0.93,
+                    )
+                return EntailmentResult(
+                    label="neutral",
+                    entailment_prob=0.05,
+                    neutral_prob=0.90,
+                    contradiction_prob=0.05,
+                )
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_source_coverage=True,
+                source_facts=embedded_facts,
+                enable_nli=True,
+                enable_async_nli=True,
+                nli_fn=slow_fake_nli,
+            )
+            items = [
+                {"id": nid, "text": txt, "hash": node_hash(txt)}
+                for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+            ]
+            try:
+                with service:
+                    host, port = service.address
+                    t0 = time.perf_counter()
+                    st1, body1 = _post_batch(host, port, items)
+                    elapsed1_ms = (time.perf_counter() - t0) * 1000.0
+                    self.assertEqual(st1, 200)
+                    self.assertLess(
+                        elapsed1_ms,
+                        100.0,
+                        f"First async-NLI /v1/batch blocked on slow NLI ({elapsed1_ms:.2f} ms)",
+                    )
+                    sigs1 = [s for r in body1["results"] for s in r["result"]["signals"]]
+                    sc1 = [s for s in sigs1 if s["kind"] == "source_coverage"]
+                    self.assertGreater(len(sc1), 0)
+                    self.assertTrue(all(s["layer"] == "provisional" for s in sc1))
+
+                    # Wait for background NLI worker to finish
+                    self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+
+                    # Second identical request hits cache with confirmed layer in < 50 ms
+                    calls_before_hit = nli_calls["count"]
+                    t1 = time.perf_counter()
+                    st2, body2 = _post_batch(host, port, items)
+                    elapsed2_ms = (time.perf_counter() - t1) * 1000.0
+                    self.assertEqual(st2, 200)
+                    self.assertLess(elapsed2_ms, 50.0)
+                    self.assertEqual(nli_calls["count"], calls_before_hit)
+
+                    sigs2 = [s for r in body2["results"] for s in r["result"]["signals"]]
+                    sc2 = [s for s in sigs2 if s["kind"] == "source_coverage"]
+                    self.assertGreater(len(sc2), 0)
+                    self.assertTrue(all(s["layer"] == "confirmed" for s in sc2))
+                    fc2 = [
+                        s
+                        for s in sigs2
+                        if s["kind"] == "cross_section_consistency"
+                        and s["value"].get("observation") == "factual_contradiction"
+                        and s["layer"] == "confirmed"
+                    ]
+                    self.assertGreater(len(fc2), 0)
+
+                    dbg_status, dbg = self._get_debug(host, port)
+                    self.assertEqual(dbg_status, 200)
+                    self.assertIn("async_nli", dbg)
+                    stats = dbg["async_nli"]
+                    self.assertGreaterEqual(stats["submitted"], 1)
+                    self.assertGreaterEqual(stats["completed"], 1)
+                    self.assertGreaterEqual(stats["cache_hits"], 1)
+                    self.assertGreaterEqual(stats["cache_misses"], 1)
+                    self.assertEqual(stats["in_flight"], 0)
+                    self.assertGreaterEqual(stats["cache_size"], 1)
+            finally:
+                handler.shutdown()
+
+    def test_async_nli_staleness_discard_on_inflight_edit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            embedder = make_hash_stub_embedder(dim=16)
+            embedded_facts = embed_source_facts(SYNTHETIC_D192_SOURCE_FACTS, embedder)
+            started = threading.Event()
+            release = threading.Event()
+
+            def gated_fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                if not started.is_set():
+                    started.set()
+                    release.wait(timeout=5.0)
+                return EntailmentResult(
+                    label="neutral",
+                    entailment_prob=0.05,
+                    neutral_prob=0.90,
+                    contradiction_prob=0.05,
+                )
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_source_coverage=True,
+                source_facts=embedded_facts,
+                enable_nli=True,
+                enable_async_nli=True,
+                nli_fn=gated_fake_nli,
+            )
+            items_a = [
+                {"id": nid, "text": txt, "hash": node_hash(txt)}
+                for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+            ]
+            items_b = [dict(it) for it in items_a]
+            items_b[2]["text"] = "Each titanium fixture was annealed for nine hours prior to mounting."
+            items_b[2]["hash"] = node_hash(items_b[2]["text"])
+
+            try:
+                with service:
+                    host, port = service.address
+                    st_a, _ = _post_batch(host, port, items_a)
+                    self.assertEqual(st_a, 200)
+                    self.assertTrue(started.wait(timeout=5.0))
+
+                    # Edit while doc A is in-flight
+                    st_b1, body_b1 = _post_batch(host, port, items_b)
+                    self.assertEqual(st_b1, 200)
+                    sc_b1 = [
+                        s
+                        for r in body_b1["results"]
+                        for s in r["result"]["signals"]
+                        if s["kind"] == "source_coverage"
+                    ]
+                    self.assertTrue(all(s["layer"] == "provisional" for s in sc_b1))
+
+                    # Release doc A; its result must be stale-discarded and doc B computed
+                    release.set()
+                    self.assertTrue(service.async_nli.wait_idle(timeout=5.0))
+
+                    stats = service.async_nli.stats()
+                    self.assertGreaterEqual(stats["stale_discards"], 1)
+                    self.assertEqual(stats["cache_size"], 1)
+
+                    # Request doc B again -> confirmed cache hit
+                    st_b2, body_b2 = _post_batch(host, port, items_b)
+                    self.assertEqual(st_b2, 200)
+                    sc_b2 = [
+                        s
+                        for r in body_b2["results"]
+                        for s in r["result"]["signals"]
+                        if s["kind"] == "source_coverage"
+                    ]
+                    self.assertTrue(all(s["layer"] == "confirmed" for s in sc_b2))
+            finally:
+                release.set()
+                handler.shutdown()
+
+    def test_async_nli_clean_shutdown_zero_leaked_threads_and_run_benchmark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+
+            def fast_fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                return EntailmentResult(
+                    label="neutral",
+                    entailment_prob=0.05,
+                    neutral_prob=0.90,
+                    contradiction_prob=0.05,
+                )
+
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                enable_contextual_density=True,
+                enable_nli=True,
+                enable_async_nli=True,
+                nli_fn=fast_fake_nli,
+            )
+            items = [
+                {"id": nid, "text": txt, "hash": node_hash(txt)}
+                for nid, txt in SYNTHETIC_D192_BENCH_ITEMS
+            ]
+            with service:
+                host, port = service.address
+                st, _ = _post_batch(host, port, items)
+                self.assertEqual(st, 200)
+                service.async_nli.wait_idle(timeout=5.0)
+            handler.shutdown()
+
+            leaked = [
+                t.name for t in threading.enumerate() if t.is_alive() and "ly01-async-nli" in t.name
+            ]
+            self.assertEqual(leaked, [], f"Leaked async NLI worker threads: {leaked}")
+
+            # Also verify run_benchmark end-to-end with enable_async_nli=True
+            out_path = Path(tmp) / "async_nli_bench.json"
+            summary = run_benchmark(
+                onnx_path=onnx_path,
+                out_path=out_path,
+                embedder="hash-stub",
+                device="cpu",
+                warmup=1,
+                repeats=2,
+                enable_contextual_density=True,
+                enable_cross_section_consistency=True,
+                enable_source_coverage=True,
+                enable_nli=True,
+                enable_async_nli=True,
+                nli_fn=fast_fake_nli,
+                scale_sentences=12,
+            )
+            self.assertIs(summary["enable_async_nli"], True)
+            self.assertIn("async_nli_stats", summary)
+            self.assertIn("confirmed_cache_hit_latency_ms", summary)
+            self.assertTrue(summary["gate_verification"]["source_coverage_confirmed_layer"])
+            self.assertTrue(summary["gate_verification"]["i4_all_valid"])
+            self.assertTrue(summary["gate_verification"]["i8_d197_all_clean"])
+            self.assertGreaterEqual(summary["async_nli_stats"]["cache_hits"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
