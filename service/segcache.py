@@ -6,7 +6,7 @@ node_hash(text))``; identical text in different blocks shares one entry, and bum
 ``key_version`` moves a changed segmenter into a fresh keyspace.
 
 Production caller: CK-02 sentence segmentation feeding CK-01 chunking. Unwired by design until
-CK-02 lands. Not thread-safe; in-memory only (persistence is CA-*).
+CK-02 lands. Thread-safe; in-memory only (persistence is CA-*).
 
 Memory is bounded by ``max_entries`` entries; the byte size of each entry is not bounded (it is
 proportional to the block text). The 100 000-word document bound is untested here.
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
+import threading
 from typing import Callable, Sequence
 
 from service.contract import node_hash
@@ -43,6 +44,7 @@ class SegmentationCache:
         self._max = max_entries
         self._entries: OrderedDict = OrderedDict()
         self._hits = self._misses = self._evictions = 0
+        self._lock = threading.Lock()
 
     def _key(self, block_hash: str) -> tuple:
         return (self._token, block_hash)
@@ -51,31 +53,41 @@ class SegmentationCache:
         if not isinstance(block_text, str):
             raise TypeError("block_text must be a str")
         key = self._key(node_hash(block_text))
-        if key in self._entries:
-            self._entries.move_to_end(key)
-            self._hits += 1
-            return self._entries[key]
-        self._misses += 1
+        with self._lock:
+            if key in self._entries:
+                self._entries.move_to_end(key)
+                self._hits += 1
+                return self._entries[key]
+            self._misses += 1
         result = self._segmenter(block_text)
         if isinstance(result, (str, bytes)) or not isinstance(result, Sequence):
             raise TypeError("segmenter must return a sequence of str")
         sentences = tuple(result)
         if not all(isinstance(s, str) for s in sentences):
             raise TypeError("segmenter must return a sequence of str")
-        self._entries[key] = sentences
-        if len(self._entries) > self._max:
-            self._entries.popitem(last=False)
-            self._evictions += 1
+        with self._lock:
+            if key in self._entries:
+                self._entries[key] = sentences
+                self._entries.move_to_end(key)
+            else:
+                self._entries[key] = sentences
+                while len(self._entries) > self._max:
+                    self._entries.popitem(last=False)
+                    self._evictions += 1
         return sentences
 
     def invalidate(self, block_hash: str) -> None:
-        self._entries.pop(self._key(block_hash), None)
+        with self._lock:
+            self._entries.pop(self._key(block_hash), None)
 
     def clear(self) -> None:
-        self._entries.clear()
+        with self._lock:
+            self._entries.clear()
 
     def __len__(self) -> int:
-        return len(self._entries)
+        with self._lock:
+            return len(self._entries)
 
     def stats(self) -> CacheStats:
-        return CacheStats(self._hits, self._misses, self._evictions, len(self._entries))
+        with self._lock:
+            return CacheStats(self._hits, self._misses, self._evictions, len(self._entries))

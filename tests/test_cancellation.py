@@ -130,3 +130,169 @@ class CancellationTest(unittest.TestCase):
         self.assertFalse(closer.is_alive())
         self.assertEqual(future.result(3), {})
         self.assertEqual(self.client._pending, {})
+
+
+class ChunkedBatchingTest(unittest.TestCase):
+    def test_max_batch_validation(self):
+        service = AnalysisService(lambda items: [i['text'].upper() for i in items]).start()
+        self.addCleanup(service.stop)
+        host, port = service.address
+        base_url = f'http://{host}:{port}'
+
+        for bad in (0, -1, True, False, '2', 1.5):
+            with self.assertRaises(ValueError):
+                AnalysisClient(base_url, timeout=5, max_batch=bad)
+
+        with AnalysisClient(base_url, timeout=5) as default_client:
+            self.assertEqual(default_client.analyze({'a': 'hi'}, {}), {'a': 'HI'})
+        with AnalysisClient(base_url, timeout=5, max_batch=None) as explicit_none_client:
+            self.assertEqual(explicit_none_client.analyze({'a': 'hi'}, {}), {'a': 'HI'})
+
+    def test_oversized_dirty_set_chunked_succeeds_while_default_rejects(self):
+        from service.contract import ContractError
+
+        batches_seen = []
+
+        def handler(items):
+            batches_seen.append([item['id'] for item in items])
+            return [item['text'].upper() for item in items]
+
+        service = AnalysisService(handler, max_batch=2).start()
+        self.addCleanup(service.stop)
+        host, port = service.address
+        base_url = f'http://{host}:{port}'
+
+        nodes = {'n1': 'one', 'n2': 'two', 'n3': 'three', 'n4': 'four', 'n5': 'five'}
+        expected = {k: v.upper() for k, v in nodes.items()}
+
+        with AnalysisClient(base_url, timeout=5) as default_client:
+            with self.assertRaises(ContractError):
+                default_client.analyze(nodes, {})
+
+        batches_seen.clear()
+        with AnalysisClient(base_url, timeout=5, max_batch=2) as chunked_client:
+            result = chunked_client.analyze(nodes, {})
+
+        self.assertEqual(result, expected)
+        self.assertEqual(batches_seen, [['n1', 'n2'], ['n3', 'n4'], ['n5']])
+
+    def test_inter_chunk_cancellation_skips_fully_superseded_chunk(self):
+        chunk1_started = threading.Event()
+        chunk1_release = threading.Event()
+        batches_seen = []
+        batches_lock = threading.Lock()
+
+        def handler(items):
+            ids = [item['id'] for item in items]
+            with batches_lock:
+                batches_seen.append((ids, [item['text'] for item in items]))
+            if any(item['text'] == 'old1' for item in items):
+                chunk1_started.set()
+                if not chunk1_release.wait(5):
+                    raise RuntimeError('chunk1 release timed out')
+            return [item['text'].upper() for item in items]
+
+        service = AnalysisService(handler, max_batch=2).start()
+        self.addCleanup(service.stop)
+        self.addCleanup(chunk1_release.set)
+        host, port = service.address
+
+        with AnalysisClient(f'http://{host}:{port}', timeout=5, max_batch=2) as client:
+            old_future = client.submit(
+                {'n1': 'old1', 'n2': 'old2', 'n3': 'old3', 'n4': 'old4'}, {}
+            )
+            self.assertTrue(chunk1_started.wait(3))
+            # Supersede every item in chunk 2 while chunk 1 is still in flight.
+            new_result = client.analyze({'n3': 'fresh3', 'n4': 'fresh4'}, {})
+            self.assertEqual(new_result, {'n3': 'FRESH3', 'n4': 'FRESH4'})
+            chunk1_release.set()
+            old_result = old_future.result(3)
+
+        self.assertEqual(old_result, {'n1': 'OLD1', 'n2': 'OLD2'})
+        old_gen_batches = [
+            ids for ids, texts in batches_seen if any(t.startswith('old') for t in texts)
+        ]
+        self.assertEqual(old_gen_batches, [['n1', 'n2']])
+
+    def test_partial_inter_chunk_superseding_sends_only_current_items(self):
+        chunk1_started = threading.Event()
+        chunk1_release = threading.Event()
+        batches_seen = []
+        batches_lock = threading.Lock()
+
+        def handler(items):
+            ids = [item['id'] for item in items]
+            with batches_lock:
+                batches_seen.append((ids, [item['text'] for item in items]))
+            if any(item['text'] == 'old1' for item in items):
+                chunk1_started.set()
+                if not chunk1_release.wait(5):
+                    raise RuntimeError('chunk1 release timed out')
+            return [item['text'].upper() for item in items]
+
+        service = AnalysisService(handler, max_batch=2).start()
+        self.addCleanup(service.stop)
+        self.addCleanup(chunk1_release.set)
+        host, port = service.address
+
+        with AnalysisClient(f'http://{host}:{port}', timeout=5, max_batch=2) as client:
+            old_future = client.submit(
+                {'n1': 'old1', 'n2': 'old2', 'n3': 'old3', 'n4': 'old4'}, {}
+            )
+            self.assertTrue(chunk1_started.wait(3))
+            # Supersede only n3 from chunk 2; n4 remains current.
+            new_result = client.analyze({'n3': 'fresh3'}, {})
+            self.assertEqual(new_result, {'n3': 'FRESH3'})
+            chunk1_release.set()
+            old_result = old_future.result(3)
+
+        self.assertEqual(old_result, {'n1': 'OLD1', 'n2': 'OLD2', 'n4': 'OLD4'})
+        old_gen_batches = [
+            ids for ids, texts in batches_seen if any(t.startswith('old') for t in texts)
+        ]
+        self.assertEqual(old_gen_batches, [['n1', 'n2'], ['n4']])
+
+    def test_close_during_chunk1_prevents_chunk2(self):
+        chunk1_started = threading.Event()
+        chunk1_release = threading.Event()
+        batches_seen = []
+        batches_lock = threading.Lock()
+
+        def handler(items):
+            with batches_lock:
+                batches_seen.append([item['id'] for item in items])
+            if any(item['text'] == 'old1' for item in items):
+                chunk1_started.set()
+                if not chunk1_release.wait(5):
+                    raise RuntimeError('chunk1 release timed out')
+            return [item['text'].upper() for item in items]
+
+        service = AnalysisService(handler, max_batch=2).start()
+        self.addCleanup(service.stop)
+        self.addCleanup(chunk1_release.set)
+        host, port = service.address
+
+        client = AnalysisClient(f'http://{host}:{port}', timeout=5, max_batch=2)
+        self.addCleanup(client.close)
+        future = client.submit({'n1': 'old1', 'n2': 'old2', 'n3': 'old3', 'n4': 'old4'}, {})
+        self.assertTrue(chunk1_started.wait(3))
+
+        shutdown_started = threading.Event()
+        shutdown = client._executor.shutdown
+
+        def observed_shutdown(*args, **kwargs):
+            shutdown_started.set()
+            return shutdown(*args, **kwargs)
+
+        client._executor.shutdown = observed_shutdown
+        closer = threading.Thread(target=client.close)
+        closer.start()
+        try:
+            self.assertTrue(shutdown_started.wait(3))
+        finally:
+            chunk1_release.set()
+            closer.join(3)
+
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(future.result(3), {})
+        self.assertEqual(batches_seen, [['n1', 'n2']])
