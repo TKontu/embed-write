@@ -42,7 +42,11 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from generation.context import Passage, Section, build_context
 from generation.exemplars import Exemplar
 from generation.llm_client import LLMClient
-from generation.propose import propose
+from generation.propose import (
+    PROMPT_FORMAT_LEGACY_JSON,
+    VALID_PROMPT_FORMATS,
+    propose,
+)
 from generation.run_record import SamplingParams
 from service.proposal_filter import filter_candidates
 from service.proposal_rerank import rerank_filtered
@@ -518,6 +522,7 @@ def generate_proposal(
     on_token: Callable[[int, str], None] | None = None,
     results_dir: Path | None = None,
     prefer_support_preserved: bool = False,
+    prompt_format: str = PROMPT_FORMAT_LEGACY_JSON,
 ) -> dict[str, Any]:
     """Run ``build_context`` -> ``propose`` -> ``word_diff`` + ``build_panel`` over local LLM."""
     if not isinstance(text, str) or not text.strip():
@@ -528,6 +533,10 @@ def generate_proposal(
         raise ValueError("allow_lan must be a boolean")
     if not isinstance(prefer_support_preserved, bool):
         raise ValueError("prefer_support_preserved must be a boolean")
+    if not isinstance(prompt_format, str) or prompt_format not in VALID_PROMPT_FORMATS:
+        raise ValueError(
+            f"prompt_format must be one of {sorted(VALID_PROMPT_FORMATS)}, got {prompt_format!r}"
+        )
 
     n_val = _validate_int_range(n_candidates, "n_candidates", MIN_CANDIDATES, MAX_CANDIDATES)
     if isinstance(seed, bool) or not isinstance(seed, int):
@@ -634,6 +643,7 @@ def generate_proposal(
         axis_builders=axis_builders,
         signals_context=validated_signals,
         on_token=on_token,
+        prompt_format=prompt_format,
     )
     if not proposal.candidates or not proposal.panels:
         raise ValueError("no proposal candidates were retained")
@@ -743,6 +753,7 @@ def _parse_request(payload: Any) -> dict[str, Any]:
         "signals_context": payload.get("signals_context"),
         "dedup_cutoff": payload.get("dedup_cutoff", DEFAULT_DEDUP_CUTOFF),
         "prefer_support_preserved": payload.get("prefer_support_preserved", False),
+        "prompt_format": payload.get("prompt_format", PROMPT_FORMAT_LEGACY_JSON),
     }
 
 

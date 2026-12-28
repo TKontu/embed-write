@@ -1132,6 +1132,74 @@ class ProposalBridgeTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_prompt_format_default_legacy_json_opt_in_structured_text_and_validation(self) -> None:
+        from service.proposal_bridge import generate_proposal
+
+        seen_prompts: list[str] = []
+
+        class CaptureHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                msgs = body.get("messages") or []
+                seen_prompts.append(msgs[-1]["content"] if msgs else "")
+                raw = json.dumps({
+                    "id": "chatcmpl-pf-1",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "Revised core passage retaining 5 kg."}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(CaptureHandler)
+        try:
+            res_default = generate_proposal(
+                text="Core synthetic passage retaining 5 kg.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=1,
+                neighbours_before=["Before context sentence."],
+                neighbours_after=["After context sentence."],
+            )
+            res_structured = generate_proposal(
+                text="Core synthetic passage retaining 5 kg.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=1,
+                neighbours_before=["Before context sentence."],
+                neighbours_after=["After context sentence."],
+                prompt_format="structured_text",
+            )
+            self.assertEqual(len(seen_prompts), 2)
+            # Default remains legacy JSON
+            self.assertIn('"passage":', seen_prompts[0])
+            self.assertNotIn("<target_passage>", seen_prompts[0])
+            # Opt-in structured_text uses delimited tags
+            self.assertIn("<surrounding_context>", seen_prompts[1])
+            self.assertIn("<target_passage>\nCore synthetic passage retaining 5 kg.\n</target_passage>", seen_prompts[1])
+            self.assertNotIn('"passage":', seen_prompts[1])
+            self.assertNotEqual(res_default["generation_run_id"], res_structured["generation_run_id"])
+
+            # Invalid prompt_format fails closed before calling LLM
+            for bad_fmt in ("plain", "", None, 42):
+                with self.subTest(bad_fmt=bad_fmt), self.assertRaises(ValueError):
+                    generate_proposal(
+                        text="Core synthetic passage retaining 5 kg.",
+                        base_url=base_url,
+                        model="test-local-model",
+                        n_candidates=1,
+                        prompt_format=bad_fmt,  # type: ignore[arg-type]
+                    )
+            self.assertEqual(len(seen_prompts), 2)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
