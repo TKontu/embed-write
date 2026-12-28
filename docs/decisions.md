@@ -3072,3 +3072,13 @@ Mark-Dropped: states_a_limitation
   2. **Fewer, larger self-verifying lane units:** Prefer bundling cohesive changes into fewer, larger self-verifying lane units (e.g., an entire milestone slice or cohesive component + tests + browser check) over tiny micro-PRs to reduce reconcile ceremony, merge overhead, and `gq` queue churn.
   3. **Cross-model review where configured:** In `review-round`, prefer a cross-model reviewer where configured and available (without violating the Claude Fable rule or blocking on unavailable runners).
 - **Overturn:** the operator only.
+
+## D-213 — Never use a version-diff (`old -> new` strikethrough) template to compare two different sections; drop broken M3 touchpoint page (2026-12-28, operator ruling via loop-manager; refines D-079, D-080, D-199, D-211)
+
+- **Operator's words:** "Why is the introduction striked over" / "I will not review this. I think we need to correct something. this kind of review should not land the premise is broken"
+- **Root cause:** `d211-m3-touchpoint` used the version-diff template (`diff-review`) to compare two different sections of a paper (Introduction as `old` vs Conclusion as `new`). In default inline mode, the entire Introduction paragraph rendered struck-through as "deleted" and replaced by the Conclusion sentence — a broken UX premise for comparing two peer passages, and loop-manager failed to reject it at the browser gate before surfacing it.
+- **Decided:**
+  1. **Peer passages != version diffs:** Never put two different sections/passages (cross-section conflicts, repetition pairs, source-vs-draft pairs) into a version-diff (`old -> new` strikethrough) layout. Reserve `diff-review` strictly for **actual before/after edits of the same text** (e.g. M4 proposal rewrites). Any future cross-section/peer review must open **by default** in a clean side-by-side peer view (no deletion strikethrough), highlighting only the two compared sentences in their full paragraphs and stating the exact question upfront.
+  2. **Hardened `D-079`/`D-080` visual gate:** A review page must be visually inspected and judged for **first-load comprehension and premise validity** (not just HTTP 200 / no JS errors) before surfacing to the operator; pages with broken visual premises must be rejected and unlinked before the operator is ever asked.
+  3. **Drop M3 touchpoint (`d211-m3-touchpoint` unlinked):** Do not block `D-211` M4b-ui or `v1.0` Workbench release on rebuilding the M3 touchpoint page; M3's automated benchmark (`0.0` FP, `< 1` flag/doc) stands.
+- **Overturn:** the operator only.
