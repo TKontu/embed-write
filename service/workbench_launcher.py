@@ -52,6 +52,7 @@ from analysis.live_slow_review import validate_gateway_url
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_CPU_ONNX_MODEL = Path("/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx")
+DEFAULT_PACING_ENVELOPE = Path("/work/embed-write/output/d192-pacing-envelope-r313/pacing_envelope_roles.json")
 DEFAULT_GENRES_DIR = REPO_ROOT / "examples" / "genres"
 DEFAULT_DEMO_DIR = REPO_ROOT / "examples" / "demo"
 ALLOWED_LOOPBACK_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost")
@@ -97,6 +98,7 @@ class LauncherConfig:
     consistency_claim_roles: bool = False
     enable_section_pacing: bool = False
     enable_source_coverage: bool = False
+    sources_path: Path | None = None
     enable_nli: bool = False
     enable_async_nli: bool = False
     enable_marks: bool = False
@@ -208,6 +210,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--consistency-claim-roles", action="store_true", default=False)
     parser.add_argument("--enable-section-pacing", action="store_true", default=False)
     parser.add_argument("--enable-source-coverage", action="store_true", default=False)
+    parser.add_argument(
+        "--sources",
+        default=None,
+        help="Opt-in path to a source file (.json/.csv/.tsv/.md/.txt) or directory (enables source_coverage; default: off per I6).",
+    )
     parser.add_argument("--enable-nli", action="store_true", default=False)
     parser.add_argument("--enable-async-nli", action="store_true", default=False)
     parser.add_argument("--enable-marks", action="store_true", default=False)
@@ -259,6 +266,7 @@ def config_from_args(argv: Sequence[str] | None = None) -> LauncherConfig:
         consistency_claim_roles=bool(ns.consistency_claim_roles or preset_flags.get("consistency_claim_roles", False)),
         enable_section_pacing=bool(ns.enable_section_pacing or preset_flags.get("enable_section_pacing", False)),
         enable_source_coverage=ns.enable_source_coverage,
+        sources_path=Path(ns.sources) if ns.sources is not None else None,
         enable_nli=ns.enable_nli,
         enable_async_nli=ns.enable_async_nli,
         enable_marks=bool(ns.enable_marks or preset_flags.get("enable_marks", False)),
@@ -288,7 +296,7 @@ def resolve_effective_flags(config: LauncherConfig) -> dict[str, bool]:
         "consistency_claim_roles": bool(
             config.consistency_claim_roles or preset_flags.get("consistency_claim_roles", False)
         ),
-        "enable_source_coverage": bool(config.enable_source_coverage),
+        "enable_source_coverage": bool(config.enable_source_coverage or config.sources_path is not None),
         "enable_nli": bool(config.enable_nli),
         "enable_async_nli": bool(config.enable_async_nli),
     }
@@ -356,6 +364,10 @@ def validate_config(config: LauncherConfig, *, repo_root: Path = REPO_ROOT) -> L
 
     if not config.genres_dir.exists() or not config.genres_dir.is_dir():
         raise ValueError(f"--genres-dir must be an existing directory: {config.genres_dir}")
+
+    if config.sources_path is not None:
+        if not config.sources_path.exists():
+            raise ValueError(f"--sources path does not exist: {config.sources_path}")
 
     if config.state_dir is not None:
         output_root = (repo_root / "output").resolve()
@@ -449,6 +461,12 @@ def build_analysis_command(config: LauncherConfig, *, state_dir: Path | None = N
         if enabled:
             cmd.append(flag)
 
+    if eff["enable_section_pacing"] and DEFAULT_PACING_ENVELOPE.is_file():
+        cmd.extend(["--pacing-envelope-json", str(DEFAULT_PACING_ENVELOPE)])
+
+    if config.sources_path is not None:
+        cmd.extend(["--sources", str(config.sources_path.resolve())])
+
     if config.slow_llm_url is not None:
         assert config.slow_llm_model is not None
         cmd.extend(
@@ -506,6 +524,8 @@ def build_ui_command(
     else:
         target_dir = config.dir if config.dir is not None else (repo_root / "examples" / "demo")
         cmd.extend(["--dir", str(target_dir.resolve())])
+    if config.sources_path is not None:
+        cmd.append("--sources-attached")
     return cmd
 
 
@@ -772,8 +792,11 @@ class WorkbenchLauncher:
                 "edit_log_file": str(state_dir / "edit-log.jsonl"),
                 "mode": mode,
                 "target": target,
+                "sources_attached": self._config.sources_path is not None,
                 "slow_path_enabled": self._config.slow_llm_url is not None,
             }
+            if self._config.sources_path is not None:
+                self._ready_info["sources_path"] = str(self._config.sources_path.resolve())
             if self._config.slow_llm_url is not None:
                 self._ready_info["slow_candidate_labels_path"] = str(
                     state_dir / "slow-candidate-labels.jsonl"

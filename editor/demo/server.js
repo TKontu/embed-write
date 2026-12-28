@@ -1839,6 +1839,72 @@ function proxyAnalysisBatch(analysisUrl, body, timeoutMs) {
 }
 
 /**
+ * Proxy POST /v1/export-context to `${analysisUrl}/v1/export-context` over loopback HTTP using Node built-ins only.
+ * @param {string} analysisUrl
+ * @param {string} body
+ * @param {number} timeoutMs
+ * @returns {Promise<{ status: number, body: string }>}
+ */
+function proxyAnalysisExportContext(analysisUrl, body, timeoutMs) {
+  return new Promise((resolveProxy, rejectProxy) => {
+    const target = new URL('/v1/export-context', analysisUrl);
+    const hostname = target.hostname.startsWith('[') && target.hostname.endsWith(']')
+      ? target.hostname.slice(1, -1)
+      : target.hostname;
+    const port = target.port ? Number(target.port) : 80;
+    const payloadBytes = Buffer.from(body, 'utf8');
+    let settled = false;
+    /** @param {Error} err */
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      rejectProxy(err);
+    };
+    const req = httpRequest(
+      {
+        hostname,
+        port,
+        path: '/v1/export-context',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(payloadBytes.length),
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        /** @type {Buffer[]} */
+        const chunks = [];
+        let size = 0;
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size > MAX_BODY) {
+            req.destroy();
+            fail(new Error('upstream export-context response too large'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          resolveProxy({
+            status: res.statusCode ?? 502,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', fail);
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`analysis export-context service timed out after ${timeoutMs} ms`));
+    });
+    req.on('error', fail);
+    req.end(payloadBytes);
+  });
+}
+
+/**
  * Proxy a read-only GET /v1/debug request to `${analysisUrl}/v1/debug` over loopback HTTP using Node built-ins only.
  * @param {string} analysisUrl
  * @param {number} timeoutMs
@@ -3017,10 +3083,44 @@ async function handle(req, res, ctx) {
 
   if (pathname === '/api/analysis/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
-    const statusPayload = ctx.activeFlags !== null
-      ? { enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl, active_flags: ctx.activeFlags }
-      : { enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl };
+    /** @type {Record<string, unknown>} */
+    const statusPayload = { enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl };
+    if (ctx.activeFlags !== null) statusPayload.active_flags = ctx.activeFlags;
+    if (ctx.sourcesAttached === true) statusPayload.sources_attached = true;
     return send(res, 200, MIME['.json'], JSON.stringify(statusPayload));
+  }
+  if (pathname === '/api/analysis/export-context') {
+    if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
+    if (!ctx.analysisUrl) {
+      return sendError(res, 503, 'live analysis service is not configured (--analysis-url)');
+    }
+    const rawBody = await readBody(req);
+    let parsedBody;
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    if (
+      !isPlainObj(parsedBody)
+      || !Array.isArray(parsedBody.signals)
+      || !parsedBody.signals.every((x) => isPlainObj(x))
+    ) {
+      return sendError(res, 400, 'body must be a JSON object with a signals array of objects');
+    }
+    try {
+      const upstream = await proxyAnalysisExportContext(
+        ctx.analysisUrl,
+        JSON.stringify({ signals: parsedBody.signals }),
+        ctx.analysisTimeoutMs,
+      );
+      if (upstream.status === 200 || upstream.status === 400 || upstream.status === 413) {
+        return send(res, upstream.status, MIME['.json'], upstream.body);
+      }
+      return sendError(res, 502, `analysis export-context service returned HTTP ${upstream.status}`);
+    } catch (err) {
+      return sendError(res, 502, `analysis export-context service unreachable: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
   if (pathname === '/api/analysis/debug') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
@@ -3415,6 +3515,7 @@ export async function startServer(opts = {}) {
   const analysisUrl = rawAnalysisUrl === undefined || rawAnalysisUrl === null ? null : validateAnalysisUrl(rawAnalysisUrl);
   const analysisTimeoutMs = opts.analysisTimeoutMs ?? DEFAULT_ANALYSIS_TIMEOUT_MS;
   const activeFlags = normalizeActiveFlags(opts.activeFlags);
+  const sourcesAttached = opts.sourcesAttached === true;
   const rawSettingsFile = opts.settingsFile !== undefined ? opts.settingsFile : null;
   const settingsFile = typeof rawSettingsFile === 'string' && rawSettingsFile.trim() ? resolve(rawSettingsFile.trim()) : null;
   const hasExplicitResultsDir = typeof opts.resultsDir === 'string' && opts.resultsDir.trim().length > 0;
@@ -3528,7 +3629,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, activeFlags, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, proposalHandler, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, activeFlags, sourcesAttached, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, proposalHandler, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -3552,6 +3653,7 @@ export async function startServer(opts = {}) {
     sections,
     analysisUrl,
     activeFlags,
+    sourcesAttached,
     settingsFile,
     suppressionStorePath,
     genresDir,
@@ -3661,6 +3763,7 @@ if (isMain) {
   const placementArg = argValue('--placement');
   const analysisUrl = argValue('--analysis-url') ?? process.env.DEMO_ANALYSIS_URL;
   const activeFlags = argValue('--active-flags');
+  const sourcesAttached = process.argv.includes('--sources-attached');
   const settingsFile = argValue('--settings-file');
   const suppressionStorePath = argValue('--suppression-store');
   const genresDir = argValue('--genres-dir');
@@ -3679,8 +3782,8 @@ if (isMain) {
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, activeFlags, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port }
-    : { dir, labels, analysisUrl, activeFlags, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, activeFlags, sourcesAttached, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port }
+    : { dir, labels, analysisUrl, activeFlags, sourcesAttached, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
