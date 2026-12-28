@@ -1,0 +1,50 @@
+{
+  "all_passed": true,
+  "basis": "public_ood_arxiv_40doc_llm_paraphrased_plus_deterministic_sp04_provisional",
+  "benchmark": "D211-M2-source-coverage-ood-bench",
+  "checks": {
+    "auroc_ge_0_95": true,
+    "export_context_ok": true,
+    "peak_vram_lt_5120_mib": true,
+    "sp04_recall_eq_1_0": true,
+    "warm_p95_lt_100ms": true
+  },
+  "computed_at": "2026-12-28T08:36:11.712738Z",
+  "cost_usd": 0.0,
+  "counts": {
+    "addressed_paraphrases": 160,
+    "export_context_grounding_count": 2,
+    "nli_calls": 1032,
+    "omitted_facts": 160,
+    "ood_docs": 40,
+    "sp04_nli_combined_caught": 50,
+    "sp04_numeric_mismatch_detected": 50,
+    "sp04_partial_observation_count": 50,
+    "sp04_perturbed_total": 50,
+    "warm_batch_requests": 15
+  },
+  "device_name": "NVIDIA RTX A2000 12GB",
+  "expert_count": 0,
+  "gq_lease_id": "7f4ac9c0a5",
+  "metrics": {
+    "auroc_nli_combined": 0.9904,
+    "auroc_retrieval_cosine": 1.0,
+    "elapsed_s": 237.26,
+    "nvidia_smi_vram_mib": 4686.0,
+    "paraphrase_vs_omission_auroc": 1.0,
+    "peak_allocated_mib": 4074.93,
+    "peak_reserved_mib": 4542.0,
+    "peak_vram_mib": 4542.0,
+    "sp04_nli_combined_recall": 1.0,
+    "sp04_numeric_mismatch_recall": 1.0,
+    "warm_batch_max_ms": 103.93,
+    "warm_batch_p50_ms": 61.88,
+    "warm_batch_p95_ms": 99.57
+  },
+  "thresholds": {
+    "paraphrase_vs_omission_auroc_min": 0.95,
+    "peak_vram_mib_max": 5120.0,
+    "sp04_numeric_mismatch_recall_min": 1.0,
+    "warm_batch_p95_ms_max": 100.0
+  }
+}

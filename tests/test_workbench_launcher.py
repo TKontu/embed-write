@@ -593,6 +593,86 @@ class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_config(LauncherConfig(preset="unknown-preset"))
 
+    def test_sources_defaults_off_and_rejects_missing_path(self) -> None:
+        from service.workbench_launcher import (
+            LauncherConfig,
+            active_signal_flags,
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            validate_config,
+        )
+
+        # Default OFF (I6 + epistemic guardrail)
+        cfg = validate_config(config_from_args([]))
+        self.assertIsNone(cfg.sources_path)
+        self.assertNotIn("source_coverage", active_signal_flags(cfg))
+        a_cmd = build_analysis_command(cfg)
+        self.assertNotIn("--sources", a_cmd)
+        self.assertNotIn("--enable-source-coverage", a_cmd)
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            u_cmd = build_ui_command(cfg, analysis_url="http://127.0.0.1:8123", state_dir=state_dir)
+            self.assertNotIn("--sources-attached", u_cmd)
+
+            # Missing --sources path fails closed with ValueError
+            missing = Path(tmp) / "missing-sources.md"
+            with self.assertRaises(ValueError):
+                validate_config(config_from_args(["--sources", str(missing)]))
+            with self.assertRaises(ValueError):
+                validate_config(LauncherConfig(sources_path=missing))
+
+    def test_sources_forwards_to_analysis_and_ui_and_enables_active_flag(self) -> None:
+        from service.workbench_launcher import (
+            active_signal_flags,
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            validate_config,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            src_file = tmp_path / "notes.md"
+            src_file.write_text("# Source Notes\n\nBaseline pressure was 18.5 kPa.\n", encoding="utf-8")
+            src_dir = tmp_path / "sources_dir"
+            src_dir.mkdir()
+            (src_dir / "fact.txt").write_text("Flow rate reached 4.2 L/min.\n", encoding="utf-8")
+
+            for src_target in (src_file, src_dir):
+                cfg = validate_config(
+                    config_from_args(
+                        [
+                            "--profile",
+                            "cpu",
+                            "--preset",
+                            "stage1-live",
+                            "--sources",
+                            str(src_target),
+                            "--state-dir",
+                            str(state_dir),
+                        ]
+                    )
+                )
+                self.assertEqual(cfg.sources_path, src_target)
+                flags = active_signal_flags(cfg)
+                self.assertIn("source_coverage", flags)
+                self.assertIn("provisional_moves", flags)
+
+                a_cmd = build_analysis_command(cfg)
+                self.assertIn("--sources", a_cmd)
+                self.assertEqual(a_cmd[a_cmd.index("--sources") + 1], str(src_target.resolve()))
+                self.assertIn("--enable-source-coverage", a_cmd)
+
+                u_cmd = build_ui_command(
+                    cfg,
+                    analysis_url="http://127.0.0.1:8123",
+                    state_dir=state_dir,
+                )
+                self.assertIn("--sources-attached", u_cmd)
+                self.assertIn("source_coverage", u_cmd[u_cmd.index("--active-flags") + 1].split(","))
+
 
 class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
     def test_two_process_cpu_loopback_end_to_end(self) -> None:

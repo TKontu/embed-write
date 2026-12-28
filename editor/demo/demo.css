@@ -1536,3 +1536,163 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   color: var(--panel-muted, inherit);
   overflow-wrap: anywhere;
 }
+
+/* D-211 M2b: Source coverage panel and Export LLM context panel (I3 CSS-only, light + dark safe, 0px overflow). */
+.source-coverage-panel[hidden],
+.export-context-panel[hidden],
+#export-context-btn[hidden] {
+  display: none;
+}
+
+.source-coverage-panel,
+.export-context-panel {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, currentColor);
+  font-size: 0.78rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.source-coverage-heading,
+.export-context-heading {
+  font-size: 0.86rem;
+  margin: 0 0 0.45rem;
+}
+
+.source-coverage-empty {
+  margin: 0;
+  font-size: 0.74rem;
+  opacity: 0.82;
+  overflow-wrap: anywhere;
+}
+
+.source-coverage-group {
+  margin-bottom: 0.55rem;
+  min-width: 0;
+}
+
+.source-coverage-group-title {
+  font-size: 0.76rem;
+  margin: 0 0 0.3rem;
+  opacity: 0.85;
+}
+
+.source-coverage-card {
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  padding: 0.45rem 0.5rem;
+  margin-bottom: 0.45rem;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.source-coverage-meta {
+  margin: 0 0 0.35rem;
+  font-size: 0.7rem;
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
+
+.source-coverage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.source-coverage-col {
+  border: 1px solid color-mix(in srgb, var(--line, currentColor) 65%, transparent);
+  border-radius: 3px;
+  padding: 0.35rem 0.4rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.source-coverage-col-label {
+  margin: 0 0 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.source-coverage-col-text {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.source-coverage-mismatches {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.73rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.source-coverage-actions,
+.export-context-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.source-coverage-jump-btn,
+.source-coverage-suppress-btn,
+.source-coverage-restore-btn,
+.export-context-copy-btn,
+.export-context-close-btn {
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.source-coverage-jump-btn {
+  margin-top: 0.3rem;
+}
+
+.source-coverage-suppressed {
+  margin-top: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--line, currentColor);
+}
+
+.source-coverage-suppressed-label {
+  margin: 0 0 0.25rem;
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.source-coverage-suppressed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.2rem;
+  font-size: 0.72rem;
+}
+
+.export-context-json {
+  margin: 0.4rem 0 0;
+  padding: 0.4rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}

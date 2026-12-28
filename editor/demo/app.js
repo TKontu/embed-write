@@ -94,6 +94,9 @@ const ui = {
   selectionHookPanel: /** @type {HTMLElement | null} */ (document.getElementById('selection-hook-panel')),
   pairedSignals: /** @type {HTMLElement | null} */ (document.getElementById('paired-signals-panel')),
   suppressedPairsStatus: /** @type {HTMLElement | null} */ (document.getElementById('suppressed-pairs-status')),
+  sourceCoveragePanel: /** @type {HTMLElement | null} */ (document.getElementById('source-coverage-panel')),
+  exportContextBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('export-context-btn')),
+  exportContextPanel: /** @type {HTMLElement | null} */ (document.getElementById('export-context-panel')),
   descriptiveSignals: /** @type {HTMLElement | null} */ (document.getElementById('descriptive-signals-panel')),
   debugPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('debug-panel-host')),
   settingsPanelHost: /** @type {HTMLElement | null} */ (document.getElementById('settings-panel-host')),
@@ -145,6 +148,7 @@ const state = {
   lastAcceptanceStats: null,
   refreshAcceptanceStats: () => refreshAcceptanceStats(),
   lastDebugPayload: null,
+  lastExportedContext: null,
   refreshLiveDebugPanel: () => refreshLiveDebugPanel(),
   provenance: () => (state.editor && !STATIC && !placementActive ? currentProvenance(state.editor.view.state) : []),
   markMachine: (run, ids) => dispatchProvenanceMeta({ machine: { run, ids } }),
@@ -1126,6 +1130,8 @@ let suppressionApiEnabled = false;
 /** @type {Set<string>} */
 let suppressedPairKeys = new Set();
 let suppressionLoadToken = 0;
+/** D-211 M2b: true when server advertises --sources-attached in /api/analysis/status. */
+let sourcesAttached = false;
 /** @type {ReturnType<typeof buildLiveBlockMoves>} */
 let liveBlockMoves = [];
 /** @type {ReturnType<typeof buildLiveSupportFlags>} */
@@ -1595,6 +1601,410 @@ function renderPairedSignalsPanel(pairs, editor) {
 }
 
 /**
+ * D-211 M2b / D-192 P3: extract normalized source-coverage entries from live signals.
+ * @param {Array<{ node_id: string, kind: string, subkind?: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
+ * @param {import('prosemirror-model').Node} doc
+ */
+function buildSourceCoverageItems(signals, doc) {
+  /** @type {Map<string, string>} */
+  const textById = new Map();
+  doc.descendants((node) => {
+    const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+    if (id && node.isTextblock && !textById.has(id)) {
+      textById.set(id, typeof node.textContent === 'string' ? node.textContent.trim() : '');
+    }
+    return true;
+  });
+
+  /** @type {Array<{ factId: string, factText: string, sourceId: string, heading: string, observation: string, bestSimilarity: number | null, bestMatchUnitId: string | null, matchedDraftText: string, numericMismatches: Array<Record<string, unknown>>, confidence: number, layer: string, suppressionPair: { first: string, second: string } }>} */
+  const items = [];
+  for (const sig of signals) {
+    if (!sig || sig.kind !== 'source_coverage') continue;
+    const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
+      ? /** @type {Record<string, any>} */ (sig.value)
+      : {};
+    const ev = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
+      ? /** @type {Record<string, any>} */ (val.evidence)
+      : {};
+    const observation = typeof sig.subkind === 'string' && sig.subkind
+      ? sig.subkind
+      : (typeof val.observation === 'string' && val.observation ? val.observation : 'unaddressed_source_item');
+    const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? '').trim() || 'source_fact';
+    const factText = String(val.fact_text ?? ev.fact_text ?? '').trim();
+    const sourceId = String(val.source_id ?? ev.source_id ?? '').trim();
+    const heading = String(val.heading ?? ev.heading ?? '').trim();
+    const rawBestUnit = val.best_match_unit_id ?? ev.best_match_unit_id;
+    const bestMatchUnitId = typeof rawBestUnit === 'string' && rawBestUnit.trim() ? rawBestUnit.trim() : null;
+    const rawBestSim = val.best_similarity ?? ev.best_similarity;
+    const bestSimilarity = typeof rawBestSim === 'number' && Number.isFinite(rawBestSim) ? rawBestSim : null;
+    const matchedDraftText = bestMatchUnitId ? (textById.get(bestMatchUnitId) ?? '') : '';
+    const rawMismatches = Array.isArray(ev.numeric_mismatches)
+      ? ev.numeric_mismatches
+      : (Array.isArray(val.numeric_mismatches) ? val.numeric_mismatches : []);
+    const numericMismatches = rawMismatches.filter((m) => m && typeof m === 'object' && !Array.isArray(m));
+    const first = `source_coverage:${factId}`;
+    const second = bestMatchUnitId && bestMatchUnitId !== first
+      ? bestMatchUnitId
+      : `source:${sourceId || 'pack'}`;
+    items.push({
+      factId,
+      factText,
+      sourceId,
+      heading,
+      observation,
+      bestSimilarity,
+      bestMatchUnitId,
+      matchedDraftText,
+      numericMismatches,
+      confidence: sig.confidence,
+      layer: sig.layer,
+      suppressionPair: { first, second },
+    });
+  }
+  return items;
+}
+
+const SOURCE_COVERAGE_GROUPS = Object.freeze([
+  { key: 'unaddressed_source_item', title: 'Unaddressed source items' },
+  { key: 'partial_source_coverage', title: 'Partial source coverage' },
+  { key: 'addressed_source_item', title: 'Addressed source items' },
+]);
+
+/**
+ * D-211 M2b / D-192 P3 / D-199 / RD-03: render source coverage panel with side-by-side source fact
+ * and matched draft passage, SP-04 numeric mismatch details, and "Mark intentional" suppression.
+ * Strictly XSS-safe (`createElement` + `textContent`), CSS-only (`I3`), non-directive (`I8`/`D-197`).
+ * @param {typeof liveSignals} signals
+ * @param {typeof state.editor} editor
+ */
+function renderSourceCoveragePanel(signals, editor) {
+  const mount = ui.sourceCoveragePanel;
+  if (!mount) return;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !editor) {
+    mount.replaceChildren();
+    mount.hidden = true;
+    return;
+  }
+  const allItems = buildSourceCoverageItems(signals, editor.view.state.doc);
+  if (!sourcesAttached && allItems.length === 0) {
+    mount.replaceChildren();
+    mount.hidden = true;
+    return;
+  }
+
+  const canSuppress = suppressionApiEnabled && !STATIC && !placementActive;
+  /** @type {typeof allItems} */
+  const activeItems = [];
+  /** @type {typeof allItems} */
+  const suppressedItems = [];
+  for (const item of allItems) {
+    const key = makePairKey(item.suppressionPair.first, item.suppressionPair.second);
+    if (canSuppress && key && suppressedPairKeys.has(key)) {
+      suppressedItems.push(item);
+    } else {
+      activeItems.push(item);
+    }
+  }
+
+  const heading = document.createElement('h3');
+  heading.className = 'source-coverage-heading';
+  heading.textContent = `Source coverage (${activeItems.length})`;
+
+  /** @type {HTMLElement[]} */
+  const nodes = [heading];
+
+  if (activeItems.length === 0 && suppressedItems.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'source-coverage-empty';
+    empty.textContent = 'Source pack attached — no unaddressed or partial items in current draft.';
+    nodes.push(empty);
+  } else {
+    for (const group of SOURCE_COVERAGE_GROUPS) {
+      const groupItems = activeItems.filter((item) => item.observation === group.key);
+      if (groupItems.length === 0) continue;
+
+      const section = document.createElement('div');
+      section.className = 'source-coverage-group';
+      section.dataset.coverageGroup = group.key;
+
+      const groupTitle = document.createElement('h4');
+      groupTitle.className = 'source-coverage-group-title';
+      groupTitle.textContent = `${group.title} (${groupItems.length})`;
+      section.append(groupTitle);
+
+      for (const item of groupItems) {
+        const card = document.createElement('article');
+        card.className = 'source-coverage-card';
+        card.dataset.factId = item.factId;
+        card.dataset.observation = item.observation;
+
+        const meta = document.createElement('p');
+        meta.className = 'source-coverage-meta';
+        const metaParts = [item.factId];
+        if (item.sourceId) metaParts.push(item.sourceId);
+        if (item.heading) metaParts.push(item.heading);
+        if (item.bestSimilarity !== null) metaParts.push(`sim ${item.bestSimilarity.toFixed(2)}`);
+        metaParts.push(item.layer);
+        meta.textContent = metaParts.join(' · ');
+
+        const grid = document.createElement('div');
+        grid.className = 'source-coverage-grid';
+
+        const srcCol = document.createElement('div');
+        srcCol.className = 'source-coverage-col source-coverage-source';
+        const srcLabel = document.createElement('p');
+        srcLabel.className = 'source-coverage-col-label';
+        srcLabel.textContent = 'Source fact';
+        const srcBody = document.createElement('p');
+        srcBody.className = 'source-coverage-col-text';
+        srcBody.textContent = item.factText || '(source fact text unavailable)';
+        srcCol.append(srcLabel, srcBody);
+
+        const draftCol = document.createElement('div');
+        draftCol.className = 'source-coverage-col source-coverage-draft';
+        const draftLabel = document.createElement('p');
+        draftLabel.className = 'source-coverage-col-label';
+        draftLabel.textContent = 'Matched draft passage';
+        const draftBody = document.createElement('p');
+        draftBody.className = 'source-coverage-col-text';
+        draftBody.textContent = item.matchedDraftText || 'No matched draft passage';
+        draftCol.append(draftLabel, draftBody);
+        if (item.bestMatchUnitId) {
+          const jumpBtn = document.createElement('button');
+          jumpBtn.type = 'button';
+          jumpBtn.className = 'source-coverage-jump-btn';
+          jumpBtn.textContent = 'Jump to passage';
+          jumpBtn.addEventListener('click', () => scrollToPairedSegment(editor, item.bestMatchUnitId ?? ''));
+          draftCol.append(jumpBtn);
+        }
+
+        grid.append(srcCol, draftCol);
+        card.append(meta, grid);
+
+        if (item.numericMismatches.length > 0) {
+          const mmList = document.createElement('ul');
+          mmList.className = 'source-coverage-mismatches';
+          for (const mm of item.numericMismatches) {
+            const li = document.createElement('li');
+            const srcVal = typeof mm.source_quantity === 'string' && mm.source_quantity.trim()
+              ? mm.source_quantity.trim()
+              : [mm.source_value, mm.source_unit].filter((v) => v !== undefined && v !== null && String(v).trim()).join(' ');
+            const draftVal = typeof mm.claim_quantity === 'string' && mm.claim_quantity.trim()
+              ? mm.claim_quantity.trim()
+              : [mm.draft_value, mm.draft_unit].filter((v) => v !== undefined && v !== null && String(v).trim()).join(' ');
+            const reason = typeof mm.reason === 'string' && mm.reason.trim() ? mm.reason.trim() : 'numeric difference between draft and source fact';
+            li.textContent = srcVal || draftVal
+              ? `Numeric mismatch: source ${srcVal || '?'} vs draft ${draftVal || '?'} — ${reason}`
+              : `Numeric mismatch: ${reason}`;
+            mmList.append(li);
+          }
+          card.append(mmList);
+        }
+
+        if (canSuppress && (item.observation === 'partial_source_coverage' || item.observation === 'unaddressed_source_item')) {
+          const actions = document.createElement('div');
+          actions.className = 'source-coverage-actions';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'source-coverage-suppress-btn';
+          btn.textContent = 'Mark intentional';
+          btn.addEventListener('click', () => {
+            void handleSuppressPair(item.suppressionPair);
+          });
+          actions.append(btn);
+          card.append(actions);
+        }
+
+        section.append(card);
+      }
+      nodes.push(section);
+    }
+  }
+
+  if (suppressedItems.length > 0) {
+    const supSec = document.createElement('div');
+    supSec.className = 'source-coverage-suppressed';
+    const supLabel = document.createElement('p');
+    supLabel.className = 'source-coverage-suppressed-label';
+    supLabel.textContent = `${suppressedItems.length} intentional source item${suppressedItems.length === 1 ? '' : 's'} hidden`;
+    supSec.append(supLabel);
+    for (const item of suppressedItems) {
+      const row = document.createElement('div');
+      row.className = 'source-coverage-suppressed-row';
+      const idSpan = document.createElement('span');
+      idSpan.textContent = item.factId;
+      const restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'source-coverage-restore-btn';
+      restoreBtn.textContent = 'Restore';
+      restoreBtn.addEventListener('click', () => {
+        void unsuppressRedundancyPair(item.suppressionPair);
+      });
+      row.append(idSpan, restoreBtn);
+      supSec.append(row);
+    }
+    nodes.push(supSec);
+  }
+
+  mount.replaceChildren(...nodes);
+  mount.hidden = false;
+}
+
+const SIGNAL_V2_LABELS = Object.freeze({
+  redundancy: 'Repeated passage',
+  contextual_density: 'Contextual density',
+  section_pacing: 'Section pacing',
+  cross_section_consistency: 'Cross-section consistency',
+  source_coverage: 'Source coverage',
+});
+
+const SIGNAL_V2_DEFAULT_SUBKINDS = Object.freeze({
+  redundancy: 'repeated_passage',
+  contextual_density: 'low_concrete_density',
+  section_pacing: 'section_pacing_envelope',
+  cross_section_consistency: 'quantity_conflict',
+  source_coverage: 'unaddressed_source_item',
+});
+
+/**
+ * Build canonical `stw.signal/v2` dicts from current live signals for `POST /api/analysis/export-context`.
+ * Filters to the 5 v2 kinds and preserves evidence/pair fields without mutating liveSignals.
+ * @param {typeof liveSignals} signals
+ * @returns {Array<Record<string, unknown>>}
+ */
+function buildExportContextSignals(signals) {
+  /** @type {Array<Record<string, unknown>>} */
+  const out = [];
+  const fallbackIso = new Date().toISOString();
+  for (const sig of signals) {
+    if (!sig || !Object.prototype.hasOwnProperty.call(SIGNAL_V2_LABELS, sig.kind)) continue;
+    const kind = /** @type {keyof typeof SIGNAL_V2_LABELS} */ (sig.kind);
+    const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
+      ? /** @type {Record<string, any>} */ (sig.value)
+      : {};
+    const isPaired = kind === 'redundancy' || kind === 'cross_section_consistency';
+    if (isPaired && (!val.pair || typeof val.pair !== 'object')) continue;
+
+    let level = sig.level === 'paragraph' ? 'block' : sig.level;
+    if (kind === 'section_pacing') level = 'section';
+    else if (kind === 'source_coverage') level = 'document';
+    else if (!['sentence', 'block', 'section', 'document'].includes(level)) level = 'block';
+
+    const subkind = typeof sig.subkind === 'string' && sig.subkind.trim()
+      ? sig.subkind.trim()
+      : (typeof val.observation === 'string' && val.observation.trim()
+        ? val.observation.trim()
+        : SIGNAL_V2_DEFAULT_SUBKINDS[kind]);
+    const observation = typeof val.observation === 'string' && val.observation.trim()
+      ? val.observation.trim()
+      : subkind;
+    const evidence = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
+      ? { ...val.evidence }
+      : {};
+
+    /** @type {Record<string, unknown>} */
+    const v2Value = {
+      observation,
+      section_id: typeof val.section_id === 'string' ? val.section_id : '',
+      section_heading: typeof val.section_heading === 'string' ? val.section_heading : '',
+      section_type: typeof val.section_type === 'string' && val.section_type ? val.section_type : 'other',
+      span: Array.isArray(val.span) ? val.span : null,
+      writer_note: typeof val.writer_note === 'string' ? val.writer_note : '',
+      evidence,
+    };
+    if (isPaired) v2Value.pair = val.pair;
+
+    out.push({
+      schema: 'stw.signal/v2',
+      node_id: sig.node_id,
+      level,
+      kind,
+      subkind,
+      label: SIGNAL_V2_LABELS[kind],
+      confidence: sig.confidence,
+      method_ref: sig.method_ref,
+      layer: sig.layer,
+      computed_at: typeof sig.computed_at === 'string' && sig.computed_at ? sig.computed_at : fallbackIso,
+      provenance: { basis: 'LLM-built provisional', expert_count: 0 },
+      value: v2Value,
+    });
+  }
+  return out;
+}
+
+/**
+ * D-211 M2b: call `POST /api/analysis/export-context` with current live signals and render
+ * the returned `stw.signal/v2` JSON envelope cleanly (CSS-only, XSS-safe, non-directive).
+ */
+async function handleExportLlmContext() {
+  if (STATIC || placementActive || !liveAnalysisEnabled) return;
+  const signals = buildExportContextSignals(liveSignals);
+  setStatus('Exporting LLM context…');
+  try {
+    const res = await pageRequest('/api/analysis/export-context', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ signals }),
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errBody = await res.json();
+        if (errBody && typeof errBody.error === 'string') detail = `${detail}: ${errBody.error}`;
+      } catch { /* non-JSON error */ }
+      setStatus(`Could not export LLM context (${detail})`, true);
+      return;
+    }
+    const envelope = await res.json();
+    state.lastExportedContext = envelope;
+    const formatted = JSON.stringify(envelope, null, 2);
+    const panel = ui.exportContextPanel;
+    if (panel) {
+      const heading = document.createElement('h3');
+      heading.className = 'export-context-heading';
+      heading.textContent = 'Exported LLM context (stw.signal/v2)';
+
+      const actions = document.createElement('div');
+      actions.className = 'export-context-actions';
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'export-context-copy-btn';
+      copyBtn.textContent = 'Copy JSON';
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard?.writeText(formatted);
+          setStatus('Copied LLM context JSON to clipboard');
+        } catch {
+          setStatus('LLM context JSON is shown in the sidebar');
+        }
+      });
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'export-context-close-btn';
+      closeBtn.textContent = 'Close';
+      closeBtn.addEventListener('click', () => {
+        panel.replaceChildren();
+        panel.hidden = true;
+      });
+
+      actions.append(copyBtn, closeBtn);
+
+      const pre = document.createElement('pre');
+      pre.className = 'export-context-json';
+      pre.textContent = formatted;
+
+      panel.replaceChildren(heading, actions, pre);
+      panel.hidden = false;
+    }
+    setStatus('Exported LLM context (stw.signal/v2)');
+  } catch (err) {
+    setStatus(`Could not export LLM context: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+}
+
+/**
  * LY-01 / D-192 P1 / D-197: render unpaired descriptive observations inside `#descriptive-signals-panel`
  * using strictly XSS-safe DOM APIs (`createElement` + `textContent`).
  * Stays hidden whenever live analysis is off or zero descriptive observations exist (I6).
@@ -1797,6 +2207,7 @@ function refreshVisibleLiveSignals() {
   const pairs = buildPairedObservations(liveSignals, editor.view.state.doc);
   renderPairedSignalsPanel(pairs, editor);
   updateSuppressedPairsStatus();
+  renderSourceCoveragePanel(liveSignals, editor);
   const descriptive = buildDescriptiveObservations(liveSignals, editor.view.state.doc);
   renderDescriptiveSignalsPanel(descriptive, editor);
 }
@@ -2193,6 +2604,10 @@ async function probeLiveAnalysis() {
     const data = await res.json();
     if (data && data.enabled === true && !STATIC && !placementActive) {
       liveAnalysisEnabled = true;
+      sourcesAttached = Boolean(data.sources_attached === true);
+      if (ui.exportContextBtn) {
+        ui.exportContextBtn.hidden = false;
+      }
       liveAnalysisClient = createLiveAnalysisClient({
         fetchImpl: pageRequest,
         confirmPollIntervalMs: confirmPollIntervalMs(),
@@ -2201,7 +2616,12 @@ async function probeLiveAnalysis() {
         onError: (err) => setStatus(`Live analysis error: ${err.message}`, true),
       });
       updateAnalysisFlagsNotice(data);
+      if (sourcesAttached && state.editor) {
+        renderSourceCoveragePanel(liveSignals, state.editor);
+      }
     } else {
+      sourcesAttached = false;
+      if (ui.exportContextBtn) ui.exportContextBtn.hidden = true;
       updateAnalysisFlagsNotice(null);
     }
   } catch {
@@ -4012,6 +4432,7 @@ async function init() {
     ui.source.addEventListener('click', toggleSource);
     document.addEventListener('keydown', onSourceShortcut);
     ui.overlay.addEventListener('click', toggleOverlay);
+ui.exportContextBtn?.addEventListener('click', () => { void handleExportLlmContext(); });
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await probeLiveAnalysis();

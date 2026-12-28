@@ -31,6 +31,7 @@
     <label class="picker">Overlay
       <select id="overlay-select" aria-label="Overlay"></select>
     </label>
+    <button id="export-context-btn" type="button" hidden>Export LLM context</button>
     <span id="status" role="status"></span>
   </header>
   <p id="doc-warning" class="doc-warning" role="alert" hidden></p>
@@ -48,6 +49,8 @@
       <section id="selection-hook-panel" class="selection-hook-panel" aria-label="Selected passage" hidden></section>
       <div id="paired-signals-panel" class="paired-signals-panel" aria-label="Paired passages" hidden></div>
       <p id="suppressed-pairs-status" class="suppressed-pairs-status" role="status" aria-live="polite" hidden></p>
+      <section id="source-coverage-panel" class="source-coverage-panel" aria-label="Source coverage" hidden></section>
+      <section id="export-context-panel" class="export-context-panel" aria-label="Exported LLM context" hidden></section>
       <div id="descriptive-signals-panel" class="descriptive-signals-panel" aria-label="Descriptive observations" hidden></div>
       <div id="order-panel" class="order-panel" aria-label="Zone order"></div>
       <div id="debug-panel-host" class="debug-panel-host" aria-label="Local debug panel" hidden></div>
