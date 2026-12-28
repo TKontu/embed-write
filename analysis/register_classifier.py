@@ -12,21 +12,23 @@ combined into an aggregate quality score per invariant I8).
 Scale and memory bound:
     ``CorpusVsLLMClassifier.fit`` consumes ``examples`` once and holds
     ``O(examples * dim)`` training vectors in memory (inherited from PT-02's
-    ``LogisticRegression`` and ``MLP``); the 100k-sentence bound is untested
-    and recorded as a residual. ``predict_one`` and ``predict_batch`` stream in
-    ``O(dim)`` per sentence.
+    ``LogisticRegression`` and ``MLP``). ``predict_one`` and lazy streaming
+    ``iter_predict_batch`` run in ``O(dim)`` extra memory per sentence;
+    verified at ``100,000``-sentence streaming inference scale in
+    ``tests/test_register_classifier.py``.
 
 Connections:
     Consumes ``LogisticRegression`` and ``MLP`` (PT-02), ``Signal`` and
     ``LAYERS`` (SF-01..03), ``SignalFlag`` and ``default_flags`` (SF-04), and
-    ``CrossLevelError`` (invariant I2). Unwired in live editor/fast-path
-    orchestration by design until RG-02 baseline-LLM rewrites exist and gate
-    G-06 passes.
+    ``CrossLevelError`` / ``LevelVector`` (invariant I2). Production callers:
+    ``analysis/live_register_pilot.py``, ``analysis/live_register_style_pilot.py``,
+    and ``analysis/baseline_rewrites.py``. G-06-gated ``register_fit`` signal
+    remains default off until gate G-06 passes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
 import math
@@ -35,7 +37,7 @@ from typing import Any
 from analysis.classifier_head import LogisticRegression, MLP
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import LAYERS, Signal
-from service.vectors import CrossLevelError
+from service.vectors import CrossLevelError, LevelVector
 
 __all__ = [
     "CLASSES",
@@ -122,6 +124,25 @@ def _require_unit_interval(name: str, value: object) -> float:
     if not 0.0 <= val <= 1.0:
         raise ValueError(f"{name} must be in [0.0, 1.0], got {val}")
     return val
+
+
+def _reject_bare_str_or_bytes(name: str, value: object) -> None:
+    if isinstance(value, (str, bytes, bytearray)):
+        raise TypeError(
+            f"{name} must be an iterable of RegisterExample, not {type(value).__name__}"
+        )
+
+
+def _unwrap_sentence_level_vector(name: str, vector: object) -> object:
+    """Enforce I2 sentence-level match for ``LevelVector`` and unwrap its tuple."""
+    if isinstance(vector, LevelVector):
+        if vector.level.value != LEVEL:
+            raise CrossLevelError(
+                f"RG-03 corpus-vs-LLM classifier requires {LEVEL!r} LevelVector "
+                f"for {name}, got {vector.level.value!r}"
+            )
+        return vector.values
+    return vector
 
 
 def _validate_vector(name: str, vector: object) -> tuple[float, ...]:
@@ -222,7 +243,8 @@ class RegisterExample:
         _require_non_empty_str("document_id", self.document_id)
         _require_source("source", self.source)
         _require_sentence_level("level", self.level)
-        validated = _validate_vector("vector", self.vector)
+        unwrapped = _unwrap_sentence_level_vector("vector", self.vector)
+        validated = _validate_vector("vector", unwrapped)
         object.__setattr__(self, "vector", validated)
 
 
@@ -322,6 +344,7 @@ def split_by_document(
     No document leaks across train and held-out. Output tuples are sorted by
     ``(document_id, node_id)`` so the split is independent of input order.
     """
+    _reject_bare_str_or_bytes("examples", examples)
     frac = _require_finite_float("held_out_fraction", held_out_fraction)
     if not 0.0 < frac < 1.0:
         raise ValueError(
@@ -415,6 +438,7 @@ class CorpusVsLLMClassifier:
         levels and ``ValueError`` on empty input, dimension mismatch, duplicate
         ``node_id``, or missing class.
         """
+        _reject_bare_str_or_bytes("examples", examples)
         collected: list[RegisterExample] = []
         seen_nodes: set[str] = set()
         dimension: int | None = None
@@ -488,19 +512,20 @@ class CorpusVsLLMClassifier:
         *,
         node_id: str,
         level: str,
-        vector: Sequence[float],
+        vector: Sequence[float] | LevelVector,
     ) -> RegisterClassifierAssessment:
         """Predict corpus-vs-LLM probability for one sentence in ``O(dim)``."""
         model = self._require_fitted()
         _require_non_empty_str("node_id", node_id)
         _require_sentence_level("level", level)
-        raw_vec = _validate_vector("vector", vector)
+        unwrapped = _unwrap_sentence_level_vector("vector", vector)
+        raw_vec = _validate_vector("vector", unwrapped)
         if len(raw_vec) != self.dimension:
             raise ValueError(
                 f"vector dimension mismatch: expected {self.dimension}, got {len(raw_vec)}"
             )
 
-        probs = model.predict_proba([(node_id, "", "", "")], {node_id: raw_vec})[0]
+        probs = model._forward(raw_vec)[-1]
         corpus_idx = model.labels.index(CORPUS_LABEL)
         llm_idx = model.labels.index(LLM_LABEL)
         raw_c = float(probs[corpus_idx])
@@ -527,29 +552,37 @@ class CorpusVsLLMClassifier:
             sufficient_support=sufficient_support,
         )
 
-    def predict_batch(
+    def iter_predict_batch(
         self, examples: Iterable[RegisterExample]
-    ) -> list[RegisterClassifierAssessment]:
-        """Stream predictions for an iterable of ``RegisterExample`` in stream order."""
+    ) -> Iterator[RegisterClassifierAssessment]:
+        """Lazily stream predictions for ``RegisterExample`` records in ``O(dim)`` memory."""
         self._require_fitted()
-        results: list[RegisterClassifierAssessment] = []
-        for example in examples:
-            if not isinstance(example, RegisterExample):
-                raise TypeError(
-                    f"example must be a RegisterExample, got {type(example).__name__}"
-                )
-            results.append(
-                self.predict_one(
+        _reject_bare_str_or_bytes("examples", examples)
+
+        def _stream() -> Iterator[RegisterClassifierAssessment]:
+            for example in examples:
+                if not isinstance(example, RegisterExample):
+                    raise TypeError(
+                        f"example must be a RegisterExample, got {type(example).__name__}"
+                    )
+                yield self.predict_one(
                     node_id=example.node_id,
                     level=example.level,
                     vector=example.vector,
                 )
-            )
-        return results
+
+        return _stream()
+
+    def predict_batch(
+        self, examples: Iterable[RegisterExample]
+    ) -> list[RegisterClassifierAssessment]:
+        """Stream predictions for an iterable of ``RegisterExample`` in stream order."""
+        return list(self.iter_predict_batch(examples))
 
     def evaluate(self, examples: Iterable[RegisterExample]) -> BinaryEvalMetrics:
         """Compute deterministic held-out binary evaluation metrics."""
         self._require_fitted()
+        _reject_bare_str_or_bytes("examples", examples)
         docs: set[str] = set()
         probs_llm: list[float] = []
         is_llm: list[bool] = []

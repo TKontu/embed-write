@@ -14,13 +14,16 @@ Scale and memory bound:
     move. ``mean_distance`` is mathematically exact (``1 - ||sum_u|| / n``);
     ``std_distance`` uses streaming online Welford variance of cosine distance
     against the running unit centroid (exact ``0.0`` for ``n == 1`` or identical
-    vectors, deterministic for a given stream order).
+    vectors, deterministic for a given stream order). Verified at ``100,000``-
+    sample single-pass streaming scale (``500`` documents × ``5`` moves × ``40``
+    sentences) in ``tests/test_register_profile.py``.
 
 Connections:
     Consumes ``Signal``, ``LAYERS`` (SF-01..03), ``SignalFlag``,
-    ``default_flags`` (SF-04), and ``CrossLevelError`` (invariant I2). Unwired
-    in live editor/fast-path orchestration by design until the app shell and
-    gate G-06 pass.
+    ``default_flags`` (SF-04), and ``CrossLevelError`` / ``LevelVector``
+    (invariant I2). Production caller: ``analysis/live_register_pilot.py``.
+    G-06-gated ``register_fit`` signal remains default off until gate G-06
+    passes.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from typing import Any
 
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import LAYERS, Signal
-from service.vectors import CrossLevelError
+from service.vectors import CrossLevelError, LevelVector
 
 __all__ = [
     "CrossLevelError",
@@ -91,10 +94,22 @@ def _require_finite_float(name: str, value: object) -> float:
     return val
 
 
-def _validate_and_normalize(
-    name: str, vector: object
-) -> tuple[tuple[float, ...], tuple[float, ...], float]:
-    """Validate a finite non-zero numeric sequence; return (raw, unit, norm)."""
+def _unwrap_level_vector(
+    name: str, vector: object, *, expected_level: str
+) -> object:
+    """Enforce I2 level match for ``LevelVector`` and unwrap its numeric tuple."""
+    if isinstance(vector, LevelVector):
+        if vector.level.value != expected_level:
+            raise CrossLevelError(
+                f"Cannot use {vector.level.value!r} LevelVector for {name} "
+                f"at level {expected_level!r}"
+            )
+        return vector.values
+    return vector
+
+
+def _validate_vector(name: str, vector: object) -> tuple[float, ...]:
+    """Validate a finite non-zero numeric sequence and return a float tuple."""
     if not isinstance(vector, Sequence) or isinstance(vector, (str, bytes, bytearray)):
         raise ValueError(f"{name} must be a non-empty numeric sequence")
     if len(vector) == 0:
@@ -113,9 +128,34 @@ def _validate_and_normalize(
             scale = abs_val
     if scale == 0.0:
         raise ValueError(f"{name} must be non-zero")
-    scaled_norm = math.sqrt(math.fsum((val / scale) ** 2 for val in raw))
-    unit = tuple((val / scale) / scaled_norm for val in raw)
-    return tuple(raw), unit, scale * scaled_norm
+    return tuple(raw)
+
+
+def _normalize_float_tuple(
+    name: str, values: Sequence[float]
+) -> tuple[tuple[float, ...], float]:
+    """Normalize a validated non-zero float sequence; return (unit, norm)."""
+    scale = 0.0
+    for val in values:
+        abs_val = abs(val)
+        if abs_val > scale:
+            scale = abs_val
+    if scale == 0.0:
+        raise ValueError(f"{name} must be non-zero")
+    inv_scale = 1.0 / scale
+    scaled_norm = math.sqrt(math.fsum((val * inv_scale) ** 2 for val in values))
+    inv_norm = inv_scale / scaled_norm
+    unit = tuple(val * inv_norm for val in values)
+    return unit, scale * scaled_norm
+
+
+def _validate_and_normalize(
+    name: str, vector: object
+) -> tuple[tuple[float, ...], tuple[float, ...], float]:
+    """Validate a finite non-zero numeric sequence; return (raw, unit, norm)."""
+    raw = _validate_vector(name, vector)
+    unit, norm = _normalize_float_tuple(name, raw)
+    return raw, unit, norm
 
 
 def _vector_norm(values: Sequence[float]) -> float:
@@ -152,7 +192,8 @@ class StyleSample:
         _require_non_empty_str("genre", self.genre)
         _require_non_empty_str("move", self.move)
         _require_level("level", self.level)
-        raw, _, _ = _validate_and_normalize("vector", self.vector)
+        unwrapped = _unwrap_level_vector("vector", self.vector, expected_level=self.level)
+        raw = _validate_vector("vector", unwrapped)
         object.__setattr__(self, "vector", raw)
 
 
@@ -400,14 +441,21 @@ class _MoveAccumulator:
         self.count += 1
         self.docs.add(document_id)
         sum_u = self.sum_u
+        scale = 0.0
         for idx, val in enumerate(unit_vec):
-            sum_u[idx] += val
-        norm = _vector_norm(sum_u)
+            s = sum_u[idx] + val
+            sum_u[idx] = s
+            abs_s = abs(s)
+            if abs_s > scale:
+                scale = abs_s
+        if scale > 0.0:
+            inv_scale = 1.0 / scale
+            norm = scale * math.sqrt(math.fsum((s * inv_scale) ** 2 for s in sum_u))
+        else:
+            norm = 0.0
         if norm > _ZERO_NORM_TOL:
             inv_norm = 1.0 / norm
-            cos_running = math.fsum(
-                u * (s * inv_norm) for u, s in zip(unit_vec, sum_u)
-            )
+            cos_running = math.fsum(u * s for u, s in zip(unit_vec, sum_u)) * inv_norm
             dist = _clamp_distance(1.0 - cos_running)
         else:
             dist = 1.0
@@ -433,6 +481,10 @@ def build_genre_profile(
     _require_non_empty_str("genre", genre)
     _require_level("level", level)
     _require_positive_int("min_support", min_support)
+    if isinstance(samples, (str, bytes, bytearray)):
+        raise TypeError(
+            f"samples must be an iterable of StyleSample, not {type(samples).__name__}"
+        )
 
     dimension: int | None = None
     accumulators: dict[str, _MoveAccumulator] = {}
@@ -456,7 +508,7 @@ def build_genre_profile(
                 f"vector dimension mismatch: expected {dimension}, got {sample_dim}"
             )
 
-        _, unit_vec, _ = _validate_and_normalize("sample.vector", sample.vector)
+        unit_vec, _ = _normalize_float_tuple("sample.vector", sample.vector)
         acc = accumulators.get(sample.move)
         if acc is None:
             acc = _MoveAccumulator(dimension)
@@ -506,13 +558,14 @@ def assess_register_fit(
     node_id: str,
     level: str,
     move: str,
-    vector: Sequence[float],
+    vector: Sequence[float] | LevelVector,
 ) -> RegisterFitAssessment | None:
     """Assess one unit's cosine style distance to its ``(genre, move)`` profile.
 
     Enforces invariant I2 by raising ``CrossLevelError`` when ``level`` differs
-    from ``profile.level``. Returns ``None`` if ``move`` is absent from
-    ``profile`` (unknown moves are never guessed).
+    from ``profile.level`` or when a ``LevelVector`` carries a mismatched level.
+    Returns ``None`` if ``move`` is absent from ``profile`` (unknown moves are
+    never guessed).
     """
     if not isinstance(profile, GenreRegisterProfile):
         raise TypeError(
@@ -521,7 +574,8 @@ def assess_register_fit(
     _require_non_empty_str("node_id", node_id)
     _require_level("level", level)
     _require_non_empty_str("move", move)
-    _, unit_vec, _ = _validate_and_normalize("vector", vector)
+    unwrapped = _unwrap_level_vector("vector", vector, expected_level=level)
+    _, unit_vec, _ = _validate_and_normalize("vector", unwrapped)
 
     if level != profile.level:
         raise CrossLevelError(

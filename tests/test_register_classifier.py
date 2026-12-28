@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
+import sys
+import time
 import unittest
+from collections.abc import Iterator
 
 from analysis.register_classifier import (
     CLASSES,
@@ -22,7 +26,7 @@ from analysis.register_classifier import (
 )
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import Signal
-from service.vectors import CrossLevelError
+from service.vectors import CrossLevelError, Level, LevelVector
 
 
 def _make_separable_examples(
@@ -108,6 +112,43 @@ class TestConstantsAndDataclasses(unittest.TestCase):
         for bad_level in ("block", "section"):
             with self.assertRaises(CrossLevelError):
                 RegisterExample("s1", "d1", "corpus", bad_level, (1.0, 0.0))
+
+    def test_register_example_level_vector_i2(self) -> None:
+        raw_vec = (1.0, -0.5, 0.25)
+        from_lv = RegisterExample(
+            "s1", "d1", "corpus", "sentence", LevelVector(Level.SENTENCE, raw_vec)  # type: ignore[arg-type]
+        )
+        from_tuple = RegisterExample("s1", "d1", "corpus", "sentence", raw_vec)
+        self.assertEqual(from_lv, from_tuple)
+        self.assertEqual(from_lv.vector, raw_vec)
+
+        for wrong_level in (Level.BLOCK, Level.SECTION):
+            with self.subTest(wrong_level=wrong_level):
+                with self.assertRaises(CrossLevelError):
+                    RegisterExample(
+                        "s1",
+                        "d1",
+                        "corpus",
+                        "sentence",
+                        LevelVector(wrong_level, raw_vec),  # type: ignore[arg-type]
+                    )
+
+    def test_i9_lazy_import_hygiene_subprocess(self) -> None:
+        code = (
+            "import sys, analysis.register_profile, analysis.register_classifier; "
+            "forbidden = {'torch', 'transformers', 'numpy', 'onnxruntime'}; "
+            "loaded = sorted(forbidden & set(sys.modules)); "
+            "assert not loaded, f'unexpected heavy imports: {loaded}'; "
+            "print('I9_OK')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stderr={proc.stderr!r}")
+        self.assertIn("I9_OK", proc.stdout)
 
 
 class TestSplitByDocument(unittest.TestCase):
@@ -393,6 +434,133 @@ class TestCorpusVsLLMClassifier(unittest.TestCase):
             clf.predict_batch(["bad"])  # type: ignore[list-item]
         with self.assertRaises(TypeError):
             clf.evaluate(["bad"])  # type: ignore[list-item]
+
+    def test_bare_str_bytes_bytearray_refusals(self) -> None:
+        examples = _make_separable_examples(num_docs_per_class=3, sentences_per_doc=1)
+        clf = CorpusVsLLMClassifier("logreg", seed=0, epochs=30).fit(examples)
+        bad_inputs: tuple[object, ...] = (
+            "",
+            "abc",
+            b"",
+            b"abc",
+            bytearray(),
+            bytearray(b"abc"),
+        )
+        for bad in bad_inputs:
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    split_by_document(bad)  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    CorpusVsLLMClassifier("logreg").fit(bad)  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    clf.predict_batch(bad)  # type: ignore[arg-type]
+                # iter_predict_batch must reject eagerly on call, before next()
+                with self.assertRaises(TypeError):
+                    clf.iter_predict_batch(bad)  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    clf.evaluate(bad)  # type: ignore[arg-type]
+
+        # iter_predict_batch must also validate fitted state eagerly on call
+        unfitted = CorpusVsLLMClassifier("logreg")
+        with self.assertRaises(RuntimeError):
+            unfitted.iter_predict_batch([])
+
+    def test_predict_one_level_vector_i2(self) -> None:
+        examples = _make_separable_examples(num_docs_per_class=4, sentences_per_doc=1)
+        clf = CorpusVsLLMClassifier("logreg", seed=0, epochs=50).fit(examples)
+        raw_vec = (1.0, -0.8, 0.2, -0.1)
+
+        from_tuple = clf.predict_one(node_id="s-lv", level=LEVEL, vector=raw_vec)
+        from_lv = clf.predict_one(
+            node_id="s-lv",
+            level=LEVEL,
+            vector=LevelVector(Level.SENTENCE, raw_vec),
+        )
+        self.assertEqual(from_lv, from_tuple)
+
+        for wrong_level in (Level.BLOCK, Level.SECTION):
+            with self.subTest(wrong_level=wrong_level):
+                with self.assertRaises(CrossLevelError):
+                    clf.predict_one(
+                        node_id="s-lv",
+                        level=LEVEL,
+                        vector=LevelVector(wrong_level, raw_vec),
+                    )
+
+    def test_iter_predict_batch_parity_and_laziness(self) -> None:
+        examples = _make_separable_examples(num_docs_per_class=6, sentences_per_doc=2)
+        train, held_out = split_by_document(examples, held_out_fraction=0.25, seed=9)
+        clf = CorpusVsLLMClassifier("logreg", seed=3, epochs=60).fit(train)
+
+        expected = clf.predict_batch(held_out)
+
+        yielded_count = 0
+
+        def single_pass_gen():
+            nonlocal yielded_count
+            for ex in held_out:
+                yielded_count += 1
+                yield ex
+
+        it = clf.iter_predict_batch(single_pass_gen())
+        self.assertIsInstance(it, Iterator)
+        # Lazy: generator not consumed yet before first next()
+        self.assertEqual(yielded_count, 0)
+
+        streamed = list(it)
+        self.assertEqual(yielded_count, len(held_out))
+        self.assertEqual(streamed, expected)
+
+    def test_iter_predict_batch_streaming_scale_100k(self) -> None:
+        dim = 8
+        train = [
+            RegisterExample(
+                f"c-{i}",
+                f"cdoc-{i}",
+                CORPUS_LABEL,
+                LEVEL,
+                (1.0, -0.5, 0.2, -0.1, 0.3, -0.2, 0.1, 0.05 * (i % 3)),
+            )
+            for i in range(6)
+        ] + [
+            RegisterExample(
+                f"l-{i}",
+                f"ldoc-{i}",
+                LLM_LABEL,
+                LEVEL,
+                (-1.0, 0.5, -0.2, 0.1, -0.3, 0.2, -0.1, -0.05 * (i % 3)),
+            )
+            for i in range(6)
+        ]
+        clf = CorpusVsLLMClassifier("logreg", seed=0, epochs=60).fit(train)
+
+        vec_a = (1.0, -0.5, 0.2, -0.1, 0.3, -0.2, 0.1, 0.05)
+        vec_b = (-1.0, 0.5, -0.2, 0.1, -0.3, 0.2, -0.1, -0.05)
+
+        def stream_100k():
+            for idx in range(100_000):
+                is_llm = (idx & 1) == 1
+                yield RegisterExample(
+                    node_id=f"s-{idx}",
+                    document_id=f"doc-{idx // 200}",
+                    source=LLM_LABEL if is_llm else CORPUS_LABEL,
+                    level=LEVEL,
+                    vector=vec_b if is_llm else vec_a,
+                )
+
+        t0 = time.perf_counter()
+        count = 0
+        for assessment in clf.iter_predict_batch(stream_100k()):
+            count += 1
+            if abs((assessment.p_corpus + assessment.p_llm) - 1.0) > 1e-9:
+                self.fail(
+                    f"probabilities did not sum to 1.0: "
+                    f"{assessment.p_corpus} + {assessment.p_llm}"
+                )
+        elapsed = time.perf_counter() - t0
+
+        self.assertEqual(count, 100_000)
+        self.assertLess(elapsed, 10.0)
 
     def test_from_dict_strict_validation(self) -> None:
         examples = _make_separable_examples(num_docs_per_class=4, sentences_per_doc=1)

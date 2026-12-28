@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import time
 import unittest
 
 from analysis.register_profile import (
@@ -21,7 +22,7 @@ from analysis.register_profile import (
 )
 from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import Signal
-from service.vectors import CrossLevelError
+from service.vectors import CrossLevelError, Level, LevelVector
 
 
 def _sample(
@@ -195,6 +196,87 @@ class BuildGenreProfileTests(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             build_genre_profile(["not-a-sample"], genre="clinical_report")  # type: ignore[list-item]
+
+    def test_rejects_bare_str_bytes_bytearray_samples(self) -> None:
+        for bad_samples in ("", "abc", b"", b"abc", bytearray(), bytearray(b"abc")):
+            with self.subTest(bad_samples=bad_samples):
+                with self.assertRaises(TypeError):
+                    build_genre_profile(bad_samples, genre="clinical_report")  # type: ignore[arg-type]
+
+    def test_level_vector_i2_in_style_sample(self) -> None:
+        raw_vec = (1.0, 2.0, -3.0)
+        for level_enum in (Level.SENTENCE, Level.BLOCK, Level.SECTION):
+            lv = LevelVector(level_enum, raw_vec)
+            from_lv = _sample(level=level_enum.value, vector=lv)  # type: ignore[arg-type]
+            from_tuple = _sample(level=level_enum.value, vector=raw_vec)
+            self.assertEqual(from_lv, from_tuple)
+            self.assertEqual(from_lv.vector, raw_vec)
+
+        for sample_level, vec_level in (
+            ("sentence", Level.BLOCK),
+            ("sentence", Level.SECTION),
+            ("block", Level.SENTENCE),
+            ("section", Level.BLOCK),
+        ):
+            with self.subTest(sample_level=sample_level, vec_level=vec_level):
+                with self.assertRaises(CrossLevelError):
+                    _sample(
+                        level=sample_level,
+                        vector=LevelVector(vec_level, (1.0, 0.0)),  # type: ignore[arg-type]
+                    )
+
+    def test_streaming_scale_100k_samples(self) -> None:
+        moves = ("background", "method", "finding", "discussion", "limitation")
+        num_docs = 500
+        sents_per_move = 40
+        dim = 8
+
+        def sample_stream():
+            move_bases: list[tuple[str, list[tuple[float, ...]]]] = []
+            for move_idx, move in enumerate(moves):
+                variants: list[tuple[float, ...]] = []
+                for variant in range(3):
+                    base = [0.1] * dim
+                    base[move_idx] = 1.0
+                    base[(move_idx + 1) % dim] += 0.005 * variant
+                    variants.append(tuple(base))
+                move_bases.append((move, variants))
+
+            for doc_idx in range(num_docs):
+                doc_id = f"doc-{doc_idx:04d}"
+                for move, variants in move_bases:
+                    for sent_idx in range(sents_per_move):
+                        yield StyleSample(
+                            document_id=doc_id,
+                            genre="clinical_report",
+                            move=move,
+                            level="sentence",
+                            vector=variants[sent_idx % 3],
+                        )
+
+        t0 = time.perf_counter()
+        profile = build_genre_profile(
+            sample_stream(),
+            genre="clinical_report",
+            level="sentence",
+            min_support=5,
+        )
+        elapsed = time.perf_counter() - t0
+
+        self.assertEqual(profile.dimension, dim)
+        self.assertEqual(profile.moves(), tuple(sorted(moves)))
+        total_samples = sum(mp.sample_count for mp in profile.profiles.values())
+        self.assertEqual(total_samples, 100_000)
+        for move in moves:
+            mp = profile.profile_for(move)
+            self.assertIsNotNone(mp)
+            assert mp is not None
+            self.assertEqual(mp.sample_count, num_docs * sents_per_move)
+            self.assertEqual(mp.document_support, num_docs)
+            self.assertTrue(all(math.isfinite(c) for c in mp.centroid))
+            norm = math.sqrt(math.fsum(c * c for c in mp.centroid))
+            self.assertAlmostEqual(norm, 1.0, places=6)
+        self.assertLess(elapsed, 10.0)
 
 
 class SerializationTests(unittest.TestCase):
@@ -390,6 +472,36 @@ class AssessRegisterFitTests(unittest.TestCase):
                 move="background",
                 vector=(1.0, 0.0),
             )
+
+    def test_level_vector_i2_in_assess_register_fit(self) -> None:
+        raw_vec = (0.6, 0.8)
+        from_tuple = assess_register_fit(
+            self.profile,
+            node_id="s-lv",
+            level="sentence",
+            move="finding",
+            vector=raw_vec,
+        )
+        from_lv = assess_register_fit(
+            self.profile,
+            node_id="s-lv",
+            level="sentence",
+            move="finding",
+            vector=LevelVector(Level.SENTENCE, raw_vec),
+        )
+        self.assertIsNotNone(from_lv)
+        self.assertEqual(from_lv, from_tuple)
+
+        for wrong_level in (Level.BLOCK, Level.SECTION):
+            with self.subTest(wrong_level=wrong_level):
+                with self.assertRaises(CrossLevelError):
+                    assess_register_fit(
+                        self.profile,
+                        node_id="s-lv",
+                        level="sentence",
+                        move="finding",
+                        vector=LevelVector(wrong_level, raw_vec),
+                    )
 
 
 class EmitRegisterSignalTests(unittest.TestCase):
