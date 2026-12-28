@@ -1234,3 +1234,186 @@ test('PR #2003 nit #2: explicit null action.panel does NOT fall back to activePr
     ctx.cleanup();
   }
 });
+
+// ---------------------------------------------------------------------------
+// 10. GE-02 exemplar conditioning & GE-01 neighbour context wiring
+// ---------------------------------------------------------------------------
+test('GE-02/GE-01 server opt-in: forwards exemplars_path, exemplar_limit, document_id, section_type, move, neighbours and returns validated exemplar_ids excluding current_document_id', async () => {
+  const dir = makeTempSamplesDir('ge02-exemplar-srv-');
+  const exemplarsFile = join(dir, 'exemplars.jsonl');
+  writeFileSync(
+    exemplarsFile,
+    [
+      JSON.stringify({
+        id: 'ex-decoy-same-doc',
+        document_id: 'doc-current',
+        section_type: 'methods',
+        move: 'context',
+        text: 'DECOY_SAME_DOC_MUST_NOT_APPEAR',
+      }),
+      JSON.stringify({
+        id: 'ex-other-1',
+        document_id: 'doc-other-1',
+        section_type: 'methods',
+        move: 'context',
+        text: 'OTHER_DOC_EXEMPLAR_ONE',
+      }),
+      JSON.stringify({
+        id: 'ex-other-2',
+        document_id: 'doc-other-2',
+        section_type: 'methods',
+        move: 'context',
+        text: 'OTHER_DOC_EXEMPLAR_TWO',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const seenPrompts = [];
+  let callIndex = 0;
+  const fakeLlmServer = createHttpServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      callIndex += 1;
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const msgs = body.messages ?? [];
+      seenPrompts.push(msgs[msgs.length - 1]?.content ?? '');
+      const candidate = callIndex % 2 === 1
+        ? 'Revised exemplar-conditioned passage.'
+        : 'Alternative exemplar-conditioned passage.';
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: `chatcmpl-ge02-${callIndex}`,
+        choices: [{ index: 0, message: { role: 'assistant', content: candidate } }],
+      }));
+    });
+  });
+  await new Promise((resolveStart, rejectStart) => {
+    fakeLlmServer.once('error', rejectStart);
+    fakeLlmServer.listen(0, '127.0.0.1', () => resolveStart(undefined));
+  });
+  const addr = fakeLlmServer.address();
+  const fakeLlmUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/v1`;
+
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    proposalLlmUrl: fakeLlmUrl,
+    proposalLlmModel: 'test-model',
+    proposalCandidates: 2,
+    proposalTimeoutMs: 15000,
+    proposalExemplarsPath: exemplarsFile,
+  });
+  try {
+    assert.equal(srv.proposalExemplarsPath, exemplarsFile);
+    assert.equal(srv.proposalExemplarLimit, 3);
+
+    const apiRes = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: 1,
+        to: 35,
+        text: 'Core synthetic paragraph to revise.',
+        document_id: 'doc-current',
+        section_type: 'methods',
+        move: 'context',
+        neighbours_before: ['NEIGHBOUR_BEFORE_SENTENCE'],
+        neighbours_after: ['NEIGHBOUR_AFTER_SENTENCE'],
+      }),
+    });
+    assert.equal(apiRes.status, 200);
+    const data = await apiRes.json();
+    assert.deepEqual(data.exemplar_ids, ['ex-other-1', 'ex-other-2']);
+    assert.match(data.generation_run_id, /^[0-9a-f]{64}$/);
+    assert.ok(seenPrompts.length >= 1);
+    assert.match(seenPrompts[0], /OTHER_DOC_EXEMPLAR_ONE/);
+    assert.match(seenPrompts[0], /OTHER_DOC_EXEMPLAR_TWO/);
+    assert.doesNotMatch(seenPrompts[0], /DECOY_SAME_DOC_MUST_NOT_APPEAR/);
+    assert.match(seenPrompts[0], /NEIGHBOUR_BEFORE_SENTENCE/);
+    assert.match(seenPrompts[0], /NEIGHBOUR_AFTER_SENTENCE/);
+  } finally {
+    await srv.close();
+    await new Promise((done) => fakeLlmServer.close(() => done(undefined)));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GE-02 fail-closed validation: rejects malformed exemplar_ids from bridge with 500/502', async () => {
+  const dir = makeTempSamplesDir('ge02-bad-exids-');
+  const badBridgeScript = join(dir, 'bad-exemplar-ids.sh');
+  const validPanel = {
+    axes: [
+      { axis: 'Move preserved', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Meaning preserved', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Support preserved', status: 'ok', value: { preserved: true }, confidence: 'deterministic-literal', method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Register fit', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Grammar', status: 'not_available', value: null, confidence: null, method_link: 'docs/architecture.md', implementation: null, note: '' },
+      { axis: 'Length delta', status: 'ok', value: { word_delta: 0, char_delta: 0 }, confidence: 'deterministic', method_link: 'docs/architecture.md', implementation: null, note: '' },
+    ],
+    methods: ['docs/methods/llm-not-final-judge.md'],
+  };
+  const payload = JSON.stringify({
+    candidate: 'Revised',
+    ops: [{ kind: 'replace', original_text: 'Initial', candidate_text: 'Revised' }],
+    panel: validPanel,
+    generation_run_id: 'a'.repeat(64),
+    candidates_count: 1,
+    dropped_count: 0,
+    model: 'test-model',
+    exemplar_ids: [123],
+  });
+  writeFileSync(badBridgeScript, `#!/usr/bin/env bash\ncat >/dev/null\nprintf '%s\\n' '${payload}'\n`, 'utf8');
+  chmodSync(badBridgeScript, 0o755);
+
+  const prevPythonBin = process.env.PYTHON_BIN;
+  process.env.PYTHON_BIN = badBridgeScript;
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    enableProposals: true,
+    proposalLlmUrl: 'http://127.0.0.1:9292/v1',
+    proposalLlmModel: 'test-model',
+    proposalTimeoutMs: 10000,
+  });
+  try {
+    const res = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 1, to: 8, text: 'Initial' }),
+    });
+    assert.ok(res.status === 500 || res.status === 502, `expected 500 or 502, got ${res.status}`);
+  } finally {
+    if (prevPythonBin === undefined) delete process.env.PYTHON_BIN;
+    else process.env.PYTHON_BIN = prevPythonBin;
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GE-02 I6 default-OFF: proposalExemplarsPath without enableProposals stays 403', async () => {
+  const dir = makeTempSamplesDir('ge02-i6-off-');
+  const exemplarsFile = join(dir, 'exemplars.jsonl');
+  writeFileSync(exemplarsFile, '', 'utf8');
+  const srv = await startDemoServer({
+    dir,
+    port: 0,
+    proposalExemplarsPath: exemplarsFile,
+    proposalLlmUrl: 'http://127.0.0.1:9292/v1',
+    proposalLlmModel: 'test-model',
+  });
+  try {
+    assert.equal(srv.enableProposals, false);
+    const res = await REAL_FETCH(`${srv.url}api/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: 1, to: 10, text: 'Initial synthetic' }),
+    });
+    assert.equal(res.status, 403);
+  } finally {
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

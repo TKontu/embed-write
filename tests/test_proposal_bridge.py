@@ -415,6 +415,239 @@ class ProposalBridgeTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_iter_exemplars_jsonl_streaming_and_fail_closed(self) -> None:
+        import tempfile
+        from service.proposal_bridge import iter_exemplars_jsonl
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            valid_file = tmp / "exemplars.jsonl"
+            valid_file.write_text(
+                "\n".join([
+                    json.dumps({
+                        "id": "ex-1",
+                        "document_id": "doc-other-1",
+                        "section_type": "methods",
+                        "move": "context",
+                        "text": "Other document exemplar one.",
+                    }),
+                    "",
+                    "   ",
+                    json.dumps({
+                        "id": "ex-2",
+                        "document_id": "doc-other-2",
+                        "section_type": "methods",
+                        "move": "context",
+                        "text": "Other document exemplar two.",
+                    }),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            loaded = list(iter_exemplars_jsonl(valid_file))
+            self.assertEqual([e.id for e in loaded], ["ex-1", "ex-2"])
+            self.assertEqual(loaded[0].document_id, "doc-other-1")
+            self.assertEqual(loaded[1].text, "Other document exemplar two.")
+
+            # Missing file fails closed
+            with self.assertRaises(ValueError):
+                list(iter_exemplars_jsonl(tmp / "missing.jsonl"))
+
+            # Symlink fails closed
+            link_path = tmp / "link.jsonl"
+            link_path.symlink_to(valid_file)
+            with self.assertRaises(ValueError):
+                list(iter_exemplars_jsonl(link_path))
+
+            # Directory (non-regular) fails closed
+            with self.assertRaises(ValueError):
+                list(iter_exemplars_jsonl(tmp))
+
+            # Oversized file fails closed
+            with self.assertRaises(ValueError):
+                list(iter_exemplars_jsonl(valid_file, max_bytes=32))
+
+            # Malformed JSON line fails closed
+            bad_json = tmp / "bad-json.jsonl"
+            bad_json.write_text("{not-valid-json\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                list(iter_exemplars_jsonl(bad_json))
+
+            # Missing/empty required string field fails closed
+            bad_field = tmp / "bad-field.jsonl"
+            bad_field.write_text(
+                json.dumps({
+                    "id": "ex-bad",
+                    "document_id": "   ",
+                    "section_type": "methods",
+                    "move": "context",
+                    "text": "Some text.",
+                }) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                list(iter_exemplars_jsonl(bad_field))
+
+    def test_ge02_exemplar_conditioning_excludes_current_document_and_changes_run_id(self) -> None:
+        import tempfile
+        from service.proposal_bridge import generate_proposal
+
+        seen_prompts: list[str] = []
+        call_counter = {"n": 0}
+
+        class CaptureHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                msgs = body.get("messages") or []
+                seen_prompts.append(msgs[-1]["content"] if msgs else "")
+                call_counter["n"] += 1
+                candidate = f"Revised synthetic passage variant {call_counter['n']}."
+                raw = json.dumps({
+                    "id": f"chatcmpl-ge02-{call_counter['n']}",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": candidate}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(CaptureHandler)
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                ex_path = Path(tmpdir) / "exemplars.jsonl"
+                ex_path.write_text(
+                    "\n".join([
+                        json.dumps({
+                            "id": "ex-same-doc-decoy",
+                            "document_id": "doc-current",
+                            "section_type": "methods",
+                            "move": "context",
+                            "text": "DECOY_SAME_DOC_EXEMPLAR_MUST_NEVER_APPEAR",
+                        }),
+                        json.dumps({
+                            "id": "ex-other-1",
+                            "document_id": "doc-other-a",
+                            "section_type": "methods",
+                            "move": "context",
+                            "text": "OTHER_DOC_EXEMPLAR_ALPHA",
+                        }),
+                        json.dumps({
+                            "id": "ex-wrong-move",
+                            "document_id": "doc-other-b",
+                            "section_type": "methods",
+                            "move": "finding",
+                            "text": "WRONG_MOVE_EXEMPLAR",
+                        }),
+                        json.dumps({
+                            "id": "ex-other-2",
+                            "document_id": "doc-other-c",
+                            "section_type": "methods",
+                            "move": "context",
+                            "text": "OTHER_DOC_EXEMPLAR_BETA",
+                        }),
+                    ]) + "\n",
+                    encoding="utf-8",
+                )
+
+                original = "Initial synthetic paragraph retaining 5 kg."
+                # Baseline without exemplars (backward compatibility)
+                res_plain = generate_proposal(
+                    text=original,
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    seed=7,
+                    document_id="doc-current",
+                    section_type="methods",
+                    move="context",
+                )
+                self.assertEqual(res_plain["exemplar_ids"], [])
+
+                # Conditioned with exemplars
+                res_cond = generate_proposal(
+                    text=original,
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    seed=7,
+                    document_id="doc-current",
+                    section_type="methods",
+                    move="context",
+                    exemplars_path=ex_path,
+                    exemplar_limit=3,
+                )
+                self.assertEqual(res_cond["exemplar_ids"], ["ex-other-1", "ex-other-2"])
+                self.assertNotIn("ex-same-doc-decoy", res_cond["exemplar_ids"])
+                self.assertRegex(res_cond["generation_run_id"], r"^[0-9a-f]{64}$")
+                self.assertNotEqual(res_cond["generation_run_id"], res_plain["generation_run_id"])
+
+                cond_prompt = seen_prompts[-1]
+                self.assertIn("OTHER_DOC_EXEMPLAR_ALPHA", cond_prompt)
+                self.assertIn("OTHER_DOC_EXEMPLAR_BETA", cond_prompt)
+                self.assertNotIn("DECOY_SAME_DOC_EXEMPLAR_MUST_NEVER_APPEAR", cond_prompt)
+                self.assertNotIn("WRONG_MOVE_EXEMPLAR", cond_prompt)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_ge01_neighbour_context_included_in_prompt(self) -> None:
+        from service.proposal_bridge import generate_proposal
+
+        seen_prompts: list[str] = []
+
+        class CaptureHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                msgs = body.get("messages") or []
+                seen_prompts.append(msgs[-1]["content"] if msgs else "")
+                raw = json.dumps({
+                    "id": "chatcmpl-ge01-1",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "Revised core passage."}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(CaptureHandler)
+        try:
+            res = generate_proposal(
+                text="Core synthetic passage.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=1,
+                seed=7,
+                neighbours_before=["Preceding context sentence."],
+                neighbours_after=["Following context sentence."],
+            )
+            self.assertEqual(res["exemplar_ids"], [])
+            self.assertEqual(len(seen_prompts), 1)
+            self.assertIn("Preceding context sentence.", seen_prompts[0])
+            self.assertIn("Following context sentence.", seen_prompts[0])
+
+            # Validation rejects >5 neighbours per side
+            with self.assertRaises(ValueError):
+                generate_proposal(
+                    text="Core synthetic passage.",
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    neighbours_before=["n"] * 6,
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

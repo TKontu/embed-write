@@ -1947,6 +1947,9 @@ const VALID_PANEL_STATUSES = new Set(['ok', 'not_available']);
 const PROPOSAL_PY_TIMEOUT_MS = 15_000;
 const DEFAULT_PROPOSAL_CANDIDATES = 2;
 const DEFAULT_PROPOSAL_TIMEOUT_MS = 45_000;
+const DEFAULT_PROPOSAL_EXEMPLAR_LIMIT = 3;
+const MAX_PROPOSAL_EXEMPLAR_LIMIT = 10;
+const MAX_PROPOSAL_NEIGHBOURS = 5;
 const PROPOSAL_BRIDGE_MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const PROPOSAL_BRIDGE_MAX_STDERR_BYTES = 64 * 1024;
 const FORBIDDEN_I8_NOTE_RE = new RegExp(
@@ -2129,6 +2132,98 @@ function validateProposalOrderingNote(rawOrderingNote) {
 }
 
 /**
+ * GE-02: validate additive exemplar_ids array fail-closed.
+ * @param {unknown} rawExemplarIds
+ * @returns {string[]}
+ */
+function validateProposalExemplarIds(rawExemplarIds) {
+  if (!Array.isArray(rawExemplarIds)) {
+    throw new RangeError('exemplar_ids must be an array of non-empty strings');
+  }
+  /** @type {string[]} */
+  const out = [];
+  for (let i = 0; i < rawExemplarIds.length; i += 1) {
+    const item = rawExemplarIds[i];
+    if (typeof item !== 'string' || !item.trim()) {
+      throw new RangeError(`exemplar_ids[${i}] must be a non-empty string`);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * GE-01: validate optional neighbours_before / neighbours_after array from POST /api/proposals.
+ * @param {unknown} rawNeighbours
+ * @param {string} name
+ * @returns {string[]}
+ */
+function validateProposalNeighbours(rawNeighbours, name) {
+  if (rawNeighbours === undefined) return [];
+  if (!Array.isArray(rawNeighbours) || rawNeighbours.length > MAX_PROPOSAL_NEIGHBOURS) {
+    throw new RangeError(`${name} must be an array of at most ${MAX_PROPOSAL_NEIGHBOURS} non-empty strings`);
+  }
+  /** @type {string[]} */
+  const out = [];
+  for (let i = 0; i < rawNeighbours.length; i += 1) {
+    const item = rawNeighbours[i];
+    if (typeof item !== 'string' || !item.trim()) {
+      throw new RangeError(`${name}[${i}] must be a non-empty string`);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * GE-02 / GE-03 / VF-07 / VF-08 / VF-09: validate raw JSON output from `service.proposal_bridge`.
+ * @param {unknown} parsed
+ */
+function validateProposalBridgeResponse(parsed) {
+  if (!isPlainObj(parsed)) throw new RangeError('proposal bridge returned a non-object');
+  if (typeof parsed.candidate !== 'string' || !parsed.candidate.trim()) {
+    throw new RangeError('proposal bridge returned an empty candidate');
+  }
+  if (typeof parsed.generation_run_id !== 'string' || !parsed.generation_run_id.trim()) {
+    throw new RangeError('proposal bridge returned an invalid generation_run_id');
+  }
+  if (!Number.isInteger(parsed.candidates_count) || parsed.candidates_count < 1) {
+    throw new RangeError('proposal bridge returned an invalid candidates_count');
+  }
+  if (!Number.isInteger(parsed.dropped_count) || parsed.dropped_count < 0) {
+    throw new RangeError('proposal bridge returned an invalid dropped_count');
+  }
+  if (typeof parsed.model !== 'string' || !parsed.model.trim()) {
+    throw new RangeError('proposal bridge returned an invalid model');
+  }
+  const candidates = parsed.candidates !== undefined
+    ? validateProposalCandidates(parsed.candidates)
+    : null;
+  const hiddenCount = parsed.hidden_count !== undefined
+    ? validateProposalHiddenCount(parsed.hidden_count)
+    : null;
+  const orderingNote = parsed.ordering_note !== undefined
+    ? validateProposalOrderingNote(parsed.ordering_note)
+    : null;
+  const exemplarIds = parsed.exemplar_ids !== undefined
+    ? validateProposalExemplarIds(parsed.exemplar_ids)
+    : null;
+  return {
+    candidate: parsed.candidate,
+    ops: validateProposalDiffOps(parsed.ops),
+    panel: validateProposalPanel(parsed.panel),
+    ...(candidates !== null ? { candidates } : {}),
+    ...(hiddenCount !== null ? { hidden_count: hiddenCount } : {}),
+    ...(orderingNote !== null ? { ordering_note: orderingNote } : {}),
+    ...(exemplarIds !== null ? { exemplar_ids: exemplarIds } : {}),
+    generation_run_id: parsed.generation_run_id.trim(),
+    candidates_count: parsed.candidates_count,
+    dropped_count: parsed.dropped_count,
+    model: parsed.model.trim(),
+  };
+}
+
+/**
  * UX-01 / VF-07 / I9: compute word-level diff ops (`service.word_diff.word_diff`) and the
  * 6-axis verification panel (`service.verify_panel.build_panel`) via one local Python call.
  * Never re-implements VF-03/VF-06/VF-07 in JS and never makes any network call.
@@ -2188,8 +2283,8 @@ function computePythonProposalAnalysis(original, candidate, timeoutMs = PROPOSAL
 }
 
 /**
- * GE-03 / GE-04 / I9: invoke `python3 -m service.proposal_bridge` with bounded stdin/stdout
- * and timeout. Maps I9 URL policy refusals (`disallowed_url:`) to an error with `status = 403`.
+ * GE-01 / GE-02 / GE-03 / GE-04 / I9: invoke `python3 -m service.proposal_bridge` with bounded
+ * stdin/stdout and timeout. Maps I9 URL policy refusals (`disallowed_url:`) to an error with `status = 403`.
  * @param {{
  *   text: string,
  *   baseUrl: string,
@@ -2198,12 +2293,19 @@ function computePythonProposalAnalysis(original, candidate, timeoutMs = PROPOSAL
  *   nCandidates: number,
  *   timeoutMs: number,
  *   documentId?: string,
+ *   sectionType?: string,
+ *   move?: string,
+ *   neighboursBefore?: string[],
+ *   neighboursAfter?: string[],
+ *   exemplarsPath?: string | null,
+ *   exemplarLimit?: number,
  * }} params
  * @returns {Promise<{
  *   candidate: string,
  *   ops: Array<{ kind: string, original_text: string, candidate_text: string }>,
  *   panel: ReturnType<typeof validateProposalPanel>,
  *   generation_run_id: string,
+ *   exemplar_ids?: string[],
  *   candidates_count: number,
  *   dropped_count: number,
  *   model: string,
@@ -2276,43 +2378,7 @@ function invokePythonProposalBridge(params) {
       }
       try {
         const parsed = JSON.parse(Buffer.concat(stdoutChunks).toString('utf8'));
-        if (!isPlainObj(parsed)) throw new RangeError('proposal bridge returned a non-object');
-        if (typeof parsed.candidate !== 'string' || !parsed.candidate.trim()) {
-          throw new RangeError('proposal bridge returned an empty candidate');
-        }
-        if (typeof parsed.generation_run_id !== 'string' || !parsed.generation_run_id.trim()) {
-          throw new RangeError('proposal bridge returned an invalid generation_run_id');
-        }
-        if (!Number.isInteger(parsed.candidates_count) || parsed.candidates_count < 1) {
-          throw new RangeError('proposal bridge returned an invalid candidates_count');
-        }
-        if (!Number.isInteger(parsed.dropped_count) || parsed.dropped_count < 0) {
-          throw new RangeError('proposal bridge returned an invalid dropped_count');
-        }
-        if (typeof parsed.model !== 'string' || !parsed.model.trim()) {
-          throw new RangeError('proposal bridge returned an invalid model');
-        }
-        const candidates = parsed.candidates !== undefined
-          ? validateProposalCandidates(parsed.candidates)
-          : null;
-        const hiddenCount = parsed.hidden_count !== undefined
-          ? validateProposalHiddenCount(parsed.hidden_count)
-          : null;
-        const orderingNote = parsed.ordering_note !== undefined
-          ? validateProposalOrderingNote(parsed.ordering_note)
-          : null;
-        finish(null, {
-          candidate: parsed.candidate,
-          ops: validateProposalDiffOps(parsed.ops),
-          panel: validateProposalPanel(parsed.panel),
-          ...(candidates !== null ? { candidates } : {}),
-          ...(hiddenCount !== null ? { hidden_count: hiddenCount } : {}),
-          ...(orderingNote !== null ? { ordering_note: orderingNote } : {}),
-          generation_run_id: parsed.generation_run_id.trim(),
-          candidates_count: parsed.candidates_count,
-          dropped_count: parsed.dropped_count,
-          model: parsed.model.trim(),
-        });
+        finish(null, validateProposalBridgeResponse(parsed));
       } catch (err) {
         finish(err);
       }
@@ -2325,6 +2391,17 @@ function invokePythonProposalBridge(params) {
       n_candidates: params.nCandidates,
       timeout_s: Math.max(1, params.timeoutMs / 1000),
       document_id: params.documentId || 'demo-doc',
+      section_type: params.sectionType || 'body',
+      move: params.move || 'context',
+      ...(params.neighboursBefore && params.neighboursBefore.length > 0
+        ? { neighbours_before: params.neighboursBefore }
+        : {}),
+      ...(params.neighboursAfter && params.neighboursAfter.length > 0
+        ? { neighbours_after: params.neighboursAfter }
+        : {}),
+      ...(params.exemplarsPath
+        ? { exemplars_path: params.exemplarsPath, exemplar_limit: params.exemplarLimit ?? 0 }
+        : {}),
     };
     child.stdin.end(JSON.stringify(reqPayload), 'utf8');
   });
@@ -2793,6 +2870,39 @@ async function handle(req, res, ctx) {
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) {
       return sendError(res, 400, 'from and to must be integers with 0 <= from < to');
     }
+    let documentId = typeof parsedBody.sample === 'string' && parsedBody.sample.trim()
+      ? parsedBody.sample.trim()
+      : 'demo-doc';
+    if (parsedBody.document_id !== undefined) {
+      if (typeof parsedBody.document_id !== 'string' || !parsedBody.document_id.trim()) {
+        return sendError(res, 400, 'document_id must be a non-empty string');
+      }
+      documentId = parsedBody.document_id.trim();
+    }
+    let sectionType = 'body';
+    if (parsedBody.section_type !== undefined) {
+      if (typeof parsedBody.section_type !== 'string' || !parsedBody.section_type.trim()) {
+        return sendError(res, 400, 'section_type must be a non-empty string');
+      }
+      sectionType = parsedBody.section_type.trim();
+    }
+    let move = 'context';
+    if (parsedBody.move !== undefined) {
+      if (typeof parsedBody.move !== 'string' || !parsedBody.move.trim()) {
+        return sendError(res, 400, 'move must be a non-empty string');
+      }
+      move = parsedBody.move.trim();
+    }
+    /** @type {string[]} */
+    let neighboursBefore = [];
+    /** @type {string[]} */
+    let neighboursAfter = [];
+    try {
+      neighboursBefore = validateProposalNeighbours(parsedBody.neighbours_before, 'neighbours_before');
+      neighboursAfter = validateProposalNeighbours(parsedBody.neighbours_after, 'neighbours_after');
+    } catch (err) {
+      return sendError(res, 400, err instanceof Error ? err.message : String(err));
+    }
     /** @type {string} */
     let candidate;
     /** @type {Array<{ kind: string, original_text: string, candidate_text: string }> | null} */
@@ -2807,6 +2917,8 @@ async function handle(req, res, ctx) {
     let orderingNote = null;
     /** @type {string | null} */
     let generationRunId = null;
+    /** @type {string[] | null} */
+    let exemplarIds = null;
     /** @type {number | null} */
     let candidatesCount = null;
     /** @type {number | null} */
@@ -2830,6 +2942,7 @@ async function handle(req, res, ctx) {
           if (result.candidates !== undefined) candidates = validateProposalCandidates(result.candidates);
           if (result.hidden_count !== undefined) hiddenCount = validateProposalHiddenCount(result.hidden_count);
           if (result.ordering_note !== undefined) orderingNote = validateProposalOrderingNote(result.ordering_note);
+          if (result.exemplar_ids !== undefined) exemplarIds = validateProposalExemplarIds(result.exemplar_ids);
           if (typeof result.generation_run_id === 'string' && result.generation_run_id.trim()) {
             generationRunId = result.generation_run_id.trim();
           }
@@ -2847,7 +2960,13 @@ async function handle(req, res, ctx) {
           allowLan: Boolean(ctx.proposalAllowLan),
           nCandidates: ctx.proposalCandidates ?? DEFAULT_PROPOSAL_CANDIDATES,
           timeoutMs: ctx.proposalTimeoutMs ?? DEFAULT_PROPOSAL_TIMEOUT_MS,
-          documentId: typeof parsedBody.sample === 'string' && parsedBody.sample.trim() ? parsedBody.sample.trim() : 'demo-doc',
+          documentId,
+          sectionType,
+          move,
+          neighboursBefore,
+          neighboursAfter,
+          exemplarsPath: ctx.proposalExemplarsPath ?? null,
+          exemplarLimit: ctx.proposalExemplarLimit ?? 0,
         });
         candidate = bridged.candidate;
         ops = bridged.ops;
@@ -2855,6 +2974,7 @@ async function handle(req, res, ctx) {
         if (bridged.candidates !== undefined) candidates = bridged.candidates;
         if (bridged.hidden_count !== undefined) hiddenCount = bridged.hidden_count;
         if (bridged.ordering_note !== undefined) orderingNote = bridged.ordering_note;
+        if (bridged.exemplar_ids !== undefined) exemplarIds = bridged.exemplar_ids;
         generationRunId = bridged.generation_run_id;
         candidatesCount = bridged.candidates_count;
         droppedCount = bridged.dropped_count;
@@ -2882,6 +3002,7 @@ async function handle(req, res, ctx) {
       ...(hiddenCount !== null ? { hidden_count: hiddenCount } : {}),
       ...(orderingNote !== null ? { ordering_note: orderingNote } : {}),
       ...(generationRunId ? { generation_run_id: generationRunId } : {}),
+      ...(exemplarIds !== null ? { exemplar_ids: exemplarIds } : {}),
       ...(candidatesCount !== null ? { candidates_count: candidatesCount } : {}),
       ...(droppedCount !== null ? { dropped_count: droppedCount } : {}),
       ...(proposalModel ? { model: proposalModel } : {}),
@@ -3259,8 +3380,8 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalLlmUrl?: string | null, proposalLlmModel?: string | null, proposalAllowLan?: boolean, proposalCandidates?: number, proposalTimeoutMs?: number, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, proposalLlmUrl: string | null, proposalLlmModel: string | null, proposalAllowLan: boolean, proposalCandidates: number, proposalTimeoutMs: number, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalLlmUrl?: string | null, proposalLlmModel?: string | null, proposalAllowLan?: boolean, proposalCandidates?: number, proposalTimeoutMs?: number, proposalExemplarsPath?: string | null, proposalExemplarLimit?: number, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, proposalLlmUrl: string | null, proposalLlmModel: string | null, proposalAllowLan: boolean, proposalCandidates: number, proposalTimeoutMs: number, proposalExemplarsPath: string | null, proposalExemplarLimit: number, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -3310,6 +3431,16 @@ export async function startServer(opts = {}) {
   const proposalTimeoutMs = opts.proposalTimeoutMs === undefined ? DEFAULT_PROPOSAL_TIMEOUT_MS : Number(opts.proposalTimeoutMs);
   if (!Number.isInteger(proposalTimeoutMs) || proposalTimeoutMs < 1000) {
     throw new RangeError('proposalTimeoutMs must be an integer >= 1000');
+  }
+  const rawProposalExemplarsPath = opts.proposalExemplarsPath !== undefined ? opts.proposalExemplarsPath : null;
+  const proposalExemplarsPath = typeof rawProposalExemplarsPath === 'string' && rawProposalExemplarsPath.trim()
+    ? resolve(rawProposalExemplarsPath.trim())
+    : null;
+  const proposalExemplarLimit = opts.proposalExemplarLimit === undefined
+    ? (proposalExemplarsPath ? DEFAULT_PROPOSAL_EXEMPLAR_LIMIT : 0)
+    : Number(opts.proposalExemplarLimit);
+  if (!Number.isInteger(proposalExemplarLimit) || proposalExemplarLimit < 0 || proposalExemplarLimit > MAX_PROPOSAL_EXEMPLAR_LIMIT) {
+    throw new RangeError(`proposalExemplarLimit must be an integer between 0 and ${MAX_PROPOSAL_EXEMPLAR_LIMIT}`);
   }
   const proposalHandler = typeof opts.proposalHandler === 'function' ? opts.proposalHandler : null;
   const recentFilesMaxEntries = typeof opts.recentFilesMaxEntries === 'number' && Number.isInteger(opts.recentFilesMaxEntries) && opts.recentFilesMaxEntries >= 1
@@ -3377,7 +3508,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalHandler, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, proposalHandler, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -3413,6 +3544,8 @@ export async function startServer(opts = {}) {
     proposalAllowLan,
     proposalCandidates,
     proposalTimeoutMs,
+    proposalExemplarsPath,
+    proposalExemplarLimit,
     importMap,
     close: () => new Promise((done) => server.close(() => done(undefined))),
   };
@@ -3489,6 +3622,14 @@ if (isMain) {
     console.error('usage error: --proposal-timeout-ms requires a timeout in milliseconds');
     process.exit(2);
   }
+  if (process.argv.includes('--proposal-exemplars') && argValue('--proposal-exemplars') === undefined) {
+    console.error('usage error: --proposal-exemplars requires a path to a JSONL exemplars file');
+    process.exit(2);
+  }
+  if (process.argv.includes('--proposal-exemplar-limit') && argValue('--proposal-exemplar-limit') === undefined) {
+    console.error('usage error: --proposal-exemplar-limit requires an integer 0..10');
+    process.exit(2);
+  }
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
@@ -3507,11 +3648,13 @@ if (isMain) {
   const proposalAllowLan = process.argv.includes('--proposal-allow-lan');
   const proposalCandidates = argValue('--proposal-candidates') !== undefined ? Number(argValue('--proposal-candidates')) : undefined;
   const proposalTimeoutMs = argValue('--proposal-timeout-ms') !== undefined ? Number(argValue('--proposal-timeout-ms')) : undefined;
+  const proposalExemplarsPath = argValue('--proposal-exemplars') ?? null;
+  const proposalExemplarLimit = argValue('--proposal-exemplar-limit') !== undefined ? Number(argValue('--proposal-exemplar-limit')) : undefined;
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port }
+    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);
