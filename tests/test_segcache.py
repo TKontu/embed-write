@@ -1,5 +1,6 @@
 """CK-03 segmentation cache tests with a counting fake segmenter."""
 
+import threading
 import unittest
 
 from service.contract import node_hash
@@ -99,6 +100,99 @@ class SegCacheTests(unittest.TestCase):
         c = SegmentationCache(Counting(), 1)
         c.get("a"); c.get("a"); c.get("b")
         self.assertEqual(c.stats(), CacheStats(hits=1, misses=2, evictions=1, size=1))
+
+    def test_concurrent_stress_maintains_bounds_and_stats(self):
+        max_entries = 4
+        n_threads = 12
+        iters_per_thread = 200
+        keys = [f"block-{i}. sentence two" for i in range(12)]
+        cache = SegmentationCache(lambda text: text.split(". "), max_entries)
+
+        self.assertTrue(hasattr(cache, "_lock"), "SegmentationCache must guard state with _lock")
+
+        barrier = threading.Barrier(n_threads)
+        errors = []
+
+        def worker(tid):
+            try:
+                barrier.wait(timeout=5)
+                for step in range(iters_per_thread):
+                    text = keys[(tid + step) % len(keys)]
+                    res = cache.get(text)
+                    self.assertEqual(res, tuple(text.split(". ")))
+                    self.assertLessEqual(len(cache), max_entries)
+                    if step % 17 == 0:
+                        cache.invalidate(node_hash(keys[(tid + step + 1) % len(keys)]))
+                    if step % 13 == 0:
+                        st = cache.stats()
+                        self.assertLessEqual(st.size, max_entries)
+            except BaseException as exc:  # pragma: no cover - surfaced below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=15)
+            self.assertFalse(t.is_alive())
+
+        self.assertEqual(errors, [])
+        self.assertLessEqual(len(cache), max_entries)
+        st = cache.stats()
+        self.assertEqual(st.hits + st.misses, n_threads * iters_per_thread)
+        self.assertLessEqual(st.size, max_entries)
+
+    def test_slow_segmenter_miss_does_not_block_concurrent_hit(self):
+        miss_entered = threading.Event()
+        release_miss = threading.Event()
+
+        def segmenter(text):
+            if text == "slow-miss":
+                miss_entered.set()
+                if not release_miss.wait(5):
+                    raise RuntimeError("slow segmenter timed out")
+            return [text]
+
+        cache = SegmentationCache(segmenter, max_entries=4)
+        self.addCleanup(release_miss.set)
+
+        # Prime a cached key first.
+        self.assertEqual(cache.get("cached-hit"), ("cached-hit",))
+
+        miss_result = []
+        miss_errors = []
+
+        def run_miss():
+            try:
+                miss_result.append(cache.get("slow-miss"))
+            except BaseException as exc:  # pragma: no cover
+                miss_errors.append(exc)
+
+        t = threading.Thread(target=run_miss)
+        t.start()
+        try:
+            self.assertTrue(miss_entered.wait(3))
+            # While the miss is blocked inside segmenter, cache hits and stats must not block.
+            hit_done = threading.Event()
+            hit_val = []
+
+            def run_hit():
+                hit_val.append(cache.get("cached-hit"))
+                hit_done.set()
+
+            hit_thread = threading.Thread(target=run_hit)
+            hit_thread.start()
+            self.assertTrue(hit_done.wait(2), "concurrent hit was blocked by slow segmenter")
+            hit_thread.join(2)
+            self.assertEqual(hit_val, [("cached-hit",)])
+            self.assertEqual(cache.stats().hits, 1)
+        finally:
+            release_miss.set()
+            t.join(3)
+
+        self.assertFalse(t.is_alive())
+        self.assertEqual(miss_errors, [])
+        self.assertEqual(miss_result, [("slow-miss",)])
 
 
 if __name__ == "__main__":

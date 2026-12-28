@@ -18,10 +18,21 @@ from service.network_guard import NetworkPolicy, check_url
 
 
 class AnalysisClient:
-    def __init__(self, base_url: str, policy: NetworkPolicy = NetworkPolicy(), timeout: float = 30):
+    def __init__(
+        self,
+        base_url: str,
+        policy: NetworkPolicy = NetworkPolicy(),
+        timeout: float = 30,
+        max_batch: int | None = None,
+    ):
         check_url(base_url, policy)  # fail closed before any request
+        if max_batch is not None and (
+            isinstance(max_batch, bool) or not isinstance(max_batch, int) or max_batch < 1
+        ):
+            raise ValueError("max_batch must be an int >= 1")
         self._url = base_url.rstrip("/") + "/v1/batch"
         self._timeout = timeout
+        self._max_batch = max_batch
 
         self._lock = threading.RLock()
         self._generation = 0
@@ -94,7 +105,25 @@ class AnalysisClient:
 
     def _run(self, generation, payload):
         try:
-            results = self._request(payload)
+            items = payload["items"]
+            if self._max_batch is None or not items:
+                results = self._request(payload)
+            else:
+                results = {}
+                for offset in range(0, len(items), self._max_batch):
+                    chunk = items[offset : offset + self._max_batch]
+                    with self._lock:
+                        if self._closed:
+                            break
+                        active = [
+                            item
+                            for item in chunk
+                            if self._latest.get(item["id"]) == (generation, item["hash"])
+                        ]
+                    if not active:
+                        continue
+                    chunk_payload = {**payload, "items": active}
+                    results.update(self._request(chunk_payload))
             with self._lock:
                 sent, _ = self._pending[generation]
                 return {n: result for n, result in results.items()
