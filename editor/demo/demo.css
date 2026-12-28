@@ -1486,6 +1486,13 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   cursor: pointer;
 }
 
+.proposal-hidden-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .proposal-ordering-note {
   flex-basis: 100%;
   font-size: 0.74rem;

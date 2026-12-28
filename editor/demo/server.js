@@ -2207,6 +2207,16 @@ function computePythonProposalAnalysis(original, candidate, timeoutMs = PROPOSAL
  *   candidates_count: number,
  *   dropped_count: number,
  *   model: string,
+ *   candidates?: Array<{
+ *     index: number,
+ *     text: string,
+ *     ops: Array<{ kind: string, original_text: string, candidate_text: string }>,
+ *     panel: ReturnType<typeof validateProposalPanel> | null,
+ *     hidden: boolean,
+ *     filterReason: string | null,
+ *   }>,
+ *   hidden_count?: number,
+ *   ordering_note?: string,
  * }>}
  */
 function invokePythonProposalBridge(params) {

@@ -233,17 +233,19 @@ export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
       counter.textContent = `${effectiveHiddenCount} hidden (meaning preservation)`;
       bar.appendChild(counter);
 
-      hiddenToggleBtn = doc.createElement('button');
-      hiddenToggleBtn.type = 'button';
-      hiddenToggleBtn.className = 'proposal-hidden-toggle';
-      hiddenToggleBtn.setAttribute('aria-expanded', 'false');
-      hiddenToggleBtn.textContent = 'Show hidden';
-      hiddenToggleBtn.addEventListener('click', () => toggleHiddenCandidates());
-      bar.appendChild(hiddenToggleBtn);
+      if (hiddenCandidates.length > 0) {
+        hiddenToggleBtn = doc.createElement('button');
+        hiddenToggleBtn.type = 'button';
+        hiddenToggleBtn.className = 'proposal-hidden-toggle';
+        hiddenToggleBtn.setAttribute('aria-expanded', 'false');
+        hiddenToggleBtn.textContent = 'Show hidden';
+        hiddenToggleBtn.addEventListener('click', () => toggleHiddenCandidates());
+        bar.appendChild(hiddenToggleBtn);
 
-      hiddenBtnGroup = doc.createElement('span');
-      hiddenBtnGroup.className = 'proposal-hidden-group';
-      bar.appendChild(hiddenBtnGroup);
+        hiddenBtnGroup = doc.createElement('span');
+        hiddenBtnGroup.className = 'proposal-hidden-group';
+        bar.appendChild(hiddenBtnGroup);
+      }
     }
 
     if (visibleCandidates.length > 1 || customOrderingNote.length > 0) {
@@ -261,7 +263,9 @@ export function showProposal(ed, proposal, { doc = document, onAction } = {}) {
   if (visibleCandidates.length === 0 && effectiveHiddenCount > 0) {
     allHiddenNotice = doc.createElement('div');
     allHiddenNotice.className = 'proposal-all-hidden-notice';
-    allHiddenNotice.textContent = 'All candidates hidden (meaning preservation). Use Show hidden to inspect.';
+    allHiddenNotice.textContent = hiddenCandidates.length > 0
+      ? 'All candidates hidden (meaning preservation). Use Show hidden to inspect.'
+      : 'All candidates hidden (meaning preservation).';
     panel.appendChild(allHiddenNotice);
   }
 
