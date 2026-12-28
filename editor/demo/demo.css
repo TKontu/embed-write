@@ -1537,6 +1537,55 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   overflow-wrap: anywhere;
 }
 
+/* D211-M4b / GE-05 / I3: non-mutating SSE streaming preview box inside .proposal-mount
+   (zero literal hex/rgb/hsl colours, zero horizontal overflow at 390x844 and 1440x900). */
+.proposal-streaming {
+  gap: 0.45rem;
+}
+
+.proposal-stream-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.6rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.proposal-stream-status {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--panel-muted, inherit);
+  opacity: 0.88;
+  overflow-wrap: anywhere;
+}
+
+.proposal-cancel-btn {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0.22rem 0.6rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+.proposal-stream-preview {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.35rem 0.45rem;
+  border: 1px dashed var(--line, currentColor);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  box-sizing: border-box;
+}
+
 /* D-211 M2b: Source coverage panel and Export LLM context panel (I3 CSS-only, light + dark safe, 0px overflow). */
 .source-coverage-panel[hidden],
 .export-context-panel[hidden],
