@@ -5,8 +5,12 @@ from __future__ import annotations
 import io
 import json
 import math
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
+import warnings
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -454,6 +458,149 @@ class TestBenchmarkAndCli(unittest.TestCase):
             self.assertTrue(payload["benchmark"]["passed"])
             self.assertLess(payload["benchmark"]["median_ms"], 5.0)
             self.assertLess(payload["benchmark"]["p95_ms"], 5.0)
+
+
+class TestLazyImportAndStreamingScale(unittest.TestCase):
+    def test_i9_lazy_imports_no_heavy_modules_on_import(self):
+        code = (
+            "import sys, analysis.onnx_export; "
+            "bad = {'torch', 'transformers', 'numpy', 'onnxruntime'} & set(sys.modules); "
+            "assert not bad, f'unexpected eager imports: {sorted(bad)}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_iter_predict_proba_validation_parity_and_chunk_i2(self):
+        model, rows, vectors = _fitted_mlp(dim=8, num_labels=3, hidden=12, seed=1)
+        raw_vecs = [vectors[row[0]] for row in rows]
+        base_probs = model.predict_proba(rows, vectors)
+        label_idx = {label: i for i, label in enumerate(model.labels)}
+        calibrator = IsotonicCalibration().fit(base_probs, [label_idx[row[2]] for row in rows])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "mlp_iso.onnx"
+            export_onnx(model, out_path, calibrator=calibrator)
+            clf = OnnxClassifier.load(out_path)
+
+            expected = clf.predict_proba(raw_vecs)
+
+            # Invalid batch_size rejected eagerly
+            for bad_bs in (0, -1, True, False, 1.5, "16"):
+                with self.assertRaises(ValueError):
+                    clf.iter_predict_proba(raw_vecs, batch_size=bad_bs)
+                with self.assertRaises(ValueError):
+                    clf.predict_proba(raw_vecs, batch_size=bad_bs)
+
+            # Invalid level rejected eagerly
+            for bad_level in ("block", "section", Level.BLOCK, Level.SECTION):
+                with self.assertRaises(CrossLevelError):
+                    clf.iter_predict_proba(raw_vecs, level=bad_level)
+
+            # Bit-for-bit parity across chunk sizes and input types (list, generator, 2D ndarray)
+            arr_f32 = np.asarray(raw_vecs, dtype=np.float32)
+            for bs in (1, 5, 7, 64):
+                streamed_list = list(clf.iter_predict_proba(raw_vecs, batch_size=bs))
+                streamed_gen = list(clf.iter_predict_proba((v for v in raw_vecs), batch_size=bs))
+                streamed_arr = list(clf.iter_predict_proba(arr_f32, batch_size=bs))
+                batched = clf.predict_proba(raw_vecs, batch_size=bs)
+                self.assertEqual(streamed_list, expected)
+                self.assertEqual(streamed_gen, expected)
+                self.assertEqual(streamed_arr, expected)
+                self.assertEqual(batched, expected)
+
+            # Empty inputs
+            self.assertEqual(list(clf.iter_predict_proba([], batch_size=4)), [])
+            self.assertEqual(
+                list(clf.iter_predict_proba(np.empty((0, model.dim), dtype=np.float32), batch_size=4)),
+                [],
+            )
+
+            # I2 enforced on every chunk (second chunk has a block LevelVector)
+            def _bad_second_chunk():
+                for v in raw_vecs[:4]:
+                    yield LevelVector(Level.SENTENCE, tuple(v))
+                yield LevelVector(Level.BLOCK, tuple(raw_vecs[4]))
+
+            with self.assertRaises(CrossLevelError):
+                list(clf.iter_predict_proba(_bad_second_chunk(), batch_size=2))
+
+    def test_overflow_and_non_finite_rejected_before_float32_cast(self):
+        model, rows, vectors = _fitted_logreg(dim=8, num_labels=3, seed=2)
+        sample = list(vectors[rows[0][0]])
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "logreg.onnx"
+            export_onnx(model, out_path)
+            clf = OnnxClassifier.load(out_path)
+
+            for bad_val in (1e308, -1e308, math.nan, math.inf, -math.inf):
+                bad_list = [bad_val] + sample[1:]
+                bad_1d = np.array(bad_list, dtype=np.float64)
+                bad_2d = np.array([sample, bad_list], dtype=np.float64)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    with self.assertRaises(ValueError):
+                        validate_sentence_batch([sample, bad_list], model.dim)
+                    with self.assertRaises(ValueError):
+                        validate_sentence_batch(bad_2d, model.dim)
+                    with self.assertRaises(ValueError):
+                        clf.predict_one(bad_list)
+                    with self.assertRaises(ValueError):
+                        clf.predict_one(bad_1d)
+                    overflow_warnings = [
+                        w for w in caught if issubclass(w.category, RuntimeWarning)
+                    ]
+                    self.assertEqual(
+                        overflow_warnings,
+                        [],
+                        msg=f"unexpected RuntimeWarning for {bad_val!r}: {overflow_warnings}",
+                    )
+
+    def test_streaming_100k_sentences_scale_and_parity(self):
+        dim = 16
+        num_labels = 5
+        n_total = 100_000
+        batch_size = 2048
+        model = _manual_768_model("logreg", dim=dim, num_labels=num_labels, seed=11)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "logreg_16.onnx"
+            export_onnx(model, out_path, calibrator=TemperatureScaling(1.25))
+            clf = OnnxClassifier.load(out_path, intra_op_num_threads=1)
+
+            def _gen_vectors(n: int):
+                for i in range(n):
+                    base = ((i % 97) - 48) * 0.02
+                    yield [base + ((i + j) % 13) * 0.01 for j in range(dim)]
+
+            t0 = time.perf_counter()
+            count = 0
+            first_slice_streamed = []
+            for probs in clf.iter_predict_proba(_gen_vectors(n_total), batch_size=batch_size):
+                if count < 5000:
+                    first_slice_streamed.append(probs)
+                self.assertEqual(len(probs), num_labels)
+                total = sum(probs)
+                self.assertTrue(all(math.isfinite(p) and 0.0 <= p <= 1.0 for p in probs))
+                self.assertLessEqual(abs(total - 1.0), 1e-5)
+                count += 1
+            elapsed = time.perf_counter() - t0
+
+            self.assertEqual(count, n_total)
+            self.assertLess(elapsed, 10.0, msg=f"100k streaming took {elapsed:.2f}s")
+
+            # Exact parity against predict_proba on a multi-chunk slice (5000 > 2048)
+            slice_vecs = list(_gen_vectors(5000))
+            expected_multi_chunk = clf.predict_proba(slice_vecs, batch_size=batch_size)
+            self.assertEqual(first_slice_streamed, expected_multi_chunk)
+
+            # Exact parity against single-shot predict_proba on a sub-chunk slice
+            expected_single = clf.predict_proba(slice_vecs[:500])
+            self.assertEqual(first_slice_streamed[:500], expected_single)
 
 
 if __name__ == "__main__":

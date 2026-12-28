@@ -1,8 +1,12 @@
+import fcntl
 import json
+import multiprocessing
 import os
 import stat
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 from analysis.redundancy import RedundantPair
 from analysis.redundancy_suppression import SuppressionStore, filter_suppressed
@@ -10,6 +14,18 @@ from analysis.redundancy_suppression import SuppressionStore, filter_suppressed
 
 def _pair(a, b):
     return RedundantPair(first=a, second=b, first_section='s1', second_section='s2', score=0.95)
+
+
+def _mp_worker(path, worker_id, n_pairs):
+    store = SuppressionStore(path)
+    for i in range(n_pairs):
+        a = f'p{worker_id}_a{i}'
+        b = f'p{worker_id}_b{i}'
+        store.mark('doc-mp', a, b)
+        if i % 3 == 0:
+            store.unmark('doc-mp', b, a)
+        if i % 5 == 0:
+            store.suppressed('doc-mp')
 
 
 class SuppressionStoreTests(unittest.TestCase):
@@ -163,6 +179,115 @@ class SuppressionStoreTests(unittest.TestCase):
             store.suppressed('doc-a')
         with open(target, encoding='utf-8') as fh:
             self.assertEqual(len(fh.readlines()), 1)
+
+    def test_write_lock_is_name_mangled_for_subclass_safety(self):
+        class SubclassStore(SuppressionStore):
+            def __init__(self, path):
+                super().__init__(path)
+                self._lock = threading.Lock()
+
+            def mark(self, document, first, second):
+                with self._lock:
+                    return super().mark(document, first, second)
+
+        store = SubclassStore(self.path)
+        self.assertTrue(hasattr(store, '_SuppressionStore__write_lock'))
+        store.mark('doc-a', 'n1', 'n2')
+        self.assertEqual(store.suppressed('doc-a'), frozenset({frozenset({'n1', 'n2'})}))
+
+    def test_fstat_rejects_non_regular_file_after_open(self):
+        store = SuppressionStore(self.path)
+        store.mark('doc-a', 'n1', 'n2')
+        fake_st = mock.Mock(st_mode=stat.S_IFIFO | 0o600)
+        with mock.patch('analysis.redundancy_suppression.os.fstat', return_value=fake_st):
+            with self.assertRaises(OSError):
+                store.mark('doc-a', 'n3', 'n4')
+            with self.assertRaises(OSError):
+                store.suppressed('doc-a')
+
+    def test_flock_acquired_on_write_and_read(self):
+        store = SuppressionStore(self.path)
+        ops = []
+        real_flock = fcntl.flock
+
+        def _spy_flock(fd, op):
+            ops.append(op)
+            return real_flock(fd, op)
+
+        with mock.patch('analysis.redundancy_suppression.fcntl.flock', side_effect=_spy_flock):
+            store.mark('doc-a', 'n1', 'n2')
+            store.unmark('doc-a', 'n1', 'n2')
+            result = store.suppressed('doc-a')
+
+        self.assertEqual(result, frozenset())
+        self.assertEqual(
+            ops,
+            [
+                fcntl.LOCK_EX, fcntl.LOCK_UN,
+                fcntl.LOCK_EX, fcntl.LOCK_UN,
+                fcntl.LOCK_SH, fcntl.LOCK_UN,
+            ],
+        )
+
+    def test_concurrent_multithread_mark_unmark_and_suppressed(self):
+        store = SuppressionStore(self.path)
+        n_threads = 8
+        n_pairs = 25
+        errors = []
+        barrier = threading.Barrier(n_threads)
+
+        def _worker(tid):
+            try:
+                barrier.wait()
+                for i in range(n_pairs):
+                    a = f't{tid}_a{i}'
+                    b = f't{tid}_b{i}'
+                    store.mark('doc-mt', a, b)
+                    if i % 2 == 0:
+                        store.unmark('doc-mt', b, a)
+                    if i % 4 == 0:
+                        store.suppressed('doc-mt')
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=_worker, args=(tid,)) for tid in range(n_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(stat.S_IMODE(os.lstat(self.path).st_mode), 0o600)
+        expected = frozenset(
+            frozenset((f't{tid}_a{i}', f't{tid}_b{i}'))
+            for tid in range(n_threads)
+            for i in range(n_pairs)
+            if i % 2 != 0
+        )
+        self.assertEqual(store.suppressed('doc-mt'), expected)
+
+    def test_concurrent_multiprocess_mark_unmark_and_suppressed(self):
+        n_procs = 4
+        n_pairs = 20
+        ctx = multiprocessing.get_context('spawn')
+        procs = [
+            ctx.Process(target=_mp_worker, args=(self.path, pid, n_pairs))
+            for pid in range(n_procs)
+        ]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(timeout=30)
+            self.assertEqual(p.exitcode, 0)
+
+        self.assertEqual(stat.S_IMODE(os.lstat(self.path).st_mode), 0o600)
+        expected = frozenset(
+            frozenset((f'p{pid}_a{i}', f'p{pid}_b{i}'))
+            for pid in range(n_procs)
+            for i in range(n_pairs)
+            if i % 3 != 0
+        )
+        self.assertEqual(SuppressionStore(self.path).suppressed('doc-mp'), expected)
 
 
 class FilterSuppressedTests(unittest.TestCase):
