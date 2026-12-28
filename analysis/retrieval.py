@@ -4,7 +4,8 @@ unwired by design until SP-01 claims are embedded via EM-02/SV-02 and SP-03 cons
 Ranks the document's other sentences and linked source items for each claim and keeps the top k;
 no entailment, signal emission, embedding, ANN index or model is involved.
 Residuals: Recall@5 (G-07) is not measured; scores are raw clipped cosine, not calibrated;
-the corpus-scale bound is untested (synthetic vectors only).
+streaming scale is verified up to 100k synthetic sentences (dim=8), while real corpus-scale
+embeddings remain untested.
 Scale: one pass over evidence, time O(claims * evidence * d), memory O(claims * k + evidence ids).
 """
 
@@ -196,25 +197,17 @@ def _retrieve_numpy(
             while border_n < n_finite and (kth_score - float(sorted_scores[border_n])) <= tie_tol:
                 border_n += 1
 
-            has_near_tie = border_n > top_n
-            if not has_near_tie and top_n > 1:
-                diffs = sorted_scores[: top_n - 1] - sorted_scores[1:top_n]
-                has_near_tie = bool(np.any(diffs <= tie_tol))
-            if not has_near_tie and min_score is not None:
-                has_near_tie = bool(
-                    np.any(np.abs(sorted_scores[:border_n] - min_score) <= tie_tol)
-                )
-
             heap = heaps[claim_id]
             for pos in range(border_n):
+                if len(heap) == k and float(sorted_scores[pos]) < (heap[0][0] - tie_tol):
+                    break
                 local_j = int(order[pos])
                 ev_index, item = chunk[local_j]
-                if has_near_tie:
-                    sc = min(1.0, max(-1.0, cosine(claim_vec, item.vector)))
-                    if min_score is not None and sc < min_score:
-                        continue
-                else:
-                    sc = float(sorted_scores[pos])
+                # Re-score candidates that can enter or tie the heap with exact stdlib cosine
+                # so cross-chunk ties and min_score boundaries match _retrieve_stdlib bit-for-bit.
+                sc = min(1.0, max(-1.0, cosine(claim_vec, item.vector)))
+                if min_score is not None and sc < min_score:
+                    continue
                 entry = (sc, -ev_index, item)
                 if len(heap) < k:
                     heapq.heappush(heap, entry)

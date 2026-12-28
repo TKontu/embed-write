@@ -1,6 +1,7 @@
 import ast
 from pathlib import Path
 import random
+import time
 import unittest
 
 import analysis.retrieval as retrieval_mod
@@ -232,6 +233,148 @@ class RetrievalTests(unittest.TestCase):
                 self.assertEqual([x.evidence_id for x in res_big['c']], ['a', 'b'])
                 self.assertAlmostEqual(res_big['c'][0].score, 1.0, places=12)
                 self.assertAlmostEqual(res_big['c'][1].score, 0.0, places=12)
+
+    def test_multichunk_cross_chunk_tie_parity(self):
+        # 5,000 items span 3 chunks of _CHUNK_SIZE = 2048 (0..2047, 2048..4095, 4096..4999).
+        n_total = 5000
+        self.assertGreater(n_total, retrieval_mod._CHUNK_SIZE * 2)
+
+        c0_vec = (0.3, 0.7, 1.1, -0.5, 0.9, -1.3, 0.2, 0.6)
+        c1_vec = (-0.4, 0.8, -0.6, 1.2, 0.3, 0.5, -0.9, 0.7)
+        claims = {
+            'c0': v(*c0_vec),
+            'c1': v(*c1_vec),
+        }
+
+        # Exact mathematical ties (positive scalar multiples) and near-ties across chunks 1, 2, 3.
+        # Use oblique vectors (cosine < 1.0, not clipped at 1.0) so different positive scales
+        # produce 1-ULP float64 differences between NumPy BLAS and stdlib cosine across chunks.
+        tie_base_c0 = (0.3, 0.7, 1.1, -0.5, 0.9, -1.3, 0.2, 1.4)
+        # Near-tie within tie_tol (1e-11) of tie_base_c0, strictly slightly lower cosine.
+        near_tie_c0 = (0.3, 0.7, 1.1, -0.5, 0.9, -1.3, 0.2, 1.4 + 1e-11)
+        tie_base_c1 = (-0.4, 0.8, -0.6, 1.2, 0.3, 0.5, -0.9, 1.5)
+
+        special: dict[int, EvidenceItem] = {
+            # Chunk 1 (0..2047)
+            100: ev('c0_tie_chunk1', *(x * 1.0 for x in tie_base_c0), source='document'),
+            900: ev('c1_tie_chunk1', *(x * 1.0 for x in tie_base_c1), source='srcA'),
+            # Chunk 2 (2048..4095)
+            2200: ev('c0', *c0_vec, source='document'),  # self-exclusion in chunk 2
+            2500: ev('c0_tie_chunk2', *(x * 3.7 for x in tie_base_c0), source='srcB'),
+            3000: ev('c0_near_chunk2', *near_tie_c0, source='srcB'),
+            3500: ev('c1_tie_chunk2', *(x * 2.0 for x in tie_base_c1), source='document'),
+            # Chunk 3 (4096..4999)
+            4200: ev('c0_tie_chunk3', *(x * 0.13 for x in tie_base_c0), source='srcC'),
+            4500: ev('c1_tie_chunk3', *(x * 4.0 for x in tie_base_c1), source='srcC'),
+        }
+
+        rng = random.Random(20261228)
+        evidence: list[EvidenceItem] = []
+        for idx in range(n_total):
+            if idx in special:
+                evidence.append(special[idx])
+            else:
+                # Background items with bounded lower similarity to both claims.
+                vec = tuple(rng.uniform(-0.5, 0.5) for _ in range(8))
+                evidence.append(
+                    ev(
+                        f'bg_{idx}',
+                        *vec,
+                        source='document' if idx % 2 == 0 else f'src{idx % 4}',
+                    )
+                )
+
+        for k in (2, 5):
+            with self.subTest(k=k):
+                std = retrieve_candidates(claims, evidence, k=k, _use_numpy=False)
+                vec = retrieve_candidates(claims, evidence, k=k, _use_numpy=True)
+                self.assertEqual(list(std.keys()), list(vec.keys()))
+                for cid in claims:
+                    self.assertEqual(
+                        [(c.evidence_id, c.source, c.rank) for c in std[cid]],
+                        [(c.evidence_id, c.source, c.rank) for c in vec[cid]],
+                    )
+                    for sc, vc in zip(std[cid], vec[cid]):
+                        self.assertEqual(sc.score, vc.score)
+                    self.assertNotIn(cid, [c.evidence_id for c in vec[cid]])
+
+                # Verify earliest-input-index tie-breaking across chunks 1, 2, 3 for exact ties.
+                c1_ids = [c.evidence_id for c in vec['c1']]
+                expected_c1_prefix = ['c1_tie_chunk1', 'c1_tie_chunk2', 'c1_tie_chunk3'][:k]
+                self.assertEqual(c1_ids[: len(expected_c1_prefix)], expected_c1_prefix)
+
+    def test_streaming_scale_100k_sentences(self):
+        n_total = 100_000
+        # Claims live in dimensions 5..7; background vectors live in dimensions 0..4 (orthogonal).
+        claims = {
+            'claim_a': v(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+            'claim_b': v(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0),
+            'claim_c': v(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        }
+
+        # Planted winners and self-exclusion entries spread across the 100k stream.
+        planted: dict[int, EvidenceItem] = {
+            123: ev('a_rank2', 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.1, 0.0, source='src1'),
+            1_000: ev('claim_a', 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, source='document'),
+            15_000: ev('b_rank1', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, source='src2'),
+            33_333: ev('a_rank1', 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, source='document'),
+            50_000: ev('claim_b', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, source='document'),
+            66_666: ev('a_rank3', 0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 0.2, 0.0, source='src3'),
+            75_000: ev('b_rank2', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.2, source='document'),
+            88_888: ev('c_rank1', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, source='src4'),
+            95_000: ev('claim_c', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, source='document'),
+            99_999: ev('c_rank2', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.9, source='src5'),
+        }
+
+        bg_vectors = (
+            v(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            v(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            v(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            v(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0),
+            v(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0),
+        )
+        yielded = 0
+
+        def evidence_stream():
+            nonlocal yielded
+            for idx in range(n_total):
+                yielded += 1
+                item = planted.get(idx)
+                if item is not None:
+                    yield item
+                else:
+                    yield EvidenceItem(
+                        f's_{idx}',
+                        bg_vectors[idx % 5],
+                        'document',
+                    )
+
+        start = time.monotonic()
+        result = retrieve_candidates(claims, evidence_stream(), k=5, _use_numpy=True)
+        elapsed = time.monotonic() - start
+
+        self.assertEqual(yielded, n_total)
+        self.assertLess(elapsed, 10.0)
+
+        for cid, cands in result.items():
+            self.assertEqual(len(cands), 5)
+            ids = [c.evidence_id for c in cands]
+            self.assertNotIn(cid, ids)
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertEqual([c.rank for c in cands], [1, 2, 3, 4, 5])
+
+        self.assertEqual(
+            [c.evidence_id for c in result['claim_a'][:3]],
+            ['a_rank1', 'a_rank2', 'a_rank3'],
+        )
+        self.assertEqual(
+            [c.evidence_id for c in result['claim_b'][:2]],
+            ['b_rank1', 'b_rank2'],
+        )
+        self.assertEqual(
+            [c.evidence_id for c in result['claim_c'][:2]],
+            ['c_rank1', 'c_rank2'],
+        )
 
 
 if __name__ == '__main__':
