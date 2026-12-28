@@ -51,6 +51,16 @@ import threading
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
+from analysis.consistency_cascade import (
+    CLAIM_ROLES as CASCADE_CLAIM_ROLES,
+    CascadeCandidate,
+    CascadeUnit,
+    DEFAULT_AUTO_CONTRADICTION_THRESHOLD as CASCADE_AUTO_CONTRADICTION_THRESHOLD,
+    DEFAULT_MIN_SIMILARITY as CASCADE_MIN_SIMILARITY,
+    DEFAULT_VERIFIER_MODEL as CASCADE_DEFAULT_VERIFIER_MODEL,
+    run_consistency_cascade,
+    select_cascade_candidates,
+)
 from analysis.cross_section_consistency import (
     DEFAULT_TARGET_MARKS,
     DEFAULT_TARGET_ROLES,
@@ -1857,6 +1867,27 @@ def _validate_nonempty_str_sequence(
     return tuple(cleaned)
 
 
+def _cosine_similarity_vecs(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
+    """Compute stdlib cosine similarity clamped to [-1.0, 1.0] without numpy (I9)."""
+    if len(vec_a) != len(vec_b) or not vec_a:
+        return 0.0
+    dot = 0.0
+    norm_a = 0.0
+    norm_b = 0.0
+    for a, b in zip(vec_a, vec_b):
+        fa = float(a)
+        fb = float(b)
+        dot += fa * fb
+        norm_a += fa * fa
+        norm_b += fb * fb
+    if norm_a <= 0.0 or norm_b <= 0.0:
+        return 0.0
+    val = dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
+    if not math.isfinite(val):
+        return 0.0
+    return max(-1.0, min(1.0, val))
+
+
 def make_cross_section_consistency_detector(
     *,
     rel_tol: float = 0.005,
@@ -1872,6 +1903,12 @@ def make_cross_section_consistency_detector(
     target_marks: Sequence[str] | None = None,
     predictions_provider: Callable[[], Mapping[str, BundlePrediction]] | None = None,
     section_headings_provider: Callable[[], Mapping[str, str]] | None = None,
+    enable_consistency_cascade: bool = False,
+    cascade_verifier_fn: Callable[[str], str] | None = None,
+    cascade_verifier_model: str = CASCADE_DEFAULT_VERIFIER_MODEL,
+    cascade_timeout_s: float = 30.0,
+    vectors_provider: Callable[[], Sequence[Sequence[float]] | None] | None = None,
+    cancel_event_provider: Callable[[], threading.Event | None] | None = None,
 ) -> Callable[[tuple[DirtyNode, ...]], tuple[dict[str, Any], ...]]:
     """Return a pure-CPU D-192 P2 cross-section consistency detector emitting D-199/v2 paired signals."""
     if _is_bool(rel_tol) or not isinstance(rel_tol, (int, float)) or not math.isfinite(float(rel_tol)) or float(rel_tol) < 0.0:
@@ -1909,6 +1946,21 @@ def make_cross_section_consistency_detector(
         raise ValueError(f"max_pairs_factual must be an int >= 0, got {max_pairs_factual!r}")
     validated_target_roles = _validate_nonempty_str_sequence("target_roles", target_roles)
     validated_target_marks = _validate_nonempty_str_sequence("target_marks", target_marks)
+    if type(enable_consistency_cascade) is not bool:
+        raise TypeError(
+            f"enable_consistency_cascade must be a bool, got {type(enable_consistency_cascade).__name__}"
+        )
+    if cascade_verifier_fn is not None and not callable(cascade_verifier_fn):
+        raise TypeError("cascade_verifier_fn must be callable or None")
+    if not isinstance(cascade_verifier_model, str) or not cascade_verifier_model.strip():
+        raise ValueError("cascade_verifier_model must be a non-empty string")
+    if (
+        _is_bool(cascade_timeout_s)
+        or not isinstance(cascade_timeout_s, (int, float))
+        or not math.isfinite(float(cascade_timeout_s))
+        or float(cascade_timeout_s) <= 0.0
+    ):
+        raise ValueError(f"cascade_timeout_s must be a positive finite number, got {cascade_timeout_s!r}")
 
     signal_kind = lint_non_directive_label("cross_section_consistency")
 
@@ -1961,6 +2013,11 @@ def make_cross_section_consistency_detector(
                     )
                 )
 
+        effective_contra_threshold = (
+            max(float(contradiction_threshold), CASCADE_AUTO_CONTRADICTION_THRESHOLD)
+            if enable_consistency_cascade
+            else float(contradiction_threshold)
+        )
         kwargs: dict[str, Any] = {
             "nli_fn": nli_fn,
             "rel_tol": float(rel_tol),
@@ -1968,7 +2025,7 @@ def make_cross_section_consistency_detector(
             "min_context_overlap": float(min_context_overlap),
             "min_shared_anchors": min_shared_anchors,
             "max_pairs_numerical": max_pairs_numerical,
-            "contradiction_threshold": float(contradiction_threshold),
+            "contradiction_threshold": effective_contra_threshold,
             "min_similarity": float(min_similarity),
             "max_pairs_factual": max_pairs_factual,
         }
@@ -1980,9 +2037,6 @@ def make_cross_section_consistency_detector(
             kwargs["target_marks"] = validated_target_marks
 
         report = check_cross_section_consistency(sentences, **kwargs)
-        if not report.numerical_conflicts and not report.factual_contradictions:
-            return ()
-
         computed_at = _utc_now_iso()
         emitted: list[dict[str, Any]] = []
 
@@ -2224,6 +2278,131 @@ def make_cross_section_consistency_detector(
                     },
                 )
             )
+
+        if enable_consistency_cascade and cascade_verifier_fn is not None and nli_fn is not None:
+            cancel_ev = cancel_event_provider() if cancel_event_provider is not None else None
+            if cancel_ev is None or not cancel_ev.is_set():
+                emitted_factual_pair_ids = {
+                    "::".join(sorted((c.node_id_a, c.node_id_b)))
+                    for c in report.factual_contradictions
+                }
+                vecs_raw = vectors_provider() if vectors_provider is not None else None
+                vec_by_id: dict[str, Sequence[float]] = {}
+                if vecs_raw is not None and len(vecs_raw) == len(nodes):
+                    for dn, vec in zip(nodes, vecs_raw, strict=True):
+                        vec_by_id[dn.node_id] = vec
+
+                cascade_units: list[CascadeUnit] = []
+                for sent in sentences:
+                    head = str(headings.get(sent.section_id, ""))
+                    sec_type = normalize_section_type(head or sent.section_id)
+                    unit = CascadeUnit(
+                        node_id=sent.node_id,
+                        section_id=sent.section_id,
+                        text=sent.text,
+                        section_heading=head,
+                        section_type=sec_type,
+                        role=sent.role,
+                        marks=sent.marks,
+                        states_own_conclusion=("states_own_conclusion" in sent.marks),
+                        context_text=sent.context_text,
+                        highlight_span=sent.highlight_span,
+                    )
+                    if unit.is_claim_unit(CASCADE_CLAIM_ROLES):
+                        cascade_units.append(unit)
+
+                sim_pairs: list[tuple[CascadeUnit, CascadeUnit, float, str]] = []
+                for i in range(len(cascade_units)):
+                    ua = cascade_units[i]
+                    va = vec_by_id.get(ua.node_id)
+                    for j in range(i + 1, len(cascade_units)):
+                        ub = cascade_units[j]
+                        if ua.section_id == ub.section_id or ua.node_id == ub.node_id:
+                            continue
+                        pair_id = "::".join(sorted((ua.node_id, ub.node_id)))
+                        if pair_id in emitted_factual_pair_ids:
+                            continue
+                        vb = vec_by_id.get(ub.node_id)
+                        if va is not None and vb is not None:
+                            sim = _cosine_similarity_vecs(va, vb)
+                        else:
+                            toks_a = {w for w in ua.text.lower().split() if len(w) > 2}
+                            toks_b = {w for w in ub.text.lower().split() if len(w) > 2}
+                            sim = (len(toks_a & toks_b) / len(toks_a | toks_b)) if (toks_a and toks_b) else 0.0
+                        if sim >= CASCADE_MIN_SIMILARITY:
+                            sim_pairs.append((ua, ub, sim, pair_id))
+
+                if sim_pairs and (cancel_ev is None or not cancel_ev.is_set()):
+                    score_batch = getattr(nli_fn, "score_batch", None)
+                    raw_candidates: list[CascadeCandidate] = []
+                    if callable(score_batch):
+                        nli_inputs: list[tuple[str, str]] = []
+                        for ua, ub, _sim, _pid in sim_pairs:
+                            nli_inputs.append((ua.text, ub.text))
+                            nli_inputs.append((ub.text, ua.text))
+                        nli_results = score_batch(nli_inputs)
+                        for idx, (ua, ub, sim, pid) in enumerate(sim_pairs):
+                            res_ab = _coerce_entailment_result(nli_results[2 * idx])
+                            res_ba = _coerce_entailment_result(nli_results[2 * idx + 1])
+                            raw_candidates.append(
+                                CascadeCandidate(
+                                    unit_a=ua,
+                                    unit_b=ub,
+                                    similarity=sim,
+                                    nli_contradiction=max(
+                                        float(res_ab.contradiction_prob),
+                                        float(res_ba.contradiction_prob),
+                                    ),
+                                    nli_entailment=min(
+                                        float(res_ab.entailment_prob),
+                                        float(res_ba.entailment_prob),
+                                    ),
+                                    nli_neutral=max(
+                                        float(res_ab.neutral_prob),
+                                        float(res_ba.neutral_prob),
+                                    ),
+                                    pair_id=pid,
+                                )
+                            )
+                    else:
+                        for ua, ub, sim, pid in sim_pairs:
+                            if cancel_ev is not None and cancel_ev.is_set():
+                                break
+                            res_ab = _coerce_entailment_result(nli_fn(ua.text, ub.text))
+                            res_ba = _coerce_entailment_result(nli_fn(ub.text, ua.text))
+                            raw_candidates.append(
+                                CascadeCandidate(
+                                    unit_a=ua,
+                                    unit_b=ub,
+                                    similarity=sim,
+                                    nli_contradiction=max(
+                                        float(res_ab.contradiction_prob),
+                                        float(res_ba.contradiction_prob),
+                                    ),
+                                    nli_entailment=min(
+                                        float(res_ab.entailment_prob),
+                                        float(res_ba.entailment_prob),
+                                    ),
+                                    nli_neutral=max(
+                                        float(res_ab.neutral_prob),
+                                        float(res_ba.neutral_prob),
+                                    ),
+                                    pair_id=pid,
+                                )
+                            )
+
+                    selected_cands = select_cascade_candidates(raw_candidates)
+                    if selected_cands and (cancel_ev is None or not cancel_ev.is_set()):
+                        cascade_signals = run_consistency_cascade(
+                            selected_cands,
+                            verifier_fn=cascade_verifier_fn,
+                            verifier_model=cascade_verifier_model.strip(),
+                            timeout_s=float(cascade_timeout_s),
+                            cancel_event=cancel_ev,
+                            pre_filtered=True,
+                            computed_at=computed_at,
+                        )
+                        emitted.extend(cascade_signals)
 
         return tuple(emitted)
 
@@ -2928,6 +3107,7 @@ class AsyncNliCoordinator:
         self._worker_active = False
         self._running_doc_key: str | None = None
         self._running_generation: int | None = None
+        self._running_cancel_event: threading.Event | None = None
         self._pending_job: tuple[str, int, _AsyncNliJobSnapshot] | None = None
         self._closed = False
         self._submitted = 0
@@ -2947,6 +3127,7 @@ class AsyncNliCoordinator:
             self._worker_active = False
             self._running_doc_key = None
             self._running_generation = None
+            self._running_cancel_event = None
             self._idle_cond.notify_all()
             return None
         nxt = self._pending_job
@@ -2987,8 +3168,16 @@ class AsyncNliCoordinator:
                     return
                 cur_key, cur_gen, cur_snap = next_job
                 continue
+            cancel_ev = threading.Event()
+            with self._lock:
+                if self._closed or cur_gen != self._latest_generation:
+                    cancel_ev.set()
+                else:
+                    self._running_cancel_event = cancel_ev
             try:
-                result = self._compute_fn(cur_snap, lambda g=cur_gen: self._is_stale(g))
+                is_stale_fn = lambda g=cur_gen: self._is_stale(g)
+                is_stale_fn.cancel_event = cancel_ev  # type: ignore[attr-defined]
+                result = self._compute_fn(cur_snap, is_stale_fn)
             except Exception:
                 with self._lock:
                     self._errors += 1
@@ -3025,6 +3214,8 @@ class AsyncNliCoordinator:
             if doc_key != self._latest_doc_key:
                 self._latest_generation += 1
                 self._latest_doc_key = doc_key
+                if self._running_cancel_event is not None:
+                    self._running_cancel_event.set()
                 self._idle_cond.notify_all()
             gen = self._latest_generation
 
@@ -3110,6 +3301,8 @@ class AsyncNliCoordinator:
                 return
             self._closed = True
             self._pending_job = None
+            if self._running_cancel_event is not None:
+                self._running_cancel_event.set()
             self._idle_cond.notify_all()
         self._executor.shutdown(wait=wait, cancel_futures=True)
 
@@ -3191,6 +3384,10 @@ def build_live_analysis_service(
     redundancy_fn: Callable[[tuple[DirtyNode, ...], Any], Sequence[Signal]] | None = None,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    enable_consistency_cascade: bool = False,
+    cascade_verifier_fn: Callable[[str], str] | None = None,
+    cascade_llm_url: str | None = None,
+    cascade_llm_model: str | None = None,
     consistency_target_roles: Sequence[str] | None = None,
     consistency_target_marks: Sequence[str] | None = None,
     contextual_density_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Mapping[str, Any]]] | None = None,
@@ -3258,6 +3455,21 @@ def build_live_analysis_service(
             "enable_cross_section_consistency must be a bool, "
             f"got {enable_cross_section_consistency!r}"
         )
+    if type(enable_consistency_cascade) is not bool:
+        raise TypeError(
+            "enable_consistency_cascade must be a bool, "
+            f"got {type(enable_consistency_cascade).__name__}"
+        )
+    if cascade_verifier_fn is not None and not callable(cascade_verifier_fn):
+        raise TypeError("cascade_verifier_fn must be callable or None")
+    validated_cascade_url: str | None = None
+    validated_cascade_model: str | None = None
+    if cascade_llm_url is not None:
+        validated_cascade_url = validate_gateway_url(cascade_llm_url)
+    if cascade_llm_model is not None:
+        if not isinstance(cascade_llm_model, str) or not cascade_llm_model.strip():
+            raise ValueError("cascade_llm_model must be a non-empty string")
+        validated_cascade_model = cascade_llm_model.strip()
     if type(enable_section_pacing) is not bool:
         raise ValueError(
             f"enable_section_pacing must be a bool, got {enable_section_pacing!r}"
@@ -3461,11 +3673,51 @@ def build_live_analysis_service(
         max_entries=embed_cache_max_entries,
     )
 
+    if enable_consistency_cascade:
+        enable_cross_section_consistency = True
+
+    resolved_cascade_verifier_fn: Callable[[str], str] | None = None
+    resolved_cascade_model: str = CASCADE_DEFAULT_VERIFIER_MODEL
+    resolved_cascade_gateway_url: str | None = None
+    if enable_consistency_cascade:
+        if cascade_verifier_fn is not None:
+            resolved_cascade_verifier_fn = cascade_verifier_fn
+            resolved_cascade_model = (
+                validated_cascade_model
+                or validated_slow_model
+                or os.environ.get("GQ_MODEL", "").strip()
+                or CASCADE_DEFAULT_VERIFIER_MODEL
+            )
+        else:
+            fallback_url = validated_cascade_url or validated_slow_url
+            fallback_model = (
+                validated_cascade_model
+                or validated_slow_model
+                or os.environ.get("GQ_MODEL", "").strip()
+                or None
+            )
+            if fallback_url is None or fallback_model is None:
+                raise ValueError(
+                    "enable_consistency_cascade=True requires cascade_verifier_fn or "
+                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model "
+                    "or slow_llm_url/slow_llm_model)"
+                )
+            resolved_cascade_gateway_url = fallback_url
+            resolved_cascade_model = fallback_model
+            resolved_cascade_verifier_fn = LocalGatewayClient(
+                base_url=fallback_url,
+                model=fallback_model,
+                timeout_s=float(slow_timeout_s),
+            )
+
     def _get_predictions() -> Mapping[str, BundlePrediction]:
         return getattr(request_state, "predictions", None) or {}
 
     def _get_section_headings() -> Mapping[str, str]:
         return getattr(request_state, "section_headings", None) or {}
+
+    def _get_vectors() -> Sequence[Sequence[float]] | None:
+        return getattr(request_state, "vectors", None)
 
     resolved_nli: Callable[[str, str], Any] | None = None
     needs_nli_detector = (
@@ -3517,6 +3769,11 @@ def build_live_analysis_service(
                 target_marks=validated_consistency_marks,
                 predictions_provider=_get_predictions,
                 section_headings_provider=_get_section_headings,
+                enable_consistency_cascade=enable_consistency_cascade and not use_async_nli,
+                cascade_verifier_fn=resolved_cascade_verifier_fn if not use_async_nli else None,
+                cascade_verifier_model=resolved_cascade_model,
+                cascade_timeout_s=float(slow_timeout_s),
+                vectors_provider=_get_vectors,
             )
         )
         if enable_cross_section_consistency
@@ -3583,6 +3840,12 @@ def build_live_analysis_service(
         def _get_worker_section_headings() -> Mapping[str, str]:
             return getattr(worker_state, "section_headings", None) or {}
 
+        def _get_worker_vectors() -> Sequence[Sequence[float]] | None:
+            return getattr(worker_state, "vectors", None)
+
+        def _get_worker_cancel_event() -> threading.Event | None:
+            return getattr(worker_state, "cancel_event", None)
+
         slow_density = (
             make_contextual_density_detector(
                 entailment_fn=density_entailment_fn,
@@ -3599,6 +3862,12 @@ def build_live_analysis_service(
                 target_marks=validated_consistency_marks,
                 predictions_provider=_get_worker_predictions,
                 section_headings_provider=_get_worker_section_headings,
+                enable_consistency_cascade=enable_consistency_cascade,
+                cascade_verifier_fn=resolved_cascade_verifier_fn,
+                cascade_verifier_model=resolved_cascade_model,
+                cascade_timeout_s=float(slow_timeout_s),
+                vectors_provider=_get_worker_vectors,
+                cancel_event_provider=_get_worker_cancel_event,
             )
             if (enable_cross_section_consistency and consistency_fn is None)
             else None
@@ -3622,6 +3891,7 @@ def build_live_analysis_service(
         async_nli_flags_key = (
             ("contextual_density", async_handles_density),
             ("cross_section_consistency", async_handles_consistency),
+            ("consistency_cascade", enable_consistency_cascade and async_handles_consistency),
             ("source_coverage", async_handles_source_coverage),
         )
 
@@ -3631,6 +3901,8 @@ def build_live_analysis_service(
         ) -> tuple[dict[str, Any], ...]:
             worker_state.predictions = snap.predictions
             worker_state.section_headings = snap.section_headings
+            worker_state.vectors = snap.vectors
+            worker_state.cancel_event = getattr(is_stale, "cancel_event", None)
             try:
                 out_sigs: list[dict[str, Any]] = []
                 if slow_density is not None:
@@ -3652,6 +3924,8 @@ def build_live_analysis_service(
             finally:
                 worker_state.predictions = {}
                 worker_state.section_headings = {}
+                worker_state.vectors = None
+                worker_state.cancel_event = None
 
         async_nli_coordinator = AsyncNliCoordinator(
             _compute_async_nli,
@@ -3678,7 +3952,11 @@ def build_live_analysis_service(
             )
             resolved_marks = make_marks_onnx_detector(loaded_mark_heads)
 
-    needs_embed_capture = (resolved_source_coverage is not None) or (resolved_marks is not None)
+    needs_embed_capture = (
+        (resolved_source_coverage is not None)
+        or (resolved_marks is not None)
+        or enable_consistency_cascade
+    )
     embed_capture = threading.local()
     if needs_embed_capture:
         def handler_embed(nodes: tuple[DirtyNode, ...]) -> Any:
@@ -3896,6 +4174,7 @@ def build_live_analysis_service(
                     cap_vectors = resolved_embed(nodes)
                 shared_nodes = cap_nodes
                 shared_vectors = cap_vectors
+                request_state.vectors = shared_vectors
 
             extra_by_node: dict[str, list[dict[str, Any]]] = {}
             cached_async_nli: tuple[dict[str, Any], ...] | None = None
@@ -3909,7 +4188,10 @@ def build_live_analysis_service(
                 def _make_async_snapshot() -> _AsyncNliJobSnapshot:
                     vec_snap = (
                         tuple(tuple(float(x) for x in v) for v in shared_vectors)
-                        if (async_handles_source_coverage and shared_vectors is not None)
+                        if (
+                            (async_handles_source_coverage or enable_consistency_cascade)
+                            and shared_vectors is not None
+                        )
                         else None
                     )
                     preds_snap = dict(getattr(request_state, "predictions", None) or {})
@@ -3991,6 +4273,7 @@ def build_live_analysis_service(
                 embed_capture.last_vectors = None
             request_state.predictions = {}
             request_state.section_headings = {}
+            request_state.vectors = None
 
     class _LiveBatchHandler:
         def handle_batch(
@@ -4069,13 +4352,17 @@ def build_live_analysis_service(
         # Enforce loopback-only bind host (I9) before opting in a validated RFC1918 LAN slow-LLM host.
         check_host(host, port, NetworkPolicy())
         service_policy = NetworkPolicy()
-        if validated_slow_url is not None:
-            slow_host = (urlsplit(validated_slow_url).hostname or "").strip().lower()
-            if slow_host:
-                try:
-                    check_host(slow_host, 0, service_policy)
-                except NetworkGuardError:
-                    service_policy = NetworkPolicy.allow_remote([slow_host])
+        allowed_lan_hosts: list[str] = []
+        for gw_url in (validated_slow_url, resolved_cascade_gateway_url):
+            if gw_url is not None:
+                gw_host = (urlsplit(gw_url).hostname or "").strip().lower()
+                if gw_host and gw_host not in allowed_lan_hosts:
+                    try:
+                        check_host(gw_host, 0, service_policy)
+                    except NetworkGuardError:
+                        allowed_lan_hosts.append(gw_host)
+        if allowed_lan_hosts:
+            service_policy = NetworkPolicy.allow_remote(allowed_lan_hosts)
 
         service = _LiveAnalysisService(
             wrapped_handler,
@@ -4521,6 +4808,10 @@ def run_benchmark(
     intra_op_num_threads: int = 1,
     enable_contextual_density: bool = False,
     enable_cross_section_consistency: bool = False,
+    enable_consistency_cascade: bool = False,
+    cascade_verifier_fn: Callable[[str], str] | None = None,
+    cascade_llm_url: str | None = None,
+    cascade_llm_model: str | None = None,
     consistency_target_roles: Sequence[str] | None = None,
     consistency_target_marks: Sequence[str] | None = None,
     enable_section_pacing: bool = False,
@@ -4568,6 +4859,21 @@ def run_benchmark(
             "enable_cross_section_consistency must be a bool, "
             f"got {enable_cross_section_consistency!r}"
         )
+    if type(enable_consistency_cascade) is not bool:
+        raise TypeError(
+            "enable_consistency_cascade must be a bool, "
+            f"got {type(enable_consistency_cascade).__name__}"
+        )
+    if cascade_verifier_fn is not None and not callable(cascade_verifier_fn):
+        raise TypeError("cascade_verifier_fn must be callable or None")
+    validated_cascade_url: str | None = None
+    validated_cascade_model: str | None = None
+    if cascade_llm_url is not None:
+        validated_cascade_url = validate_gateway_url(cascade_llm_url)
+    if cascade_llm_model is not None:
+        if not isinstance(cascade_llm_model, str) or not cascade_llm_model.strip():
+            raise ValueError("cascade_llm_model must be a non-empty string")
+        validated_cascade_model = cascade_llm_model.strip()
     if type(enable_section_pacing) is not bool:
         raise ValueError(
             f"enable_section_pacing must be a bool, got {enable_section_pacing!r}"
@@ -4618,11 +4924,51 @@ def run_benchmark(
     shared_gpu_lock = threading.Lock()
     request_state = threading.local()
 
+    if enable_consistency_cascade:
+        enable_cross_section_consistency = True
+
+    resolved_cascade_verifier_fn: Callable[[str], str] | None = None
+    resolved_cascade_model: str = CASCADE_DEFAULT_VERIFIER_MODEL
+    resolved_cascade_gateway_url: str | None = None
+    if enable_consistency_cascade:
+        if cascade_verifier_fn is not None:
+            resolved_cascade_verifier_fn = cascade_verifier_fn
+            resolved_cascade_model = (
+                validated_cascade_model
+                or validated_slow_model
+                or os.environ.get("GQ_MODEL", "").strip()
+                or CASCADE_DEFAULT_VERIFIER_MODEL
+            )
+        else:
+            fallback_url = validated_cascade_url or validated_slow_url
+            fallback_model = (
+                validated_cascade_model
+                or validated_slow_model
+                or os.environ.get("GQ_MODEL", "").strip()
+                or None
+            )
+            if fallback_url is None or fallback_model is None:
+                raise ValueError(
+                    "enable_consistency_cascade=True requires cascade_verifier_fn or "
+                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model "
+                    "or slow_llm_url/slow_llm_model)"
+                )
+            resolved_cascade_gateway_url = fallback_url
+            resolved_cascade_model = fallback_model
+            resolved_cascade_verifier_fn = LocalGatewayClient(
+                base_url=fallback_url,
+                model=fallback_model,
+                timeout_s=float(slow_timeout_s),
+            )
+
     def _get_predictions() -> Mapping[str, BundlePrediction]:
         return getattr(request_state, "predictions", None) or {}
 
     def _get_section_headings() -> Mapping[str, str]:
         return getattr(request_state, "section_headings", None) or {}
+
+    def _get_vectors() -> Sequence[Sequence[float]] | None:
+        return getattr(request_state, "vectors", None)
 
     envelope: PacingEnvelope | None = None
     base_pacing = None
@@ -5231,6 +5577,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         enforce_gates=True,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
+        enable_consistency_cascade=args.enable_consistency_cascade,
+        cascade_llm_url=args.cascade_llm_url,
+        cascade_llm_model=args.cascade_llm_model,
         consistency_target_roles=(
             WIDENED_CONSISTENCY_CLAIM_ROLES if args.consistency_claim_roles else None
         ),
@@ -5366,6 +5715,22 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Opt-in D-192 P2 cross-section numerical/date consistency signals (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--enable-consistency-cascade",
+        action="store_true",
+        default=False,
+        help="Opt-in D-211 M3 cross-section & scope-shift slow-cascade verifier (default: off per I6)",
+    )
+    serve_p.add_argument(
+        "--cascade-llm-url",
+        default=None,
+        help="Optional local/LAN OpenAI-compatible gateway URL for consistency cascade (falls back to --slow-llm-url)",
+    )
+    serve_p.add_argument(
+        "--cascade-llm-model",
+        default=None,
+        help="Optional model identifier for consistency cascade (falls back to --slow-llm-model / $GQ_MODEL)",
     )
     serve_p.add_argument(
         "--consistency-claim-roles",

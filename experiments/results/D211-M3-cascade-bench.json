@@ -1,0 +1,90 @@
+{
+  "created_at": "2026-12-28T08:40:21.533248+00:00",
+  "basis": "LLM-built / cross-family public arXiv 4-perturbation benchmark (provisional)",
+  "expert_count": 0,
+  "cost_usd": 0.0,
+  "generator_model": "gemma-26b-gguf",
+  "generator_family": "gemma",
+  "verifier_model": "qwen3.8-27b-hq",
+  "verifier_family": "qwen",
+  "cross_family_verified": true,
+  "fast_stack": {
+    "embedder": "BAAI/bge-m3",
+    "nli_model": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+    "device": "NVIDIA RTX A2000 12GB"
+  },
+  "dataset": {
+    "source": "public-ood-eval/sections.jsonl (source=arxiv only; zero private text)",
+    "clean_docs_count": 15,
+    "perturbed_pairs_count": 48,
+    "entailed_paraphrase_pairs_count": 46
+  },
+  "contradiction_recall": 0.8542,
+  "fast_only_contradiction_recall": 0.3333,
+  "per_subtype_recall": {
+    "scope_shift": 0.8333,
+    "causal_shift": 0.6667,
+    "qualifier_conflict": 0.9167,
+    "direct_contradiction": 1.0
+  },
+  "per_subtype_counts": {
+    "scope_shift": {
+      "total": 12,
+      "fast_detected": 1,
+      "cascade_detected": 9,
+      "combined_detected": 10
+    },
+    "causal_shift": {
+      "total": 12,
+      "fast_detected": 0,
+      "cascade_detected": 8,
+      "combined_detected": 8
+    },
+    "qualifier_conflict": {
+      "total": 12,
+      "fast_detected": 4,
+      "cascade_detected": 7,
+      "combined_detected": 11
+    },
+    "direct_contradiction": {
+      "total": 12,
+      "fast_detected": 11,
+      "cascade_detected": 1,
+      "combined_detected": 12
+    }
+  },
+  "entailed_paraphrase_fp_rate": 0.0,
+  "entailed_paraphrase_fp_counts": {
+    "total": 46,
+    "fast_nli_fp": 0,
+    "cascade_fp": 0,
+    "combined_fp": 0
+  },
+  "clean_doc_pairs_per_doc": 0.8667,
+  "clean_doc_counts": {
+    "docs": 15,
+    "cross_section_pairs": 2931,
+    "escalated_pairs": 31,
+    "fast_nli_flagged": 7,
+    "cascade_flagged": 6,
+    "total_flagged": 13
+  },
+  "escalation_rate": 0.0106,
+  "escalation_rate_labeled": 0.3511,
+  "targets": {
+    "contradiction_recall_min": 0.9,
+    "entailed_paraphrase_fp_rate_max": 0.05,
+    "clean_doc_pairs_per_doc_max": 1.0
+  },
+  "all_targets_met": false,
+  "verify_elapsed_s": 57.82,
+  "gq_leases": {
+    "stage1_generate": "fdfaccb5e9",
+    "stage2_score_fast": "b973956108",
+    "stage3_verify_cascade": "524f550c63"
+  },
+  "unload_outcomes": {
+    "stage1_generate": "unloaded: c0.gemma-26b-gguf",
+    "stage3_verify_cascade": "unloaded: c0.qwen3.8-27b-hq"
+  }
+}
