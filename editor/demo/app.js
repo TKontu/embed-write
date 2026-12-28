@@ -62,7 +62,7 @@ export async function pageRequest(url, init) {
   const json = (/** @type {any} */ body) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   const name = encodeURIComponent(STATIC.name);
   if (url === '/api/legend') return json(STATIC.legend);
-  if (url === '/api/genre') return json(STATIC.genre);
+  if (url === '/api/genre' || url.startsWith('/api/genre?')) return json(STATIC.genre);
   if (url === '/api/samples') return json({ mode: 'report', samples: [STATIC.name] });
   if (url === `/api/sample/${name}`) return new Response(STATIC.report);
   if (url === `/api/placement/${name}` && STATIC.placement !== null) {
@@ -1169,15 +1169,38 @@ function computeEffectiveMoves() {
   });
 }
 
+const STATIC_OVERLAY_SLUG_RE = /^[a-z][a-z0-9-]*$/;
+
 /**
- * Entries passed to `moveOverlayPlugin`: in static mode, identical to `moves`; when live moves are
- * active, excludes live-covered blocks so `liveAnalysisPlugin` renders them with exact live
- * confidence, layer (`provisional` / `confirmed` / `expert correction`), and method_ref.
+ * Filter `genre.moves` to hyphen-slug IDs accepted by `overlay.js:moveOverlayPlugin` so
+ * underscore-named genres (such as `d161-academic`) do not throw inside the static sidecar
+ * overlay plugin while live moves render through `buildLiveMoveDecorations`.
+ */
+function staticOverlayGenre() {
+  if (!genre || typeof genre !== 'object' || !Array.isArray(genre.moves)) return genre;
+  const filtered = genre.moves.filter((/** @type {any} */ m) => typeof m?.id === 'string' && STATIC_OVERLAY_SLUG_RE.test(m.id));
+  if (filtered.length === genre.moves.length) return genre;
+  return { ...genre, moves: filtered };
+}
+
+/**
+ * Entries passed to `moveOverlayPlugin`: in static mode, identical to `moves` (excluding any
+ * non-slug move IDs not accepted by `overlay.js`); when live moves are active, excludes
+ * live-covered blocks so `liveAnalysisPlugin` renders them with exact live confidence, layer
+ * (`provisional` / `confirmed` / `expert correction`), and method_ref.
  */
 function staticOverlayMoves() {
-  if (!liveAnalysisEnabled || placementActive || liveBlockMoves.length === 0) return moves;
-  const liveBlocks = new Set(liveBlockMoves.map((e) => e.block));
-  return moves.filter((e) => !(isBlockMove(e) && liveBlocks.has(e.block)));
+  const base = (!liveAnalysisEnabled || placementActive || liveBlockMoves.length === 0)
+    ? moves
+    : (() => {
+      const liveBlocks = new Set(liveBlockMoves.map((e) => e.block));
+      return moves.filter((e) => !(isBlockMove(e) && liveBlocks.has(e.block)));
+    })();
+  return base.filter((e) => {
+    const ov = /** @type {any} */ (e)?.overlay ?? 'moves';
+    if (ov !== 'moves') return true;
+    return typeof e?.move === 'string' && STATIC_OVERLAY_SLUG_RE.test(e.move);
+  });
 }
 
 /**
@@ -2364,7 +2387,46 @@ let genreSelectorMountEl = null;
 /** @type {HTMLElement | null} */
 let genreSelectorFeedbackEl = null;
 let genreSelectorToken = 0;
+let activeGenreReloadToken = 0;
 let genreWriteChain = Promise.resolve();
+
+/**
+ * D-211 M1b: Reload the active genre from `/api/genre` (with `?genre=<id>` or `?doc=<docKey>`,
+ * falling back cleanly to `/api/genre` when a static bundle or mock fetch only handles `/api/genre`),
+ * rebuild `#legend-css`, `#legend-panel`, and `#method-texts` (CSS-only, I3), and refresh the
+ * IN-05 inspector dropdown without mutating the ProseMirror document (IA-02).
+ * @param {{ genreId?: string | null, docKey?: string | null }} [opts]
+ * @returns {Promise<boolean>}
+ */
+async function reloadActiveGenre(opts = {}) {
+  const token = ++activeGenreReloadToken;
+  const genreId = typeof opts.genreId === 'string' && opts.genreId.trim() ? opts.genreId.trim() : null;
+  const docKey = typeof opts.docKey === 'string' && opts.docKey.trim() ? opts.docKey.trim() : null;
+  const primaryUrl = genreId
+    ? `/api/genre?genre=${encodeURIComponent(genreId)}`
+    : (docKey ? `/api/genre?doc=${encodeURIComponent(docKey)}` : '/api/genre');
+  let res = await pageRequest(primaryUrl);
+  if (token !== activeGenreReloadToken) return false;
+  if (!res.ok && primaryUrl !== '/api/genre') {
+    res = await pageRequest('/api/genre');
+    if (token !== activeGenreReloadToken) return false;
+  }
+  if (!res.ok) return false;
+  const nextGenre = await res.json();
+  if (token !== activeGenreReloadToken) return false;
+  if (!nextGenre || typeof nextGenre !== 'object' || !Array.isArray(nextGenre.moves)) return false;
+  genre = nextGenre;
+  renderLegend();
+  if (methodTextsEl) {
+    const nextMethodTexts = renderMethodTexts(document, genre);
+    methodTextsEl.replaceWith(nextMethodTexts);
+    methodTextsEl = nextMethodTexts;
+  }
+  if (inspector && state.editor?.view) {
+    inspector.update(state.editor.view);
+  }
+  return true;
+}
 
 /** @param {string} message @param {boolean} [isError] */
 function setGenreSelectorFeedback(message, isError = false) {
@@ -2440,6 +2502,9 @@ function saveDocumentGenre(docKey, genreId) {
       if (reqToken !== genreSelectorToken) return;
       if (data?.enabled === true && data.resolved) {
         renderMountedGenreSelector(data.doc_key ?? docKey, data.catalog, data.resolved);
+        const savedGenreId = data.resolved?.entry?.genre_id ?? data.selection?.genre_id ?? genreId;
+        await reloadActiveGenre({ genreId: savedGenreId, docKey: data.doc_key ?? docKey });
+        if (reqToken !== genreSelectorToken) return;
         setGenreSelectorFeedback('Genre saved', false);
       }
     } catch (err) {
@@ -2478,6 +2543,8 @@ function clearDocumentGenre(docKey) {
       if (reqToken !== genreSelectorToken) return;
       if (data?.enabled === true && data.resolved) {
         renderMountedGenreSelector(data.doc_key ?? docKey, data.catalog, data.resolved);
+        await reloadActiveGenre({ docKey: data.doc_key ?? docKey });
+        if (reqToken !== genreSelectorToken) return;
         setGenreSelectorFeedback('Genre cleared', false);
       }
     } catch (err) {
@@ -2522,6 +2589,24 @@ async function probeGenreSelector(docKey) {
     }
     renderMountedGenreSelector(data.doc_key ?? docKey, data.catalog, data.resolved);
     setGenreSelectorFeedback('', false);
+    const resolvedGenreId = (
+      typeof data.resolved?.entry?.genre_id === 'string' && data.resolved.entry.genre_id.trim()
+        ? data.resolved.entry.genre_id.trim()
+        : (typeof data.resolved?.selection?.genre_id === 'string' && data.resolved.selection.genre_id.trim()
+          ? data.resolved.selection.genre_id.trim()
+          : (typeof data.selection?.genre_id === 'string' && data.selection.genre_id.trim()
+            ? data.selection.genre_id.trim()
+            : null))
+    );
+    const entries = Array.isArray(data.catalog) ? data.catalog : data.catalog?.entries;
+    const catalogDefaultId = Array.isArray(entries) && entries.length > 0
+      ? (entries.find((/** @type {any} */ e) => e?.genre_id === 'd161-academic')?.genre_id ?? entries[0]?.genre_id ?? null)
+      : null;
+    if (resolvedGenreId && resolvedGenreId !== genre?.genre) {
+      await reloadActiveGenre({ genreId: resolvedGenreId, docKey: data.doc_key ?? docKey });
+    } else if (!resolvedGenreId && catalogDefaultId && catalogDefaultId !== genre?.genre) {
+      await reloadActiveGenre({ docKey: data.doc_key ?? docKey });
+    }
   } catch {
     // Absent endpoint or mock fetch without /api/genre-selection: stay hidden silently.
   }
@@ -3054,7 +3139,7 @@ async function load(name) {
     ? [`Block ids could not be read (${idFile.blocked}); a save will not change the stored ones. Reload to try again.`] : [])];
   ui.warning.textContent = warnings.join(' — ');
   ui.warning.hidden = warnings.length === 0;
-  const plugin = moveOverlayPlugin(() => staticOverlayMoves(), () => genre, {
+  const plugin = moveOverlayPlugin(() => staticOverlayMoves(), () => staticOverlayGenre(), {
     initiallyOn: overlayOn,
     initialGranularity: granularity,
     initialOverlay: overlayName,
@@ -4432,7 +4517,7 @@ async function init() {
     ui.source.addEventListener('click', toggleSource);
     document.addEventListener('keydown', onSourceShortcut);
     ui.overlay.addEventListener('click', toggleOverlay);
-ui.exportContextBtn?.addEventListener('click', () => { void handleExportLlmContext(); });
+    ui.exportContextBtn?.addEventListener('click', () => { void handleExportLlmContext(); });
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await probeLiveAnalysis();

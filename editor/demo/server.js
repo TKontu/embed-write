@@ -329,12 +329,13 @@ function validateRawGenreFile(obj) {
 }
 
 /**
- * AP-03: Load immediate `*.json` genre files from `genresDir` (non-recursive, refusing symlinks,
- * non-regular files, invalid JSON, and duplicate `genre_id`s), sorted by `genre_id`.
+ * AP-03 / D-211 M1b: Load immediate `*.json` genre files from `genresDir` (non-recursive,
+ * refusing symlinks, non-regular files, invalid JSON, and duplicate `genre_id`s), sorted by
+ * `genre_id`, returning both validated catalog entries and a map of `genre_id` -> raw JSON text.
  * @param {string} genresDir
- * @returns {Promise<{ folder: string, entries: ReturnType<typeof validateGenreCatalog> }>}
+ * @returns {Promise<{ folder: string, entries: ReturnType<typeof validateGenreCatalog>, rawById: Map<string, string> }>}
  */
-async function loadGenreCatalogFromDir(genresDir) {
+async function loadGenreCatalogWithFiles(genresDir) {
   const folderInfo = await lstat(genresDir);
   if (folderInfo.isSymbolicLink() || !folderInfo.isDirectory()) {
     throw new Error('genre folder must be a non-symlink directory');
@@ -343,8 +344,8 @@ async function loadGenreCatalogFromDir(genresDir) {
   const names = (await readdir(genresDir)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   /** @type {ReturnType<typeof validateGenreCatalogEntry>[]} */
   const entries = [];
-  /** @type {Set<string>} */
-  const seenIds = new Set();
+  /** @type {Map<string, string>} */
+  const rawById = new Map();
 
   for (const name of names) {
     if (name.startsWith('.') || !name.endsWith('.json')) continue;
@@ -355,15 +356,27 @@ async function loadGenreCatalogFromDir(genresDir) {
     if (!childInfo.isFile()) throw new Error('refusing non-regular genre file');
     const resolvedChild = await realpath(childPath);
     if (dirname(resolvedChild) !== resolvedFolder) throw new Error('refusing genre file outside folder');
-    const parsed = JSON.parse(await readFile(childPath, 'utf8'));
+    const rawText = await readFile(childPath, 'utf8');
+    const parsed = JSON.parse(rawText);
     const entry = validateRawGenreFile(parsed);
-    if (seenIds.has(entry.genre_id)) throw new Error('duplicate genre id');
-    seenIds.add(entry.genre_id);
+    if (rawById.has(entry.genre_id)) throw new Error('duplicate genre id');
+    rawById.set(entry.genre_id, rawText);
     entries.push(entry);
   }
 
   entries.sort((a, b) => (a.genre_id < b.genre_id ? -1 : a.genre_id > b.genre_id ? 1 : 0));
-  return { folder: genresDir, entries: validateGenreCatalog(entries) };
+  return { folder: genresDir, entries: validateGenreCatalog(entries), rawById };
+}
+
+/**
+ * AP-03: Load immediate `*.json` genre files from `genresDir` (non-recursive, refusing symlinks,
+ * non-regular files, invalid JSON, and duplicate `genre_id`s), sorted by `genre_id`.
+ * @param {string} genresDir
+ * @returns {Promise<{ folder: string, entries: ReturnType<typeof validateGenreCatalog> }>}
+ */
+async function loadGenreCatalogFromDir(genresDir) {
+  const { folder, entries } = await loadGenreCatalogWithFiles(genresDir);
+  return { folder, entries };
 }
 
 /**
@@ -3318,10 +3331,70 @@ async function handle(req, res, ctx) {
     return send(res, 200, MIME['.json'], await readFile(file, 'utf8'));
   }
   if (pathname === '/api/genre') {
-    // DE-06: the genre file (moves + stored legend, I3); same folder/fallback lookup as legend.json.
-    const file = genrePath(ctx);
-    if (!file) return sendError(res, 404, 'genre.json not found');
-    return send(res, 200, MIME['.json'], await readFile(file, 'utf8'));
+    if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
+    // DE-06 / D-211 M1b: genre resolution order:
+    // 1. ?genre=<id> from ctx.genresDir (400 invalid/traversal, 404 unknown)
+    // 2. ?doc=<doc> assigned genre in ctx.genreStoreFile resolved from ctx.genresDir
+    // 3. sample folder's own join(ctx.dir, 'genre.json')
+    // 4. ctx.genresDir catalog default (prefer 'd161-academic', else first valid entry)
+    // 5. ctx.genreFallback (404 if null or missing)
+    const rawGenreId = url.searchParams.get('genre');
+    const rawDoc = url.searchParams.get('doc');
+    if (rawGenreId !== null) {
+      if (!rawGenreId.trim() || /[/\\]/.test(rawGenreId) || rawGenreId.includes('..') || /[\x00-\x1f\x7f]/.test(rawGenreId)) {
+        return sendError(res, 400, 'invalid genre query parameter');
+      }
+      if (ctx.genresDir) {
+        let catalog;
+        try {
+          catalog = await loadGenreCatalogWithFiles(ctx.genresDir);
+        } catch {
+          return sendError(res, 500, 'failed to load genre catalog');
+        }
+        const rawText = catalog.rawById.get(rawGenreId);
+        if (!rawText) return sendError(res, 404, `genre not found: ${rawGenreId}`);
+        return send(res, 200, MIME['.json'], rawText);
+      }
+    } else if (rawDoc !== null && ctx.genresDir && ctx.genreStoreFile) {
+      let docKey;
+      try {
+        docKey = validateGenreDocKey(rawDoc);
+      } catch (err) {
+        return sendError(res, 400, err instanceof Error ? err.message : 'invalid doc parameter');
+      }
+      try {
+        const [catalog, selections] = await Promise.all([
+          loadGenreCatalogWithFiles(ctx.genresDir),
+          readGenreStore(ctx.genreStoreFile),
+        ]);
+        const assigned = Object.prototype.hasOwnProperty.call(selections, docKey) ? selections[docKey] : null;
+        if (assigned && catalog.rawById.has(assigned.genre_id)) {
+          return send(res, 200, MIME['.json'], /** @type {string} */ (catalog.rawById.get(assigned.genre_id)));
+        }
+      } catch {
+        return sendError(res, 500, 'failed to resolve document genre');
+      }
+    }
+    const own = join(ctx.dir, 'genre.json');
+    if (existsSync(own)) {
+      return send(res, 200, MIME['.json'], await readFile(own, 'utf8'));
+    }
+    if (ctx.genresDir) {
+      try {
+        const catalog = await loadGenreCatalogWithFiles(ctx.genresDir);
+        if (catalog.entries.length > 0) {
+          const preferredId = catalog.rawById.has('d161-academic')
+            ? 'd161-academic'
+            : catalog.entries[0].genre_id;
+          return send(res, 200, MIME['.json'], /** @type {string} */ (catalog.rawById.get(preferredId)));
+        }
+      } catch {
+        return sendError(res, 500, 'failed to load genre catalog');
+      }
+    }
+    const fallback = ctx.genreFallback;
+    if (!fallback || !existsSync(fallback)) return sendError(res, 404, 'genre.json not found');
+    return send(res, 200, MIME['.json'], await readFile(fallback, 'utf8'));
   }
   if (pathname.startsWith('/api/sample/')) {
     const name = decodeURIComponent(pathname.slice('/api/sample/'.length));

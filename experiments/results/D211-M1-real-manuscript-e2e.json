@@ -1,0 +1,113 @@
+{
+  "schema_version": "d211-m1-real-manuscript-e2e-v1",
+  "timestamp_utc": "2026-12-28T15:05:13.378Z",
+  "elapsed_ms": 36834,
+  "gq_lease_id": "52028b02b5",
+  "basis": "LLM-built / public arXiv live-GPU Chromium E2E (provisional)",
+  "arxiv_doc_id": "arxiv_eess__2612.25113",
+  "section_count": 9,
+  "paragraph_count": 43,
+  "expert_count": 0,
+  "cost_usd": 0,
+  "profile": "gpu",
+  "peak_vram_mib": 3722,
+  "editable": true,
+  "colored_d161_overlay_count": 33,
+  "in05_role_count": 8,
+  "saved_changed_paragraphs": 1,
+  "default_off_i6_verified": true,
+  "default_off_check": {
+    "notice_is_empty": true,
+    "batch_http_status": 200,
+    "move_count": 0,
+    "ok": true
+  },
+  "zero_orphaned_pids": true,
+  "shutdown": {
+    "default_off": {
+      "launcher_alive": false,
+      "analysis_alive": false,
+      "ui_alive": false
+    },
+    "stage1_live": {
+      "launcher_alive": false,
+      "analysis_alive": false,
+      "ui_alive": false
+    }
+  },
+  "viewport_theme_results": [
+    {
+      "viewport": "desktop",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "ok": true,
+      "editable": true,
+      "colored_d161_overlay_count": 33,
+      "in05_role_count": 8,
+      "flags_notice_active": true,
+      "saved_changed_paragraphs": 1,
+      "console_page_errors": 0,
+      "expected_optional_404_count": 7,
+      "horizontal_overflow_px": 0,
+      "i3_inline_style_violations": 0,
+      "i8_d197_hits": 0,
+      "i9_external_requests": 0
+    },
+    {
+      "viewport": "desktop",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "ok": true,
+      "editable": true,
+      "colored_d161_overlay_count": 33,
+      "in05_role_count": 8,
+      "flags_notice_active": true,
+      "saved_changed_paragraphs": 1,
+      "console_page_errors": 0,
+      "expected_optional_404_count": 7,
+      "horizontal_overflow_px": 0,
+      "i3_inline_style_violations": 0,
+      "i8_d197_hits": 0,
+      "i9_external_requests": 0
+    },
+    {
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "ok": true,
+      "editable": true,
+      "colored_d161_overlay_count": 33,
+      "in05_role_count": 8,
+      "flags_notice_active": true,
+      "saved_changed_paragraphs": 1,
+      "console_page_errors": 0,
+      "expected_optional_404_count": 7,
+      "horizontal_overflow_px": 0,
+      "i3_inline_style_violations": 0,
+      "i8_d197_hits": 0,
+      "i9_external_requests": 0
+    },
+    {
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "ok": true,
+      "editable": true,
+      "colored_d161_overlay_count": 33,
+      "in05_role_count": 8,
+      "flags_notice_active": true,
+      "saved_changed_paragraphs": 1,
+      "console_page_errors": 0,
+      "expected_optional_404_count": 7,
+      "horizontal_overflow_px": 0,
+      "i3_inline_style_violations": 0,
+      "i8_d197_hits": 0,
+      "i9_external_requests": 0
+    }
+  ],
+  "all_passed": true
+}
