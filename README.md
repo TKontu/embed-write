@@ -6,6 +6,61 @@ Markdown is the storage format. It is never shown raw: formatting shortcuts (`Ct
 
 ---
 
+## v1.0 Quickstart
+
+### Live model and demo
+
+- **Hugging Face model (`v1`):** [kontitu/rhetorical-moves-modernbert-large](https://huggingface.co/kontitu/rhetorical-moves-modernbert-large) (ModernBERT-large 9-head rhetorical-role & discourse-mark classifier)
+- **Interactive scroll-triggered PDF overlay demo:** [demos.tuomovendelin.fi/embed-write/](https://demos.tuomovendelin.fi/embed-write/)
+
+### Run the Stage-1 Workbench locally (offline loopback)
+
+Launch the offline loopback Stage-1 Workbench (`service.live_analysis_server` + `editor/demo/server.js`, bound to `127.0.0.1` only per invariant I9) on a Markdown manuscript:
+
+```bash
+python3 -m service.workbench_launcher \
+  --profile gpu \
+  --preset stage1-live \
+  --report /path/to/paper.md
+```
+
+**Optional source-grounding mode (`D-211` M2):** attach a source file (`.json`, `.csv`, `.tsv`, `.md`, `.txt`) or directory to enable opt-in source coverage, numeric consistency checks (`SP-04`), and `stw.signal/v2` LLM-context export:
+
+```bash
+python3 -m service.workbench_launcher \
+  --profile gpu \
+  --preset stage1-live \
+  --report /path/to/paper.md \
+  --sources /path/to/sources_dir
+```
+
+**CPU-only fallback:** run without a GPU using the local ONNX MLP + hash-stub profile (omitting `--preset` keeps all opt-in `I6` signal flags OFF by default):
+
+```bash
+python3 -m service.workbench_launcher \
+  --profile cpu \
+  --report /path/to/paper.md
+```
+
+### On-request rewrite proposals (`Mod+Shift+P`)
+
+When proposals are explicitly enabled (default-OFF behind opt-in flag `I6` until `G-02`/`G-08` `[H]` gate verdicts pass), pressing `Mod+Shift+P` on a non-empty selection streams candidates over SSE (`POST /api/proposals/stream`) into a non-mutating preview (`Cancel` / `Escape` aborts cleanly), followed by a word-level diff, a 6-axis `VF-07` verification panel (move preserved, meaning preserved, support preserved, register fit, grammar, length delta — never combined into a single quality score per `I8`), and local `EL-02` (`I7`) provenance logging on accept, reject, or subsequent manual edits.
+
+### Offline verification suites
+
+```bash
+python3 scripts/run_gate.py --jobs 8
+cd editor && npm test
+```
+
+### Current status & honest scope
+
+- **Gates:** Two gates read `passed` — **`G-03`** (`BAAI/bge-m3` independent sentence embeddings + `128`-dim PCA for `EX-01`, D-193) and **`G-04`** (`move` in `cautious` mode at frozen `tau = 0.7302`, `T = 1.7188`, plus `7` kept discourse marks, `states_own_conclusion` at `0.50`, and objective `redundancy` in `show_provisional` mode, D-194). All other gates (`G-01`, `G-02`, `G-05`–`G-12`) remain pending human `[H]` verdicts; gated features stay default-OFF (`I6`).
+- **Model provenance:** The `v1` model (`kontitu/rhetorical-moves-modernbert-large`) was trained on dual-LLM consensus labels with `expert_count = 0` (provisional; not expert-validated).
+- **Offline by default (`I9`):** The Workbench binds strictly to loopback (`127.0.0.1` / `localhost`) and makes no outbound network calls unless a remote endpoint is explicitly opted in.
+
+---
+
 ## Premise
 
 Good reports in one genre follow recurring patterns: a fixed format, an expected sequence of functional steps (**moves**) such as observation, evidence, interpretation and conclusion, and a particular register. A general-purpose LLM writes in its own default style instead.
