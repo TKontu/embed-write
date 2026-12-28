@@ -1,0 +1,114 @@
+{
+  "_note": "Provisional D-161 academic rhetorical role inventory emitted by the LLM-consensus distilled ModernBERT-large model. Descriptive and non-directive; not expert-labelled ground truth.",
+  "genre": "d161-academic",
+  "display_name": "D-161 Academic (Provisional)",
+  "version": 1,
+  "moves": [
+    {
+      "id": "provide_background_or_context",
+      "name": "Background / Context",
+      "definition": "Establishes prior work, domain setting, or framing context for the section.",
+      "positive_examples": [
+        "Coastal tide gauges have recorded seasonal sea-level shifts since the 1960s.",
+        "Earlier field campaigns focused mainly on summer meltwater discharge."
+      ],
+      "near_miss": "A direct report of a measurement obtained in the current study."
+    },
+    {
+      "id": "define_or_classify",
+      "name": "Define / Classify",
+      "definition": "Introduces a term, category boundary, or taxonomic grouping used in the text.",
+      "positive_examples": [
+        "In this analysis, a thermal anomaly denotes a reading more than two standard deviations above baseline.",
+        "Samples are grouped into three mineralogical classes based on grain size."
+      ],
+      "near_miss": "A step-by-step account of how instruments were calibrated."
+    },
+    {
+      "id": "describe_method_or_procedure",
+      "name": "Method / Procedure",
+      "definition": "Describes the data collection protocol, experimental setup, or analytical procedure.",
+      "positive_examples": [
+        "Water cores were collected at twelve transects and filtered through 0.45-micron membranes.",
+        "Each trial ran for forty minutes under constant airflow at twenty degrees Celsius."
+      ],
+      "near_miss": "An observed difference recorded after the procedure finished."
+    },
+    {
+      "id": "report_finding_or_observation",
+      "name": "Finding / Observation",
+      "definition": "States an empirical observation, measurement, or analytical outcome.",
+      "positive_examples": [
+        "Mean dissolved oxygen declined by 14 percent between the upper and lower basins.",
+        "Sensor drift remained below 0.2 millivolts across all four test cycles."
+      ],
+      "near_miss": "A causal explanation of why the measured shift occurred."
+    },
+    {
+      "id": "explain_mechanism_or_cause",
+      "name": "Mechanism / Cause",
+      "definition": "Accounts for a process, physical interaction, or causal relationship behind an observation.",
+      "positive_examples": [
+        "Stratification slows vertical mixing, which limits oxygen replenishment near the bed.",
+        "Elevated salinity lowers the freezing point and delays surface ice formation."
+      ],
+      "near_miss": "A plain statement of a measured value without causal attribution."
+    },
+    {
+      "id": "compare_or_contrast",
+      "name": "Compare / Contrast",
+      "definition": "Places two or more conditions, groups, methods, or prior studies side by side.",
+      "positive_examples": [
+        "Unlike the northern basin, the southern transect showed stable temperatures through autumn.",
+        "The optical sensor tracked rapid spikes more closely than the gravimetric sampler."
+      ],
+      "near_miss": "A description of a single condition without reference to another."
+    },
+    {
+      "id": "state_limitation_or_caveat",
+      "name": "Limitation / Caveat",
+      "definition": "Notes a scope boundary, measurement uncertainty, or condition that constrains interpretation.",
+      "positive_examples": [
+        "Because sampling paused during winter storms, peak runoff events are underrepresented.",
+        "These laboratory trials do not account for multi-year biofilm accumulation."
+      ],
+      "near_miss": "A proposal for a future instrument deployment."
+    },
+    {
+      "id": "propose_or_recommend",
+      "name": "Propose / Recommend",
+      "definition": "Presents a hypothesis, design option, follow-up study, or practical direction.",
+      "positive_examples": [
+        "Future deployments could pair acoustic profilers with continuous turbidity loggers.",
+        "Extending the monitoring grid southward would test whether the gradient persists."
+      ],
+      "near_miss": "A description of a procedure that was already carried out."
+    }
+  ],
+  "legend": {
+    "colors": {
+      "provide_background_or_context": "#000062",
+      "define_or_classify": "#9400e8",
+      "describe_method_or_procedure": "#5ea400",
+      "report_finding_or_observation": "#c22462",
+      "explain_mechanism_or_cause": "#404000",
+      "compare_or_contrast": "#e080f4",
+      "state_limitation_or_caveat": "#2c0010",
+      "propose_or_recommend": "#d0f8a8"
+    },
+    "other": "#a8a8a8",
+    "dark": {
+      "colors": {
+        "provide_background_or_context": "#6c90f4",
+        "define_or_classify": "#781cc0",
+        "describe_method_or_procedure": "#c8ecf0",
+        "report_finding_or_observation": "#bc2c24",
+        "explain_mechanism_or_cause": "#fcfc18",
+        "compare_or_contrast": "#d8a888",
+        "state_limitation_or_caveat": "#380000",
+        "propose_or_recommend": "#00003c"
+      },
+      "other": "#787878"
+    }
+  }
+}

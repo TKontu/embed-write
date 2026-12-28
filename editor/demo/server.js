@@ -3017,7 +3017,10 @@ async function handle(req, res, ctx) {
 
   if (pathname === '/api/analysis/status') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
-    return send(res, 200, MIME['.json'], JSON.stringify({ enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl }));
+    const statusPayload = ctx.activeFlags !== null
+      ? { enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl, active_flags: ctx.activeFlags }
+      : { enabled: Boolean(ctx.analysisUrl), url: ctx.analysisUrl };
+    return send(res, 200, MIME['.json'], JSON.stringify(statusPayload));
   }
   if (pathname === '/api/analysis/debug') {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
@@ -3380,8 +3383,24 @@ async function handle(req, res, ctx) {
 }
 
 /**
- * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalLlmUrl?: string | null, proposalLlmModel?: string | null, proposalAllowLan?: boolean, proposalCandidates?: number, proposalTimeoutMs?: number, proposalExemplarsPath?: string | null, proposalExemplarLimit?: number, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
- * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, proposalLlmUrl: string | null, proposalLlmModel: string | null, proposalAllowLan: boolean, proposalCandidates: number, proposalTimeoutMs: number, proposalExemplarsPath: string | null, proposalExemplarLimit: number, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
+ * Normalize optional `--active-flags` CSV/array into `string[]` when provided, or `null` when omitted.
+ * @param {string | readonly string[] | null | undefined} raw
+ * @returns {string[] | null}
+ */
+function normalizeActiveFlags(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    return raw.split(',').map((item) => item.trim()).filter(Boolean);
+  }
+  return null;
+}
+
+/**
+ * @param {{ dir?: string, report?: string, labels?: string, sections?: string, placement?: string, analysisUrl?: string | null, analysisTimeoutMs?: number, activeFlags?: string | readonly string[] | null, settingsFile?: string | null, resultsDir?: string, suppressionStorePath?: string | null | false, genresDir?: string | null, genreStoreFile?: string | null, recentFilesFile?: string | null, recentFilesMaxEntries?: number, editLogFile?: string | null, candidateLabelsFile?: string | null, enableProposals?: boolean, proposalLlmUrl?: string | null, proposalLlmModel?: string | null, proposalAllowLan?: boolean, proposalCandidates?: number, proposalTimeoutMs?: number, proposalExemplarsPath?: string | null, proposalExemplarLimit?: number, proposalHandler?: ((req: { from: number, to: number, text: string, sample: string | null }) => unknown) | null, port?: number, host?: string, correctionsDir?: string, sectionCorrectionsDir?: string, genreFallback?: string | null }} [opts]
+ * @returns {Promise<{ server: import('node:http').Server, url: string, port: number, dir: string, report: { file: string, name: string, labels: string | null, placement?: string | null } | null, sections: { file: string, document: string | null, sections: any[] } | null, analysisUrl: string | null, activeFlags: string[] | null, settingsFile: string | null, suppressionStorePath: string | null, genresDir: string | null, genreStoreFile: string | null, recentFilesFile: string | null, editLogFile: string | null, candidateLabelsFile: string | null, enableProposals: boolean, proposalLlmUrl: string | null, proposalLlmModel: string | null, proposalAllowLan: boolean, proposalCandidates: number, proposalTimeoutMs: number, proposalExemplarsPath: string | null, proposalExemplarLimit: number, importMap: { imports: Record<string, string> }, close: () => Promise<void> }>}
  */
 export async function startServer(opts = {}) {
   const report = opts.report !== undefined ? await resolveReport(opts.report, opts.labels) : null;
@@ -3395,6 +3414,7 @@ export async function startServer(opts = {}) {
   const rawAnalysisUrl = opts.analysisUrl !== undefined ? opts.analysisUrl : process.env.DEMO_ANALYSIS_URL;
   const analysisUrl = rawAnalysisUrl === undefined || rawAnalysisUrl === null ? null : validateAnalysisUrl(rawAnalysisUrl);
   const analysisTimeoutMs = opts.analysisTimeoutMs ?? DEFAULT_ANALYSIS_TIMEOUT_MS;
+  const activeFlags = normalizeActiveFlags(opts.activeFlags);
   const rawSettingsFile = opts.settingsFile !== undefined ? opts.settingsFile : null;
   const settingsFile = typeof rawSettingsFile === 'string' && rawSettingsFile.trim() ? resolve(rawSettingsFile.trim()) : null;
   const hasExplicitResultsDir = typeof opts.resultsDir === 'string' && opts.resultsDir.trim().length > 0;
@@ -3508,7 +3528,7 @@ export async function startServer(opts = {}) {
       req.resume();
       return;
     }
-    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, proposalHandler, importMap }).catch((err) => {
+    handle(req, res, { dir, correctionsDir, sectionCorrectionsDir, genreFallback, report, sections, analysisUrl, analysisTimeoutMs, activeFlags, settingsFile, resultsDir, suppressionStorePath, serializeSuppressionWrite, serializeSettingsWrite, genresDir, genreStoreFile, serializeGenreStoreWrite, recentFilesFile, recentFilesMaxEntries, serializeRecentFilesWrite, editLogFile, serializeEditLogWrite, candidateLabelsFile, serializeCandidateLabelsWrite, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, proposalHandler, importMap }).catch((err) => {
       if (!res.headersSent) sendError(res, /** @type {any} */ (err).status ?? 500, err instanceof Error ? err.message : String(err));
       else res.end();
     });
@@ -3531,6 +3551,7 @@ export async function startServer(opts = {}) {
     report,
     sections,
     analysisUrl,
+    activeFlags,
     settingsFile,
     suppressionStorePath,
     genresDir,
@@ -3576,6 +3597,10 @@ if (isMain) {
   }
   if (process.argv.includes('--analysis-url') && argValue('--analysis-url') === undefined) {
     console.error('usage error: --analysis-url requires a loopback http:// URL (e.g. --analysis-url http://127.0.0.1:8765)');
+    process.exit(2);
+  }
+  if (process.argv.includes('--active-flags') && argValue('--active-flags') === undefined) {
+    console.error('usage error: --active-flags requires a comma-separated list of flag names (or "" for none)');
     process.exit(2);
   }
   if (process.argv.includes('--settings-file') && argValue('--settings-file') === undefined) {
@@ -3635,6 +3660,7 @@ if (isMain) {
   const sectionsArg = argValue('--sections');
   const placementArg = argValue('--placement');
   const analysisUrl = argValue('--analysis-url') ?? process.env.DEMO_ANALYSIS_URL;
+  const activeFlags = argValue('--active-flags');
   const settingsFile = argValue('--settings-file');
   const suppressionStorePath = argValue('--suppression-store');
   const genresDir = argValue('--genres-dir');
@@ -3653,8 +3679,8 @@ if (isMain) {
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port }
-    : { dir, labels, analysisUrl, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, activeFlags, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port }
+    : { dir, labels, analysisUrl, activeFlags, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port })
     .catch((err) => {
       if (err?.code === 'INVALID_ANALYSIS_URL') {
         console.error(`usage error: ${err.message}`);

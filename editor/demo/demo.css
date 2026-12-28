@@ -39,6 +39,33 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* D-211 M1b: quiet, non-directive live-analysis active-flags notice (I3 CSS-only, light + dark safe). */
+.analysis-flags-notice[hidden] {
+  display: none;
+}
+
+.analysis-flags-notice {
+  margin: 0.35rem 1rem 0;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  border-left: 3px solid var(--line, currentColor);
+  background: var(--panel-bg, color-mix(in srgb, currentColor 5%, transparent));
+  color: var(--panel-text, inherit);
+  overflow-wrap: anywhere;
+}
+
+.analysis-flags-notice.is-empty {
+  border-left-color: var(--banner-edge, currentColor);
+  background: var(--banner-bg, color-mix(in srgb, currentColor 8%, transparent));
+  color: var(--banner-text, inherit);
+}
+
+.analysis-flags-notice.is-active {
+  border-left-color: var(--line, currentColor);
+  opacity: 0.85;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18rem;

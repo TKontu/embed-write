@@ -87,6 +87,7 @@ const ui = {
   status: byId('status'),
   warning: byId('doc-warning'),
   limits: byId('placement-limits'),
+  analysisFlagsNotice: /** @type {HTMLElement | null} */ (document.getElementById('analysis-flags-notice')),
   root: byId('editor'),
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
@@ -2123,12 +2124,72 @@ function confirmPollIntervalMs() {
   return Number.isInteger(n) && n >= 0 && n <= 60000 ? n : 1500;
 }
 
+/** D-211 M1b: concise, non-directive human labels for live-analysis signal flags (I8/D-197). */
+const ACTIVE_FLAG_LABELS = Object.freeze({
+  provisional_moves: 'provisional moves',
+  marks: 'marks',
+  contextual_density: 'contextual density',
+  section_pacing: 'section pacing',
+  cross_section_consistency: 'cross-section consistency',
+  source_coverage: 'source coverage',
+  nli: 'NLI',
+  async_nli: 'async NLI',
+});
+
+/**
+ * Format a signal flag token into a concise non-directive label.
+ * @param {string} flag
+ * @returns {string}
+ */
+function formatActiveFlagLabel(flag) {
+  const key = String(flag ?? '').trim();
+  if (!key) return '';
+  if (Object.prototype.hasOwnProperty.call(ACTIVE_FLAG_LABELS, key)) {
+    return ACTIVE_FLAG_LABELS[/** @type {keyof typeof ACTIVE_FLAG_LABELS} */ (key)];
+  }
+  return key.replace(/_/g, ' ');
+}
+
+/**
+ * D-211 M1b: update the quiet, CSS-only active-flags notice (I3, I8, D-197).
+ * Stays hidden when live analysis is disabled, in static/placement mode, or when active_flags is absent/null.
+ * @param {{ enabled?: boolean, active_flags?: unknown } | null | undefined} data
+ */
+function updateAnalysisFlagsNotice(data) {
+  const el = ui.analysisFlagsNotice;
+  if (!el) return;
+  if (STATIC || placementActive || !data || data.enabled !== true || !Array.isArray(data.active_flags)) {
+    el.hidden = true;
+    el.className = 'analysis-flags-notice';
+    el.textContent = '';
+    return;
+  }
+  const labels = data.active_flags
+    .map((f) => formatActiveFlagLabel(String(f)))
+    .filter(Boolean);
+  if (labels.length === 0) {
+    el.className = 'analysis-flags-notice is-empty';
+    el.textContent = 'Live analysis connected — no signal overlays enabled (launch with --preset stage1-live or opt-in flags to show overlays).';
+    el.hidden = false;
+    return;
+  }
+  el.className = 'analysis-flags-notice is-active';
+  el.textContent = `Live analysis active: ${labels.join(', ')}.`;
+  el.hidden = false;
+}
+
 /** LY-01 / LY-04: probe /api/analysis/status silently on startup so existing demos/tests stay unchanged when absent or disabled. */
 async function probeLiveAnalysis() {
-  if (STATIC || placementActive) return;
+  if (STATIC || placementActive) {
+    updateAnalysisFlagsNotice(null);
+    return;
+  }
   try {
     const res = await pageRequest('/api/analysis/status');
-    if (!res.ok) return;
+    if (!res.ok) {
+      updateAnalysisFlagsNotice(null);
+      return;
+    }
     const data = await res.json();
     if (data && data.enabled === true && !STATIC && !placementActive) {
       liveAnalysisEnabled = true;
@@ -2139,9 +2200,13 @@ async function probeLiveAnalysis() {
         onSignals: (signals) => applyLiveSignals(signals),
         onError: (err) => setStatus(`Live analysis error: ${err.message}`, true),
       });
+      updateAnalysisFlagsNotice(data);
+    } else {
+      updateAnalysisFlagsNotice(null);
     }
   } catch {
     // Absent endpoint or mock fetch without /api/analysis/status: stay disabled silently.
+    updateAnalysisFlagsNotice(null);
   }
 }
 

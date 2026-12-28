@@ -240,7 +240,8 @@ class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
             self.assertEqual(u_cmd[0], "/custom/node")
             self.assertTrue(u_cmd[1].endswith("editor/demo/server.js"))
             self.assertEqual(u_cmd[u_cmd.index("--analysis-url") + 1], "http://127.0.0.1:8123")
-            self.assertEqual(u_cmd[u_cmd.index("--genres-dir") + 1], str((REPO_ROOT / "examples" / "demo").resolve()))
+            self.assertEqual(u_cmd[u_cmd.index("--genres-dir") + 1], str((REPO_ROOT / "examples" / "genres").resolve()))
+            self.assertEqual(u_cmd[u_cmd.index("--active-flags") + 1], "")
             self.assertEqual(u_cmd[u_cmd.index("--genre-store") + 1], str(state_dir / "genre-store.json"))
             self.assertEqual(u_cmd[u_cmd.index("--settings-file") + 1], str(state_dir / "settings.json"))
             self.assertEqual(u_cmd[u_cmd.index("--suppression-store") + 1], str(state_dir / "suppressions.jsonl"))
@@ -462,6 +463,135 @@ class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
                 cmd_with_state[cmd_with_state.index("--candidate-labels") + 1],
                 ui_cmd[ui_cmd.index("--candidate-labels") + 1],
             )
+
+    def test_default_genres_dir_points_to_examples_genres_with_d161_academic(self) -> None:
+        from service.genre import load_genre
+        from service.workbench_launcher import DEFAULT_GENRES_DIR, config_from_args
+
+        self.assertEqual(DEFAULT_GENRES_DIR, REPO_ROOT / "examples" / "genres")
+        cfg = config_from_args([])
+        self.assertEqual(cfg.genres_dir, REPO_ROOT / "examples" / "genres")
+        d161_path = DEFAULT_GENRES_DIR / "d161-academic.json"
+        self.assertTrue(d161_path.is_file())
+        genre = load_genre(d161_path)
+        self.assertEqual(genre["genre"], "d161-academic")
+
+    def test_preset_stage1_live_enables_expected_flags_and_composes_with_extras(self) -> None:
+        from service.workbench_launcher import (
+            LauncherConfig,
+            VALID_PRESETS,
+            active_signal_flags,
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            format_ready_banner,
+            validate_config,
+        )
+
+        self.assertEqual(VALID_PRESETS, ("stage1-live",))
+
+        # Default (no --preset): I6 all OFF, active_flags empty, --active-flags ""
+        default_cfg = validate_config(config_from_args([]))
+        self.assertIsNone(default_cfg.preset)
+        self.assertEqual(active_signal_flags(default_cfg), ())
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            default_ui = build_ui_command(
+                default_cfg,
+                analysis_url="http://127.0.0.1:8123",
+                state_dir=state_dir,
+            )
+            self.assertEqual(default_ui[default_ui.index("--active-flags") + 1], "")
+
+            # --preset stage1-live enables the exact Stage-1 live flags
+            preset_cfg = validate_config(
+                config_from_args(["--profile", "cpu", "--preset", "stage1-live", "--state-dir", str(state_dir)])
+            )
+            self.assertEqual(preset_cfg.preset, "stage1-live")
+            self.assertTrue(preset_cfg.enable_provisional_moves)
+            self.assertTrue(preset_cfg.enable_marks)
+            self.assertTrue(preset_cfg.enable_contextual_density)
+            self.assertTrue(preset_cfg.enable_section_pacing)
+            self.assertTrue(preset_cfg.enable_cross_section_consistency)
+            self.assertTrue(preset_cfg.consistency_claim_roles)
+            self.assertFalse(preset_cfg.enable_source_coverage)
+            self.assertFalse(preset_cfg.enable_nli)
+            self.assertFalse(preset_cfg.enable_async_nli)
+
+            expected_flags = (
+                "provisional_moves",
+                "marks",
+                "contextual_density",
+                "section_pacing",
+                "cross_section_consistency",
+            )
+            self.assertEqual(active_signal_flags(preset_cfg), expected_flags)
+
+            a_cmd = build_analysis_command(preset_cfg)
+            for flag in (
+                "--enable-provisional-moves",
+                "--enable-marks",
+                "--enable-contextual-density",
+                "--enable-section-pacing",
+                "--enable-cross-section-consistency",
+                "--consistency-claim-roles",
+            ):
+                self.assertIn(flag, a_cmd)
+            for flag in ("--enable-source-coverage", "--enable-nli", "--enable-async-nli"):
+                self.assertNotIn(flag, a_cmd)
+
+            u_cmd = build_ui_command(
+                preset_cfg,
+                analysis_url="http://127.0.0.1:8123",
+                state_dir=state_dir,
+            )
+            self.assertEqual(u_cmd[u_cmd.index("--active-flags") + 1], ",".join(expected_flags))
+
+            # Composes cleanly with extra --enable-* flags
+            combo_cfg = validate_config(
+                config_from_args(
+                    [
+                        "--profile",
+                        "cpu",
+                        "--preset",
+                        "stage1-live",
+                        "--enable-source-coverage",
+                        "--enable-nli",
+                        "--state-dir",
+                        str(state_dir),
+                    ]
+                )
+            )
+            combo_a = build_analysis_command(combo_cfg)
+            self.assertIn("--enable-source-coverage", combo_a)
+            self.assertIn("--enable-nli", combo_a)
+            self.assertIn("--enable-provisional-moves", combo_a)
+            combo_flags = active_signal_flags(combo_cfg)
+            self.assertIn("source_coverage", combo_flags)
+            self.assertIn("nli", combo_flags)
+            self.assertIn("provisional_moves", combo_flags)
+
+            # Ready banner includes preset and active flags concisely
+            banner = format_ready_banner(
+                {
+                    "profile": "cpu",
+                    "preset": "stage1-live",
+                    "active_flags": list(expected_flags),
+                    "ui_url": "http://127.0.0.1:4173/",
+                    "ui_pid": 1001,
+                    "analysis_url": "http://127.0.0.1:8123",
+                    "analysis_pid": 1002,
+                    "mode": "dir",
+                    "target": str(REPO_ROOT / "examples" / "demo"),
+                    "state_dir": str(state_dir),
+                }
+            )
+            self.assertIn("stage1-live", banner)
+            self.assertIn("provisional_moves", banner)
+
+        # Invalid preset fails closed with ValueError
+        with self.assertRaises(ValueError):
+            validate_config(LauncherConfig(preset="unknown-preset"))
 
 
 class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
