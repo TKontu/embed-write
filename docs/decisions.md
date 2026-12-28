@@ -2820,7 +2820,7 @@ Mark-Dropped: states_a_limitation
 ## D-190 — MV-123 Step 2 may run and G-05 re-scoped to high-precision low-recall advisory flags (2026-12-23, operator ruling via loop-manager; settles [A→H] G-05 Gate-Readiness Brief options B + C1 under D-119, D-172, D-186, D-187)
 
 - MV-123 Step 2 is authorized for freeze 61a22b2c3109825c6e3fd978831f3eb647ab3d14a58220bce5cf2c19a87098b6.
-- **Operator's words:** "As recommended" / "Then lets commit, this is good approach. option 1" (in reply to recommended **Option B + Option C1** from `docs/discovery/g05-gate-readiness-brief-r313.md`).
+- **Operator's words:** "As recommended" (in reply to recommended **Option B + Option C1** from `docs/discovery/g05-gate-readiness-brief-r313.md`).
 - **Decided:**
   1. **Option B (`MV-123` Step 2 authorized):** Run the one-shot locked `test_half` (`29` documents) evaluation of the `MV-135`/`MV-141`-cleared production serve bundle under frozen `v4` (`freeze_sha256: 61a22b2c3109825c6e3fd978831f3eb647ab3d14a58220bce5cf2c19a87098b6`, `PR #1768`) to advance `G-01`/`G-04` independently of `G-05`.
   2. **Option C1 (`G-05` re-scoped):** Replace `G-05`'s proposed synthetic perturbation bar (`P >= 0.70 @ R >= 0.50, FF/doc <= 1.0`) with **high-precision, low-recall advisory flags** (`P >= 0.80`, `FF_clean/doc <= 0.50`, accepting conservative recall `R ~ 0.14–0.28` matching `MV-149` placement `P = 0.8065, FF = 0.0750, R = 0.2762` and `MV-153` missing-move `P = 0.8966, FF = 0.4500, R = 0.1393`). The planner reconciles `docs/todo-01-experiments.md` (`G-05`), `docs/architecture.md` (if needed), and `docs/todo-09-corpus.md` accordingly.
@@ -3085,7 +3085,7 @@ Mark-Dropped: states_a_limitation
 
 ## D-214 — Unpark loop for two cohesive `v1.0` lanes: (1) zero-shot eval of `v1` HF model on 4 license-clean human benchmarks, (2) `v1.0` Workbench release prep; defer `v2.0` pure-Apache-2.0 teachers until added to `llama-swap` (2026-12-28, operator ruling via loop-manager; under D-200, D-201, D-209, D-211, D-212)
 
-- **Operator's words:** "As recommended" (following external research report in `input/research/v2.0 Discourse Classifier_ Open Evaluation Corpora and Apache-2.0_MIT Teacher LLMs for 2x RTX 3090.md`).
+- **Operator's words:** "As recommended" / "Then lets commit, this is good approach. option 1" (following external research report in `input/research/v2.0 Discourse Classifier_ Open Evaluation Corpora and Apache-2.0_MIT Teacher LLMs for 2x RTX 3090.md`).
 - **Decided (execute as two cohesive `D-212` lanes within `<= 3` `D-200` cap; `gpu.a2000:6GB` per `D-209`; never auto-push to Hugging Face or push git tags):**
   1. **Lane 1 — Zero-shot external human-annotated benchmark eval of `v1` HF model (`gpu.a2000:6GB`):**
      - Evaluate the local packaged `v1` checkpoint (`/work/embed-write/output/hf-rhetorical-moves-v1/`, identical to live `kontitu/rhetorical-moves-modernbert-large`) zero-shot against the **4 license-clean redistributable human-annotated benchmarks** identified in `input/research/`:
