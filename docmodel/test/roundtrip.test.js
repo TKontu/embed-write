@@ -41,7 +41,6 @@ test('table cell code span with | keeps one cell and its content', () => {
 // Rejected by the current UnsupportedNodeError policy: asserted to throw, not skipped.
 const REJECTED = {
   'inline HTML': 'Text with <span>inline</span> html.\n',
-  strikethrough: 'Some ~~struck~~ text.\n',
 };
 for (const [name, src] of Object.entries(REJECTED)) {
   test(`rejected: ${name} throws UnsupportedNodeError`, () => {

@@ -16,7 +16,7 @@ const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
 const TEXTS = {
   'a.md': '# Synthetic title A\n\nA made-up paragraph.\n',
   'b.md': '# Synthetic title B\n\nAnother made-up paragraph.\n',
-  'ro.md': 'A ~~struck~~ word.\n', // unsupported construct: opens read-only
+  'ro.md': 'A <span>inline</span> word.\n', // unsupported construct: opens read-only
 };
 document.head.innerHTML = '<style id="legend-css"></style>';
 document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
@@ -89,7 +89,7 @@ test('(b) text that does not round-trip is never autosaved and the status says w
   await open('a.md');
   document.getElementById('source-btn').click();
   const ta = /** @type {HTMLTextAreaElement} */ (document.querySelector('textarea.md-source'));
-  ta.value = 'A ~~struck~~ word.\n';
+  ta.value = 'A <span>inline</span> word.\n';
   ta.dispatchEvent(new window.Event('input', { bubbles: true }));
   await wait(DELAY * 3);
   assert.equal(samplePuts().length, 0);

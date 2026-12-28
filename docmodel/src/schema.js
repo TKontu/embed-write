@@ -41,6 +41,10 @@ export const schema = new Schema({
       group: 'inline', inline: true, atom: true,
       attrs: { src: {}, alt: { default: null }, title: { default: null }, ref: { default: null } },
     },
+    html_inline: {
+      group: 'inline', inline: true, atom: true,
+      attrs: { value: { default: '' } },
+    },
     hard_break: { group: 'inline', inline: true },
     text: { group: 'inline' },
   },
@@ -51,7 +55,8 @@ export const schema = new Schema({
     },
     em: { attrs: { marker: { default: '*' } } },
     strong: { attrs: { marker: { default: '*' } } },
-    // DM-07, DM-08: em, strong and link may cover a code span or a reference; each other may not.
+    strike: { attrs: { marker: { default: '~~' } } },
+    // DM-07, DM-08: em, strong, strike and link may cover a code span or a reference; each other may not.
     code: { excludes: 'code footnote_reference' },
     // DM-09: text typed after a reference is plain. `again` differs between adjacent references with
     // one label, so each is its own text node and text can also be typed between them: false and true

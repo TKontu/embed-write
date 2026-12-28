@@ -8,7 +8,7 @@ import { openMarkdown, serializeMarkdown } from '../src/index.js';
 const fx = (n) => new URL(`./fixtures/open/${n}`, import.meta.url);
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-for (const [file, cause] of [['inline-html.md', 'html'], ['strikethrough.md', 'delete']]) {
+for (const [file, cause] of [['inline-html.md', 'html']]) {
   test(`known-bad ${file} opens read-only, bytes unchanged`, () => {
     const before = readFileSync(fx(file));
     const res = openMarkdown(before.toString('utf8'));
@@ -21,6 +21,18 @@ for (const [file, cause] of [['inline-html.md', 'html'], ['strikethrough.md', 'd
     assert.ok(!('markdown' in res) && !('text' in res), 'no rewritten bytes returned');
   });
 }
+
+test('strikethrough.md opens editable and round-trips stably (D-211 M1a)', () => {
+  const src = readFileSync(fx('strikethrough.md'), 'utf8');
+  const res = openMarkdown(src);
+  assert.equal(res.readOnly, false);
+  assert.deepEqual(res.warnings, []);
+  assert.equal(res.doc.type.name, 'doc');
+  const out1 = serializeMarkdown(res.doc);
+  const res2 = openMarkdown(out1);
+  assert.equal(res2.readOnly, false);
+  assert.equal(serializeMarkdown(res2.doc), out1);
+});
 
 test('clean file opens editable with no warnings', () => {
   const src = readFileSync(fx('clean.md'), 'utf8');

@@ -53,8 +53,8 @@ for (const c of cases) {
     }));
 }
 
-test('strikethrough is skipped: the schema has no strike mark', () => {
-  assert.equal(schema.marks.strike ?? schema.marks.strikethrough, undefined);
+test('strikethrough has no inline input rule yet (schema has strike mark per D-211 M1a)', () => {
+  assert.ok(schema.marks.strike);
   return withEd('a\n', (ed) => {
     caret(ed, 2);
     type(ed, ' ~~x~~');

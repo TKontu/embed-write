@@ -4,6 +4,8 @@
 
 import { DOMSerializer } from '@milkdown/prose/model';
 
+const HTML_BR = /^<br(?:[ \t]*\/)?>$/i;
+
 /** @type {Record<string, (attrs: Record<string, any>) => { tag: string, attrs?: Record<string, string>, leaf?: boolean }>} */
 const NODES = {
   paragraph: () => ({ tag: 'p' }),
@@ -21,6 +23,9 @@ const NODES = {
   front_matter: () => ({ tag: 'div', attrs: { 'data-type': 'front_matter' }, leaf: true }),
   footnote_definition: (a) => ({ tag: 'div', attrs: { 'data-type': 'footnote_definition', 'data-label': String(a.label) } }),
   image: (a) => ({ tag: 'img', leaf: true, attrs: { src: String(a.src), ...(a.alt != null ? { alt: String(a.alt) } : {}) } }),
+  html_inline: (a) => (HTML_BR.test(String(a.value ?? ''))
+    ? { tag: 'br', attrs: { 'data-type': 'html_inline' }, leaf: true }
+    : { tag: 'span', attrs: { 'data-type': 'html_inline' }, leaf: true }),
   hard_break: () => ({ tag: 'br', leaf: true }),
 };
 
@@ -29,6 +34,7 @@ const MARKS = {
   link: (a) => ({ tag: 'a', attrs: { href: String(a.href) } }),
   em: () => ({ tag: 'em' }),
   strong: () => ({ tag: 'strong' }),
+  strike: () => ({ tag: 'del' }),
   code: () => ({ tag: 'code' }),
   footnote_reference: (a) => ({ tag: 'sup', attrs: { 'data-label': String(a.label) } }),
 };
@@ -49,7 +55,7 @@ export function views(doc) {
     const d = f(node.attrs);
     const dom = el(doc, d);
     if (d.leaf) {
-      if (node.attrs.value) dom.textContent = String(node.attrs.value);
+      if (d.tag !== 'br' && node.attrs.value) dom.textContent = String(node.attrs.value);
       return { dom };
     }
     if (name === 'code_block') {
@@ -90,7 +96,7 @@ export function clipboardSerializer(schema) {
       if (name === 'image' && node.attrs.title) attrs.title = String(node.attrs.title);
       if (d.leaf) {
         const v = node.attrs.value ? String(node.attrs.value) : '';
-        return v && !NAME_BLOCK.test(v) ? [d.tag, attrs, v] : [d.tag, attrs];
+        return d.tag !== 'br' && v && !NAME_BLOCK.test(v) ? [d.tag, attrs, v] : [d.tag, attrs];
       }
       return name === 'code_block' ? [d.tag, attrs, ['code', 0]] : [d.tag, attrs, 0];
     };

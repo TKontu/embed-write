@@ -10,7 +10,7 @@ import { startServer } from '../demo/server.js';
 
 const GOOD = '# Synthetic title\n\nA made-up paragraph.\n';
 const EDITED = '# Synthetic title\n\nAnother made-up paragraph.\n';
-const BAD = 'A ~~struck~~ word.\n'; // unsupported construct: openMarkdown refuses it
+const BAD = 'A <span>inline</span> word.\n'; // unsupported construct: openMarkdown refuses it
 const tmp = mkdtempSync(join(tmpdir(), 'demo-save-guard-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
