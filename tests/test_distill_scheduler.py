@@ -9,8 +9,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import FrozenInstanceError
@@ -21,12 +25,16 @@ from analysis.disagreement_monitor import DisagreementMonitor
 from analysis.distill_scheduler import (
     DistillConfig,
     DistillRunRecord,
+    _iter_candidates,
+    _lookup_vector,
+    _resolve_d170_winners,
     main as cli_main,
     run_distillation_cycle,
 )
 from analysis.label_store import CandidateLabelStore
 from analysis.onnx_export import OnnxClassifier, export_onnx
 from analysis.signals import BANNED_WORDS, Signal
+from service.vectors import CrossLevelError, Level, LevelVector
 
 
 def _signal(
@@ -588,6 +596,177 @@ class DistillSchedulerTests(unittest.TestCase):
         )
         self.assertTrue(record.adopted)
         self.assertAlmostEqual(record.f1_delta, 0.0)
+
+    def test_bare_string_or_bytes_candidates_rejected(self) -> None:
+        _, document_of, vectors = _synthetic_dataset(n_docs=4)
+        cfg = DistillConfig(retrain_id="distill-bad-candidates")
+        for bad in ("bad", b"bad", bytearray(b"bad")):
+            with self.subTest(bad_type=type(bad).__name__):
+                with self.assertRaises(TypeError):
+                    list(_iter_candidates(None, bad))  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    run_distillation_cycle(
+                        config=cfg,
+                        candidates=bad,  # type: ignore[arg-type]
+                        document_of=document_of,
+                        vectors=vectors,
+                    )
+
+    def test_lookup_vector_level_vector_i2_and_parity(self) -> None:
+        sentence_lv = LevelVector(Level.SENTENCE, (1.5, -2.0, 0.25))
+        block_lv = LevelVector(Level.BLOCK, (1.5, -2.0, 0.25))
+        section_lv = LevelVector(Level.SECTION, (1.5, -2.0, 0.25))
+
+        plain = _lookup_vector({"n1": (1.5, -2.0, 0.25)}, "n1")
+        unwrapped = _lookup_vector({"n1": sentence_lv}, "n1")
+        self.assertEqual(unwrapped, plain)
+        self.assertEqual(unwrapped, [1.5, -2.0, 0.25])
+
+        for bad_level, lv in ((Level.BLOCK, block_lv), (Level.SECTION, section_lv)):
+            with self.subTest(level=bad_level.name):
+                with self.assertRaises(CrossLevelError):
+                    _lookup_vector({"n-bad": lv}, "n-bad")
+
+    def test_run_distillation_cycle_level_vector_i2_parity_and_rejection(self) -> None:
+        candidates, document_of, vectors = _synthetic_dataset(n_docs=16)
+        cfg = DistillConfig(
+            retrain_id="distill-i2-parity",
+            model_type="logreg",
+            seed=0,
+            held_out_fraction=0.25,
+            min_reference_samples=3,
+        )
+        plain_record = run_distillation_cycle(
+            config=cfg,
+            candidates=candidates,
+            document_of=document_of,
+            vectors=vectors,
+        )
+        sentence_vectors = {
+            nid: LevelVector(Level.SENTENCE, tuple(vals))
+            for nid, vals in vectors.items()
+        }
+        lv_record = run_distillation_cycle(
+            config=cfg,
+            candidates=candidates,
+            document_of=document_of,
+            vectors=sentence_vectors,
+        )
+        self.assertEqual(lv_record.to_payload(), plain_record.to_payload())
+
+        for bad_level in (Level.BLOCK, Level.SECTION):
+            with self.subTest(level=bad_level.name):
+                bad_vectors = {
+                    nid: LevelVector(bad_level, tuple(vals))
+                    for nid, vals in vectors.items()
+                }
+                with self.assertRaises(CrossLevelError):
+                    run_distillation_cycle(
+                        config=cfg,
+                        candidates=candidates,
+                        document_of=document_of,
+                        vectors=bad_vectors,
+                    )
+
+    def test_lookup_vector_rejects_bare_bytes_bool_and_non_finite(self) -> None:
+        for bad in ("1234", b"1234", bytearray(b"1234")):
+            with self.subTest(bad_type=type(bad).__name__):
+                with self.assertRaises((TypeError, ValueError)) as ctx:
+                    _lookup_vector({"node-str": bad}, "node-str")  # type: ignore[dict-item]
+                self.assertIn("node-str", str(ctx.exception))
+
+        bad_cases = (
+            ("node-bool", [1.0, True, 0.5]),
+            ("node-nan", [1.0, math.nan, 0.5]),
+            ("node-inf", [1.0, math.inf, 0.5]),
+            ("node-ninf", [1.0, -math.inf, 0.5]),
+        )
+        for node_id, vec in bad_cases:
+            with self.subTest(node_id=node_id):
+                with self.assertRaises(ValueError) as ctx:
+                    _lookup_vector({node_id: vec}, node_id)
+                self.assertIn(node_id, str(ctx.exception))
+
+    def test_i9_import_hygiene_clean_subprocess(self) -> None:
+        code = (
+            "import sys, analysis.distill_scheduler; "
+            "bad = {'torch', 'transformers'} & set(sys.modules); "
+            "assert not bad, f'unexpected modules: {sorted(bad)}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_resolve_d170_winners_100k_streaming_scale(self) -> None:
+        # 100,000 streamed records across 50,000 unique nodes:
+        # - For each node i in [0, 50_000):
+        #   * Even i: slow_layer (ts=200) followed by llm_consensus (ts=100)
+        #     -> llm_consensus must win by D-170 precedence despite older timestamp.
+        #   * Odd i: llm_consensus (ts=100, label="claim") followed by
+        #     llm_consensus (ts=200, label="evidence")
+        #     -> newer llm_consensus timestamp must win.
+        n_nodes = 50_000
+
+        def _stream():
+            for i in range(n_nodes):
+                nid = f"n-{i:05d}"
+                if i % 2 == 0:
+                    yield {
+                        "node_id": nid,
+                        "label": "method",
+                        "source": "slow_layer",
+                        "model_version": "slow-v1",
+                        "timestamp": 200.0,
+                    }
+                    yield {
+                        "node_id": nid,
+                        "label": "claim",
+                        "source": "llm_consensus",
+                        "model_version": "consensus-v1",
+                        "timestamp": 100.0,
+                    }
+                else:
+                    yield {
+                        "node_id": nid,
+                        "label": "claim",
+                        "source": "llm_consensus",
+                        "model_version": "consensus-v1",
+                        "timestamp": 100.0,
+                    }
+                    yield {
+                        "node_id": nid,
+                        "label": "evidence",
+                        "source": "llm_consensus",
+                        "model_version": "consensus-v2",
+                        "timestamp": 200.0,
+                    }
+
+        t0 = time.perf_counter()
+        winners = _resolve_d170_winners(_stream())
+        elapsed = time.perf_counter() - t0
+
+        self.assertEqual(len(winners), n_nodes)
+        self.assertLess(elapsed, 10.0, msg=f"100k streaming resolve took {elapsed:.3f}s")
+
+        # Verify precedence & timestamp outcomes and strict D-170 provenance
+        even_rec = winners["n-00000"]
+        self.assertEqual(even_rec["source"], "llm_consensus")
+        self.assertEqual(even_rec["label"], "claim")
+        self.assertNotEqual(even_rec["source"], "expert")
+
+        odd_rec = winners["n-00001"]
+        self.assertEqual(odd_rec["source"], "llm_consensus")
+        self.assertEqual(odd_rec["label"], "evidence")
+        self.assertEqual(odd_rec["model_version"], "consensus-v2")
+        self.assertNotEqual(odd_rec["source"], "expert")
+
+        # Spot-check last node too and verify zero winners are mislabelled as expert
+        self.assertEqual(winners["n-49999"]["label"], "evidence")
+        self.assertTrue(all(rec["source"] == "llm_consensus" for rec in winners.values()))
 
 
 if __name__ == "__main__":

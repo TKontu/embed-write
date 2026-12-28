@@ -26,10 +26,12 @@ Invariants upheld:
 - I9: strictly offline; zero network calls; CPU-only ONNX runtime verification.
 
 Connections / scale:
-- Unwired in a live background scheduler daemon or editor shell by design until gate G-04 passes;
-  consumes DS-01, DS-02, PT-01, PT-02, PT-04, PT-05, DS-03/DS-04, and LY-08.
-- Streams candidate labels in a single pass; memory holds one winning label per node plus the
-  node->document map and vectors for split nodes (100k-node bound untested).
+- Production caller: ``analysis/live_distill.py`` (offline/scheduled distillation runner);
+  unwired in the live editor shell by design until gate G-04 passes. Consumes DS-01, DS-02,
+  PT-01, PT-02, PT-04, PT-05, DS-03/DS-04, and LY-08.
+- Streams candidate labels in a single pass; ``_resolve_d170_winners`` is verified at
+  100,000-record single-pass streaming scale. Memory holds one winning label per node plus
+  the node->document map and vectors for split nodes.
 """
 
 from __future__ import annotations
@@ -65,6 +67,7 @@ from analysis.retrain_gate import (
     evaluate_retrain,
 )
 from analysis.training_set import build_training_set, load_document_map
+from service.vectors import CrossLevelError, Level, LevelVector
 
 _SOURCE_RANK: dict[str, int] = {
     source: rank for rank, source in enumerate(REFERENCE_PRECEDENCE_SOURCES)
@@ -231,14 +234,22 @@ def _iter_candidates(
 ) -> Iterable[Mapping[str, Any]]:
     if label_store is None and candidates is None:
         raise ValueError("at least one of label_store or candidates must be provided")
-    if label_store is not None:
-        if not isinstance(label_store, CandidateLabelStore):
-            raise TypeError(
-                f"label_store must be a CandidateLabelStore, got {type(label_store).__name__}"
-            )
-        yield from label_store.iter_candidates()
-    if candidates is not None:
-        yield from candidates
+    if label_store is not None and not isinstance(label_store, CandidateLabelStore):
+        raise TypeError(
+            f"label_store must be a CandidateLabelStore, got {type(label_store).__name__}"
+        )
+    if isinstance(candidates, (str, bytes, bytearray)):
+        raise TypeError(
+            f"candidates must be an iterable of mappings, not bare {type(candidates).__name__}"
+        )
+
+    def _stream() -> Iterable[Mapping[str, Any]]:
+        if label_store is not None:
+            yield from label_store.iter_candidates()
+        if candidates is not None:
+            yield from candidates
+
+    return _stream()
 
 
 def _resolve_d170_winners(
@@ -290,7 +301,10 @@ def _adapt_for_pt01_split(winners: Mapping[str, Mapping[str, Any]]) -> list[dict
 
 
 def _lookup_vector(
-    vectors: Mapping[str, Sequence[float]] | Callable[[str], Sequence[float]],
+    vectors: (
+        Mapping[str, Sequence[float] | LevelVector]
+        | Callable[[str], Sequence[float] | LevelVector]
+    ),
     node_id: str,
 ) -> list[float]:
     if callable(vectors):
@@ -299,7 +313,29 @@ def _lookup_vector(
         vec = vectors.get(node_id)
     if vec is None:
         raise ValueError(f"node {node_id!r} has no vector")
-    return [float(x) for x in vec]
+    if isinstance(vec, LevelVector):
+        if vec.level is not Level.SENTENCE:
+            raise CrossLevelError(
+                f"node {node_id!r} requires {Level.SENTENCE.name} vector, got {vec.level.name}"
+            )
+        raw_values: Iterable[Any] = vec.values
+    elif isinstance(vec, (str, bytes, bytearray)):
+        raise TypeError(
+            f"node {node_id!r} vector must be a numeric sequence, not {type(vec).__name__}"
+        )
+    else:
+        raw_values = vec
+    result: list[float] = []
+    for idx, x in enumerate(raw_values):
+        if _is_bool(x):
+            raise ValueError(f"node {node_id!r} vector element {idx} must not be bool")
+        fval = float(x)
+        if not math.isfinite(fval):
+            raise ValueError(
+                f"node {node_id!r} vector element {idx} must be finite, got {x!r}"
+            )
+        result.append(fval)
+    return result
 
 
 def _snapshot_from(
@@ -357,7 +393,10 @@ def _classify_provenance(consensus_count: int, expert_count: int, other_count: i
 def _predict_baseline(
     baseline_model: OnnxClassifier | LogisticRegression | MLP | None,
     held_out_rows: Sequence[tuple[str, str, str, str]],
-    vectors: Mapping[str, Sequence[float]] | Callable[[str], Sequence[float]],
+    vectors: (
+        Mapping[str, Sequence[float] | LevelVector]
+        | Callable[[str], Sequence[float] | LevelVector]
+    ),
 ) -> dict[str, str]:
     if baseline_model is None:
         return {row[0]: _NO_BASELINE_SENTINEL for row in held_out_rows}
@@ -366,7 +405,10 @@ def _predict_baseline(
         preds = baseline_model.predict(held_out_vecs, level="sentence")
         return {row[0]: pred for row, pred in zip(held_out_rows, preds)}
     if isinstance(baseline_model, (LogisticRegression, MLP)):
-        preds = baseline_model.predict(held_out_rows, vectors)
+        preds = baseline_model.predict(
+            held_out_rows,
+            lambda node_id: _lookup_vector(vectors, node_id),
+        )
         return {row[0]: pred for row, pred in zip(held_out_rows, preds)}
     raise TypeError(
         "baseline_model must be OnnxClassifier, LogisticRegression, MLP, or None; "
@@ -378,13 +420,19 @@ def _fit_temperature_calibrator(
     model: LogisticRegression | MLP,
     train_rows: Sequence[tuple[str, str, str, str]],
     held_out_rows: Sequence[tuple[str, str, str, str]],
-    vectors: Mapping[str, Sequence[float]] | Callable[[str], Sequence[float]],
+    vectors: (
+        Mapping[str, Sequence[float] | LevelVector]
+        | Callable[[str], Sequence[float] | LevelVector]
+    ),
 ) -> TemperatureScaling:
     label_to_idx = {label: i for i, label in enumerate(model.labels)}
     cal_rows = [r for r in held_out_rows if r[2] in label_to_idx]
     if not cal_rows:
         cal_rows = list(train_rows)
-    probs = model.predict_proba(cal_rows, vectors)
+    probs = model.predict_proba(
+        cal_rows,
+        lambda node_id: _lookup_vector(vectors, node_id),
+    )
     targets = [label_to_idx[r[2]] for r in cal_rows]
     return TemperatureScaling().fit(probs, targets)
 
@@ -393,7 +441,10 @@ def run_distillation_cycle(
     *,
     config: DistillConfig,
     document_of: Mapping[str, str],
-    vectors: Mapping[str, Sequence[float]] | Callable[[str], Sequence[float]],
+    vectors: (
+        Mapping[str, Sequence[float] | LevelVector]
+        | Callable[[str], Sequence[float] | LevelVector]
+    ),
     label_store: CandidateLabelStore | None = None,
     candidates: Iterable[Mapping[str, Any]] | None = None,
     baseline_model: OnnxClassifier | LogisticRegression | MLP | None = None,
@@ -409,8 +460,10 @@ def run_distillation_cycle(
     _validate_positive_int("batch_size", batch_size)
     before_snap = _snapshot_from(before_monitor)
     after_snap = _snapshot_from(after_monitor)
-    if isinstance(reference_sources, (str, bytes)):
-        raise TypeError("reference_sources must be an iterable of source names, not str/bytes")
+    if isinstance(reference_sources, (str, bytes, bytearray)):
+        raise TypeError(
+            "reference_sources must be an iterable of source names, not str/bytes/bytearray"
+        )
     ref_sources_tuple = tuple(reference_sources)
     if not ref_sources_tuple:
         raise ValueError("reference_sources must not be empty")
@@ -485,6 +538,9 @@ def run_distillation_cycle(
         candidate_macro_f1 = 0.0
         f1_delta = 0.0
     else:
+        def _validated_vectors(node_id: str) -> list[float]:
+            return _lookup_vector(vectors, node_id)
+
         # 3. Train PT-02 classifier head and optional PT-04 TemperatureScaling.
         model = make_model(
             config.model_type,
@@ -494,14 +550,14 @@ def run_distillation_cycle(
             l2=config.l2,
             batch_size=batch_size,
             hidden=config.hidden_size,
-        ).fit(train_rows, vectors)
+        ).fit(train_rows, _validated_vectors)
 
         calibrator: TemperatureScaling | None = None
         if config.calibrate_temperature:
             calibrator = _fit_temperature_calibrator(model, train_rows, held_out_rows, vectors)
 
         # 4. Evaluate baseline vs candidate via DS-03 evaluate_retrain.
-        candidate_preds_list = model.predict(held_out_rows, vectors)
+        candidate_preds_list = model.predict(held_out_rows, _validated_vectors)
         candidate_predictions = {
             row[0]: pred for row, pred in zip(held_out_rows, candidate_preds_list)
         }
@@ -551,7 +607,7 @@ def run_distillation_cycle(
             clf = OnnxClassifier.load(onnx_dest, intra_op_num_threads=1)
             probe_row = held_out_rows[0] if held_out_rows else train_rows[0]
             onnx_label, _, _ = clf.predict_one(_lookup_vector(vectors, probe_row[0]), level="sentence")
-            expected_label = model.predict([probe_row], vectors)[0]
+            expected_label = model.predict([probe_row], _validated_vectors)[0]
             if onnx_label != expected_label:
                 raise RuntimeError(
                     f"exported ONNX prediction {onnx_label!r} disagrees with candidate "
