@@ -16,9 +16,10 @@ get-passives and misfires on adjectival -ed forms. Numbers reuse
 
 Scale: ``compare`` consumes iterables once and keeps only one float list per
 feature per set (O(n) floats, needed for the median); sentences are not held.
+Verified at 100,000-sentence streaming scale (50,000 corpus + 50,000 baseline-LLM).
 
-Connections: unwired by design until RG-05 (register-fit signal) and the slow
-layer's explanations consume the report.
+Connections: production callers are ``analysis/baseline_rewrites.py``,
+``analysis/live_register_pilot.py``, and ``analysis/live_register_style_pilot.py``.
 """
 from __future__ import annotations
 
@@ -87,6 +88,8 @@ def _passive_count(tokens: list[str]) -> int:
 
 def sentence_features(sentence: str) -> dict[str, int]:
     """Return the per-sentence counts for every name in ``FEATURES``."""
+    if not isinstance(sentence, str):
+        raise TypeError(f"sentence must be a str, got {type(sentence).__name__}")
     lowered = sentence.lower()
     alpha = _ALPHA.findall(lowered)
     return {
@@ -146,17 +149,21 @@ def _cohens_d(a: list[float], b: list[float]) -> float | None:
     return (statistics.fmean(b) - statistics.fmean(a)) / math.sqrt(pooled)
 
 
-def _collect(sentences: Iterable[str]) -> dict[str, list[float]]:
-    values: dict[str, list[float]] = {name: [] for name in FEATURES}
+def _collect(sentences: Iterable[str], *, name: str = "sentences") -> dict[str, list[float]]:
+    if isinstance(sentences, (str, bytes, bytearray)):
+        raise TypeError(
+            f"{name} must be an iterable of str, not bare {type(sentences).__name__}"
+        )
+    values: dict[str, list[float]] = {feat: [] for feat in FEATURES}
     for sentence in sentences:
-        for name, count in sentence_features(sentence).items():
-            values[name].append(float(count))
+        for feat, count in sentence_features(sentence).items():
+            values[feat].append(float(count))
     return values
 
 
 def compare(set_a: Iterable[str], set_b: Iterable[str]) -> FeatureReport:
     """Side-by-side feature report of set B (baseline-LLM) against set A (corpus)."""
-    va, vb = _collect(set_a), _collect(set_b)
+    va, vb = _collect(set_a, name="set_a"), _collect(set_b, name="set_b")
     comps = []
     for name in FEATURES:
         sa, sb = _summary(va[name]), _summary(vb[name])

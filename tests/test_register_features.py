@@ -1,4 +1,8 @@
 import dataclasses
+import math
+import subprocess
+import sys
+import time
 import unittest
 
 from analysis.register_features import (
@@ -9,6 +13,7 @@ from analysis.register_features import (
     compare,
     sentence_features,
 )
+from analysis.signals import BANNED_WORDS
 
 
 class FeatureCountTests(unittest.TestCase):
@@ -83,6 +88,82 @@ class CompareTests(unittest.TestCase):
         ds = [abs(c.cohens_d) for c in ordered if c.cohens_d is not None]
         self.assertEqual(ds, sorted(ds, reverse=True))
         self.assertEqual(len(ordered), len(FEATURES))
+
+    def test_i9_import_hygiene_clean_subprocess(self) -> None:
+        code = (
+            "import sys, analysis.register_features; "
+            "bad = {'numpy', 'torch', 'transformers', 'onnxruntime'} & set(sys.modules); "
+            "assert not bad, f'unexpected modules: {sorted(bad)}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_input_hardening_rejects_non_str_and_bare_strings(self) -> None:
+        for bad_sentence in (None, 123, b"bytes", bytearray(b"bytes"), ["word"]):
+            with self.subTest(bad_sentence=type(bad_sentence).__name__):
+                with self.assertRaises(TypeError):
+                    sentence_features(bad_sentence)  # type: ignore[arg-type]
+
+        for bad_set in ("hello world", b"hello", bytearray(b"hello")):
+            with self.subTest(bad_set=type(bad_set).__name__):
+                with self.assertRaises(TypeError):
+                    compare(bad_set, ["world"])  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    compare(["world"], bad_set)  # type: ignore[arg-type]
+
+    def test_compare_100k_streaming_scale(self) -> None:
+        corpus_templates = (
+            "The model was trained on 42 samples.",
+            "Results may suggest a 3.5% gain; however, variance remains.",
+            "The baseline was evaluated across 10 trials.",
+            "Data were collected carefully and analyzed in detail.",
+        )
+        llm_templates = (
+            "However, the method might possibly yield 12.5% better recall; moreover, it was written cleanly.",
+            "In addition, it appears likely that 8 cases were improved.",
+            "Furthermore, this approach could potentially reduce 25 errors.",
+            "On the other hand, results seem roughly consistent across 5 runs.",
+        )
+
+        def _gen(templates: tuple[str, ...], count: int):
+            n = len(templates)
+            for i in range(count):
+                yield templates[i % n]
+
+        t0 = time.perf_counter()
+        report = compare(_gen(corpus_templates, 50_000), _gen(llm_templates, 50_000))
+        elapsed = time.perf_counter() - t0
+
+        self.assertLess(elapsed, 10.0, msg=f"100k streaming compare took {elapsed:.3f}s")
+        self.assertEqual({c.name for c in report.features}, set(FEATURES))
+
+        for comp in report.features:
+            self.assertEqual(comp.a.n, 50_000)
+            self.assertEqual(comp.b.n, 50_000)
+            for val in (
+                comp.a.mean,
+                comp.a.median,
+                comp.b.mean,
+                comp.b.median,
+                comp.mean_diff,
+                comp.cohens_d,
+            ):
+                self.assertIsNotNone(val)
+                self.assertTrue(math.isfinite(val))  # type: ignore[arg-type]
+
+        # Strict I8 check on report field names and feature names
+        report_terms = [c.name for c in report.features]
+        for cls in (FeatureReport, FeatureComparison, SetSummary):
+            report_terms.extend(f.name for f in dataclasses.fields(cls))
+        for term in report_terms:
+            lowered = term.lower()
+            for banned in BANNED_WORDS:
+                self.assertNotIn(banned, lowered)
 
 
 if __name__ == "__main__":
