@@ -1,16 +1,19 @@
 """PT-03 context features tests. All data is LLM-built synthetic, generated in-test."""
 
+import inspect
 import json
 import os
 import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
-from analysis.context_features import ablate, augment, load_context, section_vocab
+from analysis.context_features import ablate, augment, iter_augment, load_context, section_vocab
 from analysis.label_store import CandidateLabelStore
 from analysis.training_set import build_training_set
+from service.vectors import CrossLevelError, Level, LevelVector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -137,6 +140,130 @@ class ContextFeaturesTest(unittest.TestCase):
         self.assertEqual(report["verdict"], "keep")
         self.assertFalse(report["use_section"])
         self.assertEqual(report["train"]["documents"] + report["held_out"]["documents"], 24)
+
+    def test_i9_lazy_import_hygiene_subprocess(self):
+        code = (
+            "import sys, analysis.training_set, analysis.context_features; "
+            "heavy = {'numpy', 'torch', 'transformers', 'onnxruntime'} & set(sys.modules); "
+            "assert not heavy, f'unexpected heavy imports: {sorted(heavy)}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_load_context_rejects_duplicate_node_id_and_bare_str_wanted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dup.jsonl")
+            write_jsonl(path, [
+                {"node_id": "a", "document_id": "D", "section_id": "S1", "section_type": "x",
+                 "index": 0},
+                {"node_id": "a", "document_id": "D", "section_id": "S1", "section_type": "x",
+                 "index": 1},
+            ])
+            with self.assertRaisesRegex(ValueError, "line 2.*'a'"):
+                load_context(path, {"a"})
+            with self.assertRaisesRegex(ValueError, "line 2.*'a'"):
+                load_context(path, {"other"})
+            for bad_wanted in ("a", b"a"):
+                with self.assertRaises(TypeError):
+                    load_context(path, bad_wanted)
+
+    def test_iter_augment_parity_i2_and_non_finite_guards(self):
+        ctx = {
+            "a": {"section_type": "intro", "prev": None, "next": "b"},
+            "b": {"section_type": "methods", "prev": "a", "next": None},
+        }
+        vecs = {"a": [1.0, 2.0], "b": [3.0, 4.0]}
+        stream = iter_augment(vecs, ctx, True, True, ["intro", "methods"])
+        self.assertTrue(inspect.isgenerator(stream))
+        self.assertEqual(dict(stream), augment(vecs, ctx, True, True, ["intro", "methods"]))
+
+        # Level.SENTENCE LevelVector unwraps cleanly and matches plain float lists
+        lv_vecs = {
+            "a": LevelVector(Level.SENTENCE, (1.0, 2.0)),
+            "b": LevelVector(Level.SENTENCE, (3.0, 4.0)),
+        }
+        self.assertEqual(
+            dict(iter_augment(lv_vecs, ctx, True, True, ["intro", "methods"])),
+            augment(vecs, ctx, True, True, ["intro", "methods"]),
+        )
+
+        # I2: non-sentence LevelVector raises CrossLevelError (own and neighbour)
+        for bad_level in (Level.BLOCK, Level.SECTION):
+            bad_own = {"a": LevelVector(bad_level, (1.0, 2.0)), "b": [3.0, 4.0]}
+            with self.assertRaises(CrossLevelError):
+                list(iter_augment(bad_own, ctx, True, False))
+            with self.assertRaises(CrossLevelError):
+                augment(bad_own, ctx, True, False)
+
+            bad_nbr = {"a": [1.0, 2.0], "b": LevelVector(bad_level, (3.0, 4.0))}
+            with self.assertRaises(CrossLevelError):
+                list(iter_augment(bad_nbr, ctx, True, False))
+
+        # Non-finite floats raise ValueError (own and neighbour)
+        for bad_val in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                list(iter_augment({"a": [bad_val, 2.0], "b": [3.0, 4.0]}, ctx, True, False))
+            with self.assertRaises(ValueError):
+                list(iter_augment({"a": [1.0, 2.0], "b": [3.0, bad_val]}, ctx, True, False))
+
+    def test_100k_sentence_streaming_scale(self):
+        n_docs = 200
+        n_secs = 10
+        n_sents = 50
+        total = n_docs * n_secs * n_sents
+        dim = 8
+        stypes = ("intro", "methods", "results", "discussion")
+        vocab = list(stypes)
+        zero_pad = [0.0] * dim
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx_path = os.path.join(tmp, "ctx_100k.jsonl")
+            wanted = set()
+            vectors = {}
+            with open(ctx_path, "w", encoding="utf-8") as fh:
+                for d in range(n_docs):
+                    doc = f"D{d}"
+                    for sec_i in range(n_secs):
+                        sec = f"S{sec_i}"
+                        stype = stypes[sec_i % len(stypes)]
+                        for i in range(n_sents):
+                            nid = f"{doc}-{sec}-{i}"
+                            wanted.add(nid)
+                            vectors[nid] = [float(i + 1), float(sec_i + 1), 0.5, -0.5,
+                                            1.0, 2.0, 3.0, 4.0]
+                            fh.write(
+                                f'{{"node_id":"{nid}","document_id":"{doc}",'
+                                f'"section_id":"{sec}","section_type":"{stype}","index":{i}}}\n'
+                            )
+
+            t0 = time.perf_counter()
+            ctx = load_context(ctx_path, wanted)
+            count = 0
+            boundary_starts = 0
+            boundary_ends = 0
+            for nid, feats in iter_augment(vectors, ctx, True, True, vocab):
+                count += 1
+                self.assertEqual(len(feats), 3 * dim + len(vocab))
+                idx = ctx[nid]["index"]
+                if idx == 0:
+                    self.assertEqual(feats[dim:2 * dim], zero_pad)
+                    self.assertIsNone(ctx[nid]["prev"])
+                    boundary_starts += 1
+                elif idx == n_sents - 1:
+                    self.assertEqual(feats[2 * dim:3 * dim], zero_pad)
+                    self.assertIsNone(ctx[nid]["next"])
+                    boundary_ends += 1
+            elapsed = time.perf_counter() - t0
+
+        self.assertEqual(count, total)
+        self.assertEqual(boundary_starts, n_docs * n_secs)
+        self.assertEqual(boundary_ends, n_docs * n_secs)
+        self.assertLess(elapsed, 10.0, f"100k streaming scale took {elapsed:.2f}s >= 10s")
 
 
 if __name__ == "__main__":
