@@ -7,6 +7,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import subprocess
+import sys
+import time
 import unittest
 from dataclasses import FrozenInstanceError
 
@@ -450,6 +454,81 @@ class EvaluateRetrainTests(unittest.TestCase):
             evaluate_retrain(records, preds, preds, reference_sources=())
         with self.assertRaises(ValueError):
             evaluate_retrain(records, preds, preds, reference_sources=("crowd",))
+
+    def test_i9_import_hygiene_subprocess(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = (
+            "import sys, analysis.retrain_gate; "
+            "assert not ({'numpy', 'torch', 'transformers', 'onnxruntime'} & set(sys.modules))"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_bare_str_and_bytes_held_out_records_rejected(self) -> None:
+        for bad in ("not-records", "", b"not-records", b""):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    evaluate_retrain(bad, {}, {})  # type: ignore[arg-type]
+
+    def test_100k_record_single_pass_streaming_scale(self) -> None:
+        labels = ("claim", "evidence", "method")
+        n_nodes = 40_000
+        n_consensus = 30_000  # 40k slow_layer + 30k old consensus + 30k updated consensus = 100k records
+
+        def record_stream():
+            for i in range(n_nodes):
+                yield {
+                    "node_id": f"n{i}",
+                    "label": labels[(i + 1) % 3],
+                    "source": "slow_layer",
+                    "model_version": "slow-v1",
+                    "timestamp": 100.0,
+                }
+            for i in range(n_consensus):
+                yield {
+                    "node_id": f"n{i}",
+                    "label": labels[(i + 2) % 3],
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v1",
+                    "timestamp": 200.0,
+                }
+            for i in range(n_consensus):
+                yield {
+                    "node_id": f"n{i}",
+                    "label": labels[i % 3],
+                    "source": "llm_consensus",
+                    "model_version": "consensus-v2",
+                    "timestamp": 300.0,
+                }
+
+        baseline = {
+            f"n{i}": labels[i % 3] if i % 2 == 0 else labels[(i + 1) % 3]
+            for i in range(n_consensus)
+        }
+        candidate = {f"n{i}": labels[i % 3] for i in range(n_consensus)}
+
+        t0 = time.perf_counter()
+        decision = evaluate_retrain(
+            record_stream(),
+            baseline,
+            candidate,
+            min_reference_samples=n_consensus,
+        )
+        elapsed = time.perf_counter() - t0
+
+        self.assertLess(elapsed, 10.0, f"100k streaming evaluate_retrain took {elapsed:.3f}s")
+        self.assertTrue(decision.adopted)
+        self.assertEqual(decision.evaluated_count, n_consensus)
+        self.assertEqual(decision.consensus_count, n_consensus)
+        self.assertEqual(decision.expert_count, 0)
+        self.assertEqual(decision.reference_provenance, "llm_built")
+        self.assertAlmostEqual(decision.candidate.macro_f1, 1.0)
+        self.assertGreater(decision.f1_delta, 0.0)
 
 
 class DriftReportTests(unittest.TestCase):
