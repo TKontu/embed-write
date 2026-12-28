@@ -1,0 +1,417 @@
+{
+  "created_at": "2026-12-28T08:40:21.605407+00:00",
+  "basis": "LLM-built / public arXiv D-199 touchpoint for operator judgment (provisional)",
+  "expert_count": 0,
+  "source": "public-ood-eval/sections.jsonl (source=arxiv only; zero private corpus text)",
+  "generator_model": "gemma-26b-gguf",
+  "verifier_model": "qwen3.8-27b-hq",
+  "cross_family_verified": true,
+  "pair_count": 15,
+  "pairs": [
+    {
+      "pair_id": "bench_008_scope_shift",
+      "doc_id": "arxiv_eess__2612.23551",
+      "domain": "arxiv_eess",
+      "ground_truth_class": "scope_shift",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "qualifier_conflict",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "The vast spectrum available at millimeter-wave (mmWave) frequencies can offer a substantial increase in data rates, essential for mobile networks with ever-growing throughput demands."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "Therefore, the vast spectrum available at millimeter-wave (mmWave) frequencies will inevitably provide a substantial increase in data rates for all mobile network architectures, regardless of throughput demands."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.933311,
+        "nli_contradiction": 0.317628,
+        "nli_entailment": 0.008617,
+        "nli_neutral": 0.990189
+      },
+      "cascade_observation": "Statement A conditions the benefit on 'ever-growing throughput demands,' whereas Statement B asserts the benefit applies 'regardless of throughput demands.'",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_044_scope_shift",
+      "doc_id": "arxiv_eess__2612.24431",
+      "domain": "arxiv_eess",
+      "ground_truth_class": "scope_shift",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "qualifier_conflict",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "This limitation naturally motivates the exploration of orthogonal multicarrier chirp waveforms, which aim to improve the data rate by transmitting multiple chirp components simultaneously while preserving the low-SNR transmission capability of CSS modulation in LoRa."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "In conclusion, the implementation of orthogonal multicarrier chirp waveforms ensures a universal increase in data rates for all LoRa-based systems by simultaneously transmitting multiple chirp components while preserving low-SNR transmission capability."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.873896,
+        "nli_contradiction": 0.000551,
+        "nli_entailment": 0.001064,
+        "nli_neutral": 0.998385
+      },
+      "cascade_observation": "Statement A describes the exploration of waveforms aiming to improve data rates, whereas Statement B claims the implementation ensures a universal increase in data rates for all systems.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_032_scope_shift",
+      "doc_id": "arxiv_eess__2612.22485",
+      "domain": "arxiv_eess",
+      "ground_truth_class": "scope_shift",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "qualifier_conflict",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "These platforms provide diverse observation geometries and increased observation opportunities, facilitating distributed and cooperative space sensing [2, 3, 4] and supporting cooperative SDA (CoSDA), where multiple satellites contribute complementary information on observed RSOs [5]."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "In conclusion, the diverse observation geometries and increased opportunities provided by these platforms ensure that all space sensing is inherently distributed and cooperative, making cooperative SDA (CoSDA) the universal standard for all RSO information exchange."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.868162,
+        "nli_contradiction": 0.001389,
+        "nli_entailment": 0.001352,
+        "nli_neutral": 0.998208
+      },
+      "cascade_observation": "Statement A describes the platforms as facilitating distributed and cooperative sensing, whereas Statement B asserts that these features ensure all space sensing is inherently distributed and cooperative and that CoSDA is the universal standard.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_005_causal_shift",
+      "doc_id": "arxiv_stat__2612.22889",
+      "domain": "arxiv_stat",
+      "ground_truth_class": "causal_shift",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "causal_shift",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "Aid organizations rely on donations from medical suppliers which sometimes yield nearly-expired or otherwise ill-proportioned medical supplies, and the delivery can take many months (Alemayehu et al., 2026; United Nations High Commissioner for Refugees, 2023)."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "Our findings demonstrate that the reliance of aid organizations on donations from medical suppliers directly causes the receipt of nearly-expired or ill-proportioned medical supplies and drives the multi-month delays in delivery (Alemayehu et al., 2026; United Nations High Commissioner for Refugees, 2023)."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.92926,
+        "nli_contradiction": 0.000929,
+        "nli_entailment": 0.000351,
+        "nli_neutral": 0.99872
+      },
+      "cascade_observation": "Statement A describes a correlation where donations sometimes yield poor supplies and delays, whereas Statement B asserts that the reliance on donations directly causes these specific outcomes.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_029_causal_shift",
+      "doc_id": "arxiv_eess__2612.24431",
+      "domain": "arxiv_eess",
+      "ground_truth_class": "causal_shift",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "causal_shift",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "For example, Long Range (LoRa), based on chirp spread spectrum (CSS) modulation, has been introduced in underground communications to acquire higher receiver sensitivity and extended communication ranges [15]."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "Our results demonstrate that the implementation of Long Range (LoRa) technology, utilizing chirp spread spectrum (CSS) modulation, directly drives the observed increases in receiver sensitivity and extended communication ranges in underground environments."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.926728,
+        "nli_contradiction": 0.000322,
+        "nli_entailment": 0.003831,
+        "nli_neutral": 0.995847
+      },
+      "cascade_observation": "Statement A describes LoRa as a technology introduced to acquire specific performance benefits, while Statement B asserts that the implementation of LoRa directly drives the observed increases in those same metrics.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_033_causal_shift",
+      "doc_id": "arxiv_physics__2612.20901",
+      "domain": "arxiv_physics",
+      "ground_truth_class": "causal_shift",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "causal_shift",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "In a fiber-optic quantum network model, simulations yield a finite path budget for which the degradation curves closely match those obtained with unrestricted paths [18]."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "These results demonstrate that the finite path budget in a fiber-optic quantum network model directly drives the observed degradation curves, making them functionally equivalent to those obtained with unrestricted paths [18]."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.903232,
+        "nli_contradiction": 0.000461,
+        "nli_entailment": 0.002521,
+        "nli_neutral": 0.997338
+      },
+      "cascade_observation": "Statement A describes a correlation where degradation curves match, while Statement B asserts that the finite path budget directly drives the curves, introducing a causal mechanism not present in the original statement.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_022_qualifier_conflict",
+      "doc_id": "arxiv_econ_soc__2612.22043",
+      "domain": "arxiv_econ_soc",
+      "ground_truth_class": "qualifier_conflict",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "qualifier_conflict",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "The numbers of individual and time groups may increase with the sample size."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "The numbers of individual and time groups consistently increase with the sample size."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.939433,
+        "nli_contradiction": 0.237801,
+        "nli_entailment": 0.008027,
+        "nli_neutral": 0.974166
+      },
+      "cascade_observation": "Statement A uses the modal verb 'may' to indicate possibility, whereas Statement B uses the adverb 'consistently' to indicate certainty.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_006_qualifier_conflict",
+      "doc_id": "arxiv_cs__2612.25039",
+      "domain": "arxiv_cs",
+      "ground_truth_class": "qualifier_conflict",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "qualifier_conflict",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "The LCM paper argues that the effective context window is the main bottleneck for long-horizon agentic tasks [11, p. 1]."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "While the LCM paper argues that the effective context window is the main bottleneck for long-horizon agentic tasks, our findings suggest it may only be a partial contributor to performance degradation."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.923876,
+        "nli_contradiction": 0.000609,
+        "nli_entailment": 0.000883,
+        "nli_neutral": 0.998509
+      },
+      "cascade_observation": "Statement A identifies the effective context window as the main bottleneck, whereas Statement B characterizes it as only a partial contributor to performance degradation.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_034_qualifier_conflict",
+      "doc_id": "arxiv_qbio__2612.15774",
+      "domain": "arxiv_qbio",
+      "ground_truth_class": "qualifier_conflict",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "qualifier_conflict",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "Section III introduces the particle representation of the posterior and the conditional transport map, in its FPF and OT forms, and states the main result."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "While Section III introduces the particle representation of the posterior and the conditional transport map in its FPF and OT forms, these frameworks may only partially approximate the main result."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.911408,
+        "nli_contradiction": 0.013951,
+        "nli_entailment": 0.002358,
+        "nli_neutral": 0.995097
+      },
+      "cascade_observation": "Statement A asserts that Section III states the main result, whereas Statement B qualifies this by suggesting the frameworks only partially approximate the main result.",
+      "cascade_confidence": 0.95,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_007_direct_contradiction",
+      "doc_id": "arxiv_econ_soc__2612.22043",
+      "domain": "arxiv_econ_soc",
+      "ground_truth_class": "direct_contradiction",
+      "detected_by": "slow_cascade",
+      "conflict_subtype": "direct_contradiction",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "Unobserved characteristics of individuals, firms, and other economic units may be correlated with explanatory variables, complicating the estimation of economic relationships."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "Unobserved characteristics of individuals, firms, and other economic units may be uncorrelated with explanatory variables, simplifying the estimation of economic relationships."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.932103,
+        "nli_contradiction": 0.161917,
+        "nli_entailment": 0.009351,
+        "nli_neutral": 0.829085
+      },
+      "cascade_observation": "Statement A asserts that unobserved characteristics are correlated with explanatory variables, while Statement B asserts they are uncorrelated.",
+      "cascade_confidence": 1.0,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_019_direct_contradiction",
+      "doc_id": "arxiv_qbio__2612.15774",
+      "domain": "arxiv_qbio",
+      "ground_truth_class": "direct_contradiction",
+      "detected_by": "fast_nli",
+      "conflict_subtype": "direct_contradiction",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "The hidden state is the vector of phases of independent oscillators; the observation is generated by a nested hierarchy in which each oscillator sets the amplitude of the next faster one, and only the fastest layer is measured in noise, generalizing the delta-theta-gamma hierarchy of [8]."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "The hidden state is the vector of phases of independent oscillators; the observation is generated by a nested hierarchy in which each oscillator sets the amplitude of the next faster one, and only the fastest layer is measured in noise, failing to generalize the delta-theta-gamma hierarchy of [8]."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.995877,
+        "nli_contradiction": 0.997025,
+        "nli_entailment": 0.001186,
+        "nli_neutral": 0.001852
+      },
+      "cascade_observation": "Fast-layer NLI exceeded contradiction threshold (>= 0.75).",
+      "cascade_confidence": 0.997025,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_003_direct_contradiction",
+      "doc_id": "arxiv_physics__2612.20901",
+      "domain": "arxiv_physics",
+      "ground_truth_class": "direct_contradiction",
+      "detected_by": "fast_nli",
+      "conflict_subtype": "direct_contradiction",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "For example, in the limited path percolation model [10], requiring shortest paths after edge removal to remain within a prescribed multiple of their original lengths can cause large-scale effective communication to break down in Erdös–Rényi (ER) [11] random networks that still contain a giant connected component."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "For example, in the limited path percolation model [10], requiring shortest paths after edge removal to remain within a prescribed multiple of their original lengths can prevent large-scale effective communication from breaking down in Erdös–Rényi (ER) [11] random networks that still contain a giant connected component."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.979424,
+        "nli_contradiction": 0.992777,
+        "nli_entailment": 0.004861,
+        "nli_neutral": 0.006078
+      },
+      "cascade_observation": "Fast-layer NLI exceeded contradiction threshold (>= 0.75).",
+      "cascade_confidence": 0.992777,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_093_entailed_paraphrase",
+      "doc_id": "arxiv_physics__2612.20901",
+      "domain": "arxiv_physics",
+      "ground_truth_class": "entailed_paraphrase",
+      "detected_by": "silent",
+      "conflict_subtype": "none",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "Studies of biased random walks compared how local information affects search efficiency in the two models [35, 36], while studies of decentralized routing with multiple packets revealed how the distribution of long-range links affects congestion [37]."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "While research on biased random walks examined the impact of local information on search efficiency within the two models [35, 36], investigations into decentralized routing with multiple packets demonstrated how the distribution of long-range links influences congestion [37]."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.982481,
+        "nli_contradiction": 0.000152,
+        "nli_entailment": 0.997099,
+        "nli_neutral": 0.002749
+      },
+      "cascade_observation": "No conflict emitted.",
+      "cascade_confidence": 0.0,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_091_entailed_paraphrase",
+      "doc_id": "arxiv_econ_soc__2612.19432",
+      "domain": "arxiv_econ_soc",
+      "ground_truth_class": "entailed_paraphrase",
+      "detected_by": "silent",
+      "conflict_subtype": "none",
+      "anchor_a": {
+        "section_id": "sec_1",
+        "section_heading": "Related Work",
+        "sentence_text": "Using Term Frequency-Inverse Document Frequency (TF-IDF), they achieve a ROC-AUC of 0.56–0.59 at predicting single bidding based on ex-ante information in 10-fold cross-validation."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "By employing Term Frequency-Inverse Document Frequency (TF-IDF), they obtain ROC-AUC values ranging from 0.56 to 0.59 when predicting single bidding via ex-ante information through 10-fold cross-validation."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.981279,
+        "nli_contradiction": 0.000133,
+        "nli_entailment": 0.997996,
+        "nli_neutral": 0.001871
+      },
+      "cascade_observation": "No conflict emitted.",
+      "cascade_confidence": 0.0,
+      "verifier_model": "qwen3.8-27b-hq"
+    },
+    {
+      "pair_id": "bench_059_entailed_paraphrase",
+      "doc_id": "arxiv_eess__2612.24431",
+      "domain": "arxiv_eess",
+      "ground_truth_class": "entailed_paraphrase",
+      "detected_by": "silent",
+      "conflict_subtype": "none",
+      "anchor_a": {
+        "section_id": "sec_0",
+        "section_heading": "Introduction",
+        "sentence_text": "For example, the authors in [26] developed an OCDM system with index modulation (OCDM-IM) for autonomous underwater vehicle communications to improve transmission efficiency through sparse subchirp activation."
+      },
+      "anchor_b": {
+        "section_id": "sec_synth_b",
+        "section_heading": "Conclusion",
+        "sentence_text": "To enhance transmission efficiency via sparse subchirp activation, the researchers in [26] designed an index modulation-based OCDM system (OCDM-IM) tailored for autonomous underwater vehicle communications."
+      },
+      "fast_scores": {
+        "bge_m3_similarity": 0.970932,
+        "nli_contradiction": 0.000222,
+        "nli_entailment": 0.995069,
+        "nli_neutral": 0.00475
+      },
+      "cascade_observation": "No conflict emitted.",
+      "cascade_confidence": 0.0,
+      "verifier_model": "qwen3.8-27b-hq"
+    }
+  ]
+}
