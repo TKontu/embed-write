@@ -1,17 +1,21 @@
-"""D-211 M3 & M4 operator touchpoint review pages on the shared diff-review/1 template
-(D-079, D-080, D-197, D-199, D-211, I8, I9).
+"""D-211 M4 operator touchpoint review page & D-213 peer-comparison guard on the shared
+diff-review/1 template (D-079, D-080, D-197, D-199, D-211, D-213, I8, I9).
 
-Builds static side-by-side operator review pages for:
-- **M3** (15 cross-section scope/causal/qualifier conflict pairs from public arXiv papers)
-- **M4** (20 blind randomized G-02/G-08 proposal pairs, Option X vs Option Y, from public arXiv papers)
+Enforces operator ruling **D-213**:
+- **M3** (`build_m3`, `--m3`, `--both`) is refused because `diff-review` version-diff strikethrough
+  is banned for comparing two different peer passages/sections (`d211-m3-touchpoint` dropped).
+- **M4** (20 blind randomized G-02/G-08 proposal pairs, Option X vs Option Y, from public arXiv
+  papers) renders two genuine word-level before/after edits of the same original sentence
+  (`Original -> Option X` in `px{idx:02d}`, `Original -> Option Y` in `py{idx:02d}`), each inside
+  full surrounding paragraph context from ``output/public-ood-eval/sections.jsonl``, with zero
+  peer-comparison strikethrough between Option X and Option Y.
 
-with full surrounding paragraph context from ``output/public-ood-eval/sections.jsonl``,
-deterministic blind/answer keys written outside the public HTML (``m3_key.json`` / ``m4_key.json``),
-and a counts-only ``read-answers`` CLI that never prints raw text or operator notes.
+Deterministic blind/answer keys are written outside the public HTML directory via ``--key-out``,
+and a counts-only ``read-answers`` CLI unblinds operator decisions without printing raw text or
+operator notes.
 
-Caller: its own CLI (``python3 -m service.review_d211_touchpoints {build-m3,build-m4,read-answers}``),
-verified by ``editor/bench/d211-touchpoints-browser.js`` and ready for loop-manager browser
-inspection and ``/work/reviewserver/bin/review link`` after independent review and merge.
+Caller: its own CLI (``python3 -m service.review_d211_touchpoints {build-m4,--m4,read-answers}``),
+verified by ``editor/bench/d211-touchpoints-browser.js``.
 
 Offline only (invariant I9): pure Python standard library only; zero network or ML imports.
 """
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import difflib
 import hashlib
 import json
 from pathlib import Path
@@ -59,14 +64,28 @@ M3_DECISION_MAP = {
 M4_TITLE = 'Blind proposal comparison touchpoint review (D-211 M4)'
 M4_SUBTITLE = (
     'LLM-built provisional · expert_count = 0 · $0.00 USD · Public arXiv only (no test_half). '
-    'Option X and Option Y are blindly randomized; use Side by side (b) to compare both in paragraph context.'
+    'Each pair shows Option X and Option Y as word-level edits to the same original sentence in '
+    'paragraph context; choose whether you prefer Option X, Option Y, or tie/neither for preserving '
+    'meaning, numbers/citations, and the intended move.'
 )
-M4_LABELS = {'old': 'Option X', 'new': 'Option Y'}
+M4_LABELS = {'old': 'Original text', 'new': 'Candidate edit'}
 M4_OPTION_HINTS = {
-    'Accept': 'Prefer Option Y over Option X for this passage.',
-    'Reject': 'Prefer Option X over Option Y for this passage.',
+    'Accept': (
+        'Prefer Option Y (edit to original) for preserving meaning, numbers/citations, '
+        'and the intended move.'
+    ),
+    'Reject': (
+        'Prefer Option X (edit to original) for preserving meaning, numbers/citations, '
+        'and the intended move.'
+    ),
     'Revise': 'Tie or neither option is preferred; add a note if helpful.',
 }
+
+_WORD_TOKEN_RE = re.compile(r'\S+\s*|\s+')
+_D213_M3_REFUSAL = (
+    'refused (D-213): diff-review version-diff strikethrough is banned for comparing two '
+    'different peer sections or passages; d211-m3-touchpoint was dropped by operator ruling D-213.'
+)
 
 _MOVE_LABELS = {
     'compare_or_contrast': 'Compare or contrast',
@@ -260,161 +279,59 @@ def build_m3(
     template_path: str | Path | None = None,
     page: str = M3_PAGE_ID,
 ) -> dict:
-    """Build the D-211 M3 15-pair cross-section conflict diff-review page and ``m3_key.json``."""
-    tpl_bytes, tpl_sha = _load_pinned_template(Path(template_path) if template_path is not None else None)
-    raw_in = json.loads(Path(input_path).read_text(encoding='utf-8'))
-    pairs = raw_in.get('pairs') or []
-    if not pairs:
-        raise Refusal('refused: M3 input contains no pairs')
-
-    wanted_docs = {str(p.get('doc_id') or '') for p in pairs if p.get('doc_id')}
-    sections_index = _load_sections_index(
-        Path(sections_path) if sections_path is not None else None,
-        wanted_docs,
-    )
-
-    blocks: list[dict] = []
-    changes: list[dict] = []
-    key_items: dict[str, dict] = {}
-    forbidden_tokens: set[str] = {
-        'ground_truth_class',
-        'conflict_subtype',
-        'scope_shift',
-        'causal_shift',
-        'qualifier_conflict',
-        'direct_contradiction',
-        'entailed_paraphrase',
-    }
-    a_matched_count = 0
-    b_matched_count = 0
-
-    for idx, pair in enumerate(pairs, 1):
-        cid = f'pair_{idx:02d}'
-        doc_id = str(pair.get('doc_id') or '')
-        pair_id = str(pair.get('pair_id') or '')
-        if pair_id:
-            forbidden_tokens.add(pair_id)
-        if doc_id:
-            forbidden_tokens.add(doc_id)
-
-        anchor_a = pair['anchor_a']
-        anchor_b = pair['anchor_b']
-        heading_a = _clean_heading(anchor_a.get('section_heading'))
-        heading_b = _clean_heading(anchor_b.get('section_heading'))
-        sent_a = str(anchor_a.get('sentence_text') or '').strip()
-        sent_b = str(anchor_b.get('sentence_text') or '').strip()
-
-        para_a, matched_a = _find_paragraph_context(
-            sections_index, doc_id, str(anchor_a.get('section_id') or ''), sent_a
-        )
-        para_b, matched_b = _find_paragraph_context(
-            sections_index, doc_id, str(anchor_b.get('section_id') or ''), sent_b
-        )
-        a_matched_count += int(matched_a)
-        b_matched_count += int(matched_b)
-
-        blocks.append({
-            'id': f'h{idx:02d}',
-            'type': 'h2',
-            'text': f'Pair #{idx:02d} — {heading_a} ↔ {heading_b}',
-        })
-        blocks.append({
-            'id': f'p{idx:02d}',
-            'type': 'p',
-            'ops': [
-                ['-', para_a, cid],
-                ['+', para_b, cid],
-            ],
-        })
-        changes.append({
-            'id': cid,
-            'title': f'Pair #{idx:02d} — {heading_a} ↔ {heading_b}',
-            'why': (
-                f'Cross-section passage pair ({heading_a} ↔ {heading_b}). '
-                f'Earlier ({heading_a}): “{sent_a}” | '
-                f'Later ({heading_b}): “{sent_b}”'
-            ),
-            'source': f'{heading_a} ↔ {heading_b}',
-            'hints': {
-                'accept': M3_OPTION_HINTS['Accept'],
-                'reject': M3_OPTION_HINTS['Reject'],
-                'revise': M3_OPTION_HINTS['Revise'],
-            },
-        })
-        key_items[cid] = {
-            'pair_id': pair_id,
-            'doc_id': doc_id,
-            'domain': str(pair.get('domain') or ''),
-            'ground_truth_class': str(pair.get('ground_truth_class') or ''),
-            'conflict_subtype': str(pair.get('conflict_subtype') or ''),
-            'detected_by': str(pair.get('detected_by') or ''),
-            'anchor_a_context_matched': matched_a,
-            'anchor_b_context_matched': matched_b,
-        }
-
-    data = {
-        'schema': 'diff-review/1',
-        'id': page,
-        'title': M3_TITLE,
-        'subtitle': M3_SUBTITLE,
-        'meta': {
-            'Source': f'Public arXiv ({len(wanted_docs)} docs, no test_half)',
-            'Status': 'LLM-built provisional · expert_count = 0 · $0.00 USD',
-            'Pairs': f'{len(pairs)} cross-section pairs',
-        },
-        'labels': dict(M3_LABELS),
-        'option_hints': dict(M3_OPTION_HINTS),
-        'blocks': blocks,
-        'changes': changes,
-    }
-    html, page_sha = _render_diff_review(data, tpl_bytes)
-    _verify_page_hygiene(html, data, forbidden_tokens)
-
-    out_p = Path(out_dir)
-    out_p.mkdir(parents=True, exist_ok=True)
-    (out_p / 'index.html').write_text(html, encoding='utf-8')
-    key_record = {
-        'schema': 'stw.d211.touchpoint-key/v1',
-        'kind': 'm3',
-        'page': page,
-        'page_sha256': page_sha,
-        'template_sha256': tpl_sha,
-        'decision_map': dict(M3_DECISION_MAP),
-        'items': key_items,
-    }
-    (out_p / 'm3_key.json').write_text(
-        json.dumps(key_record, ensure_ascii=False, indent=2) + '\n',
-        encoding='utf-8',
-    )
-
-    return {
-        'kind': 'm3',
-        'page': page,
-        'pair_count': len(pairs),
-        'documents': len(wanted_docs),
-        'anchor_a_context_matched': a_matched_count,
-        'anchor_b_context_matched': b_matched_count,
-        'template_sha256': tpl_sha,
-        'page_sha256': page_sha,
-        'html_sha256': sha256_bytes(html.encode('utf-8')),
-    }
+    """Refused under operator ruling D-213 (kept as a symbol so imports do not break)."""
+    del input_path, out_dir, sections_path, template_path, page
+    raise Refusal(_D213_M3_REFUSAL)
 
 
-def _build_m4_ops(para_orig: str, original: str, opt_x: str, opt_y: str, cid: str) -> list[list[str]]:
+def _append_op(ops: list[list[str]], op: str, text: str, cid: str | None = None) -> None:
+    if not text:
+        return
+    if op == '=':
+        if ops and ops[-1][0] == '=':
+            ops[-1][1] += text
+        else:
+            ops.append(['=', text])
+        return
+    assert cid is not None
+    if ops and ops[-1][0] == op and len(ops[-1]) == 3 and ops[-1][2] == cid:
+        ops[-1][1] += text
+    else:
+        ops.append([op, text, cid])
+
+
+def _build_word_diff_ops(
+    para_orig: str,
+    original: str,
+    candidate: str,
+    cid: str,
+    label_prefix: str,
+) -> list[list[str]]:
+    """Build word-level diff ops for ``original -> candidate`` inside ``para_orig``."""
     if original and original in para_orig:
         prefix, _, suffix = para_orig.partition(original)
-        ops: list[list[str]] = []
-        if prefix:
-            ops.append(['=', prefix])
-        ops.append(['-', opt_x, cid])
-        ops.append(['+', opt_y, cid])
-        if suffix:
-            ops.append(['=', suffix])
-        return ops
-    return [
-        ['-', opt_x, cid],
-        ['+', opt_y, cid],
-    ]
+    else:
+        prefix, suffix = '', ''
+
+    ops: list[list[str]] = []
+    _append_op(ops, '=', label_prefix + prefix)
+
+    orig_tokens = _WORD_TOKEN_RE.findall(original)
+    cand_tokens = _WORD_TOKEN_RE.findall(candidate)
+    matcher = difflib.SequenceMatcher(a=orig_tokens, b=cand_tokens, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == 'equal':
+            _append_op(ops, '=', ''.join(orig_tokens[i1:i2]))
+        elif tag == 'delete':
+            _append_op(ops, '-', ''.join(orig_tokens[i1:i2]), cid)
+        elif tag == 'insert':
+            _append_op(ops, '+', ''.join(cand_tokens[j1:j2]), cid)
+        elif tag == 'replace':
+            _append_op(ops, '-', ''.join(orig_tokens[i1:i2]), cid)
+            _append_op(ops, '+', ''.join(cand_tokens[j1:j2]), cid)
+
+    _append_op(ops, '=', suffix)
+    return ops
 
 
 def build_m4(
@@ -425,6 +342,7 @@ def build_m4(
     seed: int = DEFAULT_M4_SEED,
     template_path: str | Path | None = None,
     page: str = M4_PAGE_ID,
+    key_out: str | Path | None = None,
 ) -> dict:
     """Build the D-211 M4 20-pair blind G-02/G-08 diff-review page and ``m4_key.json``."""
     tpl_bytes, tpl_sha = _load_pinned_template(Path(template_path) if template_path is not None else None)
@@ -505,9 +423,26 @@ def build_m4(
             'text': f'Original sentence: {original}',
         })
         blocks.append({
-            'id': f'p{idx:02d}',
+            'id': f'px{idx:02d}',
             'type': 'p',
-            'ops': _build_m4_ops(para_orig, original, opt_x_text, opt_y_text, cid),
+            'ops': _build_word_diff_ops(
+                para_orig,
+                original,
+                opt_x_text,
+                cid,
+                'Option X (edit to original): ',
+            ),
+        })
+        blocks.append({
+            'id': f'py{idx:02d}',
+            'type': 'p',
+            'ops': _build_word_diff_ops(
+                para_orig,
+                original,
+                opt_y_text,
+                cid,
+                'Option Y (edit to original): ',
+            ),
         })
         changes.append({
             'id': cid,
@@ -570,7 +505,9 @@ def build_m4(
         },
         'items': key_items,
     }
-    (out_p / 'm4_key.json').write_text(
+    key_dest = Path(key_out) if key_out is not None else (out_p / 'm4_key.json')
+    key_dest.parent.mkdir(parents=True, exist_ok=True)
+    key_dest.write_text(
         json.dumps(key_record, ensure_ascii=False, indent=2) + '\n',
         encoding='utf-8',
     )
@@ -724,19 +661,32 @@ def read_answers(kind: str, key_path: str | Path, answers_path: str | Path) -> d
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description='Build and read D-211 M3/M4 diff-review touchpoint pages.')
-    sub = parser.add_subparsers(dest='cmd', required=True)
+    parser = argparse.ArgumentParser(
+        description='Build and read D-211 M4 diff-review touchpoint page (M3 refused per D-213).'
+    )
+    parser.add_argument('--m3', action='store_true', help='Refused under D-213')
+    parser.add_argument('--both', action='store_true', help='Refused under D-213')
+    parser.add_argument('--m4', action='store_true', help='Build D-211 M4 20-pair blind proposal review page')
+    parser.add_argument('--input', default=None, help='Path to D211-M4-touchpoint-20pair.json (with --m4)')
+    parser.add_argument('--sections', default=None, help='Optional path to public-ood-eval/sections.jsonl (with --m4)')
+    parser.add_argument('--out', default=None, help='Output directory for index.html (with --m4)')
+    parser.add_argument('--key-out', default=None, help='Optional path for m4_key.json outside --out (with --m4)')
+    parser.add_argument('--seed', type=int, default=DEFAULT_M4_SEED, help='Deterministic blind randomization seed')
+    parser.add_argument('--template', default=None, help='Optional override path to pinned diff-review/index.html')
 
-    p_m3 = sub.add_parser('build-m3', help='Build D-211 M3 15-pair cross-section conflict review page')
+    sub = parser.add_subparsers(dest='cmd', required=False)
+
+    p_m3 = sub.add_parser('build-m3', help='Refused under D-213')
     p_m3.add_argument('--input', required=True, help='Path to D211-M3-touchpoint-15pair.json')
     p_m3.add_argument('--sections', default=None, help='Optional path to public-ood-eval/sections.jsonl')
-    p_m3.add_argument('--out', required=True, help='Output directory for index.html and m3_key.json')
+    p_m3.add_argument('--out', required=True, help='Output directory')
     p_m3.add_argument('--template', default=None, help='Optional override path to pinned diff-review/index.html')
 
     p_m4 = sub.add_parser('build-m4', help='Build D-211 M4 20-pair blind proposal review page')
     p_m4.add_argument('--input', required=True, help='Path to D211-M4-touchpoint-20pair.json')
     p_m4.add_argument('--sections', default=None, help='Optional path to public-ood-eval/sections.jsonl')
-    p_m4.add_argument('--out', required=True, help='Output directory for index.html and m4_key.json')
+    p_m4.add_argument('--out', required=True, help='Output directory for index.html')
+    p_m4.add_argument('--key-out', default=None, help='Optional path for m4_key.json outside --out')
     p_m4.add_argument('--seed', type=int, default=DEFAULT_M4_SEED, help='Deterministic blind randomization seed')
     p_m4.add_argument('--template', default=None, help='Optional override path to pinned diff-review/index.html')
 
@@ -747,6 +697,8 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     try:
+        if args.m3 or args.both:
+            raise Refusal(_D213_M3_REFUSAL)
         if args.cmd == 'build-m3':
             result = build_m3(
                 args.input,
@@ -754,16 +706,21 @@ def main(argv: list[str] | None = None) -> int:
                 sections_path=args.sections,
                 template_path=args.template,
             )
-        elif args.cmd == 'build-m4':
+        elif args.cmd == 'build-m4' or args.m4:
+            if not args.input or not args.out:
+                parser.error('--input and --out are required for M4 build')
             result = build_m4(
                 args.input,
                 args.out,
                 sections_path=args.sections,
                 seed=args.seed,
                 template_path=args.template,
+                key_out=args.key_out,
             )
-        else:
+        elif args.cmd == 'read-answers':
             result = read_answers(args.kind, args.key, args.answers)
+        else:
+            parser.error('specify build-m4, --m4, or read-answers')
     except Refusal as exc:
         parser.exit(2, f'd211 touchpoints refused: {exc}\n')
     print(json.dumps(result, ensure_ascii=False))
