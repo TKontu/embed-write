@@ -212,6 +212,8 @@ class ContentCheck:
             _require_non_empty_str("reason", reason)
         if not self.preserved and not self.reasons:
             raise ValueError("reasons must be non-empty when preserved is False")
+        if self.preserved and self.reasons:
+            raise ValueError("reasons must be empty when preserved is True")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -479,6 +481,12 @@ def rewrite_sentences(
     if not isinstance(client, LLMClient):
         raise TypeError(f"client must be an LLMClient, got {type(client).__name__}")
     _require_non_empty_str("model", model)
+    if model != client.model:
+        raise ValueError(
+            f"model {model!r} does not match client.model {client.model!r}"
+        )
+    if isinstance(skip_node_ids, (str, bytes)):
+        raise TypeError("skip_node_ids must be a collection of node IDs, not str or bytes")
     _require_int("max_tokens", max_tokens)
     if max_tokens < 1:
         raise ValueError("max_tokens must be >= 1")
