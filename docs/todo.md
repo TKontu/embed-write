@@ -32,16 +32,16 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 121 | 88 | 17 | 16 | 47 |
-| `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 23 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 152 | 116 | 17 | 19 | 85 |
+| `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 25 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
-| `todo-04-analysis.md` | Pattern model, two-layer analysis | 50 | 48 | 0 | 2 | 20 |
-| `todo-05-visualization.md` | Overlays, legend, inspector | 35 | 30 | 5 | 0 | 2 |
-| `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 19 |
-| `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
-| `todo-08-evaluation.md` | Evaluation harness | 34 | 31 | 2 | 1 | 6 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 154 | 136 | 11 | 7 | 121 |
-| **Total** | | **542** | **477** | **39** | **26** | **272** |
+| `todo-04-analysis.md` | Pattern model, two-layer analysis | 50 | 48 | 0 | 2 | 30 |
+| `todo-05-visualization.md` | Overlays, legend, inspector | 45 | 40 | 5 | 0 | 39 |
+| `todo-06-editor.md` | Editor, app shell | 65 | 64 | 1 | 0 | 62 |
+| `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 12 |
+| `todo-08-evaluation.md` | Evaluation harness | 34 | 31 | 2 | 1 | 7 |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 241 | 216 | 11 | 14 | 190 |
+| **Total** | | **688** | **613** | **39** | **36** | **476** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
