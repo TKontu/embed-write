@@ -12429,6 +12429,93 @@ class TestBuildDevLog(unittest.TestCase):
             build_dev_log.check_privacy(page_syn)
             self.assertEqual(res_syn["covers_through"], "VF-09")
 
+    def test_vf09_ge03_pr2009_multicandidate_schema_and_fail_closed(self) -> None:
+        from scripts import build_dev_log
+
+        ge_rel = "experiments/results/GE-03-live-proposal-browser.json"
+        pr2009_payload = {
+            **json.loads(json.dumps(_FIXTURE_GE03_LIVE_BROWSER)),
+            "provenance": {
+                "basis": "LLM-built / synthetic live-LLM + deterministic VF-08 multi-candidate browser verification (provisional)",
+                "expert_count": 0,
+                "cost_usd": 0,
+                "offline_local_only": True,
+                "g02_gate_verdict": False,
+                "g08_gate_verdict": False,
+                "note": "Provisional live local-LLM + deterministic VF-08 hidden-candidate Headless Chromium E2E verification on synthetic text only; not a G-02 or G-08 gate verdict.",
+            },
+            "cases_total": 4,
+            "cases_passed": 4,
+            "live_cases_total": 2,
+            "live_cases_passed": 2,
+            "deterministic_vf08_cases_total": 2,
+            "deterministic_vf08_cases_passed": 2,
+            "deterministic_vf08_cases": [
+                {
+                    "case_kind": "deterministic-vf08-hidden-reveal",
+                    "viewport": "1440x900",
+                    "theme": th,
+                    "passed": True,
+                    "candidates_bar_present": True,
+                    "ordering_note_visible": True,
+                    "ordering_note_zero_banned_d197": True,
+                    "switched_candidate_1_to_2_zero_steps": True,
+                    "hidden_toggle_show_to_hide_filtered": True,
+                    "hidden_candidate_inspected_zero_steps": True,
+                    "accepted_candidate_2_exact": True,
+                    "accept_provenance_machine": True,
+                    "undo_restored_exact_hash": True,
+                    "inline_style_nodes_count": 0,
+                    "banned_i8_strings_count": 0,
+                    "undefined_strings_count": 0,
+                    "horizontal_overflow_px": 0,
+                    "console_or_page_errors_count": 0,
+                    "external_requests_count": 0,
+                }
+                for th in ("light", "dark")
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            repo_ok = _copy_fixture(tmp_path / "repo-pr2009-ok")
+            (repo_ok / ge_rel).write_text(json.dumps(pr2009_payload, indent=2) + "\n", encoding="utf-8")
+            res_ok, page_ok = self._build(repo_ok, tmp_path / "out-pr2009-ok")
+            build_dev_log.check_privacy(page_ok)
+            self.assertEqual(res_ok["covers_through"], "VF-09")
+            self.assertIn("2/2 Chromium", html.unescape(self._paragraph(page_ok, "Newest results")))
+
+            for label, mutator in (
+                ("vf08-case-failed", lambda d: d["deterministic_vf08_cases"][0].__setitem__("passed", False)),
+                (
+                    "vf08-hidden-toggle-false",
+                    lambda d: d["deterministic_vf08_cases"][0].__setitem__("hidden_toggle_show_to_hide_filtered", False),
+                ),
+                (
+                    "vf08-external-req",
+                    lambda d: d["deterministic_vf08_cases"][0].__setitem__("external_requests_count", 1),
+                ),
+                ("vf08-cases-total-mismatch", lambda d: d.__setitem__("cases_total", 3)),
+                ("vf08-count-mismatch", lambda d: d.__setitem__("deterministic_vf08_cases_passed", 1)),
+                ("vf08-live-count-mismatch", lambda d: d.__setitem__("live_cases_total", 1)),
+                ("vf08-g08-verdict-true", lambda d: d["provenance"].__setitem__("g08_gate_verdict", True)),
+                (
+                    "vf08-note-missing-disclaimer",
+                    lambda d: d["provenance"].__setitem__(
+                        "note", "Provisional live local-LLM verification on synthetic text only."
+                    ),
+                ),
+                ("vf08-invalid-basis", lambda d: d["provenance"].__setitem__("basis", "LLM-built / unknown")),
+            ):
+                with self.subTest(strict=label):
+                    repo = _copy_fixture(tmp_path / f"repo-{label}")
+                    payload = json.loads(json.dumps(pr2009_payload))
+                    mutator(payload)
+                    (repo / ge_rel).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+                    with self.assertRaises(SystemExit) as ctx:
+                        self._build(repo, tmp_path / f"out-{label}")
+                    self.assertIn(ge_rel, str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

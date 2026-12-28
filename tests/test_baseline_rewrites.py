@@ -133,6 +133,12 @@ class DataTypeValidationTests(unittest.TestCase):
             ContentCheck(preserved=False, number_consistency=None, reasons=())
         with self.assertRaises(ValueError):
             ContentCheck(preserved=False, number_consistency=None, reasons=("",))
+        with self.assertRaises(ValueError):
+            ContentCheck(preserved=True, number_consistency=None, reasons=("verbatim_copy",))
+        with self.assertRaises(ValueError):
+            ContentCheck.from_dict(
+                {"preserved": True, "number_consistency": None, "reasons": ["verbatim_copy"]}
+            )
         with self.assertRaises(TypeError):
             ContentCheck(preserved=True, number_consistency="bad", reasons=())  # type: ignore[arg-type]
 
@@ -446,15 +452,23 @@ class StreamingRunnerAndPersistenceTests(unittest.TestCase):
     def test_rewrite_sentences_eager_argument_validation(self):
         client = _make_client([])
         with self.assertRaises(TypeError):
-            rewrite_sentences([], "not-a-client", model="m")  # type: ignore[arg-type]
+            rewrite_sentences([], "not-a-client", model="local-baseline-llm")  # type: ignore[arg-type]
         with self.assertRaises(ValueError):
             rewrite_sentences([], client, model="")
-        with self.assertRaises(ValueError):
-            rewrite_sentences([], client, model="m", max_tokens=0)
-        with self.assertRaises(ValueError):
-            rewrite_sentences([], client, model="m", temperature=float("nan"))
+        with self.assertRaises(ValueError) as mismatch_ctx:
+            rewrite_sentences([], client, model="other-model")
+        self.assertIn("other-model", str(mismatch_ctx.exception))
+        self.assertIn(client.model, str(mismatch_ctx.exception))
         with self.assertRaises(TypeError):
-            rewrite_sentences([], client, model="m", on_record="nope")  # type: ignore[arg-type]
+            rewrite_sentences([], client, model=client.model, skip_node_ids="n1")
+        with self.assertRaises(TypeError):
+            rewrite_sentences([], client, model=client.model, skip_node_ids=b"n1")  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            rewrite_sentences([], client, model=client.model, max_tokens=0)
+        with self.assertRaises(ValueError):
+            rewrite_sentences([], client, model=client.model, temperature=float("nan"))
+        with self.assertRaises(TypeError):
+            rewrite_sentences([], client, model=client.model, on_record="nope")  # type: ignore[arg-type]
 
     def test_save_and_load_rewrites_jsonl_round_trip_and_append(self):
         ok_check = check_content_preserved("Mass was 5 kg.", "The mass measured 5 kg.")

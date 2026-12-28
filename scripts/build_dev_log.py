@@ -11292,6 +11292,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             payload: dict[str, Any],
             expected_check: str,
             required_true_keys: tuple[str, ...],
+            *,
+            allow_deterministic_vf08: bool = False,
         ) -> tuple[list[str], list[str]]:
             if payload.get("check") != expected_check:
                 raise SystemExit(
@@ -11302,7 +11304,39 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             cases_total = payload.get("cases_total")
             cases_passed = payload.get("cases_passed")
             cases = payload.get("cases")
-            if (
+            has_det_vf08 = allow_deterministic_vf08 and "deterministic_vf08_cases" in payload
+            det_cases: list[Any] = []
+            if has_det_vf08:
+                live_total = payload.get("live_cases_total")
+                live_passed = payload.get("live_cases_passed")
+                det_total = payload.get("deterministic_vf08_cases_total")
+                det_passed = payload.get("deterministic_vf08_cases_passed")
+                raw_det_cases = payload.get("deterministic_vf08_cases")
+                if (
+                    not _is_int(cases_total)
+                    or not _is_int(cases_passed)
+                    or not _is_int(live_total)
+                    or not _is_int(live_passed)
+                    or not _is_int(det_total)
+                    or not _is_int(det_passed)
+                    or live_total <= 0
+                    or det_total <= 0
+                    or cases_total <= 0
+                    or not isinstance(cases, list)
+                    or not isinstance(raw_det_cases, list)
+                    or live_passed != live_total
+                    or len(cases) != live_total
+                    or det_passed != det_total
+                    or len(raw_det_cases) != det_total
+                    or cases_passed != cases_total
+                    or cases_total != live_total + det_total
+                ):
+                    raise SystemExit(
+                        f"dev-log: {sec_rel}: wanted all live and deterministic VF-08 cases passing "
+                        f"({cases_passed}/{cases_total}; live={live_passed}/{live_total}, vf08={det_passed}/{det_total}). The build stops."
+                    )
+                det_cases = raw_det_cases
+            elif (
                 not _is_int(cases_total)
                 or not _is_int(cases_passed)
                 or cases_total <= 0
@@ -11356,6 +11390,43 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     viewports.append(case["viewport"])
                 if case["theme"] not in themes:
                     themes.append(case["theme"])
+            for det_case in det_cases:
+                if (
+                    not isinstance(det_case, dict)
+                    or det_case.get("passed") is not True
+                    or det_case.get("candidates_bar_present") is not True
+                    or det_case.get("ordering_note_visible") is not True
+                    or det_case.get("ordering_note_zero_banned_d197") is not True
+                    or det_case.get("switched_candidate_1_to_2_zero_steps") is not True
+                    or det_case.get("hidden_toggle_show_to_hide_filtered") is not True
+                    or det_case.get("hidden_candidate_inspected_zero_steps") is not True
+                    or det_case.get("accepted_candidate_2_exact") is not True
+                    or det_case.get("accept_provenance_machine") is not True
+                    or det_case.get("undo_restored_exact_hash") is not True
+                    or not _is_int(det_case.get("inline_style_nodes_count"))
+                    or det_case.get("inline_style_nodes_count") != 0
+                    or not _is_int(det_case.get("banned_i8_strings_count"))
+                    or det_case.get("banned_i8_strings_count") != 0
+                    or not _is_int(det_case.get("undefined_strings_count"))
+                    or det_case.get("undefined_strings_count") != 0
+                    or not _is_int(det_case.get("horizontal_overflow_px"))
+                    or det_case.get("horizontal_overflow_px") != 0
+                    or not _is_int(det_case.get("console_or_page_errors_count"))
+                    or det_case.get("console_or_page_errors_count") != 0
+                    or not _is_int(det_case.get("external_requests_count"))
+                    or det_case.get("external_requests_count") != 0
+                    or not isinstance(det_case.get("viewport"), str)
+                    or not det_case["viewport"].strip()
+                    or not isinstance(det_case.get("theme"), str)
+                    or not det_case["theme"].strip()
+                ):
+                    raise SystemExit(
+                        f"dev-log: {sec_rel}: failed deterministic VF-08 browser invariant in {expected_check}. The build stops."
+                    )
+                if det_case["viewport"] not in viewports:
+                    viewports.append(det_case["viewport"])
+                if det_case["theme"] not in themes:
+                    themes.append(det_case["theme"])
             return viewports, themes
 
         # 1. Parse UX-01-03-proposal-browser.json fail-closed.
@@ -11392,16 +11463,27 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         if not isinstance(ge_model, str) or not ge_model.strip():
             raise SystemExit(f"dev-log: {ge_rel}: wanted non-empty model string for {entry['item']}. The build stops.")
         ge_prov = ge_json.get("provenance")
+        _ge_valid_bases = {
+            "LLM-built / synthetic live-LLM browser verification (provisional)",
+            "LLM-built / synthetic live-LLM + deterministic VF-08 multi-candidate browser verification (provisional)",
+        }
+        ge_note = ge_prov.get("note") if isinstance(ge_prov, dict) else None
+        ge_note_ok = isinstance(ge_note, str) and (
+            "not a G-02/G-08 gate verdict" in ge_note or "not a G-02 or G-08 gate verdict" in ge_note
+        )
+        ge_g08_ok = (not isinstance(ge_prov, dict)) or (
+            "g08_gate_verdict" not in ge_prov or ge_prov.get("g08_gate_verdict") is False
+        )
         if (
             not isinstance(ge_prov, dict)
-            or ge_prov.get("basis") != "LLM-built / synthetic live-LLM browser verification (provisional)"
+            or ge_prov.get("basis") not in _ge_valid_bases
             or not _is_int(ge_prov.get("expert_count"))
             or ge_prov.get("expert_count") != 0
             or not _is_zero_cost(ge_prov.get("cost_usd"))
             or ge_prov.get("offline_local_only") is not True
             or ge_prov.get("g02_gate_verdict") is not False
-            or not isinstance(ge_prov.get("note"), str)
-            or "not a G-02/G-08 gate verdict" not in ge_prov["note"]
+            or not ge_g08_ok
+            or not ge_note_ok
         ):
             raise SystemExit(
                 f"dev-log: {ge_rel}: wanted provisional live-LLM provenance (expert_count=0, cost_usd=0, offline_local_only=true, g02_gate_verdict=false). The build stops."
@@ -11411,6 +11493,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ge_json,
             "GE-03-live-proposal-browser",
             ("status_mode_local_llm", "accept_run_id_hex64"),
+            allow_deterministic_vf08=True,
         )
 
         # 3. Fail-closed check on docs/todo-07-proposals.md for GE-03/GE-04 (PR #2002) and VF-08/VF-09 (PR #2003).
@@ -11461,8 +11544,12 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         ux_axes = ux_json["cases"][0]["verification_axes_count"]
         ux_na = ux_json["cases"][0]["verification_axes_not_available_count"]
         ux_ok = ux_axes - ux_na
-        ge_passed = ge_json["cases_passed"]
-        ge_total = ge_json["cases_total"]
+        if "deterministic_vf08_cases" in ge_json:
+            ge_passed = ge_json["live_cases_passed"]
+            ge_total = ge_json["live_cases_total"]
+        else:
+            ge_passed = ge_json["cases_passed"]
+            ge_total = ge_json["cases_total"]
         ux_vp_csv = " & ".join(ux_vps)
         ux_vp_slash = "/".join(ux_vps)
         ux_theme_slash = "/".join(ux_themes)
