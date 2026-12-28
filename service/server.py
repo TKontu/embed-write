@@ -1,7 +1,9 @@
 """Local analysis service (SV-01): loopback HTTP, batched requests, stdlib only.
 
-Endpoints: ``GET /v1/health``, ``GET /v1/debug`` (optional read-only AP-05 snapshot), and
-``POST /v1/batch`` with ``{"items": [{"id", "text"}, ...]}``.
+Endpoints: ``GET /v1/health``, ``GET /v1/debug`` (optional read-only AP-05 snapshot),
+``POST /v1/batch`` with ``{"items": [{"id", "text"}, ...]}``, and
+``POST /v1/export-context`` with ``{"signals": [...]}`` (wired to
+``analysis.signal_contract.format_signals_for_llm_context`` for Stage-2 / UI LLM context export).
 The handler is called once per request with the whole item list and returns one result per item.
 
 Wires SV-05: the bind host is checked with ``check_host`` (fail closed) and the service runs inside
@@ -99,6 +101,25 @@ def _parse_items(raw: bytes, max_batch: int, max_node_chars: int | None = None) 
     return items
 
 
+def _reject_non_finite_constant(token: str) -> Any:
+    raise ValueError(f"non-finite JSON constant not allowed: {token!r}")
+
+
+def _parse_export_context_payload(raw: bytes) -> list[dict[str, Any]]:
+    """Parse a POST /v1/export-context body into a list of signal mappings."""
+    try:
+        payload = json.loads(raw, parse_constant=_reject_non_finite_constant)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise _BadRequest(f"malformed JSON: {exc}") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("signals"), list):
+        raise _BadRequest("body must be an object with a 'signals' list")
+    signals = payload["signals"]
+    for i, sig in enumerate(signals):
+        if not isinstance(sig, dict):
+            raise _BadRequest(f"signals[{i}] must be a JSON object")
+    return signals
+
+
 class AnalysisService:
     """Loopback-only HTTP analysis service dispatching batches to a pluggable handler."""
 
@@ -189,19 +210,22 @@ class AnalysisService:
                         self._send(500, {"error": "debug handler failed"})
                         return
                     self._send_bytes(200, data)
+                elif self.path == "/v1/export-context":
+                    self.close_connection = True
+                    self._send(405, {"error": "method not allowed"})
                 else:
                     self._send(404, {"error": f"unknown path {self.path}"})
 
             def do_PUT(self):
                 self.close_connection = True
-                if self.path == "/v1/debug":
+                if self.path in ("/v1/debug", "/v1/export-context"):
                     self._send(405, {"error": "method not allowed"})
                 else:
                     self._send(404, {"error": f"unknown path {self.path}"})
 
             def do_DELETE(self):
                 self.close_connection = True
-                if self.path == "/v1/debug":
+                if self.path in ("/v1/debug", "/v1/export-context"):
                     self._send(405, {"error": "method not allowed"})
                 else:
                     self._send(404, {"error": f"unknown path {self.path}"})
@@ -210,6 +234,33 @@ class AnalysisService:
                 if self.path == "/v1/debug":
                     self.close_connection = True
                     self._send(405, {"error": "method not allowed"})
+                    return
+                if self.path == "/v1/export-context":
+                    try:
+                        length = int(self.headers.get("Content-Length", ""))
+                    except ValueError:
+                        self.close_connection = True
+                        self._send(400, {"error": "Content-Length required"})
+                        return
+                    if length < 0 or length > service._max_body:
+                        self.close_connection = True
+                        self._send(413, {"error": f"body exceeds {service._max_body} bytes"})
+                        drain_refused_body(self, length)
+                        return
+                    try:
+                        signals = _parse_export_context_payload(self.rfile.read(length))
+                    except _BadRequest as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    try:
+                        from analysis.signal_contract import format_signals_for_llm_context
+
+                        envelope = format_signals_for_llm_context(signals)
+                        raw_response = json.dumps(envelope, allow_nan=False).encode()
+                    except (ValueError, TypeError) as exc:
+                        self._send(400, {"error": str(exc)})
+                        return
+                    self._send_bytes(200, raw_response)
                     return
                 if self.path != "/v1/batch":
                     self.close_connection = True

@@ -2483,6 +2483,180 @@ def load_source_facts_specs(path: str | os.PathLike[str]) -> tuple[dict[str, str
     return tuple(specs)
 
 
+_SUPPORTED_SOURCE_EXTENSIONS: frozenset[str] = frozenset({".json", ".csv", ".tsv", ".md", ".txt"})
+_NOTES_HEADER_KEYS: frozenset[str] = frozenset(
+    {"id", "type", "units", "locator", "recorded_at", "source"}
+)
+
+
+def _looks_like_structured_notes(text: str) -> bool:
+    """Return True if the first non-blank, non-separator line is a source_import notes header."""
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line == "---":
+            continue
+        key, sep, _ = line.partition(":")
+        return bool(sep) and key.strip() in _NOTES_HEADER_KEYS
+    return False
+
+
+def _parse_plain_text_source_file(
+    resolved: Path,
+    *,
+    stem_prefix: str | None = None,
+) -> tuple[dict[str, str], ...]:
+    """Deterministically split a plain .md/.txt file into source-fact specs."""
+    raw_text = resolved.read_text(encoding="utf-8")
+    prefix = stem_prefix if stem_prefix is not None else resolved.stem
+    current_heading = resolved.stem
+    in_fence = False
+    para_lines: list[str] = []
+    chunks: list[tuple[str, str]] = []
+
+    def _flush_para() -> None:
+        if para_lines:
+            joined = " ".join(para_lines).strip()
+            if joined:
+                chunks.append((current_heading, joined))
+            para_lines.clear()
+
+    for raw_line in raw_text.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            _flush_para()
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if not stripped:
+            _flush_para()
+            continue
+        if stripped.startswith("#"):
+            _flush_para()
+            heading_text = stripped.lstrip("#").strip()
+            if heading_text:
+                current_heading = heading_text
+            continue
+        if len(stripped) >= 2 and stripped[0] in ("-", "*", "+") and stripped[1].isspace():
+            _flush_para()
+            bullet_text = stripped[1:].strip()
+            if bullet_text:
+                chunks.append((current_heading, bullet_text))
+            continue
+        para_lines.append(stripped)
+    _flush_para()
+
+    specs: list[dict[str, str]] = []
+    for idx, (heading, text) in enumerate(chunks, 1):
+        specs.append(
+            {
+                "fact_id": f"{prefix}-p{idx:04d}",
+                "text": text,
+                "source_id": resolved.name,
+                "heading": heading,
+            }
+        )
+    return tuple(specs)
+
+
+def _load_single_source_file(
+    resolved: Path,
+    *,
+    plain_stem_prefix: str | None = None,
+) -> tuple[tuple[dict[str, str], ...], bool]:
+    """Load one supported source file; returns ``(specs, has_explicit_ids)``."""
+    ext = resolved.suffix.lower()
+    if ext not in _SUPPORTED_SOURCE_EXTENSIONS:
+        raise ValueError(
+            f"unsupported source file extension {ext or '(none)'!r} for {resolved}; "
+            f"expected one of {sorted(_SUPPORTED_SOURCE_EXTENSIONS)}"
+        )
+    if ext == ".json":
+        return load_source_facts_specs(resolved), True
+    if ext in (".csv", ".tsv"):
+        from service.source_import import import_table
+
+        items = import_table(resolved, recorded_by="sources")
+        return (
+            tuple(
+                {
+                    "fact_id": item.id,
+                    "text": item.content,
+                    "source_id": item.provenance.source,
+                    "heading": item.type,
+                }
+                for item in items
+            ),
+            True,
+        )
+    raw_text = resolved.read_text(encoding="utf-8")
+    if _looks_like_structured_notes(raw_text):
+        from service.source_import import import_notes
+
+        items = import_notes(resolved, recorded_by="sources")
+        return (
+            tuple(
+                {
+                    "fact_id": item.id,
+                    "text": item.content,
+                    "source_id": item.provenance.source,
+                    "heading": item.type,
+                }
+                for item in items
+            ),
+            True,
+        )
+    return _parse_plain_text_source_file(resolved, stem_prefix=plain_stem_prefix), False
+
+
+def load_sources_path(path: str | os.PathLike[str]) -> tuple[dict[str, str], ...]:
+    """Load source-fact specs from a local file (.json/.csv/.tsv/.md/.txt) or directory (I9)."""
+    raw_str = os.fspath(path)
+    if not isinstance(raw_str, str) or not raw_str.strip():
+        raise ValueError("sources path must be non-empty")
+    resolved = Path(raw_str)
+    if not resolved.exists():
+        raise FileNotFoundError(f"sources path does not exist: {resolved}")
+    if resolved.is_file():
+        specs, _ = _load_single_source_file(resolved)
+        return specs
+    if not resolved.is_dir():
+        raise ValueError(f"sources path must be a regular file or directory: {resolved}")
+
+    candidates = sorted(
+        entry
+        for entry in resolved.rglob("*")
+        if entry.is_file()
+        and entry.suffix.lower() in _SUPPORTED_SOURCE_EXTENSIONS
+        and not any(part.startswith(".") for part in entry.relative_to(resolved).parts)
+    )
+    all_specs: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    for file_path in candidates:
+        rel = file_path.relative_to(resolved)
+        rel_stem = "__".join(rel.with_suffix("").parts)
+        file_specs, explicit_ids = _load_single_source_file(file_path)
+        if not explicit_ids and any(s["fact_id"] in seen_ids for s in file_specs):
+            file_specs, _ = _load_single_source_file(file_path, plain_stem_prefix=rel_stem)
+        for spec in file_specs:
+            fid = spec["fact_id"]
+            if fid in seen_ids:
+                if explicit_ids:
+                    raise ValueError(f"duplicate fact_id {fid!r} in source pack {resolved}")
+                suffix = 1
+                candidate_id = f"{rel_stem}-{fid}"
+                while candidate_id in seen_ids:
+                    suffix += 1
+                    candidate_id = f"{rel_stem}-{fid}-{suffix}"
+                spec = dict(spec, fact_id=candidate_id)
+                fid = candidate_id
+            seen_ids.add(fid)
+            all_specs.append(spec)
+    if not all_specs:
+        raise ValueError(f"source directory {resolved} yielded zero facts")
+    return tuple(all_specs)
+
+
 def embed_source_facts(
     fact_specs: Sequence[Mapping[str, Any]],
     embed_fn: Callable[[tuple[DirtyNode, ...]], Sequence[Sequence[float]]],
@@ -2626,6 +2800,18 @@ def make_source_coverage_detector(
             lint_non_directive_label(item.observation)
             best_match_unit_id = item.top_matches[0].node_id if item.top_matches else None
             best_sim = round(float(item.best_similarity), 4)
+            evidence_payload: dict[str, Any] = {
+                "fact_id": item.fact_id,
+                "fact_text": item.fact_text,
+                "source_id": item.source_ref,
+                "heading": item.category,
+                "best_similarity": best_sim,
+                "best_match_unit_id": best_match_unit_id,
+            }
+            if item.numeric_mismatches:
+                evidence_payload["numeric_mismatches"] = [
+                    dict(m) for m in item.numeric_mismatches
+                ]
             v2 = build_signal_v2(
                 node_id=attach_node_id,
                 level="document",
@@ -2643,14 +2829,7 @@ def make_source_coverage_detector(
                 section_type=attach_sec_type,
                 span=None,
                 writer_note="",
-                evidence={
-                    "fact_id": item.fact_id,
-                    "fact_text": item.fact_text,
-                    "source_id": item.source_ref,
-                    "heading": item.category,
-                    "best_similarity": best_sim,
-                    "best_match_unit_id": best_match_unit_id,
-                },
+                evidence=evidence_payload,
             )
             v2["value"].update(
                 {
@@ -3023,6 +3202,7 @@ def build_live_analysis_service(
     enable_source_coverage: bool = False,
     source_facts: Sequence[SourceFact] | None = None,
     source_facts_path: Path | str | None = None,
+    sources_path: Path | str | None = None,
     source_coverage_fn: Callable[
         [tuple[DirtyNode, ...], Sequence[Sequence[float]]],
         Iterable[Mapping[str, Any]],
@@ -3194,19 +3374,26 @@ def build_live_analysis_service(
                 "enable_section_pacing=True requires pacing_fn, "
                 "pacing_envelope, or pacing_envelope_path"
             )
+    if sources_path is not None and source_facts_path is not None:
+        raise ValueError(
+            "provide at most one of sources_path (--sources) or source_facts_path (--source-facts-json)"
+        )
+    if sources_path is not None:
+        enable_source_coverage = True
     if enable_source_coverage:
-        if source_facts is not None and source_facts_path is not None:
+        if source_facts is not None and (source_facts_path is not None or sources_path is not None):
             raise ValueError(
-                "provide at most one of source_facts or source_facts_path"
+                "provide at most one of source_facts, source_facts_path, or sources_path"
             )
         if (
             source_coverage_fn is None
             and source_facts is None
             and source_facts_path is None
+            and sources_path is None
         ):
             raise ValueError(
                 "enable_source_coverage=True requires source_coverage_fn, "
-                "source_facts, or source_facts_path"
+                "source_facts, source_facts_path, or sources_path"
             )
 
     shared_gpu_lock = gpu_lock if gpu_lock is not None else threading.Lock()
@@ -3359,6 +3546,14 @@ def build_live_analysis_service(
             resolved_source_coverage = source_coverage_fn
         elif source_facts is not None:
             resolved_source_facts_tuple = tuple(source_facts)
+            resolved_source_coverage = make_source_coverage_detector(
+                resolved_source_facts_tuple,
+                entailment_fn=sync_entailment_result_fn,
+                section_headings_provider=_get_section_headings,
+            )
+        elif sources_path is not None:
+            specs = load_sources_path(sources_path)
+            resolved_source_facts_tuple = embed_source_facts(specs, resolved_embed)
             resolved_source_coverage = make_source_coverage_detector(
                 resolved_source_facts_tuple,
                 entailment_fn=sync_entailment_result_fn,
@@ -4332,6 +4527,7 @@ def run_benchmark(
     pacing_envelope_path: Path | str | None = None,
     enable_source_coverage: bool = False,
     source_facts_path: Path | str | None = None,
+    sources_path: Path | str | None = None,
     enable_nli: bool = False,
     enable_async_nli: bool = False,
     async_nli_cache_max_entries: int = DEFAULT_ASYNC_NLI_CACHE_MAX_ENTRIES,
@@ -4444,9 +4640,18 @@ def run_benchmark(
             section_headings_provider=_get_section_headings,
         )
 
+    if sources_path is not None and source_facts_path is not None:
+        raise ValueError(
+            "provide at most one of sources_path (--sources) or source_facts_path (--source-facts-json)"
+        )
+    if sources_path is not None:
+        enable_source_coverage = True
+
     fact_specs: tuple[dict[str, str], ...] | None = None
     if enable_source_coverage:
-        if source_facts_path is not None:
+        if sources_path is not None:
+            fact_specs = load_sources_path(sources_path)
+        elif source_facts_path is not None:
             if isinstance(source_facts_path, str) and not source_facts_path.strip():
                 raise ValueError("source_facts_path must be non-empty when provided")
             fact_specs = load_source_facts_specs(source_facts_path)
@@ -5033,6 +5238,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         pacing_envelope_path=args.pacing_envelope_json,
         enable_source_coverage=args.enable_source_coverage,
         source_facts_path=args.source_facts_json,
+        sources_path=args.sources,
         enable_nli=args.enable_nli,
         enable_async_nli=args.enable_async_nli,
         nli_model=args.nli_model,
@@ -5097,6 +5303,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         pacing_envelope_path=args.pacing_envelope_json,
         enable_source_coverage=args.enable_source_coverage,
         source_facts_path=args.source_facts_json,
+        sources_path=args.sources,
         enable_nli=args.enable_nli,
         enable_async_nli=args.enable_async_nli,
         nli_model=args.nli_model,
@@ -5187,6 +5394,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--source-facts-json",
         default=None,
         help="Path to source facts JSON file (used with --enable-source-coverage)",
+    )
+    serve_p.add_argument(
+        "--sources",
+        default=None,
+        help="Opt-in path to a source file (.json/.csv/.tsv/.md/.txt) or directory (enables source coverage; default: off per I6)",
     )
     serve_p.add_argument(
         "--enable-nli",
@@ -5313,6 +5525,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--source-facts-json",
         default=None,
         help="Path to source facts JSON file (used with --enable-source-coverage)",
+    )
+    bench_p.add_argument(
+        "--sources",
+        default=None,
+        help="Opt-in path to a source file (.json/.csv/.tsv/.md/.txt) or directory (enables source coverage; default: off per I6)",
     )
     bench_p.add_argument(
         "--enable-nli",

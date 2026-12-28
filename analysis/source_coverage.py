@@ -34,6 +34,7 @@ from analysis.entailment import (
     LABEL_CONTRADICTS,
     LEVELS,
 )
+from analysis.numbers import check_consistency, extract_quantities
 from analysis.signals import LAYERS, lint_non_directive_label
 from service.normalize import l2_normalize
 from service.source_items import SourceItem
@@ -57,6 +58,10 @@ OBSERVATIONS = frozenset({
     OBSERVATION_PARTIAL,
     OBSERVATION_ADDRESSED,
 })
+
+_NUMERIC_MISMATCH_REASON = lint_non_directive_label(
+    "numeric value or unit differs between draft and source fact"
+)
 
 
 def _try_import_numpy() -> Any | None:
@@ -387,6 +392,7 @@ class SourceCoverageItem:
     layer: str
     method_ref: str
     reason: str
+    numeric_mismatches: tuple[dict[str, object], ...] = ()
 
     def __post_init__(self) -> None:
         _require_nonempty_str("fact_id", self.fact_id)
@@ -403,6 +409,14 @@ class SourceCoverageItem:
             isinstance(m, CandidateMatch) for m in self.top_matches
         ):
             raise TypeError("top_matches must be a tuple of CandidateMatch")
+        if not isinstance(self.numeric_mismatches, tuple) or not all(
+            isinstance(m, dict) for m in self.numeric_mismatches
+        ):
+            raise TypeError("numeric_mismatches must be a tuple of dict")
+        for mismatch in self.numeric_mismatches:
+            m_reason = mismatch.get("reason")
+            if isinstance(m_reason, str) and m_reason.strip():
+                lint_non_directive_label(m_reason)
         if isinstance(self.best_similarity, bool) or not isinstance(
             self.best_similarity, (int, float)
         ):
@@ -434,7 +448,12 @@ class SourceCoverageItem:
             "layer": self.layer,
             "method_ref": self.method_ref,
             "reason": self.reason,
+            "numeric_mismatches": [dict(m) for m in self.numeric_mismatches],
         }
+
+    def to_dict(self) -> dict[str, Any]:
+        """Alias for ``to_payload`` for serialization compatibility."""
+        return self.to_payload()
 
 
 @dataclass(frozen=True)
@@ -617,6 +636,59 @@ def _classify_entailment(
             f"{partial_entailment_threshold:.3f}"
         ),
     )
+
+
+def _detect_numeric_mismatches(
+    best_match: CandidateMatch,
+    fact: SourceFact,
+) -> tuple[dict[str, object], ...]:
+    """Compare quantities/units between a matched draft sentence and source fact (SP-04)."""
+    fact_quantities = extract_quantities(fact.text)
+    if not fact_quantities:
+        return ()
+    report = check_consistency(best_match.text, [fact.text])
+    if not report.unsupported:
+        return ()
+    mismatches: list[dict[str, object]] = []
+    for claim_qty in report.unsupported:
+        src_qty = next(
+            (q for q in fact_quantities if q.dimension == claim_qty.dimension),
+            fact_quantities[0],
+        )
+        mismatches.append(
+            {
+                "claim_quantity": claim_qty.text,
+                "source_quantity": src_qty.text,
+                "reason": _NUMERIC_MISMATCH_REASON,
+                "draft_node_id": best_match.node_id,
+            }
+        )
+    return tuple(mismatches)
+
+
+def _apply_sp04_numeric_check(
+    obs: str,
+    reason: str,
+    final_matches: tuple[CandidateMatch, ...],
+    fact: SourceFact,
+    *,
+    use_entailment: bool,
+) -> tuple[str, str, tuple[dict[str, object], ...]]:
+    """Run SP-04 numeric diff on the top matched draft unit and downgrade addressed -> partial."""
+    if not final_matches or obs not in (OBSERVATION_ADDRESSED, OBSERVATION_PARTIAL):
+        return (obs, reason, ())
+    if use_entailment:
+        best_match = max(
+            final_matches,
+            key=lambda m: m.entailment_prob if m.entailment_prob is not None else -1.0,
+        )
+    else:
+        best_match = final_matches[0]
+    mismatches = _detect_numeric_mismatches(best_match, fact)
+    if not mismatches:
+        return (obs, reason, ())
+    downgraded = OBSERVATION_PARTIAL if obs == OBSERVATION_ADDRESSED else obs
+    return (downgraded, _NUMERIC_MISMATCH_REASON, mismatches)
 
 
 def check_source_coverage(
@@ -802,6 +874,9 @@ def check_source_coverage(
                 obs, conf, reason = _classify_entailment(
                     best_ent, ent_thr, part_ent_thr
                 )
+                obs, reason, num_mismatches = _apply_sp04_numeric_check(
+                    obs, reason, final_matches, fact, use_entailment=True
+                )
                 item = SourceCoverageItem(
                     fact_id=fact.fact_id,
                     category=fact.category,
@@ -815,6 +890,7 @@ def check_source_coverage(
                     layer=report_layer,
                     method_ref=report_method_ref,
                     reason=reason,
+                    numeric_mismatches=num_mismatches,
                 )
 
             items.append(item)
@@ -906,6 +982,9 @@ def check_source_coverage(
                         best_sim, sim_thr, part_sim_thr
                     )
 
+                obs, reason, num_mismatches = _apply_sp04_numeric_check(
+                    obs, reason, final_matches, fact, use_entailment=use_entailment
+                )
                 item = SourceCoverageItem(
                     fact_id=fact.fact_id,
                     category=fact.category,
@@ -919,6 +998,7 @@ def check_source_coverage(
                     layer=report_layer,
                     method_ref=report_method_ref,
                     reason=reason,
+                    numeric_mismatches=num_mismatches,
                 )
 
             items.append(item)

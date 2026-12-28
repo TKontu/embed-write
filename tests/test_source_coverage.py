@@ -671,5 +671,104 @@ class TestVectorizedNumPyFastPathAndParity(unittest.TestCase):
             check_source_coverage(facts, drafts, top_k=2, entailment_fn=BadLenEntailment())
 
 
+class TestSp04NumericDiffInSourceCoverage(unittest.TestCase):
+    """SP-04 numeric diff via analysis.numbers.check_consistency in source_coverage."""
+
+    def test_matching_numbers_stay_addressed_with_empty_numeric_mismatches(self) -> None:
+        draft = [
+            _unit("d1", (1.0, 0.0), text="The target dosage was 250 mg per day."),
+            _unit("d2", (0.0, 1.0), text="The sample mass measured 0.25 g after drying."),
+        ]
+        facts = [
+            _fact("f1", (1.0, 0.0), text="The target dosage was 250 mg per day."),
+            _fact("f2", (0.0, 1.0), text="The sample mass measured 250 mg after drying."),
+        ]
+        report = check_source_coverage(facts, draft, similarity_threshold=0.55)
+        self.assertEqual(report.addressed_count, 2)
+        self.assertEqual(report.partial_count, 0)
+        self.assertEqual(report.unaddressed_count, 0)
+        for item in report.items:
+            self.assertEqual(item.observation, OBSERVATION_ADDRESSED)
+            self.assertEqual(item.numeric_mismatches, ())
+            payload = item.to_payload()
+            self.assertEqual(payload["numeric_mismatches"], [])
+            self.assertEqual(item.to_dict(), payload)
+
+    def test_mismatched_numbers_downgrade_addressed_to_partial_retrieval_and_entailment(self) -> None:
+        draft = [
+            _unit("d1", (1.0, 0.0), text="The target dosage was 300 mg per day."),
+            _unit("d2", (0.0, 1.0), text="Thermal efficiency rose by 12% across cycles."),
+        ]
+        facts = [
+            _fact("f1", (1.0, 0.0), text="The target dosage was 250 mg per day."),
+            _fact("f2", (0.0, 1.0), text="Thermal efficiency rose by 18% across cycles."),
+        ]
+
+        # Retrieval-only path (high cosine = 1.0)
+        ret_report = check_source_coverage(facts, draft, similarity_threshold=0.55)
+        self.assertEqual(ret_report.addressed_count, 0)
+        self.assertEqual(ret_report.partial_count, 2)
+        self.assertEqual(ret_report.unaddressed_count, 0)
+        for item in ret_report.items:
+            self.assertEqual(item.observation, OBSERVATION_PARTIAL)
+            self.assertGreaterEqual(len(item.numeric_mismatches), 1)
+            lint_non_directive_label(item.reason)
+            mismatch = item.numeric_mismatches[0]
+            self.assertIn("claim_quantity", mismatch)
+            self.assertIn("source_quantity", mismatch)
+            self.assertIn("reason", mismatch)
+            self.assertIn("draft_node_id", mismatch)
+            lint_non_directive_label(str(mismatch["reason"]))
+            payload = item.to_payload()
+            self.assertEqual(payload["numeric_mismatches"], list(item.numeric_mismatches))
+
+        by_id = {item.fact_id: item for item in ret_report.items}
+        self.assertEqual(by_id["f1"].numeric_mismatches[0]["claim_quantity"], "300 mg")
+        self.assertEqual(by_id["f1"].numeric_mismatches[0]["source_quantity"], "250 mg")
+        self.assertEqual(by_id["f1"].numeric_mismatches[0]["draft_node_id"], "d1")
+        self.assertEqual(by_id["f2"].numeric_mismatches[0]["claim_quantity"], "12%")
+        self.assertEqual(by_id["f2"].numeric_mismatches[0]["source_quantity"], "18%")
+        self.assertEqual(by_id["f2"].numeric_mismatches[0]["draft_node_id"], "d2")
+
+        # High-entailment NLI path (both per-pair and batched)
+        def always_entails(_premise: str, _hypothesis: str) -> EntailmentResult:
+            return EntailmentResult(LABEL_ENTAILS, 0.95, 0.03, 0.02)
+
+        ent_report = check_source_coverage(
+            facts, draft, entailment_fn=always_entails, entailment_threshold=0.60
+        )
+        self.assertEqual(ent_report.addressed_count, 0)
+        self.assertEqual(ent_report.partial_count, 2)
+        for item in ent_report.items:
+            self.assertEqual(item.observation, OBSERVATION_PARTIAL)
+            self.assertGreaterEqual(len(item.numeric_mismatches), 1)
+
+        class BatchedAlwaysEntails:
+            def __call__(self, _p: str, _h: str) -> EntailmentResult:
+                raise AssertionError("score_batch expected")
+
+            def score_batch(self, pairs: list[tuple[str, str]]) -> list[EntailmentResult]:
+                return [EntailmentResult(LABEL_ENTAILS, 0.95, 0.03, 0.02) for _ in pairs]
+
+        batched_report = check_source_coverage(
+            facts, draft, entailment_fn=BatchedAlwaysEntails(), entailment_threshold=0.60
+        )
+        self.assertEqual(batched_report, ent_report)
+
+    def test_clean_subprocess_i9_import_hygiene(self) -> None:
+        code = (
+            "import sys, analysis.source_coverage; "
+            "heavy = {'torch', 'transformers', 'numpy', 'onnxruntime'} & set(sys.modules); "
+            "assert not heavy, f'heavy imports leaked: {heavy}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
