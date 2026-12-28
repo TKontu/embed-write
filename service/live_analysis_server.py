@@ -1869,7 +1869,7 @@ def _validate_nonempty_str_sequence(
 
 def _cosine_similarity_vecs(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
     """Compute stdlib cosine similarity clamped to [-1.0, 1.0] without numpy (I9)."""
-    if len(vec_a) != len(vec_b) or not vec_a:
+    if len(vec_a) != len(vec_b) or len(vec_a) == 0:
         return 0.0
     dot = 0.0
     norm_a = 0.0
@@ -3684,30 +3684,27 @@ def build_live_analysis_service(
             resolved_cascade_verifier_fn = cascade_verifier_fn
             resolved_cascade_model = (
                 validated_cascade_model
-                or validated_slow_model
                 or os.environ.get("GQ_MODEL", "").strip()
                 or CASCADE_DEFAULT_VERIFIER_MODEL
             )
         else:
-            fallback_url = validated_cascade_url or validated_slow_url
+            fallback_url = validated_cascade_url
             fallback_model = (
                 validated_cascade_model
-                or validated_slow_model
                 or os.environ.get("GQ_MODEL", "").strip()
                 or None
             )
             if fallback_url is None or fallback_model is None:
                 raise ValueError(
                     "enable_consistency_cascade=True requires cascade_verifier_fn or "
-                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model "
-                    "or slow_llm_url/slow_llm_model)"
+                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model)"
                 )
             resolved_cascade_gateway_url = fallback_url
             resolved_cascade_model = fallback_model
             resolved_cascade_verifier_fn = LocalGatewayClient(
                 base_url=fallback_url,
                 model=fallback_model,
-                timeout_s=float(slow_timeout_s),
+                timeout_s=30.0,
             )
 
     def _get_predictions() -> Mapping[str, BundlePrediction]:
@@ -3970,9 +3967,16 @@ def build_live_analysis_service(
     resolved_flags = signal_flags
     if enable_provisional_moves and resolved_flags is None:
         from analysis.signal_gates import default_flags as _default_flags
+        from analysis.signal_gates import passed_gates as _passed_gates
         from analysis.signals import registered_kinds as _registered_kinds
 
-        flags_copy = _default_flags(_registered_kinds())
+        kinds = _registered_kinds()
+        all_gates = sorted({g for k in kinds for g in k.gate})
+        passed = _passed_gates(all_gates, Path(results_dir))
+        flags_copy = _default_flags(kinds)
+        for kind_name, flag in list(flags_copy.items()):
+            if all(g in passed for g in flag.gates):
+                flags_copy[kind_name] = SignalFlag(kind_name, flag.gates, enabled=True)
         if "move" in flags_copy:
             flags_copy["move"] = SignalFlag("move", flags_copy["move"].gates, enabled=True)
         resolved_flags = flags_copy
@@ -4935,30 +4939,27 @@ def run_benchmark(
             resolved_cascade_verifier_fn = cascade_verifier_fn
             resolved_cascade_model = (
                 validated_cascade_model
-                or validated_slow_model
                 or os.environ.get("GQ_MODEL", "").strip()
                 or CASCADE_DEFAULT_VERIFIER_MODEL
             )
         else:
-            fallback_url = validated_cascade_url or validated_slow_url
+            fallback_url = validated_cascade_url
             fallback_model = (
                 validated_cascade_model
-                or validated_slow_model
                 or os.environ.get("GQ_MODEL", "").strip()
                 or None
             )
             if fallback_url is None or fallback_model is None:
                 raise ValueError(
                     "enable_consistency_cascade=True requires cascade_verifier_fn or "
-                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model "
-                    "or slow_llm_url/slow_llm_model)"
+                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model)"
                 )
             resolved_cascade_gateway_url = fallback_url
             resolved_cascade_model = fallback_model
             resolved_cascade_verifier_fn = LocalGatewayClient(
                 base_url=fallback_url,
                 model=fallback_model,
-                timeout_s=float(slow_timeout_s),
+                timeout_s=30.0,
             )
 
     def _get_predictions() -> Mapping[str, BundlePrediction]:
@@ -5088,6 +5089,10 @@ def run_benchmark(
             target_marks=validated_consistency_marks,
             predictions_provider=_get_predictions,
             section_headings_provider=_get_section_headings,
+            enable_consistency_cascade=enable_consistency_cascade and not enable_async_nli,
+            cascade_verifier_fn=resolved_cascade_verifier_fn if not enable_async_nli else None,
+            cascade_verifier_model=resolved_cascade_model,
+            vectors_provider=_get_vectors,
         )
         if enable_cross_section_consistency
         else None
@@ -5268,6 +5273,9 @@ def run_benchmark(
         redundancy_fn=timed_redundancy,
         enable_contextual_density=enable_contextual_density,
         enable_cross_section_consistency=enable_cross_section_consistency,
+        enable_consistency_cascade=enable_consistency_cascade,
+        cascade_verifier_fn=resolved_cascade_verifier_fn,
+        cascade_llm_model=resolved_cascade_model if enable_consistency_cascade else None,
         consistency_target_roles=validated_consistency_roles,
         consistency_target_marks=validated_consistency_marks,
         contextual_density_fn=None if enable_async_nli else timed_density,
@@ -5574,7 +5582,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         host=args.host,
         port=args.port,
         redundancy_threshold=args.redundancy_threshold,
-        enforce_gates=True,
+        enforce_gates=not args.enable_provisional_moves,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
         enable_consistency_cascade=args.enable_consistency_cascade,
