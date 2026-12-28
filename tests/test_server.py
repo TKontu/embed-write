@@ -533,5 +533,184 @@ class AnalysisServiceOversizeTest(OversizeBodyChecks, unittest.TestCase):
         return svc.address[1], "/v1/batch"
 
 
+class ExportContextEndpointTest(unittest.TestCase):
+    """Tests for POST /v1/export-context LLM context export endpoint (D-211 M2a)."""
+
+    @staticmethod
+    def _sample_signals() -> list[dict]:
+        from analysis.signal_contract import (
+            PairedAnchor,
+            SignalPair,
+            SignalProvenance,
+            build_signal_v2,
+        )
+
+        prov = SignalProvenance(basis="LLM-built provisional", expert_count=0)
+        ts = "2026-12-28T06:00:00Z"
+        pair_rep = SignalPair(
+            pair_id="pair-rep-1",
+            anchor_a=PairedAnchor(
+                node_id="s1",
+                section_id="sec-1",
+                section_heading="Introduction",
+                section_type="introduction",
+                sentence_text="Thermal drift remained below two millivolts.",
+                context_text="Thermal drift remained below two millivolts.",
+                highlight_span=(0, 44),
+            ),
+            anchor_b=PairedAnchor(
+                node_id="s9",
+                section_id="sec-3",
+                section_heading="Discussion",
+                section_type="discussion",
+                sentence_text="Thermal drift remained below two millivolts.",
+                context_text="Thermal drift remained below two millivolts.",
+                highlight_span=(0, 44),
+            ),
+        )
+        pair_con = SignalPair(
+            pair_id="pair-con-1",
+            anchor_a=PairedAnchor(
+                node_id="s2",
+                section_id="sec-2",
+                section_heading="Methods",
+                section_type="methods",
+                sentence_text="Pressure drop measured 18.5 kPa.",
+                context_text="Pressure drop measured 18.5 kPa.",
+                highlight_span=(0, 32),
+            ),
+            anchor_b=PairedAnchor(
+                node_id="s8",
+                section_id="sec-3",
+                section_heading="Results",
+                section_type="results",
+                sentence_text="Pressure drop measured 31.2 kPa.",
+                context_text="Pressure drop measured 31.2 kPa.",
+                highlight_span=(0, 32),
+            ),
+        )
+        return [
+            build_signal_v2(
+                node_id="s1",
+                level="document",
+                kind="source_coverage",
+                subkind="unaddressed_source_item",
+                label="Source coverage",
+                confidence=0.88,
+                method_ref="d192-source-coverage-retrieval",
+                layer="provisional",
+                computed_at=ts,
+                provenance=prov,
+                observation="unaddressed_source_item",
+                section_id="sec-1",
+                section_heading="Introduction",
+                section_type="introduction",
+                evidence={"fact_id": "fact-1"},
+            ),
+            build_signal_v2(
+                node_id="s2",
+                level="sentence",
+                kind="cross_section_consistency",
+                subkind="quantity_conflict",
+                label="Cross-section quantity difference",
+                confidence=0.91,
+                method_ref="d192-consistency-numbers",
+                layer="provisional",
+                computed_at=ts,
+                provenance=prov,
+                observation="quantity_conflict",
+                section_id="sec-2",
+                section_heading="Methods",
+                section_type="methods",
+                pair=pair_con,
+            ),
+            build_signal_v2(
+                node_id="s3",
+                level="sentence",
+                kind="contextual_density",
+                subkind="framing_metadiscourse",
+                label="Framing passage",
+                confidence=0.77,
+                method_ref="d192-contextual-density",
+                layer="provisional",
+                computed_at=ts,
+                provenance=prov,
+                observation="framing_metadiscourse",
+                section_id="sec-1",
+                section_heading="Introduction",
+                section_type="introduction",
+                evidence={"FluffCandidate": "internal", "concrete_count": 0},
+            ),
+            build_signal_v2(
+                node_id="s1",
+                level="sentence",
+                kind="redundancy",
+                subkind="repeated_passage",
+                label="Repeated passage",
+                confidence=0.96,
+                method_ref="rd01-d194-cosine",
+                layer="provisional",
+                computed_at=ts,
+                provenance=prov,
+                observation="repeated_passage",
+                section_id="sec-1",
+                section_heading="Introduction",
+                section_type="introduction",
+                pair=pair_rep,
+            ),
+        ]
+
+    def test_export_context_valid_signals_returns_200_envelope(self):
+        from analysis.signals import NON_DIRECTIVE_BANNED_TERMS
+
+        signals = self._sample_signals()
+        with AnalysisService(echo_handler, contract=False) as svc:
+            status, body = _call(
+                svc,
+                "POST",
+                "/v1/export-context",
+                json.dumps({"signals": signals}).encode(),
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["schema"], "stw.signal/v2")
+        self.assertIsInstance(body["epistemic_notice"], str)
+        self.assertTrue(body["epistemic_notice"].strip())
+        grounding_kinds = [entry["kind"] for entry in body["grounding_and_consistency"]]
+        structural_kinds = [entry["kind"] for entry in body["structural_awareness_only"]]
+        self.assertEqual(grounding_kinds, ["source_coverage", "cross_section_consistency"])
+        self.assertEqual(structural_kinds, ["contextual_density", "repeated_passage"])
+        raw = json.dumps(body)
+        self.assertNotIn("FluffCandidate", raw)
+        self.assertNotIn("detect_fluff", raw)
+        self.assertNotIn("redundancy", raw)
+        for term in NON_DIRECTIVE_BANNED_TERMS:
+            self.assertNotIn(term.lower(), raw.lower())
+
+    def test_export_context_bad_requests_return_400(self):
+        with AnalysisService(echo_handler, contract=False) as svc:
+            bad_cases = [
+                b"{not json",
+                json.dumps([1, 2, 3]).encode(),
+                json.dumps({}).encode(),
+                json.dumps({"signals": "not-a-list"}).encode(),
+                json.dumps({"signals": ["not-a-mapping"]}).encode(),
+                json.dumps({"signals": [{"schema": "wrong/v1"}]}).encode(),
+            ]
+            for payload in bad_cases:
+                with self.subTest(payload=payload):
+                    status, body = _call(svc, "POST", "/v1/export-context", payload)
+                    self.assertEqual(status, 400)
+                    self.assertIn("error", body)
+            self.assertEqual(_call(svc, "GET", "/v1/health"), (200, {"status": "ok"}))
+
+    def test_export_context_non_post_returns_405(self):
+        with AnalysisService(echo_handler, contract=False) as svc:
+            for method, payload in (("GET", None), ("PUT", b"{}"), ("DELETE", None)):
+                with self.subTest(method=method):
+                    status, body = _call(svc, method, "/v1/export-context", payload)
+                    self.assertEqual(status, 405)
+                    self.assertIn("error", body)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5254,5 +5254,289 @@ class TestLiveSlowLlmServerWiring(unittest.TestCase):
             mock_server.server_close()
 
 
+class TestD211M2aSourcesLoaderAndContextExport(unittest.TestCase):
+    """D-211 M2a: --sources multi-format loader, SP-04 numeric mismatch surfacing, and /v1/export-context."""
+
+    def test_load_sources_path_single_files_json_csv_tsv_md_plain_and_notes(self) -> None:
+        from service.live_analysis_server import load_sources_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # .json
+            json_path = root / "facts.json"
+            json_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "fact_id": "j1",
+                            "text": "The target dosage was 250 mg per day.",
+                            "source_id": "trial-a",
+                            "heading": "dosing",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            j_specs = load_sources_path(json_path)
+            self.assertEqual(len(j_specs), 1)
+            self.assertEqual(j_specs[0]["fact_id"], "j1")
+
+            # .csv
+            csv_path = root / "table.csv"
+            csv_path.write_text(
+                "id,type,content,source\n"
+                "c1,measurement,Chamber pressure reached 12 kPa.,lab-log\n",
+                encoding="utf-8",
+            )
+            c_specs = load_sources_path(csv_path)
+            self.assertEqual(len(c_specs), 1)
+            self.assertEqual(c_specs[0]["fact_id"], "c1")
+            self.assertEqual(c_specs[0]["text"], "Chamber pressure reached 12 kPa.")
+            self.assertEqual(c_specs[0]["source_id"], "lab-log")
+            self.assertEqual(c_specs[0]["heading"], "measurement")
+
+            # .tsv
+            tsv_path = root / "table.tsv"
+            tsv_path.write_text(
+                "id\ttype\tcontent\n"
+                "t1\tobservation\tBaseline temperature stabilized at 295 K.\n",
+                encoding="utf-8",
+            )
+            t_specs = load_sources_path(tsv_path)
+            self.assertEqual(len(t_specs), 1)
+            self.assertEqual(t_specs[0]["fact_id"], "t1")
+            self.assertEqual(t_specs[0]["source_id"], "table.tsv")
+
+            # .md structured notes
+            notes_path = root / "notes.md"
+            notes_path.write_text(
+                "id: n1\n"
+                "type: test_result\n"
+                "source: bench-sheet\n"
+                "\n"
+                "Voltage ripple stayed below 4 mV.\n"
+                "---\n"
+                "id: n2\n"
+                "type: observation\n"
+                "\n"
+                "Ceramic seals showed zero cracking.\n",
+                encoding="utf-8",
+            )
+            n_specs = load_sources_path(notes_path)
+            self.assertEqual([s["fact_id"] for s in n_specs], ["n1", "n2"])
+            self.assertEqual(n_specs[0]["source_id"], "bench-sheet")
+            self.assertEqual(n_specs[0]["heading"], "test_result")
+
+            # .md plain markdown with headings, bullets, paragraphs, and code fence
+            plain_md = root / "brief.md"
+            plain_md.write_text(
+                "# Thermal Envelope\n"
+                "\n"
+                "First paragraph about steady-state operation.\n"
+                "\n"
+                "```python\n"
+                "x = 1\n"
+                "```\n"
+                "\n"
+                "## Constraints\n"
+                "- Coolant flow must stay above 5 L/min.\n"
+                "- Peak junction temperature is 85 C.\n",
+                encoding="utf-8",
+            )
+            p_specs = load_sources_path(plain_md)
+            self.assertEqual(len(p_specs), 3)
+            self.assertEqual(p_specs[0]["fact_id"], "brief-p0001")
+            self.assertEqual(p_specs[0]["heading"], "Thermal Envelope")
+            self.assertEqual(p_specs[0]["source_id"], "brief.md")
+            self.assertEqual(p_specs[1]["heading"], "Constraints")
+            self.assertIn("Coolant flow", p_specs[1]["text"])
+            self.assertEqual(p_specs[2]["heading"], "Constraints")
+            self.assertIn("85 C", p_specs[2]["text"])
+
+    def test_load_sources_path_directory_and_fail_closed_errors(self) -> None:
+        from service.live_analysis_server import load_sources_path
+
+        with self.assertRaises(ValueError):
+            load_sources_path("")
+        with self.assertRaises(FileNotFoundError):
+            load_sources_path("/nonexistent/path/sources.json")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Unsupported extension
+            bad_ext = root / "report.xlsx"
+            bad_ext.write_bytes(b"fake")
+            with self.assertRaises(ValueError):
+                load_sources_path(bad_ext)
+
+            # Empty directory -> fail closed
+            empty_dir = root / "empty"
+            empty_dir.mkdir()
+            with self.assertRaises(ValueError):
+                load_sources_path(empty_dir)
+
+            # Valid multi-format directory (ignores hidden files)
+            pack_dir = root / "pack"
+            pack_dir.mkdir()
+            (pack_dir / ".hidden.md").write_text("Should be ignored.\n", encoding="utf-8")
+            (pack_dir / "a.json").write_text(
+                json.dumps([{"fact_id": "f-json", "text": "JSON fact text."}]),
+                encoding="utf-8",
+            )
+            (pack_dir / "b.csv").write_text(
+                "id,type,content\nf-csv,measurement,CSV fact text.\n",
+                encoding="utf-8",
+            )
+            (pack_dir / "c.txt").write_text("Plain text fact.\n", encoding="utf-8")
+            specs = load_sources_path(pack_dir)
+            self.assertEqual([s["fact_id"] for s in specs], ["f-json", "f-csv", "c-p0001"])
+
+            # Duplicate explicit fact_id across files in directory -> fail closed
+            dup_dir = root / "dup"
+            dup_dir.mkdir()
+            (dup_dir / "a.json").write_text(
+                json.dumps([{"fact_id": "dup-1", "text": "First."}]),
+                encoding="utf-8",
+            )
+            (dup_dir / "b.csv").write_text(
+                "id,type,content\ndup-1,measurement,Second.\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_sources_path(dup_dir)
+
+    def test_cli_sources_flag_defaults_and_mutual_exclusion(self) -> None:
+        from service.live_analysis_server import build_live_analysis_service, build_parser
+
+        parser = build_parser()
+        serve_args = parser.parse_args(["serve"])
+        self.assertIsNone(serve_args.sources)
+        bench_args = parser.parse_args(["bench", "--out", "/tmp/out.json"])
+        self.assertIsNone(bench_args.sources)
+
+        serve_with_src = parser.parse_args(["serve", "--sources", "/tmp/pack"])
+        self.assertEqual(serve_with_src.sources, "/tmp/pack")
+        bench_with_src = parser.parse_args(["bench", "--out", "/tmp/out.json", "--sources", "/tmp/pack"])
+        self.assertEqual(bench_with_src.sources, "/tmp/pack")
+
+        # Mutual exclusion between sources_path and source_facts_path
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            p1 = Path(tmp) / "a.json"
+            p1.write_text(json.dumps([{"fact_id": "f1", "text": "Fact."}]), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    sources_path=p1,
+                    source_facts_path=p1,
+                )
+
+    def test_sp04_numeric_mismatch_surfaced_in_source_coverage_detector_and_live_export_context(self) -> None:
+        from analysis.source_coverage import SourceFact
+        from service.live_analysis_server import (
+            build_live_analysis_service,
+            make_source_coverage_detector,
+        )
+
+        # Direct SP-04 detector check: identical vector (cos=1.0), mismatched number (300 mg vs 250 mg)
+        vec = (1.0, 0.0, 0.0, 0.0)
+        fact = SourceFact(
+            fact_id="dose-1",
+            text="The target dosage was 250 mg per day.",
+            vector=vec,
+            level="sentence",
+            category="dosing",
+            source_ref="protocol.md",
+        )
+        detector = make_source_coverage_detector([fact], similarity_threshold=0.55)
+        draft_node = DirtyNode(
+            node_id="sec-1::s0",
+            text="The target dosage was 300 mg per day.",
+            level="sentence",
+            section_id="sec-1",
+            content_hash=node_hash("The target dosage was 300 mg per day."),
+        )
+        signals = detector((draft_node,), [vec])
+        self.assertEqual(len(signals), 1)
+        sig = signals[0]
+        self.assertEqual(sig["kind"], "source_coverage")
+        self.assertEqual(sig["subkind"], "partial_source_coverage")
+        mismatches = sig["value"]["evidence"].get("numeric_mismatches")
+        self.assertIsInstance(mismatches, list)
+        self.assertEqual(len(mismatches), 1)
+        self.assertEqual(mismatches[0]["claim_quantity"], "300 mg")
+        self.assertEqual(mismatches[0]["source_quantity"], "250 mg")
+
+        # Live loopback integration: --sources enables source_coverage + POST /v1/export-context works
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            src_md = Path(tmp) / "sources.md"
+            src_md.write_text(
+                "# Measurements\n\n"
+                "Helium mass spectrometry verified leak rates below ten mbar liters per second.\n",
+                encoding="utf-8",
+            )
+            service, handler = build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                sources_path=src_md,
+            )
+            try:
+                with service:
+                    host, port = service.address
+                    t0 = "Optical interferometers recorded displacement at ten kilohertz."
+                    conn_b = http.client.HTTPConnection(host, port, timeout=10.0)
+                    try:
+                        conn_b.request(
+                            "POST",
+                            "/v1/batch",
+                            body=json.dumps(
+                                {
+                                    "items": [
+                                        {
+                                            "id": "sec-1::s0",
+                                            "section_id": "sec-1",
+                                            "text": t0,
+                                            "hash": node_hash(t0),
+                                        }
+                                    ]
+                                }
+                            ).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                        )
+                        resp_b = conn_b.getresponse()
+                        status = resp_b.status
+                        batch_resp = json.loads(resp_b.read().decode("utf-8"))
+                    finally:
+                        conn_b.close()
+                    self.assertEqual(status, 200)
+                    emitted_signals = batch_resp["results"][0]["result"]["signals"]
+                    sc_signals = [s for s in emitted_signals if s.get("kind") == "source_coverage"]
+                    self.assertGreaterEqual(len(sc_signals), 1)
+
+                    # Export those v2 signals via POST /v1/export-context on the same live server
+                    conn = http.client.HTTPConnection(host, port, timeout=10.0)
+                    try:
+                        conn.request(
+                            "POST",
+                            "/v1/export-context",
+                            body=json.dumps({"signals": sc_signals}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                        )
+                        resp = conn.getresponse()
+                        export_body = json.loads(resp.read().decode("utf-8"))
+                        self.assertEqual(resp.status, 200)
+                    finally:
+                        conn.close()
+                    self.assertEqual(export_body["schema"], "stw.signal/v2")
+                    self.assertEqual(len(export_body["grounding_and_consistency"]), len(sc_signals))
+                    self.assertEqual(export_body["structural_awareness_only"], [])
+            finally:
+                handler.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()
