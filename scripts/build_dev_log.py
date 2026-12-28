@@ -1227,6 +1227,22 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         ),
     },
     {
+        "item": "VF-09",
+        "path": "experiments/results/UX-01-03-proposal-browser.json",
+        "also": "experiments/results/GE-03-live-proposal-browser.json",
+        "kind": "vf09_proposals_dev_log_refresh",
+        "gate": "D-210 / Stage-1",
+        "lead": "Stage-1 proposals, live local-LLM bridge & service hardening through VF-09",
+        "limit": (
+            "LLM-built / synthetic browser verification (provisional), "
+            "no expert labels, proposals opt-in default-OFF, not a gate verdict"
+        ),
+        "scope": (
+            "D-210 Stage-1 proposal workflow (UX-01–UX-03, VF-07, EL-02, GE-03/GE-04, VF-08/VF-09) "
+            "& service hardening (LY-09/LY-11, SV-02/CA-01, DS-01)"
+        ),
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -11239,6 +11255,272 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": "",
             "docs_said": "tracked",
             "outcome": "D-192/opt-in flags off, G-01 move off (I6)",
+        }
+
+    if kind == "vf09_proposals_dev_log_refresh":
+        ge_rel = entry.get("also", "").strip()
+        if not ge_rel or " " in ge_rel:
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted 1 secondary record for {entry['item']}, got {ge_rel!r}. The build stops."
+            )
+
+        def _is_int(v: Any) -> bool:
+            return isinstance(v, int) and not isinstance(v, bool)
+
+        def _is_zero_cost(v: Any) -> bool:
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) == 0.0
+
+        def _load_json_obj(sec_rel: str) -> dict[str, Any]:
+            sec_path = repo_root / sec_rel
+            if not sec_path.is_file():
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted the browser verification record of {entry['item']}, found no such file. "
+                    "The page claims to cover this record, so the build stops."
+                )
+            try:
+                payload = json.loads(sec_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted valid JSON for {entry['item']}, got error ({exc}). The build stops."
+                ) from exc
+            if not isinstance(payload, dict):
+                raise SystemExit(f"dev-log: {sec_rel}: wanted JSON object for {entry['item']}. The build stops.")
+            return payload
+
+        def _validate_proposal_cases(
+            sec_rel: str,
+            payload: dict[str, Any],
+            expected_check: str,
+            required_true_keys: tuple[str, ...],
+        ) -> tuple[list[str], list[str]]:
+            if payload.get("check") != expected_check:
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted check={expected_check!r}, got {payload.get('check')!r}. The build stops."
+                )
+            if payload.get("all_passed") is not True:
+                raise SystemExit(f"dev-log: {sec_rel}: wanted all_passed=true. The build stops.")
+            cases_total = payload.get("cases_total")
+            cases_passed = payload.get("cases_passed")
+            cases = payload.get("cases")
+            if (
+                not _is_int(cases_total)
+                or not _is_int(cases_passed)
+                or cases_total <= 0
+                or cases_passed != cases_total
+                or not isinstance(cases, list)
+                or len(cases) != cases_total
+            ):
+                raise SystemExit(
+                    f"dev-log: {sec_rel}: wanted all cases passing ({cases_passed}/{cases_total}). The build stops."
+                )
+            viewports: list[str] = []
+            themes: list[str] = []
+            for case in cases:
+                if (
+                    not isinstance(case, dict)
+                    or case.get("passed") is not True
+                    or not _is_int(case.get("verification_axes_count"))
+                    or case.get("verification_axes_count") != 6
+                    or not _is_int(case.get("verification_axes_not_available_count"))
+                    or case.get("verification_axes_not_available_count") != 4
+                    or case.get("vf11_methods_visible") is not True
+                    or case.get("zero_doc_steps_on_open") is not True
+                    or case.get("accept_mutated_doc") is not True
+                    or case.get("accept_provenance_machine") is not True
+                    or case.get("accept_log_count_exact") is not True
+                    or case.get("accept_panel_values_ok") is not True
+                    or case.get("undo_restored_exact_hash") is not True
+                    or case.get("manual_edit_logged_el02") is not True
+                    or not _is_int(case.get("inline_style_nodes_count"))
+                    or case.get("inline_style_nodes_count") != 0
+                    or not _is_int(case.get("banned_i8_strings_count"))
+                    or case.get("banned_i8_strings_count") != 0
+                    or not _is_int(case.get("undefined_strings_count"))
+                    or case.get("undefined_strings_count") != 0
+                    or not _is_int(case.get("horizontal_overflow_px"))
+                    or case.get("horizontal_overflow_px") != 0
+                    or not _is_int(case.get("console_or_page_errors_count"))
+                    or case.get("console_or_page_errors_count") != 0
+                    or not _is_int(case.get("external_requests_count"))
+                    or case.get("external_requests_count") != 0
+                    or not isinstance(case.get("viewport"), str)
+                    or not case["viewport"].strip()
+                    or not isinstance(case.get("theme"), str)
+                    or not case["theme"].strip()
+                    or any(case.get(k) is not True for k in required_true_keys)
+                ):
+                    raise SystemExit(
+                        f"dev-log: {sec_rel}: failed browser invariant or proposal case check in {expected_check}. The build stops."
+                    )
+                if case["viewport"] not in viewports:
+                    viewports.append(case["viewport"])
+                if case["theme"] not in themes:
+                    themes.append(case["theme"])
+            return viewports, themes
+
+        # 1. Parse UX-01-03-proposal-browser.json fail-closed.
+        ux_json = _load_json_obj(rel_path)
+        ux_prov = ux_json.get("provenance")
+        if (
+            not isinstance(ux_prov, dict)
+            or ux_prov.get("basis") != "LLM-built / synthetic browser verification (provisional)"
+            or not _is_int(ux_prov.get("expert_count"))
+            or ux_prov.get("expert_count") != 0
+            or not _is_zero_cost(ux_prov.get("cost_usd"))
+            or ux_prov.get("offline_i9") is not True
+            or not isinstance(ux_prov.get("note"), str)
+            or "not a G-02/G-08 gate verdict" not in ux_prov["note"]
+        ):
+            raise SystemExit(
+                f"dev-log: {rel_path}: wanted provisional synthetic provenance (expert_count=0, cost_usd=0, offline_i9=true, not a G-02/G-08 gate verdict). The build stops."
+            )
+        ux_vps, ux_themes = _validate_proposal_cases(
+            rel_path,
+            ux_json,
+            "UX-01-03-proposal-browser",
+            (
+                "default_off_zero_requests",
+                "zero_doc_steps_on_escape_reject",
+                "reject_panel_values_ok",
+                "acceptance_stats_refreshed",
+            ),
+        )
+
+        # 2. Parse GE-03-live-proposal-browser.json fail-closed.
+        ge_json = _load_json_obj(ge_rel)
+        ge_model = ge_json.get("model")
+        if not isinstance(ge_model, str) or not ge_model.strip():
+            raise SystemExit(f"dev-log: {ge_rel}: wanted non-empty model string for {entry['item']}. The build stops.")
+        ge_prov = ge_json.get("provenance")
+        if (
+            not isinstance(ge_prov, dict)
+            or ge_prov.get("basis") != "LLM-built / synthetic live-LLM browser verification (provisional)"
+            or not _is_int(ge_prov.get("expert_count"))
+            or ge_prov.get("expert_count") != 0
+            or not _is_zero_cost(ge_prov.get("cost_usd"))
+            or ge_prov.get("offline_local_only") is not True
+            or ge_prov.get("g02_gate_verdict") is not False
+            or not isinstance(ge_prov.get("note"), str)
+            or "not a G-02/G-08 gate verdict" not in ge_prov["note"]
+        ):
+            raise SystemExit(
+                f"dev-log: {ge_rel}: wanted provisional live-LLM provenance (expert_count=0, cost_usd=0, offline_local_only=true, g02_gate_verdict=false). The build stops."
+            )
+        ge_vps, ge_themes = _validate_proposal_cases(
+            ge_rel,
+            ge_json,
+            "GE-03-live-proposal-browser",
+            ("status_mode_local_llm", "accept_run_id_hex64"),
+        )
+
+        # 3. Fail-closed check on docs/todo-07-proposals.md for GE-03/GE-04 (PR #2002) and VF-08/VF-09 (PR #2003).
+        prop_rel = "docs/todo-07-proposals.md"
+        prop_path = repo_root / prop_rel
+        if not prop_path.is_file():
+            raise SystemExit(
+                f"dev-log: {prop_rel}: wanted proposal subsystem tracker for {entry['item']}, found no such file. The build stops."
+            )
+        prop_text = prop_path.read_text(encoding="utf-8")
+        for row_id, required_tokens in (
+            ("GE-03", ("PR #2002", "GE-03-live-proposal-browser.json")),
+            ("GE-04", ("PR #2002",)),
+            ("VF-08", ("PR #2003", ".proposal-hidden-counter")),
+            ("VF-09", ("PR #2003", ".proposal-candidates-bar")),
+        ):
+            m_row = re.search(
+                r"(?ms)^- \[[ xX~]\] \*\*%s\*\*.*?(?=^- \[|^#|\Z)" % re.escape(row_id),
+                prop_text,
+            )
+            if not m_row:
+                raise SystemExit(
+                    f"dev-log: {prop_rel}: wanted row **{row_id}** for {entry['item']}, found none. The build stops."
+                )
+            row_body = m_row.group(0)
+            for tok in required_tokens:
+                if tok not in row_body:
+                    raise SystemExit(
+                        f"dev-log: {prop_rel}: wanted {tok!r} recorded under **{row_id}** for {entry['item']}, found none. The build stops."
+                    )
+
+        # 4. Dynamic docs/todo-0*.md active checkbox counts (never hard-coded).
+        todo_files = sorted((repo_root / "docs").glob("todo-0*.md"))
+        if not todo_files:
+            raise SystemExit("dev-log: docs/todo-0*.md: wanted subsystem todo files, found none. The build stops.")
+        done_rows = 0
+        open_rows = 0
+        for tpath in todo_files:
+            ttxt = tpath.read_text(encoding="utf-8")
+            done_rows += len(re.findall(r"^- \[[xX]\] ", ttxt, re.M))
+            open_rows += len(re.findall(r"^- \[ \] ", ttxt, re.M))
+        active_total = done_rows + open_rows
+        if active_total <= 0:
+            raise SystemExit("dev-log: docs/todo-0*.md: wanted active checkboxes, found 0. The build stops.")
+
+        ux_passed = ux_json["cases_passed"]
+        ux_total = ux_json["cases_total"]
+        ux_axes = ux_json["cases"][0]["verification_axes_count"]
+        ux_na = ux_json["cases"][0]["verification_axes_not_available_count"]
+        ux_ok = ux_axes - ux_na
+        ge_passed = ge_json["cases_passed"]
+        ge_total = ge_json["cases_total"]
+        ux_vp_csv = " & ".join(ux_vps)
+        ux_vp_slash = "/".join(ux_vps)
+        ux_theme_slash = "/".join(ux_themes)
+        ge_vp_slash = "/".join(ge_vps)
+        ge_theme_slash = "/".join(ge_themes)
+        ux_basis = ux_prov["basis"]
+
+        return {
+            "item": entry["item"],
+            "covers": "VF-09",
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']}: "
+                f"D-210 Stage-1 proposal workflow wired behind default-OFF --enable-proposals (I6): "
+                f"UX-01–UX-03 diff-first panel, VF-07 {ux_axes}-axis verification panel ({ux_ok} ok, {ux_na} unavailable, VF-11), "
+                f"and EL-02 provenance & manual-edit capture pass {ux_passed}/{ux_total} Chromium "
+                f"({ux_vp_csv} {ux_theme_slash}, 0 doc steps I5, 0 errors, 0 px overflow); "
+                f"GE-03/GE-04 stdlib local-LLM proposal bridge verified live on {ge_model} {ge_passed}/{ge_total} Chromium "
+                f"({ge_vp_slash} {ge_theme_slash}, local-llm mode, 64-hex run id); "
+                f"VF-08/VF-09 multi-candidate switcher, hidden-candidate counter/toggle & non-directive ordering note wired in editor UI; "
+                f"service hardening adds LY-09/LY-11 handler FastPath.forget_sections, SV-02/CA-01 batched LMDB & evictions, "
+                f"and DS-01 label-store locking & 0o600/O_NOFOLLOW; "
+                f"active docs/todo-0*.md now {done_rows}/{active_total} "
+                f"({ux_basis}, expert_count = 0, $0.00 USD, offline I9, not a G-02/G-08 gate verdict)."
+            ),
+            "population": (
+                f"{ux_total} synthetic browser cases ({ux_vp_slash}, {ux_theme_slash}) + "
+                f"{ge_total} live local-{ge_model} browser cases ({ge_vp_slash}, {ge_theme_slash}) + "
+                f"{active_total} active backlog rows (0 expert labels)"
+            ),
+            "basis": f"{ux_basis} (expert_count = 0, $0.00 USD, offline I9, default-OFF I6, not a G-02/G-08 gate verdict)",
+            "source": rel_path,
+            "verdict": f"{ux_basis} (expert_count = 0, $0.00, offline I9, default-OFF I6, not a G-02/G-08 gate verdict) |",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": (
+                f"Stage-1 proposals & hardening ({done_rows}/{active_total}): "
+                f"UX-01–03/VF-07/EL-02 {ux_passed}/{ux_total} Chromium ({ux_vp_slash} {ux_theme_slash}, {ux_axes} axes, 0 err, 0 px); "
+                f"GE-03/04 live {ge_model} {ge_passed}/{ge_total} Chromium; "
+                f"VF-08/09 multi-candidate UI; LY-09/11 FastPath.forget_sections, SV-02/CA-01 LMDB/evictions, DS-01 0o600/O_NOFOLLOW; default-OFF I6"
+            ),
+            "tldr": (
+                f"D-210 Stage-1 proposal workflow wired behind default-OFF --enable-proposals (I6): "
+                f"UX-01–UX-03 diff-first panel, VF-07 {ux_axes}-axis verification panel ({ux_ok} ok, {ux_na} unavailable, VF-11), "
+                f"and EL-02 provenance & manual-edit capture pass {ux_passed}/{ux_total} Chromium "
+                f"({ux_vp_csv} {ux_theme_slash}, 0 doc steps I5, 0 errors, 0 px overflow); "
+                f"GE-03/GE-04 stdlib local-LLM proposal bridge verified live on {ge_model} {ge_passed}/{ge_total} Chromium "
+                f"({ge_vp_slash} {ge_theme_slash}, local-llm mode, 64-hex run id); "
+                f"VF-08/VF-09 multi-candidate switcher, hidden-candidate counter/toggle & non-directive ordering note wired in editor UI; "
+                f"service hardening adds LY-09/LY-11 handler forget-sections, SV-02/CA-01 batched LMDB & evictions, "
+                f"and DS-01 label-store locking & 0o600/O_NOFOLLOW; "
+                f"active docs/todo-0*.md now {done_rows}/{active_total} "
+                f"({ux_basis}, 0 expert, $0.00 USD, offline I9, not a G-02/G-08 gate verdict)"
+            ),
+            "docs": "",
+            "docs_said": "tracked",
+            "outcome": "proposals opt-in default-OFF (--enable-proposals, I6), G-02/G-08 pending",
         }
 
     if kind == "mv126_topup_effect":
