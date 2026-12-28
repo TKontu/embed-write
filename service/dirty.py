@@ -4,10 +4,12 @@ Unwired by design until IR-01 consumes the dirty set and NI-01/NI-05 supply
 node ids.
 
 Scale: ``Hierarchy.from_nodes`` is O(nodes) time and memory and consumes its
-input once; ``dirty_set`` is O(changed * depth) with depth <= 3.
+input once; ``dirty_set`` is O(changed * depth) with depth <= 3. The 100 000-word
+synthetic document-scale bound (~50 sections, ~1 000 blocks, ~5 000 sentences =
+6 050 nodes) is verified in ``tests/test_dirty.py``.
 
-Residuals: the 100 000-word document bound is untested; IR-03 late-chunking
-sibling invalidation is out of scope (siblings are never dirtied here).
+Residuals: IR-03 late-chunking sibling invalidation is out of scope (siblings are
+never dirtied here); synthetic tests only until live NI-01/NI-05 wiring.
 """
 
 from collections.abc import Iterable
