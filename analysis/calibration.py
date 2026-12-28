@@ -16,13 +16,17 @@ is empty it falls back to fitting and reporting on the whole held-out split and 
 
 Unwired by design: the production caller is the fast layer / PT-05 ONNX export.
 Residual: only labelled held-out nodes' vectors are loaded (load_vectors streams the JSONL);
-memory is O(held-out examples x labels). The 100k-sentence bound is untested.
+memory is O(held-out examples x labels). Synthetic 100k-example scale is verified for
+IsotonicCalibration.fit/apply (O(log K) bisect lookup), TemperatureScaling.apply, ece and
+reliability; real corpus-scale embeddings remain untested.
 """
 
 import argparse
+import bisect
 import hashlib
 import json
 import math
+from numbers import Real
 import sys
 
 from analysis.classifier_head import load_model, load_vectors
@@ -62,7 +66,10 @@ class TemperatureScaling:
     method = "temperature"
 
     def __init__(self, temperature=1.0):
-        self.temperature = temperature
+        if (isinstance(temperature, bool) or not isinstance(temperature, Real)
+                or not math.isfinite(temperature) or temperature <= 0):
+            raise ValueError("temperature must be a finite real number > 0")
+        self.temperature = float(temperature)
 
     def fit(self, probs, labels, *, lo=-3.0, hi=3.0, iterations=60):
         """labels are class indices into the probability vectors; None (unseen) is skipped."""
@@ -99,7 +106,29 @@ class IsotonicCalibration:
     method = "isotonic"
 
     def __init__(self, xs=None, ys=None):
-        self.xs, self.ys = xs or [], ys or []
+        if xs is None and ys is None:
+            self.xs, self.ys = [], []
+            return
+        if xs is None or ys is None:
+            raise ValueError("xs and ys must both be provided or both be None")
+        xs_list = list(xs)
+        ys_list = list(ys)
+        if len(xs_list) != len(ys_list):
+            raise ValueError("xs and ys must have the same length")
+        validated_xs = []
+        validated_ys = []
+        for x in xs_list:
+            if isinstance(x, bool) or not isinstance(x, Real) or not math.isfinite(x):
+                raise ValueError("xs must contain only finite real numbers")
+            fx = float(x)
+            if validated_xs and fx < validated_xs[-1]:
+                raise ValueError("xs must be non-decreasing")
+            validated_xs.append(fx)
+        for y in ys_list:
+            if isinstance(y, bool) or not isinstance(y, Real) or not math.isfinite(y):
+                raise ValueError("ys must contain only finite real numbers")
+            validated_ys.append(float(y))
+        self.xs, self.ys = validated_xs, validated_ys
 
     def fit(self, probs, labels):
         pairs = sorted((_top(p)[1], 1.0 if _top(p)[0] == y else 0.0)
@@ -120,15 +149,18 @@ class IsotonicCalibration:
 
     def _map(self, x):
         xs, ys = self.xs, self.ys
+        if not xs:
+            raise ValueError("isotonic calibrator is not fitted")
         if x <= xs[0]:
             return ys[0]
         if x >= xs[-1]:
             return ys[-1]
-        for i in range(1, len(xs)):
-            if x <= xs[i]:
-                t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
-                return ys[i - 1] + t * (ys[i] - ys[i - 1])
-        return ys[-1]
+        i = bisect.bisect_left(xs, x)
+        denom = xs[i] - xs[i - 1]
+        if denom == 0.0:
+            return ys[i]
+        t = (x - xs[i - 1]) / denom
+        return ys[i - 1] + t * (ys[i] - ys[i - 1])
 
     def apply(self, probs):
         out = []

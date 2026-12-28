@@ -1,6 +1,9 @@
 import itertools
 import math
+import os
 import random
+import subprocess
+import sys
 import time
 import unittest
 from unittest import mock
@@ -8,6 +11,8 @@ from unittest import mock
 import analysis.redundancy as redundancy_mod
 from analysis.redundancy import RedundantPair, Unit, redundant_pairs
 from service.vectors import CrossLevelError, Level, LevelVector, cosine
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def vec(*values, level=Level.SENTENCE):
@@ -199,18 +204,137 @@ class RedundancyTests(unittest.TestCase):
             unit(f'u{i}', f's{i // 2}', i, *(rng.uniform(-1, 1) for _ in range(32)))
             for i in range(6)
         ]
-        vec_res = redundant_pairs(units, threshold=-0.5, limit=4)
-        with mock.patch.object(redundancy_mod, 'np', None):
-            fallback_res = redundant_pairs(units, threshold=-0.5, limit=4)
-        self.assertEqual(len(vec_res), len(fallback_res))
-        for v, f in zip(vec_res, fallback_res):
-            self.assertEqual(
-                (v.first, v.second, v.first_section, v.second_section),
-                (f.first, f.second, f.first_section, f.second_section),
-            )
-            self.assertIs(type(v.score), float)
-            self.assertIs(type(f.score), float)
-            self.assertLessEqual(abs(v.score - f.score), 1e-12)
+        vec_res = redundant_pairs(units, threshold=-0.5, limit=4, _use_numpy=True)
+        fallback_res = redundant_pairs(units, threshold=-0.5, limit=4, _use_numpy=False)
+        self.assertEqual(vec_res, fallback_res)
+        with mock.patch.object(redundancy_mod, '_try_import_numpy', return_value=None):
+            patched_res = redundant_pairs(units, threshold=-0.5, limit=4)
+        self.assertEqual(vec_res, patched_res)
+
+    def test_i9_lazy_import_hygiene(self):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                '-c',
+                (
+                    'import sys, analysis.redundancy; '
+                    'bad = {"torch", "transformers", "numpy"} & set(sys.modules); '
+                    'assert not bad, f"eagerly imported: {sorted(bad)}"'
+                ),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_multiblock_cross_block_tie_and_threshold_parity(self):
+        # 1,200 units span 3 blocks of _BLOCK_SIZE=512 (0..511, 512..1023, 1024..1199).
+        rng = random.Random(92201)
+        dim = 8
+        units = []
+        # Base vectors for controlled ties and near-threshold pairs across blocks.
+        tie_vec = (1.0, 2.0, -1.5, 0.5, 3.0, -2.0, 1.25, -0.75)
+        # Exact cosine(v_a, v_b) = 0.96 using 3-4-5 ratio embedded in 8 dims.
+        near_a = (3.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        near_b = (4.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        # Near-threshold vector slightly perturbed around 0.96.
+        near_below = (4.0, 2.999999, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        # Exact boundary pair at cosine(u, v) using non-dyadic values to expose matmul ULP drift.
+        drift_a = (1.0 / 3.0, 2.0 / 7.0, -5.0 / 11.0, 7.0 / 13.0,
+                   -3.0 / 17.0, 11.0 / 19.0, -2.0 / 23.0, 5.0 / 29.0)
+        drift_b = (1.0 / 3.0 + 1e-3, 2.0 / 7.0 - 2e-3, -5.0 / 11.0 + 1e-3, 7.0 / 13.0,
+                   -3.0 / 17.0, 11.0 / 19.0, -2.0 / 23.0, 5.0 / 29.0)
+        exact_drift_threshold = cosine(vec(*drift_a), vec(*drift_b))
+
+        special = {
+            # Cross-block identical-score ties (different sections, non-adjacent).
+            10: ('s_t0', tie_vec),
+            520: ('s_t1', tie_vec),
+            1050: ('s_t2', tie_vec),
+            # Same-section duplicate (must be excluded).
+            600: ('s_t1', tie_vec),
+            # Adjacent across block boundary (511 and 512, different sections -> must be excluded).
+            511: ('s_adj0', tie_vec),
+            512: ('s_adj1', tie_vec),
+            # Near-threshold pairs across blocks.
+            20: ('s_n0', near_a),
+            530: ('s_n1', near_b),
+            1060: ('s_n2', near_below),
+            # Exact matmul-vs-cosine boundary pair across blocks 0 and 2.
+            30: ('s_d0', drift_a),
+            1100: ('s_d1', drift_b),
+        }
+
+        for idx in range(1200):
+            if idx in special:
+                sec, vals = special[idx]
+            else:
+                sec = f'sec{idx // 40}'
+                # Orthogonal-ish noise with moderate norm so few random pairs exceed 0.95.
+                vals = tuple(rng.uniform(-1.0, 1.0) for _ in range(dim))
+            units.append(unit(f'u{idx}', sec, idx, *vals))
+
+        for threshold, limit in (
+            (0.96, None),
+            (0.96, 5),
+            (exact_drift_threshold, None),
+            (exact_drift_threshold, 10),
+        ):
+            with self.subTest(threshold=threshold, limit=limit):
+                got_np = redundant_pairs(units, threshold=threshold, limit=limit, _use_numpy=True)
+                got_py = redundant_pairs(units, threshold=threshold, limit=limit, _use_numpy=False)
+                self.assertEqual(got_np, got_py)
+                # Adjacent cross-block pair (u511, u512) and same-section pair (u520, u600) excluded.
+                pair_ids = {(p.first, p.second) for p in got_np}
+                self.assertNotIn(('u511', 'u512'), pair_ids)
+                self.assertNotIn(('u520', 'u600'), pair_ids)
+
+    def test_2000_unit_scale_under_5s(self):
+        rng = random.Random(2000)
+        dim = 16
+        # Plant 5 exact-duplicate cross-section pairs with distinct high-similarity scores.
+        planted_base = [
+            tuple(1.0 if j == k else 0.0 for j in range(dim))
+            for k in range(5)
+        ]
+        # Background vectors lie strictly in dims 5..15 so they are orthogonal to planted_base.
+        units = []
+        planted_indices = {
+            0: ('s_p0', planted_base[0]),
+            1000: ('s_p1', planted_base[0]),
+            10: ('s_p2', planted_base[1]),
+            1100: ('s_p3', planted_base[1]),
+            20: ('s_p4', planted_base[2]),
+            1200: ('s_p5', planted_base[2]),
+            30: ('s_p6', planted_base[3]),
+            1300: ('s_p7', planted_base[3]),
+            40: ('s_p8', planted_base[4]),
+            1400: ('s_p9', planted_base[4]),
+        }
+        for idx in range(2000):
+            if idx in planted_indices:
+                sec, vals = planted_indices[idx]
+            else:
+                sec = f'sec{idx // 50}'
+                vals = (0.0,) * 5 + tuple(rng.uniform(-1.0, 1.0) for _ in range(dim - 5))
+            units.append(unit(f'n{idx}', sec, idx, *vals))
+
+        t0 = time.perf_counter()
+        pairs = redundant_pairs(units, threshold=0.95, limit=50)
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 5.0, f'2,000-unit scale test took {elapsed:.3f}s (>= 5s)')
+        self.assertLessEqual(len(pairs), 50)
+        expected_top5 = [
+            ('n0', 'n1000'),
+            ('n10', 'n1100'),
+            ('n20', 'n1200'),
+            ('n30', 'n1300'),
+            ('n40', 'n1400'),
+        ]
+        self.assertEqual([(p.first, p.second) for p in pairs[:5]], expected_top5)
+        for p in pairs[:5]:
+            self.assertAlmostEqual(p.score, 1.0, places=12)
 
     def test_12x1024_microbenchmark_under_15ms(self):
         rng = random.Random(1024)
