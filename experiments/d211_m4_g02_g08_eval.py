@@ -67,6 +67,7 @@ DEFAULT_TOUCHPOINT_OUT = REPO_ROOT / "experiments" / "results" / "D211-M4-touchp
 DEFAULT_DEDUP_CUTOFF = 0.990
 DEFAULT_CONTRA_VETO = 0.35
 DEFAULT_MEANING_THRESHOLD = 0.80
+CONDITION_C_PROMPT_FORMAT = "structured_text"
 CONTRA_VETO_SWEEP: tuple[float | None, ...] = (None, 0.25, 0.30, 0.35, 0.40, 0.50)
 MEANING_THRESHOLD_SWEEP: tuple[float, ...] = (0.60, 0.70, 0.80)
 CONDITION_A_PROMPT_PREFIX = (
@@ -947,12 +948,6 @@ def run_stage1_propose(
             "intended_move": rec["move"],
             "role_confidence": rec["move_confidence"],
             "preserved_support_tokens": rec["support_tokens"],
-            "instruction": (
-                "Rewrite ONLY the selected passage.text (never rewrite or copy exemplars or "
-                "neighbouring sentences). Preserve the exact intended rhetorical move and keep "
-                "all numeric values, units, and citation keys from passage.text verbatim. "
-                "Return only the single rewritten sentence with no preamble, bullets, or commentary."
-            ),
             "epistemic_notice": "Read-only observations; writer decides.",
         }
         prop_c = generate_proposal(
@@ -978,6 +973,7 @@ def run_stage1_propose(
             signals_context=signals_ctx,
             dedup_cutoff=DEFAULT_DEDUP_CUTOFF,
             prefer_support_preserved=True,
+            prompt_format=CONDITION_C_PROMPT_FORMAT,
         )
         prop_c_candidates = prop_c.get("candidates") or []
         if not prop_c_candidates:
@@ -1006,6 +1002,7 @@ def run_stage1_propose(
         "computed_at": _utc_now_iso(),
         "gq_lease_id": gq_lease_id or os.environ.get("GQ_LEASE_ID") or "unspecified",
         "generator_model": model,
+        "prompt_format": CONDITION_C_PROMPT_FORMAT,
         "n_proposals": len(out_rows),
     }
     (work_dir / "stage1_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -1043,7 +1040,7 @@ def run_stage2_cross_family(
         gateway_url,
         model,
         allow_lan=True,
-        timeout_s=180.0,
+        timeout_s=300.0,
         api_key=api_key,
     )
     perturb_sampling = SamplingParams(seed=101, temperature=0.35, top_p=0.95, max_tokens=256)
@@ -1409,6 +1406,7 @@ def run_stage3_score(
         "g08_gate_verdict": False,
         "generator_model": gen_model,
         "verifier_model": ver_model,
+        "prompt_format": stage1_meta.get("prompt_format", CONDITION_C_PROMPT_FORMAT),
         "cross_family_verified": is_cross_family(gen_model, ver_model),
         "device_name": device_name,
         "dedup_cutoff": DEFAULT_DEDUP_CUTOFF,

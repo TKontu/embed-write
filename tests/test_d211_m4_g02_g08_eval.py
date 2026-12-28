@@ -349,6 +349,68 @@ class TestTouchpointSchemaAndI8I9(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("I9_OK", proc.stdout)
 
+    def test_stage1_condition_c_requests_structured_text_and_records_prompt_format(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            work_dir = Path(tmpdir)
+            ex_path = work_dir / "exemplars_000.jsonl"
+            ex_path.write_text("", encoding="utf-8")
+            passage = {
+                "id": "arxiv_cs__2612.25001::sec-1:s0",
+                "doc_id": "arxiv_cs__2612.25001",
+                "section": "sec-1",
+                "heading": "Results",
+                "text": "Our model reaches 94.2% accuracy [14].",
+                "move": "report_finding_or_observation",
+                "move_confidence": 0.91,
+                "move_accepted": True,
+                "has_support": True,
+                "support_tokens": ["cite:14", "num:94.2%"],
+                "neighbours_before": ["Earlier baseline reached 88.0% [10]."],
+                "neighbours_after": ["Future work extends this to larger benchmarks."],
+                "section_sents": ["Our model reaches 94.2% accuracy [14]."],
+                "sent_index": 0,
+                "exemplars_path": str(ex_path),
+            }
+            (work_dir / "stage0_passages.jsonl").write_text(
+                json.dumps(passage) + "\n", encoding="utf-8"
+            )
+
+            seen_kwargs: list[dict] = []
+
+            class FakeBaselineClient:
+                def __init__(self, *args, **kwargs):
+                    pass
+
+                def complete(self, prompt, sampling):
+                    return "Our model achieves 94.2% accuracy [14]."
+
+            def fake_generate_proposal(**kwargs):
+                seen_kwargs.append(dict(kwargs))
+                return {
+                    "candidates": [{"text": "Our approach reaches 94.2% accuracy [14]."}],
+                    "exemplar_ids": ["ex-1"],
+                    "generation_run_id": "a" * 64,
+                }
+
+            with (
+                mock.patch.object(mod, "_LocalProposalLLMClient", FakeBaselineClient),
+                mock.patch.object(mod, "generate_proposal", side_effect=fake_generate_proposal),
+            ):
+                meta = mod.run_stage1_propose(
+                    work_dir=work_dir,
+                    gateway_url="http://127.0.0.1:9292/v1",
+                    model="gemma-26b-gguf",
+                    gq_lease_id="test-lease",
+                )
+
+            self.assertEqual(len(seen_kwargs), 1)
+            self.assertEqual(seen_kwargs[0].get("prompt_format"), "structured_text")
+            self.assertEqual(meta.get("prompt_format"), "structured_text")
+            saved_meta = json.loads((work_dir / "stage1_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved_meta.get("prompt_format"), "structured_text")
+
 
 if __name__ == "__main__":
     unittest.main()

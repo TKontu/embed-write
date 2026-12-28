@@ -447,6 +447,114 @@ class ProposeTests(unittest.TestCase):
         self.assertEqual(bad_client.stream_calls, [])
         self.assertEqual(bad_client.complete_calls, [])
 
+    def test_prompt_format_default_legacy_json_and_invalid_rejected(self):
+        client = FakeClient()
+        embed = self.orthogonal_embed([f'text-{s}' for s in range(10, 12)])
+        res_default = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=client,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+        )
+        expected_legacy = render_prompt(
+            self.context,
+            self.exemplars,
+            current_document_id='current',
+            section_type='results',
+            limit=2,
+        )[0]
+        self.assertEqual(res_default.record.prompt, expected_legacy)
+
+        bad_client = FakeClient()
+        for bad_fmt in ('markdown', 'json', '', None, 123):
+            with self.subTest(bad_fmt=bad_fmt), self.assertRaises(ValueError):
+                self.api.propose(
+                    self.context,
+                    self.exemplars,
+                    client=bad_client,
+                    base_sampling=self.base,
+                    n=1,
+                    embed=embed,
+                    cutoff=0.9,
+                    current_document_id='current',
+                    section_type='results',
+                    exemplar_limit=2,
+                    prompt_format=bad_fmt,
+                )
+        self.assertEqual(bad_client.calls, [])
+
+    def test_prompt_format_structured_text_sections_ordering_and_reproducibility(self):
+        ctx_with_neighbours = GenerationContext(
+            Passage('p2', 'Our model reaches 94.2% accuracy [14].', 'claim'),
+            's1',
+            'Results',
+            'FULL_SECTION_WALL_SHOULD_NOT_BE_DUMPED_IN_STRUCTURED_TEXT.',
+            before=(Passage('p1', 'Earlier baseline reached 88.0% [10].', 'context'),),
+            after=(Passage('p3', 'Future work will test larger datasets.', 'future'),),
+        )
+        client = FakeClient()
+        embed = self.orthogonal_embed([f'text-{s}' for s in range(10, 12)])
+        res = self.api.propose(
+            ctx_with_neighbours,
+            self.exemplars,
+            client=client,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            signals_context={'schema': 'stw.signal/v2', 'intended_move': 'claim'},
+            prompt_format='structured_text',
+        )
+        prompt = res.record.prompt
+        self.assertEqual(prompt, client.calls[0][0])
+        self.assertEqual(res.record.exemplar_ids, ('ext-1', 'ext-2'))
+        self.assertNotIn('Own document example.', prompt)
+        self.assertNotIn('FULL_SECTION_WALL_SHOULD_NOT_BE_DUMPED_IN_STRUCTURED_TEXT.', prompt)
+        self.assertIn('<style_exemplars>', prompt)
+        self.assertIn('External example one.', prompt)
+        self.assertIn('External example two.', prompt)
+        self.assertIn('<surrounding_context>', prompt)
+        self.assertIn('Earlier baseline reached 88.0% [10].', prompt)
+        self.assertIn('Future work will test larger datasets.', prompt)
+        self.assertIn('<evidence_context>', prompt)
+        self.assertIn('stw.signal/v2', prompt)
+        self.assertIn('<target_passage>\nOur model reaches 94.2% accuracy [14].\n</target_passage>', prompt)
+        self.assertTrue(prompt.rstrip().endswith('Rewritten passage:'))
+        # <target_passage> block must appear after exemplars, surrounding context, and evidence context
+        self.assertLess(prompt.index('<style_exemplars>\n'), prompt.index('<surrounding_context>\n'))
+        self.assertLess(prompt.index('<surrounding_context>\n'), prompt.index('<evidence_context>\n'))
+        self.assertLess(prompt.index('<evidence_context>\n'), prompt.index('<target_passage>\n'))
+
+        # Without exemplars or signals_context, optional tags are omitted
+        client_min = FakeClient()
+        res_min = self.api.propose(
+            ctx_with_neighbours,
+            self.exemplars,
+            client=client_min,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=0,
+            signals_context=None,
+            prompt_format='structured_text',
+        )
+        self.assertEqual(res_min.record.exemplar_ids, ())
+        self.assertNotIn('<style_exemplars>', res_min.record.prompt)
+        self.assertNotIn('<evidence_context>', res_min.record.prompt)
+        self.assertIn('<target_passage>', res_min.record.prompt)
+
 
 if __name__ == '__main__':
     unittest.main()
