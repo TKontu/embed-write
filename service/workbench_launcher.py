@@ -52,10 +52,20 @@ from analysis.live_slow_review import validate_gateway_url
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HF_MODEL_DIR = Path("/work/embed-write/output/hf-rhetorical-moves-v1")
 DEFAULT_CPU_ONNX_MODEL = Path("/work/embed-write/output/distill-r313/r313-mlp-candidate.onnx")
-DEFAULT_GENRES_DIR = REPO_ROOT / "examples" / "demo"
+DEFAULT_GENRES_DIR = REPO_ROOT / "examples" / "genres"
 DEFAULT_DEMO_DIR = REPO_ROOT / "examples" / "demo"
 ALLOWED_LOOPBACK_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost")
 VALID_PROFILES: tuple[str, ...] = ("gpu", "cpu")
+VALID_PRESETS: tuple[str, ...] = ("stage1-live",)
+
+_STAGE1_LIVE_FLAGS: dict[str, bool] = {
+    "enable_provisional_moves": True,
+    "enable_marks": True,
+    "enable_contextual_density": True,
+    "enable_section_pacing": True,
+    "enable_cross_section_consistency": True,
+    "consistency_claim_roles": True,
+}
 
 _DEMO_URL_RE = re.compile(r"Demo URL:\s*(http://[^\s]+)")
 
@@ -79,6 +89,7 @@ class LauncherConfig:
     redundancy_threshold: float | None = None
     startup_timeout: float = 120.0
     json_output: bool = False
+    preset: str | None = None
     # Strict I6 default-OFF opt-in flags:
     enable_provisional_moves: bool = False
     enable_contextual_density: bool = False
@@ -136,7 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--genres-dir",
         default=str(DEFAULT_GENRES_DIR),
-        help="Directory containing genre definitions (default: examples/demo).",
+        help="Directory containing genre definitions (default: examples/genres).",
     )
     parser.add_argument(
         "--state-dir",
@@ -184,6 +195,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Print ready metadata as a single JSON object to stdout.",
     )
+    parser.add_argument(
+        "--preset",
+        choices=VALID_PRESETS,
+        default=None,
+        help="Explicit opt-in signal preset (e.g. 'stage1-live'); omitted preserves all I6 flags OFF.",
+    )
     # Strict I6 opt-in flags (all default OFF):
     parser.add_argument("--enable-provisional-moves", action="store_true", default=False)
     parser.add_argument("--enable-contextual-density", action="store_true", default=False)
@@ -216,6 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
 def config_from_args(argv: Sequence[str] | None = None) -> LauncherConfig:
     """Parse CLI arguments into an unvalidated ``LauncherConfig``."""
     ns = build_parser().parse_args(argv)
+    preset_flags = _STAGE1_LIVE_FLAGS if ns.preset == "stage1-live" else {}
     return LauncherConfig(
         profile=ns.profile,
         host=ns.host,
@@ -232,19 +250,64 @@ def config_from_args(argv: Sequence[str] | None = None) -> LauncherConfig:
         redundancy_threshold=ns.redundancy_threshold,
         startup_timeout=ns.startup_timeout,
         json_output=ns.json_output,
-        enable_provisional_moves=ns.enable_provisional_moves,
-        enable_contextual_density=ns.enable_contextual_density,
-        enable_cross_section_consistency=ns.enable_cross_section_consistency,
-        consistency_claim_roles=ns.consistency_claim_roles,
-        enable_section_pacing=ns.enable_section_pacing,
+        preset=ns.preset,
+        enable_provisional_moves=bool(ns.enable_provisional_moves or preset_flags.get("enable_provisional_moves", False)),
+        enable_contextual_density=bool(ns.enable_contextual_density or preset_flags.get("enable_contextual_density", False)),
+        enable_cross_section_consistency=bool(
+            ns.enable_cross_section_consistency or preset_flags.get("enable_cross_section_consistency", False)
+        ),
+        consistency_claim_roles=bool(ns.consistency_claim_roles or preset_flags.get("consistency_claim_roles", False)),
+        enable_section_pacing=bool(ns.enable_section_pacing or preset_flags.get("enable_section_pacing", False)),
         enable_source_coverage=ns.enable_source_coverage,
         enable_nli=ns.enable_nli,
         enable_async_nli=ns.enable_async_nli,
-        enable_marks=ns.enable_marks,
+        enable_marks=bool(ns.enable_marks or preset_flags.get("enable_marks", False)),
         slow_llm_url=ns.slow_llm_url,
         slow_llm_model=ns.slow_llm_model,
         slow_triage_cutoff=ns.slow_triage_cutoff,
     )
+
+
+def resolve_effective_flags(config: LauncherConfig) -> dict[str, bool]:
+    """Return effective I6 opt-in flag booleans, combining ``config.preset`` with explicit flags."""
+    preset_flags = _STAGE1_LIVE_FLAGS if config.preset == "stage1-live" else {}
+    return {
+        "enable_provisional_moves": bool(
+            config.enable_provisional_moves or preset_flags.get("enable_provisional_moves", False)
+        ),
+        "enable_marks": bool(config.enable_marks or preset_flags.get("enable_marks", False)),
+        "enable_contextual_density": bool(
+            config.enable_contextual_density or preset_flags.get("enable_contextual_density", False)
+        ),
+        "enable_section_pacing": bool(
+            config.enable_section_pacing or preset_flags.get("enable_section_pacing", False)
+        ),
+        "enable_cross_section_consistency": bool(
+            config.enable_cross_section_consistency or preset_flags.get("enable_cross_section_consistency", False)
+        ),
+        "consistency_claim_roles": bool(
+            config.consistency_claim_roles or preset_flags.get("consistency_claim_roles", False)
+        ),
+        "enable_source_coverage": bool(config.enable_source_coverage),
+        "enable_nli": bool(config.enable_nli),
+        "enable_async_nli": bool(config.enable_async_nli),
+    }
+
+
+def active_signal_flags(config: LauncherConfig) -> tuple[str, ...]:
+    """Return canonical names of enabled signal overlays (empty tuple when all I6 flags are OFF)."""
+    eff = resolve_effective_flags(config)
+    ordered: tuple[tuple[str, str], ...] = (
+        ("enable_provisional_moves", "provisional_moves"),
+        ("enable_marks", "marks"),
+        ("enable_contextual_density", "contextual_density"),
+        ("enable_section_pacing", "section_pacing"),
+        ("enable_cross_section_consistency", "cross_section_consistency"),
+        ("enable_source_coverage", "source_coverage"),
+        ("enable_nli", "nli"),
+        ("enable_async_nli", "async_nli"),
+    )
+    return tuple(name for key, name in ordered if eff[key])
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -259,6 +322,9 @@ def validate_config(config: LauncherConfig, *, repo_root: Path = REPO_ROOT) -> L
     """Validate ``LauncherConfig`` against I9 loopback, path, profile, and state-dir safety rules."""
     if config.profile not in VALID_PROFILES:
         raise ValueError(f"unsupported profile {config.profile!r}; expected one of {VALID_PROFILES}")
+
+    if config.preset is not None and config.preset not in VALID_PRESETS:
+        raise ValueError(f"unsupported preset {config.preset!r}; expected None or one of {VALID_PRESETS}")
 
     host = (config.host or "").strip()
     if host not in ALLOWED_LOOPBACK_HOSTS:
@@ -366,17 +432,18 @@ def build_analysis_command(config: LauncherConfig, *, state_dir: Path | None = N
     if config.redundancy_threshold is not None:
         cmd.extend(["--redundancy-threshold", str(config.redundancy_threshold)])
 
-    # Forward I6 opt-in flags ONLY when explicitly enabled.
+    # Forward I6 opt-in flags ONLY when explicitly enabled (or via opt-in --preset).
+    eff = resolve_effective_flags(config)
     opt_in_flags: tuple[tuple[bool, str], ...] = (
-        (config.enable_provisional_moves, "--enable-provisional-moves"),
-        (config.enable_contextual_density, "--enable-contextual-density"),
-        (config.enable_cross_section_consistency, "--enable-cross-section-consistency"),
-        (config.consistency_claim_roles, "--consistency-claim-roles"),
-        (config.enable_section_pacing, "--enable-section-pacing"),
-        (config.enable_source_coverage, "--enable-source-coverage"),
-        (config.enable_nli, "--enable-nli"),
-        (config.enable_async_nli, "--enable-async-nli"),
-        (config.enable_marks, "--enable-marks"),
+        (eff["enable_provisional_moves"], "--enable-provisional-moves"),
+        (eff["enable_contextual_density"], "--enable-contextual-density"),
+        (eff["enable_cross_section_consistency"], "--enable-cross-section-consistency"),
+        (eff["consistency_claim_roles"], "--consistency-claim-roles"),
+        (eff["enable_section_pacing"], "--enable-section-pacing"),
+        (eff["enable_source_coverage"], "--enable-source-coverage"),
+        (eff["enable_nli"], "--enable-nli"),
+        (eff["enable_async_nli"], "--enable-async-nli"),
+        (eff["enable_marks"], "--enable-marks"),
     )
     for enabled, flag in opt_in_flags:
         if enabled:
@@ -415,6 +482,8 @@ def build_ui_command(
         str(server_js),
         "--analysis-url",
         analysis_url,
+        "--active-flags",
+        ",".join(active_signal_flags(config)),
         "--genres-dir",
         str(effective_genres_dir),
         "--genre-store",
@@ -684,9 +753,12 @@ class WorkbenchLauncher:
                 if self._config.report is not None
                 else str((self._config.dir or (self._repo_root / "examples" / "demo")).resolve())
             )
+            active_flags = active_signal_flags(self._config)
             self._ready_info = {
                 "status": "ready",
                 "profile": self._config.profile,
+                "preset": self._config.preset,
+                "active_flags": list(active_flags),
                 "host": host,
                 "analysis_port": analysis_port,
                 "ui_port": ui_port,
@@ -777,10 +849,18 @@ class WorkbenchLauncher:
 
 def format_ready_banner(info: dict[str, Any]) -> str:
     """Format a concise human-readable ready banner for terminal use."""
+    preset = info.get("preset")
+    preset_part = f", preset={preset}" if preset else ""
+    active_flags = info.get("active_flags")
+    if isinstance(active_flags, (list, tuple)):
+        flags_line = f"  Active flags: {', '.join(active_flags) if active_flags else 'none (I6 default-OFF)'}\n"
+    else:
+        flags_line = ""
     return (
-        f"Stage-1 Workbench ready ({info['profile']} profile, offline loopback)\n"
+        f"Stage-1 Workbench ready ({info['profile']} profile{preset_part}, offline loopback)\n"
         f"  UI URL:       {info['ui_url']} (pid {info['ui_pid']})\n"
         f"  Analysis URL: {info['analysis_url']} (pid {info['analysis_pid']})\n"
+        f"{flags_line}"
         f"  Mode:         {info['mode']} ({info['target']})\n"
         f"  State dir:    {info['state_dir']}\n"
     )
