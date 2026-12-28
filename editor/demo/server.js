@@ -2029,8 +2029,11 @@ const DEFAULT_PROPOSAL_TIMEOUT_MS = 45_000;
 const DEFAULT_PROPOSAL_EXEMPLAR_LIMIT = 3;
 const MAX_PROPOSAL_EXEMPLAR_LIMIT = 10;
 const MAX_PROPOSAL_NEIGHBOURS = 5;
+const MAX_PROPOSAL_SIGNALS_CONTEXT_BYTES = 64 * 1024;
+const VALID_PROPOSAL_PROMPT_FORMATS = new Set(['legacy_json', 'structured_text']);
 const PROPOSAL_BRIDGE_MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const PROPOSAL_BRIDGE_MAX_STDERR_BYTES = 64 * 1024;
+const PROPOSAL_CANCEL_SIGKILL_MS = 1_500;
 const FORBIDDEN_I8_NOTE_RE = new RegExp(
   `\\b(?:${[...FORBIDDEN_GENRE_AGGREGATE_KEYS, 'weighted_sum', 'score_mean'].join('|')})\\b`,
   'i',
@@ -2252,6 +2255,129 @@ function validateProposalNeighbours(rawNeighbours, name) {
     out.push(item);
   }
   return out;
+}
+
+/**
+ * D211-M4b / I8: validate optional `signals_context` (bounded <= 64 KiB plain object,
+ * finite JSON-serializable values, zero forbidden I8 aggregate keys).
+ * @param {unknown} rawSignals
+ * @returns {Record<string, unknown> | null}
+ */
+function validateProposalSignalsContext(rawSignals) {
+  if (rawSignals === undefined || rawSignals === null) return null;
+  if (!isPlainObj(rawSignals)) {
+    throw new RangeError('signals_context must be a plain JSON object');
+  }
+  assertNoGenreAggregateKeys(rawSignals, 'signals_context', new WeakSet());
+  validateEditLogPanelValue(rawSignals, 'signals_context', new Set());
+  const encodedBytes = Buffer.byteLength(JSON.stringify(rawSignals), 'utf8');
+  if (encodedBytes > MAX_PROPOSAL_SIGNALS_CONTEXT_BYTES) {
+    throw new RangeError(`signals_context exceeds size limit (${MAX_PROPOSAL_SIGNALS_CONTEXT_BYTES} bytes)`);
+  }
+  return rawSignals;
+}
+
+/**
+ * D211-M4b: validate POST /api/proposals and POST /api/proposals/stream request body fail-closed.
+ * @param {unknown} parsedBody
+ * @param {{ defaultPromptFormat?: string, defaultPreferSupportPreserved?: boolean }} [defaults]
+ */
+function validateProposalRequestBody(parsedBody, defaults = {}) {
+  if (!isPlainObj(parsedBody)) {
+    throw new RangeError('body must be a JSON object');
+  }
+  const { from, to, text } = parsedBody;
+  if (typeof text !== 'string' || !text.trim()) {
+    throw new RangeError('text must be a non-empty string');
+  }
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) {
+    throw new RangeError('from and to must be integers with 0 <= from < to');
+  }
+  let documentId = typeof parsedBody.sample === 'string' && parsedBody.sample.trim()
+    ? parsedBody.sample.trim()
+    : 'demo-doc';
+  if (parsedBody.document_id !== undefined) {
+    if (typeof parsedBody.document_id !== 'string' || !parsedBody.document_id.trim()) {
+      throw new RangeError('document_id must be a non-empty string');
+    }
+    documentId = parsedBody.document_id.trim();
+  }
+  let sectionType = 'body';
+  if (parsedBody.section_type !== undefined) {
+    if (typeof parsedBody.section_type !== 'string' || !parsedBody.section_type.trim()) {
+      throw new RangeError('section_type must be a non-empty string');
+    }
+    sectionType = parsedBody.section_type.trim();
+  }
+  let move = 'context';
+  if (parsedBody.move !== undefined) {
+    if (typeof parsedBody.move !== 'string' || !parsedBody.move.trim()) {
+      throw new RangeError('move must be a non-empty string');
+    }
+    move = parsedBody.move.trim();
+  }
+  const neighboursBefore = validateProposalNeighbours(parsedBody.neighbours_before, 'neighbours_before');
+  const neighboursAfter = validateProposalNeighbours(parsedBody.neighbours_after, 'neighbours_after');
+  const signalsContext = validateProposalSignalsContext(parsedBody.signals_context);
+
+  /** @type {string | undefined} */
+  let promptFormat = defaults.defaultPromptFormat;
+  if (parsedBody.prompt_format !== undefined) {
+    if (typeof parsedBody.prompt_format !== 'string' || !VALID_PROPOSAL_PROMPT_FORMATS.has(parsedBody.prompt_format)) {
+      throw new RangeError('prompt_format must be "legacy_json" or "structured_text"');
+    }
+    promptFormat = parsedBody.prompt_format;
+  }
+
+  /** @type {boolean | undefined} */
+  let preferSupportPreserved = defaults.defaultPreferSupportPreserved;
+  if (parsedBody.prefer_support_preserved !== undefined) {
+    if (typeof parsedBody.prefer_support_preserved !== 'boolean') {
+      throw new RangeError('prefer_support_preserved must be a boolean');
+    }
+    preferSupportPreserved = parsedBody.prefer_support_preserved;
+  }
+
+  /** @type {number | undefined} */
+  let dedupCutoff;
+  if (parsedBody.dedup_cutoff !== undefined) {
+    if (
+      typeof parsedBody.dedup_cutoff !== 'number'
+      || !Number.isFinite(parsedBody.dedup_cutoff)
+      || parsedBody.dedup_cutoff <= 0
+      || parsedBody.dedup_cutoff > 1
+    ) {
+      throw new RangeError('dedup_cutoff must be a finite number in (0, 1]');
+    }
+    dedupCutoff = parsedBody.dedup_cutoff;
+  }
+
+  return {
+    from,
+    to,
+    text,
+    sample: typeof parsedBody.sample === 'string' ? parsedBody.sample : null,
+    documentId,
+    sectionType,
+    move,
+    neighboursBefore,
+    neighboursAfter,
+    signalsContext,
+    promptFormat,
+    preferSupportPreserved,
+    dedupCutoff,
+  };
+}
+
+/**
+ * D211-M4b: return a bounded, sanitized error message for SSE error frames (never echoes secrets or raw LLM bodies).
+ * @param {unknown} err
+ * @returns {string}
+ */
+function sanitizeProposalStreamError(err) {
+  const raw = err instanceof Error ? err.message : String(err ?? 'proposal stream failed');
+  const firstLine = raw.split(/\r?\n/)[0].slice(0, 200);
+  return firstLine.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]') || 'proposal stream failed';
 }
 
 /**
@@ -2481,9 +2607,243 @@ function invokePythonProposalBridge(params) {
       ...(params.exemplarsPath
         ? { exemplars_path: params.exemplarsPath, exemplar_limit: params.exemplarLimit ?? 0 }
         : {}),
+      ...(params.signalsContext ? { signals_context: params.signalsContext } : {}),
+      ...(params.promptFormat !== undefined ? { prompt_format: params.promptFormat } : {}),
+      ...(params.preferSupportPreserved !== undefined
+        ? { prefer_support_preserved: params.preferSupportPreserved }
+        : {}),
+      ...(params.dedupCutoff !== undefined ? { dedup_cutoff: params.dedupCutoff } : {}),
     };
     child.stdin.end(JSON.stringify(reqPayload), 'utf8');
   });
+}
+
+/**
+ * D211-M4b / GE-05 / I9: spawn `python3 -m service.proposal_bridge --stream-ndjson`,
+ * parse NDJSON token/result lines incrementally, and support immediate SIGTERM (+ SIGKILL fallback)
+ * cancellation on client disconnect so zero orphaned child PIDs survive.
+ * @param {{
+ *   text: string,
+ *   baseUrl: string,
+ *   model: string,
+ *   allowLan: boolean,
+ *   nCandidates: number,
+ *   timeoutMs: number,
+ *   documentId?: string,
+ *   sectionType?: string,
+ *   move?: string,
+ *   neighboursBefore?: string[],
+ *   neighboursAfter?: string[],
+ *   exemplarsPath?: string | null,
+ *   exemplarLimit?: number,
+ *   signalsContext?: Record<string, unknown> | null,
+ *   promptFormat?: string,
+ *   preferSupportPreserved?: boolean,
+ *   dedupCutoff?: number,
+ * }} params
+ * @param {{ onToken: (tok: { candidate_index: number, delta: string }) => void }} hooks
+ * @returns {{ promise: Promise<ReturnType<typeof validateProposalBridgeResponse>>, cancel: () => void }}
+ */
+function streamPythonProposalBridge(params, hooks) {
+  const pyBin = resolveProposalPythonBin();
+  const env = { ...process.env };
+  env.PYTHONPATH = env.PYTHONPATH ? `${REPO_DIR}:${env.PYTHONPATH}` : REPO_DIR;
+  const child = spawn(pyBin, ['-m', 'service.proposal_bridge', '--stream-ndjson'], {
+    cwd: REPO_DIR,
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  let settled = false;
+  let cancelled = false;
+  let exited = false;
+  let stdoutBytes = 0;
+  let stderrBytes = 0;
+  let remainder = '';
+  /** @type {Buffer[]} */
+  const stderrChunks = [];
+  /** @type {ReturnType<typeof validateProposalBridgeResponse> | null} */
+  let finalResult = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let killTimer = null;
+
+  const terminateChild = () => {
+    if (exited) return;
+    try { child.kill('SIGTERM'); } catch { /* already exited */ }
+    if (!killTimer) {
+      killTimer = setTimeout(() => {
+        if (!exited) {
+          try { child.kill('SIGKILL'); } catch { /* already exited */ }
+        }
+      }, PROPOSAL_CANCEL_SIGKILL_MS);
+      killTimer.unref?.();
+    }
+  };
+
+  /** @type {(value: ReturnType<typeof validateProposalBridgeResponse>) => void} */
+  let resolveOut;
+  /** @type {(err: Error) => void} */
+  let rejectOut;
+  const promise = new Promise((resFn, rejFn) => {
+    resolveOut = resFn;
+    rejectOut = rejFn;
+  });
+
+  const finish = (err, value) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    if (killTimer) {
+      clearTimeout(killTimer);
+      killTimer = null;
+    }
+    if (err) rejectOut(err);
+    else resolveOut(value);
+  };
+
+  const timer = setTimeout(() => {
+    terminateChild();
+    finish(new Error(`proposal bridge timed out after ${params.timeoutMs} ms`));
+  }, params.timeoutMs);
+  timer.unref?.();
+
+  /** @param {string} rawLine */
+  const processLine = (rawLine) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      terminateChild();
+      finish(new Error('proposal bridge emitted malformed NDJSON'));
+      return;
+    }
+    if (!isPlainObj(parsed) || typeof parsed.type !== 'string') {
+      terminateChild();
+      finish(new Error('proposal bridge emitted invalid NDJSON frame'));
+      return;
+    }
+    if (parsed.type === 'token') {
+      const idx = Number.isInteger(parsed.candidate_index) && parsed.candidate_index >= 0
+        ? parsed.candidate_index
+        : 0;
+      const delta = typeof parsed.delta === 'string' ? parsed.delta : '';
+      if (delta.length > 0 && !cancelled && !settled) {
+        hooks.onToken({ candidate_index: idx, delta });
+      }
+      return;
+    }
+    if (parsed.type === 'result') {
+      try {
+        finalResult = validateProposalBridgeResponse(parsed.result);
+      } catch (err) {
+        terminateChild();
+        finish(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  };
+
+  child.stdout.on('data', (chunk) => {
+    if (settled || cancelled) return;
+    stdoutBytes += chunk.length;
+    if (stdoutBytes > PROPOSAL_BRIDGE_MAX_STDOUT_BYTES) {
+      terminateChild();
+      finish(new Error('proposal bridge output exceeded size limit'));
+      return;
+    }
+    remainder += chunk.toString('utf8');
+    let nlIdx = remainder.indexOf('\n');
+    while (nlIdx !== -1 && !settled && !cancelled) {
+      const line = remainder.slice(0, nlIdx);
+      remainder = remainder.slice(nlIdx + 1);
+      processLine(line);
+      nlIdx = remainder.indexOf('\n');
+    }
+  });
+
+  child.stderr.on('data', (chunk) => {
+    if (stderrBytes >= PROPOSAL_BRIDGE_MAX_STDERR_BYTES) return;
+    const remaining = PROPOSAL_BRIDGE_MAX_STDERR_BYTES - stderrBytes;
+    const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+    stderrChunks.push(slice);
+    stderrBytes += slice.length;
+  });
+
+  child.stdin.on('error', () => { /* guard EPIPE on early child exit */ });
+  child.on('error', (err) => {
+    exited = true;
+    finish(err);
+  });
+  child.on('close', (code) => {
+    exited = true;
+    if (killTimer) {
+      clearTimeout(killTimer);
+      killTimer = null;
+    }
+    if (cancelled) {
+      const cancelErr = new Error('proposal stream cancelled by client');
+      /** @type {any} */ (cancelErr).cancelled = true;
+      finish(cancelErr);
+      return;
+    }
+    if (remainder.trim() && !settled) {
+      processLine(remainder);
+      remainder = '';
+    }
+    if (settled) return;
+    if (code !== 0) {
+      const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
+      const err = new Error(`proposal bridge exited with code ${code}${stderr ? `: ${stderr}` : ''}`);
+      if (stderr.startsWith('disallowed_url:')) {
+        /** @type {any} */ (err).status = 403;
+      }
+      finish(err);
+      return;
+    }
+    if (!finalResult) {
+      finish(new Error('proposal bridge closed without emitting a result event'));
+      return;
+    }
+    finish(null, finalResult);
+  });
+
+  const reqPayload = {
+    text: params.text,
+    base_url: params.baseUrl,
+    model: params.model,
+    allow_lan: params.allowLan,
+    n_candidates: params.nCandidates,
+    timeout_s: Math.max(1, params.timeoutMs / 1000),
+    document_id: params.documentId || 'demo-doc',
+    section_type: params.sectionType || 'body',
+    move: params.move || 'context',
+    ...(params.neighboursBefore && params.neighboursBefore.length > 0
+      ? { neighbours_before: params.neighboursBefore }
+      : {}),
+    ...(params.neighboursAfter && params.neighboursAfter.length > 0
+      ? { neighbours_after: params.neighboursAfter }
+      : {}),
+    ...(params.exemplarsPath
+      ? { exemplars_path: params.exemplarsPath, exemplar_limit: params.exemplarLimit ?? 0 }
+      : {}),
+    ...(params.signalsContext ? { signals_context: params.signalsContext } : {}),
+    ...(params.promptFormat !== undefined ? { prompt_format: params.promptFormat } : {}),
+    ...(params.preferSupportPreserved !== undefined
+      ? { prefer_support_preserved: params.preferSupportPreserved }
+      : {}),
+    ...(params.dedupCutoff !== undefined ? { dedup_cutoff: params.dedupCutoff } : {}),
+  };
+  child.stdin.end(JSON.stringify(reqPayload), 'utf8');
+
+  return {
+    promise,
+    cancel: () => {
+      if (cancelled) return;
+      cancelled = true;
+      terminateChild();
+    },
+  };
 }
 
 /**
@@ -2920,7 +3280,241 @@ async function handle(req, res, ctx) {
     if (req.method !== 'GET') return sendError(res, 405, 'method not allowed');
     const enabled = Boolean(ctx.enableProposals);
     const mode = enabled ? (ctx.proposalLlmUrl ? 'local-llm' : 'offline-stub') : 'disabled';
-    return send(res, 200, MIME['.json'], JSON.stringify({ enabled, mode }));
+    return send(res, 200, MIME['.json'], JSON.stringify({ enabled, mode, streaming: enabled }));
+  }
+  if (pathname === '/api/proposals/stream') {
+    if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
+    if (!ctx.enableProposals) {
+      return send(
+        res,
+        403,
+        MIME['.json'],
+        JSON.stringify({ enabled: false, error: 'proposals are disabled (gated behind G-02; pass --enable-proposals)' }),
+      );
+    }
+    const rawBody = await readBody(req);
+    let parsedBody;
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      return sendError(res, 400, 'body must be valid JSON');
+    }
+    let validatedReq;
+    try {
+      validatedReq = validateProposalRequestBody(parsedBody, {
+        defaultPromptFormat: 'structured_text',
+        defaultPreferSupportPreserved: true,
+      });
+    } catch (err) {
+      return sendError(res, 400, err instanceof Error ? err.message : String(err));
+    }
+    if (!ctx.proposalHandler && ctx.proposalLlmUrl && !ctx.proposalLlmModel) {
+      return sendError(res, 500, 'proposal LLM model is required when --proposal-llm-url is set');
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Accel-Buffering': 'no',
+    });
+
+    let clientClosed = false;
+    /** @type {(() => void) | null} */
+    let cancelBridge = null;
+    const abortController = new AbortController();
+    const onClientDisconnect = () => {
+      if (clientClosed || res.writableEnded) return;
+      clientClosed = true;
+      abortController.abort();
+      try { cancelBridge?.(); } catch { /* already exited */ }
+    };
+    res.on('close', onClientDisconnect);
+    req.on('aborted', onClientDisconnect);
+
+    /** @param {string} eventName @param {unknown} payload */
+    const writeSse = (eventName, payload) => {
+      if (clientClosed || res.writableEnded) return;
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    const {
+      from,
+      to,
+      text,
+      sample,
+      documentId,
+      sectionType,
+      move,
+      neighboursBefore,
+      neighboursAfter,
+      signalsContext,
+      promptFormat,
+      preferSupportPreserved,
+      dedupCutoff,
+    } = validatedReq;
+
+    try {
+      /** @type {string} */
+      let candidate;
+      /** @type {Array<{ kind: string, original_text: string, candidate_text: string }> | null} */
+      let ops = null;
+      /** @type {ReturnType<typeof validateProposalPanel> | null} */
+      let panel = null;
+      /** @type {ReturnType<typeof validateProposalCandidates> | null} */
+      let candidates = null;
+      /** @type {number | null} */
+      let hiddenCount = null;
+      /** @type {string | null} */
+      let orderingNote = null;
+      /** @type {string | null} */
+      let generationRunId = null;
+      /** @type {string[] | null} */
+      let exemplarIds = null;
+      /** @type {number | null} */
+      let candidatesCount = null;
+      /** @type {number | null} */
+      let droppedCount = null;
+      /** @type {string | null} */
+      let proposalModel = null;
+
+      if (ctx.proposalHandler) {
+        const result = await ctx.proposalHandler({
+          from,
+          to,
+          text,
+          sample,
+          signals_context: signalsContext,
+          prompt_format: promptFormat,
+          prefer_support_preserved: preferSupportPreserved,
+          dedup_cutoff: dedupCutoff,
+          signal: abortController.signal,
+        });
+        if (clientClosed) return;
+        if (typeof result === 'string') {
+          candidate = result;
+        } else if (isPlainObj(result) && typeof result.candidate === 'string') {
+          candidate = result.candidate;
+          if (result.ops !== undefined) ops = validateProposalDiffOps(result.ops);
+          if (result.panel !== undefined) panel = validateProposalPanel(result.panel);
+          if (result.candidates !== undefined) candidates = validateProposalCandidates(result.candidates);
+          if (result.hidden_count !== undefined) hiddenCount = validateProposalHiddenCount(result.hidden_count);
+          if (result.ordering_note !== undefined) orderingNote = validateProposalOrderingNote(result.ordering_note);
+          if (result.exemplar_ids !== undefined) exemplarIds = validateProposalExemplarIds(result.exemplar_ids);
+          if (typeof result.generation_run_id === 'string' && result.generation_run_id.trim()) {
+            generationRunId = result.generation_run_id.trim();
+          }
+        } else {
+          throw new Error('proposal handler returned an invalid payload');
+        }
+        const chunkSize = Math.max(8, Math.ceil(candidate.length / 3));
+        for (let i = 0; i < candidate.length; i += chunkSize) {
+          writeSse('token', { candidate_index: 0, delta: candidate.slice(i, i + chunkSize) });
+        }
+      } else if (ctx.proposalLlmUrl) {
+        const bridgeParams = {
+          text,
+          baseUrl: ctx.proposalLlmUrl,
+          model: /** @type {string} */ (ctx.proposalLlmModel),
+          allowLan: Boolean(ctx.proposalAllowLan),
+          nCandidates: ctx.proposalCandidates ?? DEFAULT_PROPOSAL_CANDIDATES,
+          timeoutMs: ctx.proposalTimeoutMs ?? DEFAULT_PROPOSAL_TIMEOUT_MS,
+          documentId,
+          sectionType,
+          move,
+          neighboursBefore,
+          neighboursAfter,
+          exemplarsPath: ctx.proposalExemplarsPath ?? null,
+          exemplarLimit: ctx.proposalExemplarLimit ?? 0,
+          signalsContext,
+          promptFormat,
+          preferSupportPreserved,
+          dedupCutoff,
+        };
+        let emittedTokens = 0;
+        const streamHandle = streamPythonProposalBridge(
+          bridgeParams,
+          {
+            onToken: (tok) => {
+              emittedTokens += 1;
+              writeSse('token', tok);
+            },
+          },
+        );
+        cancelBridge = streamHandle.cancel;
+        let bridged;
+        try {
+          bridged = await streamHandle.promise;
+        } catch (streamErr) {
+          const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
+          const canFallback = !clientClosed
+            && !(/** @type {any} */ (streamErr)?.cancelled)
+            && /** @type {any} */ (streamErr)?.status !== 403
+            && emittedTokens === 0
+            && /LLM stream ended without \[DONE\]|empty LLM proposal candidate/i.test(msg);
+          if (!canFallback) throw streamErr;
+          bridged = await invokePythonProposalBridge(bridgeParams);
+          if (clientClosed) return;
+          const chunkSize = Math.max(8, Math.ceil(bridged.candidate.length / 3));
+          for (let i = 0; i < bridged.candidate.length; i += chunkSize) {
+            writeSse('token', { candidate_index: 0, delta: bridged.candidate.slice(i, i + chunkSize) });
+          }
+        }
+        if (clientClosed) return;
+        candidate = bridged.candidate;
+        ops = bridged.ops;
+        panel = bridged.panel;
+        if (bridged.candidates !== undefined) candidates = bridged.candidates;
+        if (bridged.hidden_count !== undefined) hiddenCount = bridged.hidden_count;
+        if (bridged.ordering_note !== undefined) orderingNote = bridged.ordering_note;
+        if (bridged.exemplar_ids !== undefined) exemplarIds = bridged.exemplar_ids;
+        generationRunId = bridged.generation_run_id;
+        candidatesCount = bridged.candidates_count;
+        droppedCount = bridged.dropped_count;
+        proposalModel = bridged.model;
+      } else {
+        candidate = deterministicOfflineCandidate(text);
+        const chunkSize = Math.max(8, Math.ceil(candidate.length / 3));
+        for (let i = 0; i < candidate.length; i += chunkSize) {
+          writeSse('token', { candidate_index: 0, delta: candidate.slice(i, i + chunkSize) });
+        }
+      }
+
+      if (clientClosed) return;
+      if (ops === null || panel === null) {
+        const computed = await computePythonProposalAnalysis(text, candidate);
+        if (clientClosed) return;
+        if (ops === null) ops = computed.ops;
+        if (panel === null) panel = computed.panel;
+      }
+
+      const responsePayload = {
+        from,
+        to,
+        original: text,
+        candidate,
+        ops,
+        panel,
+        ...(candidates !== null ? { candidates } : {}),
+        ...(hiddenCount !== null ? { hidden_count: hiddenCount } : {}),
+        ...(orderingNote !== null ? { ordering_note: orderingNote } : {}),
+        ...(generationRunId ? { generation_run_id: generationRunId } : {}),
+        ...(exemplarIds !== null ? { exemplar_ids: exemplarIds } : {}),
+        ...(candidatesCount !== null ? { candidates_count: candidatesCount } : {}),
+        ...(droppedCount !== null ? { dropped_count: droppedCount } : {}),
+        ...(proposalModel ? { model: proposalModel } : {}),
+      };
+      assertNoGenreAggregateKeys(responsePayload, 'proposal_response', new WeakSet());
+      writeSse('result', responsePayload);
+    } catch (err) {
+      if (!clientClosed && !(/** @type {any} */ (err)?.cancelled)) {
+        writeSse('error', { error: sanitizeProposalStreamError(err) });
+      }
+    } finally {
+      res.off('close', onClientDisconnect);
+      req.off('aborted', onClientDisconnect);
+      if (!res.writableEnded) res.end();
+    }
+    return;
   }
   if (pathname === '/api/proposals') {
     if (req.method !== 'POST') return sendError(res, 405, 'method not allowed');
@@ -2939,49 +3533,27 @@ async function handle(req, res, ctx) {
     } catch {
       return sendError(res, 400, 'body must be valid JSON');
     }
-    if (!isPlainObj(parsedBody)) {
-      return sendError(res, 400, 'body must be a JSON object');
-    }
-    const { from, to, text } = parsedBody;
-    if (typeof text !== 'string' || !text.trim()) {
-      return sendError(res, 400, 'text must be a non-empty string');
-    }
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from) {
-      return sendError(res, 400, 'from and to must be integers with 0 <= from < to');
-    }
-    let documentId = typeof parsedBody.sample === 'string' && parsedBody.sample.trim()
-      ? parsedBody.sample.trim()
-      : 'demo-doc';
-    if (parsedBody.document_id !== undefined) {
-      if (typeof parsedBody.document_id !== 'string' || !parsedBody.document_id.trim()) {
-        return sendError(res, 400, 'document_id must be a non-empty string');
-      }
-      documentId = parsedBody.document_id.trim();
-    }
-    let sectionType = 'body';
-    if (parsedBody.section_type !== undefined) {
-      if (typeof parsedBody.section_type !== 'string' || !parsedBody.section_type.trim()) {
-        return sendError(res, 400, 'section_type must be a non-empty string');
-      }
-      sectionType = parsedBody.section_type.trim();
-    }
-    let move = 'context';
-    if (parsedBody.move !== undefined) {
-      if (typeof parsedBody.move !== 'string' || !parsedBody.move.trim()) {
-        return sendError(res, 400, 'move must be a non-empty string');
-      }
-      move = parsedBody.move.trim();
-    }
-    /** @type {string[]} */
-    let neighboursBefore = [];
-    /** @type {string[]} */
-    let neighboursAfter = [];
+    let validatedReq;
     try {
-      neighboursBefore = validateProposalNeighbours(parsedBody.neighbours_before, 'neighbours_before');
-      neighboursAfter = validateProposalNeighbours(parsedBody.neighbours_after, 'neighbours_after');
+      validatedReq = validateProposalRequestBody(parsedBody);
     } catch (err) {
       return sendError(res, 400, err instanceof Error ? err.message : String(err));
     }
+    const {
+      from,
+      to,
+      text,
+      sample,
+      documentId,
+      sectionType,
+      move,
+      neighboursBefore,
+      neighboursAfter,
+      signalsContext,
+      promptFormat,
+      preferSupportPreserved,
+      dedupCutoff,
+    } = validatedReq;
     /** @type {string} */
     let candidate;
     /** @type {Array<{ kind: string, original_text: string, candidate_text: string }> | null} */
@@ -3010,7 +3582,11 @@ async function handle(req, res, ctx) {
           from,
           to,
           text,
-          sample: typeof parsedBody.sample === 'string' ? parsedBody.sample : null,
+          sample,
+          ...(signalsContext !== null ? { signals_context: signalsContext } : {}),
+          ...(promptFormat !== undefined ? { prompt_format: promptFormat } : {}),
+          ...(preferSupportPreserved !== undefined ? { prefer_support_preserved: preferSupportPreserved } : {}),
+          ...(dedupCutoff !== undefined ? { dedup_cutoff: dedupCutoff } : {}),
         });
         if (typeof result === 'string') {
           candidate = result;
@@ -3046,6 +3622,10 @@ async function handle(req, res, ctx) {
           neighboursAfter,
           exemplarsPath: ctx.proposalExemplarsPath ?? null,
           exemplarLimit: ctx.proposalExemplarLimit ?? 0,
+          signalsContext,
+          promptFormat,
+          preferSupportPreserved,
+          dedupCutoff,
         });
         candidate = bridged.candidate;
         ops = bridged.ops;

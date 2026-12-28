@@ -130,6 +130,7 @@ const ui = {
  *   rejectMachine: (ids: string[]) => boolean,
  *   readonly suppressedPairs: Array<[string, string]>,
  *   readonly proposalsEnabled: boolean,
+ *   readonly proposalsStreaming: boolean,
  *   readonly activeProposalPanel: HTMLElement | null,
  * }} */
 const state = {
@@ -165,6 +166,9 @@ const state = {
   },
   get proposalsEnabled() {
     return proposalsEnabled && !STATIC && !placementActive;
+  },
+  get proposalsStreaming() {
+    return proposalsEnabled && proposalsStreaming && !STATIC && !placementActive;
   },
   get activeProposalPanel() {
     return activeProposalPanel;
@@ -2715,17 +2719,30 @@ async function probeLiveAnalysis() {
   }
 }
 
-/** UX-01/02/03: opt-in proposal flow state (I6 default-OFF until G-02 passes; never active in STATIC or placement mode). */
+/** UX-01/02/03 + D211-M4b: opt-in proposal flow state (I6 default-OFF until G-02 passes; never active in STATIC or placement mode). */
 let proposalsEnabled = false;
+let proposalsStreaming = false;
 let proposalRequestToken = 0;
 /** @type {HTMLElement | null} */
 let activeProposalPanel = null;
 /** @type {HTMLElement | null} */
 let proposalMount = null;
+/** @type {AbortController | null} */
+let activeProposalAbortController = null;
+/** @type {(() => void) | null} */
+let activeProposalStreamCleanup = null;
 
-/** UX-01/02/03: dismiss any active proposal panel and invalidate in-flight proposal requests. */
+/** UX-01/02/03 + GE-05: dismiss any active proposal panel/preview and abort in-flight proposal requests. */
 function dismissActiveProposal() {
   proposalRequestToken += 1;
+  if (activeProposalAbortController) {
+    try { activeProposalAbortController.abort(); } catch { /* already aborted */ }
+    activeProposalAbortController = null;
+  }
+  if (activeProposalStreamCleanup) {
+    try { activeProposalStreamCleanup(); } catch { /* detached */ }
+    activeProposalStreamCleanup = null;
+  }
   if (activeProposalPanel) {
     activeProposalPanel.remove();
     activeProposalPanel = null;
@@ -2755,23 +2772,263 @@ function ensureProposalMount() {
 async function probeProposals() {
   if (STATIC || placementActive) {
     proposalsEnabled = false;
+    proposalsStreaming = false;
     return;
   }
   try {
     const res = await pageRequest('/api/proposals/status');
     if (!res.ok) {
       proposalsEnabled = false;
+      proposalsStreaming = false;
       return;
     }
     const data = await res.json();
     if (data && data.enabled === true && !STATIC && !placementActive) {
       const q = new URLSearchParams(globalThis.location?.search ?? '').get('proposals');
       proposalsEnabled = q !== '0';
+      proposalsStreaming = proposalsEnabled && data.streaming === true;
       return;
     }
     proposalsEnabled = false;
+    proposalsStreaming = false;
   } catch {
     proposalsEnabled = false;
+    proposalsStreaming = false;
+  }
+}
+
+/**
+ * D211-M4b: extract up to 3 adjacent non-empty paragraphs before and after the selected block
+ * within the same section (stopping at heading boundaries), plus the selected block's node id.
+ * @param {import('prosemirror-state').EditorState} editorState
+ * @param {number} from
+ * @param {number} to
+ * @returns {{ nodeId: string, neighboursBefore: string[], neighboursAfter: string[] }}
+ */
+function extractProposalNeighbours(editorState, from, to) {
+  const doc = editorState?.doc;
+  if (!doc) return { nodeId: '', neighboursBefore: [], neighboursAfter: [] };
+  /** @type {Array<{ node: any, start: number, end: number }>} */
+  const blocks = [];
+  doc.forEach((child, offset) => {
+    blocks.push({ node: child, start: offset, end: offset + child.nodeSize });
+  });
+  let startIdx = -1;
+  let endIdx = -1;
+  for (let i = 0; i < blocks.length; i += 1) {
+    const b = blocks[i];
+    if (startIdx === -1 && from >= b.start && from <= b.end) startIdx = i;
+    if (to >= b.start && to <= b.end) endIdx = i;
+  }
+  if (startIdx === -1) return { nodeId: '', neighboursBefore: [], neighboursAfter: [] };
+  if (endIdx < startIdx) endIdx = startIdx;
+
+  const nodeId = typeof blocks[startIdx].node?.attrs?.id === 'string' ? blocks[startIdx].node.attrs.id : '';
+  const MAX_NEIGHBOURS = 3;
+  const MAX_CHARS = 2000;
+
+  /** @type {string[]} */
+  const beforeRev = [];
+  for (let i = startIdx - 1; i >= 0 && beforeRev.length < MAX_NEIGHBOURS; i -= 1) {
+    const n = blocks[i].node;
+    if (n.type?.name === 'heading') break;
+    const txt = String(n.textContent ?? '').trim();
+    if (txt) beforeRev.push(txt.slice(0, MAX_CHARS));
+  }
+  const neighboursBefore = beforeRev.reverse();
+
+  /** @type {string[]} */
+  const neighboursAfter = [];
+  for (let i = endIdx + 1; i < blocks.length && neighboursAfter.length < MAX_NEIGHBOURS; i += 1) {
+    const n = blocks[i].node;
+    if (n.type?.name === 'heading') break;
+    const txt = String(n.textContent ?? '').trim();
+    if (txt) neighboursAfter.push(txt.slice(0, MAX_CHARS));
+  }
+  return { nodeId, neighboursBefore, neighboursAfter };
+}
+
+/**
+ * D211-M4b / I8: recursively strip any forbidden aggregate/score keys from a plain value.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function stripForbiddenSignalKeys(value) {
+  if (value === null || value === undefined) return value;
+  if (typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(stripForbiddenSignalKeys);
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (FORBIDDEN_PANEL_KEY_RE.test(k)) continue;
+    out[k] = stripForbiddenSignalKeys(v);
+  }
+  return out;
+}
+
+/**
+ * D211-M4b / I8: build a bounded, I8-clean `signals_context` object from active live signals
+ * for the selected block (returns undefined when live analysis is inactive or no signals match).
+ * @param {string} nodeId
+ * @returns {Record<string, unknown> | undefined}
+ */
+function buildProposalSignalsContext(nodeId) {
+  if (!liveAnalysisEnabled || !nodeId || !Array.isArray(liveSignals) || liveSignals.length === 0) {
+    return undefined;
+  }
+  /** @type {Array<Record<string, unknown>>} */
+  const matched = [];
+  for (const sig of liveSignals) {
+    if (!sig || sig.node_id !== nodeId) continue;
+    matched.push(/** @type {Record<string, unknown>} */ (stripForbiddenSignalKeys({
+      kind: sig.kind,
+      value: sig.value ?? null,
+      ...(typeof sig.confidence === 'string' ? { confidence: sig.confidence } : {}),
+      ...(sig.evidence !== undefined ? { evidence: sig.evidence } : {}),
+    })));
+    if (matched.length >= 12) break;
+  }
+  if (matched.length === 0) return undefined;
+  const ctx = { signals: matched };
+  try {
+    if (JSON.stringify(ctx).length > 16384) return { signals: matched.slice(0, 4) };
+  } catch {
+    return undefined;
+  }
+  return ctx;
+}
+
+/**
+ * D211-M4b / GE-05 / I3 / I5 / I8 / D-197: mount a non-mutating, CSS-only streaming preview box
+ * inside `ensureProposalMount()` with a Cancel button (`[data-proposal-cancel]`) and Escape shortcut.
+ * @param {() => void} onCancel
+ */
+function mountStreamingProposalPreview(onCancel) {
+  const mount = ensureProposalMount();
+  const box = document.createElement('div');
+  box.className = 'proposal proposal-streaming';
+  box.setAttribute('role', 'status');
+  box.setAttribute('aria-live', 'polite');
+
+  const header = document.createElement('div');
+  header.className = 'proposal-stream-header';
+
+  const statusEl = document.createElement('span');
+  statusEl.className = 'proposal-stream-status';
+  statusEl.textContent = 'Drafting rewrite…';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'proposal-cancel-btn';
+  cancelBtn.setAttribute('data-proposal-cancel', '');
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => onCancel());
+
+  header.append(statusEl, cancelBtn);
+
+  const previewEl = document.createElement('div');
+  previewEl.className = 'proposal-stream-preview';
+  previewEl.textContent = 'Waiting for local model…';
+
+  box.append(header, previewEl);
+  mount.replaceChildren(box);
+  mount.hidden = false;
+
+  /** @param {KeyboardEvent} ev */
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCancel();
+    }
+  };
+  window.addEventListener('keydown', onKeyDown, true);
+
+  const cleanup = () => {
+    window.removeEventListener('keydown', onKeyDown, true);
+  };
+  activeProposalStreamCleanup = cleanup;
+  return { box, statusEl, previewEl, cleanup };
+}
+
+/**
+ * D211-M4b: parse one SSE event block into `{ event, data }`.
+ * @param {string} block
+ * @returns {{ event: string, data: any } | null}
+ */
+function parseSseEventBlock(block) {
+  const trimmed = block.trim();
+  if (!trimmed) return null;
+  let event = 'message';
+  /** @type {string[]} */
+  const dataLines = [];
+  for (const line of trimmed.split(/\r?\n/)) {
+    if (line.startsWith(':')) continue;
+    if (line.startsWith('event:')) event = line.slice('event:'.length).trim();
+    else if (line.startsWith('data:')) dataLines.push(line.slice('data:'.length).trim());
+  }
+  if (dataLines.length === 0) return null;
+  try {
+    return { event, data: JSON.parse(dataLines.join('\n')) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * D211-M4b: incrementally consume an SSE `Response` (supporting `res.body.getReader()` and
+ * `res.text()` fallback for jsdom mocks).
+ * @param {Response} res
+ * @param {{
+ *   onToken: (tok: { candidate_index: number, delta: string }) => void,
+ *   onResult: (payload: any) => void,
+ *   onError: (msg: string) => void,
+ * }} callbacks
+ */
+async function consumeProposalSseResponse(res, callbacks) {
+  /** @param {string} rawBlock */
+  const dispatchBlock = (rawBlock) => {
+    const parsed = parseSseEventBlock(rawBlock);
+    if (!parsed) return;
+    if (parsed.event === 'token' && parsed.data && typeof parsed.data.delta === 'string') {
+      const idx = Number.isInteger(parsed.data.candidate_index) ? parsed.data.candidate_index : 0;
+      callbacks.onToken({ candidate_index: idx, delta: parsed.data.delta });
+    } else if (parsed.event === 'result') {
+      callbacks.onResult(parsed.data);
+    } else if (parsed.event === 'error') {
+      const msg = typeof parsed.data?.error === 'string' && parsed.data.error.trim()
+        ? parsed.data.error.trim()
+        : 'Proposal stream failed';
+      callbacks.onError(msg);
+    }
+  };
+
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? '';
+        for (const part of parts) dispatchBlock(part);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const part of buffer.split(/\r?\n\r?\n/)) dispatchBlock(part);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch { /* closed */ }
+    }
+    return;
+  }
+
+  const fullText = await res.text();
+  for (const part of fullText.split(/\r?\n\r?\n/)) {
+    dispatchBlock(part);
   }
 }
 
@@ -2889,8 +3146,9 @@ function handleProposalAction(action, editor, generationRunId, fallbackPanel, se
 }
 
 /**
- * UX-01/02/03: request a word-diff proposal for an explicit non-empty selection (Mod-Shift-P).
- * Guards against stale/overlapping responses with a monotonic request token and never mutates the doc on open (I5).
+ * UX-01/02/03 + D211-M4b: request a word-diff proposal for an explicit non-empty selection (Mod-Shift-P).
+ * Supports incremental SSE streaming with immediate Cancel (GE-05), falls back cleanly to POST /api/proposals,
+ * guards against stale/overlapping responses with a monotonic request token, and never mutates the doc on open (I5).
  * @param {{ from: number, to: number, text: string }} req
  * @param {NonNullable<typeof state.editor>} editor
  * @param {number} docLoadToken
@@ -2904,45 +3162,150 @@ async function handleProposalRequest(req, editor, docLoadToken) {
 
   dismissActiveProposal();
   const reqToken = ++proposalRequestToken;
+  const controller = new AbortController();
+  activeProposalAbortController = controller;
+
+  const isStale = () => (
+    reqToken !== proposalRequestToken
+    || docLoadToken !== loadToken
+    || state.editor !== editor
+    || editor.view?.isDestroyed
+    || editor.isSourceView()
+    || !proposalsEnabled
+    || STATIC
+    || placementActive
+  );
+
+  const { nodeId, neighboursBefore, neighboursAfter } = extractProposalNeighbours(editor.view.state, req.from, req.to);
+  const elCtx = editLogContextFor(nodeId, editor.view.state);
+  const signalsContext = buildProposalSignalsContext(nodeId);
+
+  /** @type {Record<string, unknown>} */
+  const basePayload = {
+    from: req.from,
+    to: req.to,
+    text: req.text,
+    sample: state.sample,
+    ...(elCtx.section_type && elCtx.section_type !== 'unknown' ? { section_type: elCtx.section_type } : {}),
+    ...(elCtx.move && elCtx.move !== 'unknown' ? { move: elCtx.move } : {}),
+    ...(neighboursBefore.length > 0 ? { neighbours_before: neighboursBefore } : {}),
+    ...(neighboursAfter.length > 0 ? { neighbours_after: neighboursAfter } : {}),
+    ...(signalsContext ? { signals_context: signalsContext } : {}),
+  };
+
   setStatus('Requesting proposal…');
   try {
-    const res = await pageRequest('/api/proposals', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ from: req.from, to: req.to, text: req.text, sample: state.sample }),
-    });
-    if (
-      reqToken !== proposalRequestToken
-      || docLoadToken !== loadToken
-      || state.editor !== editor
-      || editor.view?.isDestroyed
-      || editor.isSourceView()
-      || !proposalsEnabled
-      || STATIC
-      || placementActive
-    ) return;
-    if (!res.ok) {
-      setStatus(`Proposal request failed: HTTP ${res.status}`, true);
-      return;
+    let data = null;
+
+    if (proposalsStreaming) {
+      const preview = mountStreamingProposalPreview(() => {
+        dismissActiveProposal();
+        setStatus('Proposal cancelled');
+        try { editor.view.focus(); } catch { /* jsdom */ }
+      });
+      const streamPayload = {
+        ...basePayload,
+        prompt_format: 'structured_text',
+        prefer_support_preserved: true,
+        dedup_cutoff: 0.990,
+      };
+      const streamRes = await pageRequest('/api/proposals/stream', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(streamPayload),
+        signal: controller.signal,
+      });
+      if (isStale()) return;
+
+      if (streamRes.status === 404) {
+        if (activeProposalStreamCleanup) {
+          activeProposalStreamCleanup();
+          activeProposalStreamCleanup = null;
+        }
+        if (proposalMount) {
+          proposalMount.replaceChildren();
+          proposalMount.hidden = true;
+        }
+        const fallbackRes = await pageRequest('/api/proposals', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(basePayload),
+          signal: controller.signal,
+        });
+        if (isStale()) return;
+        if (!fallbackRes.ok) {
+          setStatus(`Proposal request failed: HTTP ${fallbackRes.status}`, true);
+          return;
+        }
+        data = await fallbackRes.json();
+      } else if (!streamRes.ok) {
+        dismissActiveProposal();
+        setStatus(`Proposal request failed: HTTP ${streamRes.status}`, true);
+        return;
+      } else {
+        let receivedFirstToken = false;
+        let streamedText = '';
+        let streamError = null;
+        await consumeProposalSseResponse(streamRes, {
+          onToken: ({ candidate_index: idx, delta }) => {
+            if (isStale()) return;
+            if (idx === 0) {
+              if (!receivedFirstToken) {
+                receivedFirstToken = true;
+                streamedText = '';
+              }
+              streamedText += delta;
+              preview.previewEl.textContent = streamedText;
+            } else {
+              preview.statusEl.textContent = `Drafting option ${idx + 1}…`;
+            }
+          },
+          onResult: (payload) => {
+            data = payload;
+          },
+          onError: (msg) => {
+            streamError = msg;
+          },
+        });
+        if (isStale()) return;
+        if (activeProposalStreamCleanup) {
+          activeProposalStreamCleanup();
+          activeProposalStreamCleanup = null;
+        }
+        if (streamError) {
+          dismissActiveProposal();
+          setStatus(`Proposal request failed: ${streamError}`, true);
+          return;
+        }
+      }
+    } else {
+      const res = await pageRequest('/api/proposals', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(basePayload),
+        signal: controller.signal,
+      });
+      if (isStale()) return;
+      if (!res.ok) {
+        setStatus(`Proposal request failed: HTTP ${res.status}`, true);
+        return;
+      }
+      data = await res.json();
     }
-    const data = await res.json();
-    if (
-      reqToken !== proposalRequestToken
-      || docLoadToken !== loadToken
-      || state.editor !== editor
-      || editor.view?.isDestroyed
-      || editor.isSourceView()
-      || !proposalsEnabled
-      || STATIC
-      || placementActive
-    ) return;
+
+    if (isStale()) return;
+    if (activeProposalAbortController === controller) {
+      activeProposalAbortController = null;
+    }
     const candidates = normalizeProposalCandidates(data?.candidates);
     const hasPrimaryCandidate = Boolean(data && typeof data.candidate === 'string' && Array.isArray(data.ops));
     if (!data || (!hasPrimaryCandidate && !candidates)) {
+      dismissActiveProposal();
       setStatus('Proposal response was invalid', true);
       return;
     }
     if (req.to > editor.view.state.doc.content.size) {
+      dismissActiveProposal();
       setStatus('Proposal range is no longer valid in the document', true);
       return;
     }
@@ -2985,9 +3348,13 @@ async function handleProposalRequest(req, editor, docLoadToken) {
     setStatus('Proposal ready (Escape to reject, Ctrl+Enter to accept)');
     try { /** @type {HTMLElement | null} */ (panel.querySelector('textarea'))?.focus(); } catch { /* jsdom */ }
   } catch (err) {
-    if (reqToken === proposalRequestToken && docLoadToken === loadToken) {
-      setStatus(`Proposal request failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    if (activeProposalAbortController === controller) {
+      activeProposalAbortController = null;
     }
+    const isAbort = Boolean(err && typeof err === 'object' && /** @type {any} */ (err).name === 'AbortError');
+    if (isAbort || isStale()) return;
+    dismissActiveProposal();
+    setStatus(`Proposal request failed: ${err instanceof Error ? err.message : String(err)}`, true);
   }
 }
 
