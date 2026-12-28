@@ -554,6 +554,13 @@ class TestI9ImportHygiene(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("I9_CLEAN", proc.stdout)
 
+    def test_label_definitions_is_immutable_mapping_proxy(self) -> None:
+        from types import MappingProxyType
+
+        self.assertIsInstance(LABEL_DEFINITIONS, MappingProxyType)
+        with self.assertRaises(TypeError):
+            LABEL_DEFINITIONS["extra"] = "should fail"  # type: ignore[index]
+
 
 if __name__ == "__main__":
     unittest.main()

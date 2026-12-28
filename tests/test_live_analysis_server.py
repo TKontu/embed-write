@@ -5538,5 +5538,292 @@ class TestD211M2aSourcesLoaderAndContextExport(unittest.TestCase):
                 handler.shutdown()
 
 
+class TestR313A942ServeUnblockAndPr2028Nits(unittest.TestCase):
+    """TDD tests for R313/A942: _cmd_serve provisional moves unblock + PR #2028 nits."""
+
+    def test_cmd_serve_default_enforces_gates_and_keeps_move_disabled(self) -> None:
+        from unittest import mock
+        import io
+        import os
+        from analysis.signal_gates import DEFAULT_RESULTS_DIR, passed_gates
+        from analysis.signals import registered_kinds
+        from service import live_analysis_server as las
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            args = las.build_parser().parse_args(
+                [
+                    "serve",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--port",
+                    "0",
+                ]
+            )
+            self.assertFalse(args.enable_provisional_moves)
+
+            captured: dict[str, object] = {}
+            real_build = las.build_live_analysis_service
+
+            def _spy_build(*a: object, **kw: object):
+                captured["enforce_gates"] = kw.get("enforce_gates")
+                captured["enable_provisional_moves"] = kw.get("enable_provisional_moves")
+                svc, h = real_build(*a, **kw)
+                captured["flags"] = dict(h.flags)
+                return svc, h
+
+            class _TriggerStopStdout(io.StringIO):
+                def flush(self) -> None:
+                    super().flush()
+                    os.kill(os.getpid(), las.signal.SIGINT)
+
+            buf = _TriggerStopStdout()
+            with (
+                mock.patch.object(las, "build_live_analysis_service", side_effect=_spy_build),
+                mock.patch.object(las.sys, "stdout", buf),
+            ):
+                rc = las._cmd_serve(args)
+
+            self.assertEqual(rc, 0)
+            self.assertTrue(captured["enforce_gates"])
+            self.assertFalse(captured["enable_provisional_moves"])
+            flags = captured["flags"]
+            assert isinstance(flags, dict)
+            self.assertFalse(flags["move"].enabled)
+
+            kinds = registered_kinds()
+            passed = passed_gates(sorted({g for k in kinds for g in k.gate}), DEFAULT_RESULTS_DIR)
+            if "G-04" in passed:
+                self.assertTrue(flags["redundancy"].enabled)
+
+    def test_cmd_serve_provisional_moves_opt_in_starts_and_preserves_passed_gates(self) -> None:
+        from unittest import mock
+        import io
+        import os
+        from analysis.signal_gates import DEFAULT_RESULTS_DIR, passed_gates
+        from analysis.signals import registered_kinds
+        from service import live_analysis_server as las
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            args = las.build_parser().parse_args(
+                [
+                    "serve",
+                    "--onnx-model",
+                    str(onnx_path),
+                    "--embedder",
+                    "hash-stub",
+                    "--device",
+                    "cpu",
+                    "--port",
+                    "0",
+                    "--enable-provisional-moves",
+                ]
+            )
+            self.assertTrue(args.enable_provisional_moves)
+
+            captured: dict[str, object] = {}
+            real_build = las.build_live_analysis_service
+
+            def _spy_build(*a: object, **kw: object):
+                captured["enforce_gates"] = kw.get("enforce_gates")
+                captured["enable_provisional_moves"] = kw.get("enable_provisional_moves")
+                svc, h = real_build(*a, **kw)
+                captured["flags"] = dict(h.flags)
+                return svc, h
+
+            class _TriggerStopStdout(io.StringIO):
+                def flush(self) -> None:
+                    super().flush()
+                    os.kill(os.getpid(), las.signal.SIGINT)
+
+            buf = _TriggerStopStdout()
+            with (
+                mock.patch.object(las, "build_live_analysis_service", side_effect=_spy_build),
+                mock.patch.object(las.sys, "stdout", buf),
+            ):
+                rc = las._cmd_serve(args)
+
+            self.assertEqual(rc, 0)
+            self.assertFalse(captured["enforce_gates"])
+            self.assertTrue(captured["enable_provisional_moves"])
+            flags = captured["flags"]
+            assert isinstance(flags, dict)
+            self.assertTrue(flags["move"].enabled)
+
+            kinds = registered_kinds()
+            passed = passed_gates(sorted({g for k in kinds for g in k.gate}), DEFAULT_RESULTS_DIR)
+            for k in kinds:
+                if k.name == "move":
+                    self.assertTrue(flags[k.name].enabled)
+                elif all(g in passed for g in k.gate):
+                    self.assertTrue(
+                        flags[k.name].enabled,
+                        f"passed-gate signal {k.name!r} should remain enabled",
+                    )
+                else:
+                    self.assertFalse(
+                        flags[k.name].enabled,
+                        f"unpassed-gate signal {k.name!r} must remain disabled",
+                    )
+
+            ready = json.loads(buf.getvalue().strip())
+            self.assertIn("move", ready["enabled_kinds"])
+            if "G-04" in passed:
+                self.assertIn("redundancy", ready["enabled_kinds"])
+
+    def test_cosine_similarity_vecs_accepts_numpy_arrays(self) -> None:
+        import numpy as np
+        from service.live_analysis_server import _cosine_similarity_vecs
+
+        self.assertAlmostEqual(
+            _cosine_similarity_vecs(np.array([1.0, 0.0]), np.array([1.0, 0.0])),
+            1.0,
+            places=6,
+        )
+        self.assertAlmostEqual(
+            _cosine_similarity_vecs(np.array([1.0, 0.0]), np.array([0.0, 1.0])),
+            0.0,
+            places=6,
+        )
+        self.assertEqual(
+            _cosine_similarity_vecs(np.array([], dtype=float), np.array([], dtype=float)),
+            0.0,
+        )
+        self.assertEqual(
+            _cosine_similarity_vecs(np.array([1.0, 2.0]), np.array([1.0])),
+            0.0,
+        )
+
+    def test_run_benchmark_forwards_cascade_params_to_consistency_detector(self) -> None:
+        from unittest import mock
+        from service import live_analysis_server as las
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_path / "tiny.onnx", dim=16)
+            out_path = tmp_path / "bench.json"
+
+            def _fake_verifier(prompt: str) -> str:
+                return json.dumps(
+                    {
+                        "label": "aligned",
+                        "confidence": 0.9,
+                        "observation": "Both statements report compatible findings.",
+                    }
+                )
+
+            detector_calls: list[dict[str, object]] = []
+            real_make = las.make_cross_section_consistency_detector
+
+            def _spy_make(*a: object, **kw: object):
+                detector_calls.append(dict(kw))
+                return real_make(*a, **kw)
+
+            with mock.patch.object(
+                las,
+                "make_cross_section_consistency_detector",
+                side_effect=_spy_make,
+            ):
+                las.run_benchmark(
+                    onnx_path=onnx_path,
+                    out_path=out_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    warmup=0,
+                    repeats=1,
+                    enable_cross_section_consistency=True,
+                    enable_consistency_cascade=True,
+                    cascade_verifier_fn=_fake_verifier,
+                )
+
+            self.assertGreaterEqual(len(detector_calls), 1)
+            first_call = detector_calls[0]
+            self.assertTrue(first_call.get("enable_consistency_cascade"))
+            self.assertIs(first_call.get("cascade_verifier_fn"), _fake_verifier)
+            self.assertIsNotNone(first_call.get("vectors_provider"))
+            self.assertTrue(callable(first_call.get("vectors_provider")))
+
+    def test_build_live_analysis_service_cascade_falls_back_to_slow_llm(self) -> None:
+        from unittest import mock
+        import os
+        from service import live_analysis_server as las
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+
+            def _fake_nli(premise: str, hypothesis: str) -> dict[str, float]:
+                return {"entailment": 0.1, "neutral": 0.8, "contradiction": 0.1}
+
+            detector_calls: list[dict[str, object]] = []
+            real_make = las.make_cross_section_consistency_detector
+
+            def _spy_make(*a: object, **kw: object):
+                detector_calls.append(dict(kw))
+                return real_make(*a, **kw)
+
+            gateway_calls: list[dict[str, object]] = []
+            real_client_cls = las.LocalGatewayClient
+
+            def _spy_client(*a: object, **kw: object):
+                gateway_calls.append(dict(kw))
+                return real_client_cls(*a, **kw)
+
+            env_without_gq = {k: v for k, v in os.environ.items() if k != "GQ_MODEL"}
+            with (
+                mock.patch.dict(os.environ, env_without_gq, clear=True),
+                mock.patch.object(
+                    las,
+                    "make_cross_section_consistency_detector",
+                    side_effect=_spy_make,
+                ),
+                mock.patch.object(
+                    las,
+                    "LocalGatewayClient",
+                    side_effect=_spy_client,
+                ),
+            ):
+                las.build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_consistency_cascade=True,
+                    nli_fn=_fake_nli,
+                    slow_llm_url="http://127.0.0.1:9292",
+                    slow_llm_model="slow-fallback-model",
+                    slow_timeout_s=17.5,
+                )
+
+            self.assertGreaterEqual(len(detector_calls), 1)
+            det_kw = detector_calls[0]
+            self.assertTrue(det_kw.get("enable_consistency_cascade"))
+            self.assertEqual(det_kw.get("cascade_verifier_model"), "slow-fallback-model")
+            cascade_client = det_kw.get("cascade_verifier_fn")
+            self.assertIsInstance(cascade_client, real_client_cls)
+            self.assertGreaterEqual(len(gateway_calls), 1)
+            cascade_gw_call = gateway_calls[0]
+            self.assertEqual(cascade_gw_call.get("base_url"), "http://127.0.0.1:9292")
+            self.assertEqual(cascade_gw_call.get("model"), "slow-fallback-model")
+            self.assertEqual(cascade_gw_call.get("timeout_s"), 17.5)
+
+            # Without cascade_llm_* or slow_llm_*, error message names both fallback pairs.
+            with (
+                mock.patch.dict(os.environ, env_without_gq, clear=True),
+                self.assertRaises(ValueError) as ctx,
+            ):
+                las.build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_consistency_cascade=True,
+                    nli_fn=_fake_nli,
+                )
+            self.assertIn("or slow_llm_url/slow_llm_model", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

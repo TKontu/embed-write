@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -362,12 +363,22 @@ class TestStaticInvariants(unittest.TestCase):
         self.assertEqual(list(lint_levels.findings(source, str(src_path))), [])
 
     def test_runtime_sys_modules_i9_isolation(self) -> None:
-        for mod_name in ("torch", "transformers", "numpy"):
-            self.assertNotIn(
-                mod_name,
-                sys.modules,
-                f"I9 violation: {mod_name!r} imported into sys.modules",
-            )
+        repo_root = Path(__file__).resolve().parent.parent
+        code = (
+            f"import sys, {pilot.__name__}; "
+            "heavy = {'torch', 'transformers', 'numpy'} & set(sys.modules); "
+            "assert not heavy, f'I9 violation: {sorted(heavy)} imported into sys.modules'; "
+            "print('I9_CLEAN')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("I9_CLEAN", proc.stdout)
 
 
 class TestModernBertExtractAndAblation(unittest.TestCase):

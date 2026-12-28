@@ -26,7 +26,7 @@ Invariants:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -36,6 +36,7 @@ import math
 import re
 import threading
 import time
+from types import MappingProxyType
 from typing import Any
 
 from analysis.signal_contract import (
@@ -73,38 +74,40 @@ CONFLICT_LABELS: frozenset[str] = frozenset(
     }
 )
 
-LABEL_DEFINITIONS: dict[str, str] = {
-    "aligned": (
-        "Both statements express compatible or equivalent factual claims with matching scope, "
-        "causal strength, and qualifiers, or one simply paraphrases or adds compatible detail "
-        "to the other."
-    ),
-    "scope_shift": (
-        "One statement restricts a finding or claim to a narrower subset, condition, context, "
-        "or population while the other generalizes it broadly or universally (e.g. some or a "
-        "specific condition vs all or unconditional), or vice versa."
-    ),
-    "causal_shift": (
-        "One statement reports a correlation, association, co-occurrence, observation, or design "
-        "aim while the other asserts direct causation or a driving mechanism (e.g. association "
-        "or observation vs direct causal driver or proof), reverses causal direction, "
-        "or downgrades a causal mechanism to mere coincidence."
-    ),
-    "qualifier_conflict": (
-        "Both statements address the same claim but apply incompatible certainty, strength, "
-        "or frequency qualifiers (e.g. modest, partial, may, or sometimes vs complete, always, "
-        "consistently, or inevitably)."
-    ),
-    "direct_contradiction": (
-        "The two statements assert opposite empirical directions, outcomes, or factual "
-        "polarities (e.g. improves vs degrades, increases vs decreases, correlated vs "
-        "uncorrelated)."
-    ),
-    "unrelated": (
-        "The two statements address different topics, entities, or aspects and neither "
-        "conflict nor paraphrase each other."
-    ),
-}
+LABEL_DEFINITIONS: Mapping[str, str] = MappingProxyType(
+    {
+        "aligned": (
+            "Both statements express compatible or equivalent factual claims with matching scope, "
+            "causal strength, and qualifiers, or one simply paraphrases or adds compatible detail "
+            "to the other."
+        ),
+        "scope_shift": (
+            "One statement restricts a finding or claim to a narrower subset, condition, context, "
+            "or population while the other generalizes it broadly or universally (e.g. some or a "
+            "specific condition vs all or unconditional), or vice versa."
+        ),
+        "causal_shift": (
+            "One statement reports a correlation, association, co-occurrence, observation, or design "
+            "aim while the other asserts direct causation or a driving mechanism (e.g. association "
+            "or observation vs direct causal driver or proof), reverses causal direction, "
+            "or downgrades a causal mechanism to mere coincidence."
+        ),
+        "qualifier_conflict": (
+            "Both statements address the same claim but apply incompatible certainty, strength, "
+            "or frequency qualifiers (e.g. modest, partial, may, or sometimes vs complete, always, "
+            "consistently, or inevitably)."
+        ),
+        "direct_contradiction": (
+            "The two statements assert opposite empirical directions, outcomes, or factual "
+            "polarities (e.g. improves vs degrades, increases vs decreases, correlated vs "
+            "uncorrelated)."
+        ),
+        "unrelated": (
+            "The two statements address different topics, entities, or aspects and neither "
+            "conflict nor paraphrase each other."
+        ),
+    }
+)
 
 DEFAULT_MIN_SIMILARITY: float = 0.70
 DEFAULT_AUTO_CONTRADICTION_THRESHOLD: float = 0.75
