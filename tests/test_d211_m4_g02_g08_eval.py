@@ -273,9 +273,62 @@ class TestTouchpointSchemaAndI8I9(unittest.TestCase):
         payload = self._make_valid_touchpoint(20)
         payload["pairs"][0]["overall_score"] = 0.99
         payload["pairs"][1]["doc_id"] = "private_manuscript_01"
+        payload["pairs"][2]["grade"] = "A"
+        payload["pairs"][3]["letter_grade"] = "A+"
         errors = mod.validate_touchpoint_payload(payload)
-        self.assertTrue(any("I8" in e or "overall_score" in e for e in errors))
+        self.assertTrue(any("overall_score" in e for e in errors))
+        self.assertTrue(any("grade" in e for e in errors))
+        self.assertTrue(any("letter_grade" in e for e in errors))
         self.assertTrue(any("arxiv" in e.lower() for e in errors))
+
+    def test_fair_condition_a_prompt_and_candidate_selection_and_empty_guard(self) -> None:
+        orig = "Our method reaches 94.2% accuracy [14]."
+        prompt_a = mod.build_condition_a_prompt(orig)
+        self.assertIn("for clarity while preserving its meaning, numbers, and citations", prompt_a)
+        self.assertNotIn("simpler and more general in tone", prompt_a.lower())
+        self.assertIn(orig, prompt_a)
+
+        chosen = mod.select_preferred_candidate(
+            [
+                "Our method reaches high accuracy.",
+                "The proposed method achieves 94.2% accuracy [14].",
+            ],
+            orig,
+        )
+        self.assertEqual(chosen, "The proposed method achieves 94.2% accuracy [14].")
+
+        with self.assertRaises(ValueError):
+            mod.select_preferred_candidate([], orig)
+
+    def test_touchpoint_index_striding_evenly_spaced(self) -> None:
+        indices = mod.select_touchpoint_indices(36, 20)
+        self.assertEqual(len(indices), 20)
+        self.assertEqual(indices[0], 0)
+        self.assertEqual(indices[-1], 35)
+        self.assertEqual(indices, sorted(set(indices)))
+        # Verify matches round(i * (36 - 1) / (20 - 1))
+        expected = [round(i * 35 / 19) for i in range(20)]
+        self.assertEqual(indices, expected)
+
+    def test_vf02_meaning_threshold_sweep(self) -> None:
+        def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+            if "altered" in premise.lower() or "altered" in hypothesis.lower():
+                return EntailmentResult(LABEL_CONTRADICTS, 0.10, 0.10, 0.80, "altered")
+            return EntailmentResult(LABEL_ENTAILS, 0.72, 0.25, 0.03, "paraphrase")
+
+        sweep = mod.evaluate_vf02_meaning_threshold_sweep(
+            altered_pairs=[("Original text.", "Altered text.")],
+            paraphrase_pairs=[("Original text.", "Paraphrased text.")],
+            entailment_fn=fake_nli,
+            contra_veto=0.35,
+        )
+        self.assertEqual(sorted(sweep.keys()), ["0.60", "0.70", "0.80"])
+        # At 0.60 and 0.70, entailment=0.72 is NOT falsely vetoed; at 0.80 it IS falsely vetoed
+        self.assertAlmostEqual(sweep["0.60"]["paraphrase_false_veto_rate"], 0.0, places=4)
+        self.assertAlmostEqual(sweep["0.70"]["paraphrase_false_veto_rate"], 0.0, places=4)
+        self.assertAlmostEqual(sweep["0.80"]["paraphrase_false_veto_rate"], 1.0, places=4)
+        for k in ("0.60", "0.70", "0.80"):
+            self.assertAlmostEqual(sweep[k]["altered_meaning_veto_recall"], 1.0, places=4)
 
     def test_i9_stdlib_only_import_hygiene(self) -> None:
         proc = subprocess.run(

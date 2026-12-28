@@ -344,6 +344,31 @@ class ProposeTests(unittest.TestCase):
             )
         self.assertEqual(bad_client.calls, [])
 
+    def test_signals_context_framing_note_guards_exemplar_bleed_and_support_verbatim(self):
+        client = FakeClient()
+        texts = [f'text-{s}' for s in range(10, 12)]
+        embed = self.orthogonal_embed(texts)
+        res = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=client,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            signals_context={'schema': 'stw.signal/v2', 'intended_move': 'claim'},
+        )
+        prompt = res.record.prompt
+        lower = prompt.lower()
+        self.assertIn('exemplars illustrate rhetorical move', lower)
+        self.assertIn('never copy their topic, facts, or citations', lower)
+        self.assertIn('numbers, units, and citation keys', lower)
+        self.assertIn('verbatim', lower)
+        self.assertIn('writer decides', lower)
+
     def test_on_token_delegates_to_stream_complete_with_candidate_index(self):
         class StreamingFakeClient:
             def __init__(self):

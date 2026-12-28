@@ -75,7 +75,10 @@ def _format_signals_context_block(signals_context: Mapping[str, Any]) -> str:
         allow_nan=False,
     )
     return (
-        "\n\nEvidence context (read-only observations; writer decides):\n"
+        "\n\nConditioning note: Rewrite only the selected passage; exemplars illustrate "
+        "rhetorical move and style only (never copy their topic, facts, or citations). "
+        "Keep all numbers, units, and citation keys from the original passage verbatim.\n"
+        "Evidence context (read-only observations; writer decides):\n"
         f"{payload}"
     )
 

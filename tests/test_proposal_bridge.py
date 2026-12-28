@@ -1055,6 +1055,83 @@ class ProposalBridgeTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
 
+    def test_prefer_support_preserved_ordering_default_off_and_opt_in(self) -> None:
+        from service.proposal_bridge import generate_proposal
+
+        call_counter = {"n": 0}
+        # Candidate 0 drops 5 kg & [14]; Candidate 1 preserves both; Candidate 2 also preserves both.
+        replies = [
+            "First rewrite that omits the numeric measurement and reference.",
+            "Second rewrite retaining 5 kg and citation [14] cleanly.",
+            "Third rewrite also preserving 5 kg and citation [14] faithfully.",
+        ]
+
+        class ThreeReplyHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                idx = call_counter["n"]
+                call_counter["n"] += 1
+                raw = json.dumps({
+                    "id": f"chatcmpl-sup-{idx}",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": replies[idx % 3]}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(ThreeReplyHandler)
+        try:
+            original = "Original sentence reporting 5 kg mass in [14]."
+            # Default OFF: keeps candidate 0 first even though it dropped support tokens
+            call_counter["n"] = 0
+            res_default = generate_proposal(
+                text=original,
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=3,
+                dedup_cutoff=0.99,
+            )
+            self.assertEqual(res_default["candidate"], replies[0])
+            self.assertEqual([c["text"] for c in res_default["candidates"]], replies)
+
+            # Opt-in prefer_support_preserved=True: orders preserved candidates ahead while
+            # keeping relative order within preserved (1, 2) and unpreserved (0) groups
+            call_counter["n"] = 0
+            res_pref = generate_proposal(
+                text=original,
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=3,
+                dedup_cutoff=0.99,
+                prefer_support_preserved=True,
+            )
+            self.assertEqual(res_pref["candidate"], replies[1])
+            self.assertEqual(
+                [c["text"] for c in res_pref["candidates"]],
+                [replies[1], replies[2], replies[0]],
+            )
+            self.assertEqual([c["index"] for c in res_pref["candidates"]], [0, 1, 2])
+            self.assertIsNone(FORBIDDEN_I8_KEY_RE.search(json.dumps(res_pref)))
+
+            # Non-bool prefer_support_preserved rejected
+            with self.assertRaises(ValueError):
+                generate_proposal(
+                    text=original,
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    prefer_support_preserved="yes",  # type: ignore[arg-type]
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

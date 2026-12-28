@@ -46,7 +46,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from analysis.entailment import EntailmentResult
-from generation.candidates import remove_near_duplicates
+from generation.candidates import remove_near_duplicates, vary_sampling
 from generation.run_record import SamplingParams
 from service.meaning_check import MEANING_AXIS, meaning_axis_entry
 from service.move_check import LAYER_PROVISIONAL, MOVE_AXIS, MovePrediction, move_axis_entry
@@ -68,6 +68,11 @@ DEFAULT_DEDUP_CUTOFF = 0.990
 DEFAULT_CONTRA_VETO = 0.35
 DEFAULT_MEANING_THRESHOLD = 0.80
 CONTRA_VETO_SWEEP: tuple[float | None, ...] = (None, 0.25, 0.30, 0.35, 0.40, 0.50)
+MEANING_THRESHOLD_SWEEP: tuple[float, ...] = (0.60, 0.70, 0.80)
+CONDITION_A_PROMPT_PREFIX = (
+    "Rewrite the following academic sentence for clarity while preserving its meaning, "
+    "numbers, and citations. Return only the rewritten sentence with no preamble or commentary:"
+)
 
 EVAL_BASIS = "LLM-built / cross-family public arXiv G-02/G-08 blind proposal eval (provisional)"
 TOUCHPOINT_BASIS = (
@@ -84,6 +89,8 @@ _FORBIDDEN_I8_KEYS: frozenset[str] = frozenset(
         "quality_score",
         "total_score",
         "final_score",
+        "grade",
+        "letter_grade",
     }
 )
 _CARD_PREFIX_RE = re.compile(r"^c\d+\.")
@@ -314,6 +321,53 @@ def evaluate_vf02_contra_veto(
         "filter_hidden_on_altered_when_g08_active": filtered_altered.hidden_count,
         "filter_hidden_on_paraphrase_when_g08_active": filtered_para.hidden_count,
     }
+
+
+def build_condition_a_prompt(original: str) -> str:
+    """Build the neutral, symmetric Condition A baseline prompt (no rhetorical move/exemplars)."""
+    return f"{CONDITION_A_PROMPT_PREFIX}\n\n{original}"
+
+
+def select_preferred_candidate(candidates: Sequence[str], original: str) -> str:
+    """Select the first candidate preserving literal support tokens, guarding empty lists."""
+    if not candidates:
+        raise ValueError("candidates must be non-empty")
+    for cand in candidates:
+        if support_diff(original, cand).preserved:
+            return cand
+    return candidates[0]
+
+
+def select_touchpoint_indices(total: int, target: int = 20) -> list[int]:
+    """Select up to ``target`` evenly spaced indices across ``range(total)``."""
+    if total <= 0 or target <= 0:
+        return []
+    if total <= target:
+        return list(range(total))
+    if target == 1:
+        return [0]
+    return [round(i * (total - 1) / (target - 1)) for i in range(target)]
+
+
+def evaluate_vf02_meaning_threshold_sweep(
+    *,
+    altered_pairs: Sequence[tuple[str, str]],
+    paraphrase_pairs: Sequence[tuple[str, str]],
+    entailment_fn: Callable[[str, str], EntailmentResult],
+    contra_veto: float | None = DEFAULT_CONTRA_VETO,
+    thresholds: Sequence[float] = MEANING_THRESHOLD_SWEEP,
+) -> dict[str, dict[str, Any]]:
+    """Sweep VF-02 meaning_threshold values paired with contra_veto."""
+    out: dict[str, dict[str, Any]] = {}
+    for thresh in thresholds:
+        out[f"{thresh:.2f}"] = evaluate_vf02_contra_veto(
+            altered_pairs=altered_pairs,
+            paraphrase_pairs=paraphrase_pairs,
+            entailment_fn=entailment_fn,
+            contra_veto=contra_veto,
+            meaning_threshold=thresh,
+        )
+    return out
 
 
 def compute_vf01_move_preservation(
@@ -877,14 +931,15 @@ def run_stage1_propose(
     out_rows: list[dict[str, Any]] = []
     for idx, rec in enumerate(passages):
         orig = str(rec["text"])
-        # Condition A: unconditioned baseline rewrite (no move, no neighbours, no exemplars, no signals)
-        baseline_prompt = (
-            "Rewrite the following academic sentence to be simpler and more general in tone. "
-            "Return only the rewritten sentence with no preamble or commentary:\n\n"
-            f"{orig}"
-        )
-        raw_a = baseline_client.complete(baseline_prompt, baseline_sampling)
-        cand_a = _clean_llm_rewrite(raw_a)
+        # Condition A: fair, neutral baseline rewrite with symmetric n=3 candidate budget
+        baseline_prompt = build_condition_a_prompt(orig)
+        baseline_base = SamplingParams(seed=7 + idx, temperature=0.35, top_p=0.95, max_tokens=256)
+        raw_a_candidates = [
+            _clean_llm_rewrite(baseline_client.complete(baseline_prompt, sp))
+            for sp in vary_sampling(baseline_base, 3)
+        ]
+        cand_a_single = raw_a_candidates[0]
+        cand_a = select_preferred_candidate(raw_a_candidates, orig)
 
         # Condition C: conditioned on EX-01 128-dim PCA exemplars + stw.signal/v2 evidence context
         signals_ctx = {
@@ -893,9 +948,10 @@ def run_stage1_propose(
             "role_confidence": rec["move_confidence"],
             "preserved_support_tokens": rec["support_tokens"],
             "instruction": (
-                "Preserve the exact intended rhetorical move, all numeric values, units, and "
-                "citation keys verbatim. Return only the single rewritten sentence with no "
-                "preamble, bullets, or commentary."
+                "Rewrite ONLY the selected passage.text (never rewrite or copy exemplars or "
+                "neighbouring sentences). Preserve the exact intended rhetorical move and keep "
+                "all numeric values, units, and citation keys from passage.text verbatim. "
+                "Return only the single rewritten sentence with no preamble, bullets, or commentary."
             ),
             "epistemic_notice": "Read-only observations; writer decides.",
         }
@@ -904,7 +960,7 @@ def run_stage1_propose(
             base_url=gateway_url,
             model=model,
             allow_lan=True,
-            n_candidates=2,
+            n_candidates=3,
             seed=17 + idx,
             temperature=0.30,
             top_p=0.95,
@@ -921,17 +977,18 @@ def run_stage1_propose(
             neighbours_after=rec["neighbours_after"][:1],
             signals_context=signals_ctx,
             dedup_cutoff=DEFAULT_DEDUP_CUTOFF,
+            prefer_support_preserved=True,
         )
-        raw_c_candidates = [_clean_llm_rewrite(c["text"]) for c in prop_c["candidates"]]
-        # Prefer the first candidate that preserves support tokens if multiple were kept
-        cand_c = raw_c_candidates[0]
-        for c_txt in raw_c_candidates:
-            if support_diff(orig, c_txt).preserved:
-                cand_c = c_txt
-                break
+        prop_c_candidates = prop_c.get("candidates") or []
+        if not prop_c_candidates:
+            raise ValueError(f"Condition C returned no candidates for passage {rec.get('id')!r}")
+        raw_c_candidates = [_clean_llm_rewrite(c["text"]) for c in prop_c_candidates]
+        cand_c = select_preferred_candidate(raw_c_candidates, orig)
 
         row = dict(rec)
         row["candidate_a"] = cand_a
+        row["candidate_a_single"] = cand_a_single
+        row["condition_a_candidates"] = raw_a_candidates
         row["candidate_c"] = cand_c
         row["condition_c_candidates"] = raw_c_candidates
         row["condition_c_exemplar_ids"] = prop_c["exemplar_ids"]
@@ -1144,16 +1201,45 @@ def run_stage3_score(
 
         return _classify
 
+    # Standalone-sentence ModernBERT move classifier (no surrounding section context)
+    def make_standalone_move_classifier(rec: Mapping[str, Any]) -> Callable[[str], MovePrediction]:
+        sec_key = f"{rec['doc_id']}::{rec['section']}"
+
+        def _classify(cand_text: str) -> MovePrediction:
+            target_id = f"{sec_key}:standalone"
+            nodes = [SectionNode(node_id=target_id, text=cand_text)]
+            preds = mb_scorer.score_section(
+                f"{sec_key}:standalone:{node_hash(cand_text)[:12]}",
+                nodes,
+                section_heading="",
+                live=False,
+            )
+            pred = preds[target_id]
+            return MovePrediction(
+                move=pred.role_label,
+                confidence=float(pred.role_confidence),
+                layer=LAYER_PROVISIONAL,
+                source=f"modernbert-hf:{mb_scorer.model_version}",
+            )
+
+        return _classify
+
     # 1. VF-03 number & citation preservation
     vf03_c = compute_vf03_preservation([(r["text"], r["candidate_c"]) for r in rows])
     vf03_a = compute_vf03_preservation([(r["text"], r["candidate_a"]) for r in rows])
+    vf03_a_single = compute_vf03_preservation(
+        [(r["text"], r.get("candidate_a_single", r["candidate_a"])) for r in rows]
+    )
 
-    # 2. VF-01 move preservation (section-context ModernBERT-large)
+    # 2. VF-01 move preservation (both full-section context and standalone-sentence ModernBERT-large)
     vf01_a_ok = 0
     vf01_c_ok = 0
+    vf01_standalone_a_ok = 0
+    vf01_standalone_c_ok = 0
     panels_c: list[VerificationPanel] = []
     for rec in rows:
         clf = make_section_move_classifier(rec)
+        standalone_clf = make_standalone_move_classifier(rec)
         entry_a = move_axis_entry(
             rec["candidate_a"],
             intended_move=rec["move"],
@@ -1174,12 +1260,32 @@ def run_stage3_score(
         if bool((panel_c.entry(MOVE_AXIS).value or {}).get("preserved", False)):
             vf01_c_ok += 1
 
+        standalone_entry_a = move_axis_entry(
+            rec["candidate_a"],
+            intended_move=rec["move"],
+            classifier_fn=standalone_clf,
+            require_gate=False,
+        )
+        standalone_entry_c = move_axis_entry(
+            rec["candidate_c"],
+            intended_move=rec["move"],
+            classifier_fn=standalone_clf,
+            require_gate=False,
+        )
+        if bool((standalone_entry_a.value or {}).get("preserved", False)):
+            vf01_standalone_a_ok += 1
+        if bool((standalone_entry_c.value or {}).get("preserved", False)):
+            vf01_standalone_c_ok += 1
+
     n_passages = len(rows)
     vf01_rate_a = vf01_a_ok / n_passages if n_passages else 0.0
     vf01_rate_c = vf01_c_ok / n_passages if n_passages else 0.0
     vf01_lift_pp = (vf01_rate_c - vf01_rate_a) * 100.0
+    vf01_standalone_rate_a = vf01_standalone_a_ok / n_passages if n_passages else 0.0
+    vf01_standalone_rate_c = vf01_standalone_c_ok / n_passages if n_passages else 0.0
+    vf01_standalone_lift_pp = (vf01_standalone_rate_c - vf01_standalone_rate_a) * 100.0
 
-    # 3. VF-02 contra_veto sweep (including None baseline and primary contra_veto)
+    # 3. VF-02 contra_veto sweep (including None baseline and primary contra_veto) + meaning_threshold sweep
     altered_pairs = [(r["text"], r["altered_meaning_text"]) for r in rows]
     paraphrase_pairs = [(r["text"], r["candidate_c"]) for r in rows]
 
@@ -1193,6 +1299,13 @@ def run_stage3_score(
             contra_veto=thresh,
             meaning_threshold=DEFAULT_MEANING_THRESHOLD,
         )
+    vf02_meaning_sweep = evaluate_vf02_meaning_threshold_sweep(
+        altered_pairs=altered_pairs,
+        paraphrase_pairs=paraphrase_pairs,
+        entailment_fn=cached_nli,
+        contra_veto=contra_veto,
+        thresholds=MEANING_THRESHOLD_SWEEP,
+    )
     primary_key = f"{contra_veto:.2f}"
     vf02_primary = vf02_sweep[primary_key]
     vf02_none = vf02_sweep["none"]
@@ -1238,15 +1351,8 @@ def run_stage3_score(
 
     # 7. Build 20-pair D-199 operator touchpoint JSON (public open-license arXiv only)
     touchpoint_pairs: list[dict[str, Any]] = []
-    # Pick 20 representative pairs spread across moves/docs
-    step = max(1, len(rows) // 20)
-    chosen_indices = list(range(0, len(rows), step))[:20]
-    if len(chosen_indices) < 20:
-        for i in range(len(rows)):
-            if i not in chosen_indices:
-                chosen_indices.append(i)
-            if len(chosen_indices) == 20:
-                break
+    # Pick 20 evenly spaced representative pairs across moves/docs
+    chosen_indices = select_touchpoint_indices(len(rows), 20)
 
     for out_idx, row_idx in enumerate(chosen_indices):
         rec = rows[row_idx]
@@ -1312,14 +1418,19 @@ def run_stage3_score(
         "n_touchpoint_pairs": len(touchpoint_pairs),
         "vf03_number_citation_preservation": vf03_c["preservation_rate"],
         "vf03_number_citation_preservation_a": vf03_a["preservation_rate"],
+        "vf03_number_citation_preservation_a_single": vf03_a_single["preservation_rate"],
         "vf02_altered_meaning_veto_recall": vf02_primary["altered_meaning_veto_recall"],
         "vf02_altered_meaning_veto_recall_no_veto": vf02_none["altered_meaning_veto_recall"],
         "vf02_paraphrase_false_veto_rate": vf02_primary["paraphrase_false_veto_rate"],
         "vf02_paraphrase_false_veto_rate_no_veto": vf02_none["paraphrase_false_veto_rate"],
         "vf02_contra_veto_sweep": vf02_sweep,
+        "vf02_meaning_threshold_sweep": vf02_meaning_sweep,
         "vf01_move_preservation_a": round(vf01_rate_a, 4),
         "vf01_move_preservation_c": round(vf01_rate_c, 4),
         "vf01_move_preservation_lift_pp": round(vf01_lift_pp, 2),
+        "vf01_standalone_move_preservation_a": round(vf01_standalone_rate_a, 4),
+        "vf01_standalone_move_preservation_c": round(vf01_standalone_rate_c, 4),
+        "vf01_standalone_move_preservation_lift_pp": round(vf01_standalone_lift_pp, 2),
         "cross_family_blind_win_rate_c_over_a": round(win_rate_c_decisive, 4),
         "cross_family_blind_win_rate_c_overall": round(win_rate_c_overall, 4),
         "blind_c_wins": c_wins,

@@ -46,6 +46,7 @@ from generation.propose import propose
 from generation.run_record import SamplingParams
 from service.proposal_filter import filter_candidates
 from service.proposal_rerank import rerank_filtered
+from service.support_check import support_diff
 from service.vectors import Level, LevelVector
 from service.verify_panel import AxisEntry
 from service.word_diff import word_diff
@@ -516,6 +517,7 @@ def generate_proposal(
     axis_builders: Mapping[str, Callable[[str, str], AxisEntry]] | None = None,
     on_token: Callable[[int, str], None] | None = None,
     results_dir: Path | None = None,
+    prefer_support_preserved: bool = False,
 ) -> dict[str, Any]:
     """Run ``build_context`` -> ``propose`` -> ``word_diff`` + ``build_panel`` over local LLM."""
     if not isinstance(text, str) or not text.strip():
@@ -524,6 +526,8 @@ def generate_proposal(
         raise ValueError("model must be a non-empty string")
     if not isinstance(allow_lan, bool):
         raise ValueError("allow_lan must be a boolean")
+    if not isinstance(prefer_support_preserved, bool):
+        raise ValueError("prefer_support_preserved must be a boolean")
 
     n_val = _validate_int_range(n_candidates, "n_candidates", MIN_CANDIDATES, MAX_CANDIDATES)
     if isinstance(seed, bool) or not isinstance(seed, int):
@@ -648,7 +652,15 @@ def generate_proposal(
             threshold=DEFAULT_MEANING_THRESHOLD,
         )
     reranked = rerank_filtered(filtered)
-    ordered = reranked.all_candidates(include_hidden=True)
+    ordered = list(reranked.all_candidates(include_hidden=True))
+    if not ordered:
+        raise ValueError("no proposal candidates were retained")
+    if prefer_support_preserved:
+        # Stably order support-preserved candidates first within visible and hidden groups
+        # (preserving relative order within each group; zero I8 aggregate scores).
+        ordered.sort(
+            key=lambda item: (item.hidden, not support_diff(text, item.text).preserved)
+        )
 
     candidates_payload = [
         {
@@ -730,6 +742,7 @@ def _parse_request(payload: Any) -> dict[str, Any]:
         "neighbours_after": payload.get("neighbours_after", ()),
         "signals_context": payload.get("signals_context"),
         "dedup_cutoff": payload.get("dedup_cutoff", DEFAULT_DEDUP_CUTOFF),
+        "prefer_support_preserved": payload.get("prefer_support_preserved", False),
     }
 
 
