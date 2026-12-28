@@ -73,6 +73,39 @@ CONFLICT_LABELS: frozenset[str] = frozenset(
     }
 )
 
+LABEL_DEFINITIONS: dict[str, str] = {
+    "aligned": (
+        "Both statements express compatible or equivalent factual claims with matching scope, "
+        "causal strength, and qualifiers, or one simply paraphrases or adds compatible detail "
+        "to the other."
+    ),
+    "scope_shift": (
+        "One statement restricts a finding or claim to a narrower subset, condition, context, "
+        "or population while the other generalizes it broadly or universally (e.g. some or a "
+        "specific condition vs all or unconditional), or vice versa."
+    ),
+    "causal_shift": (
+        "One statement reports a correlation, association, co-occurrence, observation, or design "
+        "aim while the other asserts direct causation or a driving mechanism (e.g. association "
+        "or observation vs direct causal driver or proof), reverses causal direction, "
+        "or downgrades a causal mechanism to mere coincidence."
+    ),
+    "qualifier_conflict": (
+        "Both statements address the same claim but apply incompatible certainty, strength, "
+        "or frequency qualifiers (e.g. modest, partial, may, or sometimes vs complete, always, "
+        "consistently, or inevitably)."
+    ),
+    "direct_contradiction": (
+        "The two statements assert opposite empirical directions, outcomes, or factual "
+        "polarities (e.g. improves vs degrades, increases vs decreases, correlated vs "
+        "uncorrelated)."
+    ),
+    "unrelated": (
+        "The two statements address different topics, entities, or aspects and neither "
+        "conflict nor paraphrase each other."
+    ),
+}
+
 DEFAULT_MIN_SIMILARITY: float = 0.70
 DEFAULT_AUTO_CONTRADICTION_THRESHOLD: float = 0.75
 DEFAULT_AUTO_ENTAILMENT_THRESHOLD: float = 0.80
@@ -93,8 +126,10 @@ _THINK_RE = re.compile(r"<(?:thought|think)>.*?</(?:thought|think)>", re.DOTALL 
 _STATIC_PROMPT_TEMPLATE = (
     "Task: Classify the relationship between two statements from different sections of a document.\n"
     "Allowed labels: {labels_block}.\n"
+    "Label definitions:\n"
+    "{definitions_block}\n"
     'Return only a JSON object with keys "label", "confidence" '
-    "(a finite number between 0.0 and 1.0), and \"observation\" "
+    '(a finite number between 0.0 and 1.0), and "observation" '
     "(one brief, factual, objective sentence describing the comparison with no editorial advice).\n"
     "Statement A ({section_a}): {text_a}\n"
     "Statement B ({section_b}): {text_b}"
@@ -368,12 +403,21 @@ def select_cascade_candidates(
     return ordered
 
 
+def _format_definitions_block() -> str:
+    return "\n".join(
+        f"- {label}: {LABEL_DEFINITIONS[label]}" for label in sorted(ALLOWED_LABELS)
+    )
+
+
 def _lint_static_prompt_template() -> None:
     labels_block = ", ".join(sorted(ALLOWED_LABELS))
     for label in ALLOWED_LABELS:
         lint_non_directive_label(label)
+        lint_non_directive_label(LABEL_DEFINITIONS[label])
+    definitions_block = _format_definitions_block()
     static_only = _STATIC_PROMPT_TEMPLATE.format(
         labels_block=labels_block,
+        definitions_block=definitions_block,
         section_a="",
         text_a="",
         section_b="",
@@ -388,10 +432,12 @@ def build_scope_shift_prompt(candidate: CascadeCandidate) -> str:
         raise TypeError("candidate must be a CascadeCandidate")
     _lint_static_prompt_template()
     labels_block = ", ".join(sorted(ALLOWED_LABELS))
+    definitions_block = _format_definitions_block()
     sec_a = candidate.unit_a.section_heading or candidate.unit_a.section_id
     sec_b = candidate.unit_b.section_heading or candidate.unit_b.section_id
     return _STATIC_PROMPT_TEMPLATE.format(
         labels_block=labels_block,
+        definitions_block=definitions_block,
         section_a=sec_a,
         text_a=candidate.unit_a.text,
         section_b=sec_b,
@@ -682,6 +728,7 @@ __all__ = [
     "DEFAULT_MIN_SIMILARITY",
     "DEFAULT_PROVENANCE_BASIS",
     "DEFAULT_VERIFIER_MODEL",
+    "LABEL_DEFINITIONS",
     "SIGNAL_KIND_CONSISTENCY",
     "SIGNAL_LABEL_CONSISTENCY",
     "SIGNAL_SUBKIND_FACTUAL",

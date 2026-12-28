@@ -639,8 +639,8 @@ def cmd_verify_cascade(args: argparse.Namespace) -> int:
         labeled_cands,
         verifier_fn=client,
         verifier_model=verifier_model,
-        max_workers=2,
-        timeout_s=600.0,
+        max_workers=4,
+        timeout_s=1800.0,
         pre_filtered=True,
     )
     cascade_by_pair: dict[str, dict[str, Any]] = {}
@@ -661,8 +661,8 @@ def cmd_verify_cascade(args: argparse.Namespace) -> int:
             [c for _, c in all_clean_cands],
             verifier_fn=client,
             verifier_model=verifier_model,
-            max_workers=2,
-            timeout_s=600.0,
+            max_workers=4,
+            timeout_s=1800.0,
             pre_filtered=True,
         )
         pair_to_doc = {c.pair_id: did for did, c in all_clean_cands}
@@ -676,9 +676,20 @@ def cmd_verify_cascade(args: argparse.Namespace) -> int:
 
     elapsed_s = round(time.perf_counter() - t0, 2)
 
-    # 3. Compute honest metrics
+    # 3. Compute honest metrics & per-subtype funnel
     per_subtype_counts: dict[str, dict[str, int]] = {
         st: {"total": 0, "fast_detected": 0, "cascade_detected": 0, "combined_detected": 0}
+        for st in PERTURBATION_SUBTYPES
+    }
+    per_subtype_funnel: dict[str, dict[str, int]] = {
+        st: {
+            "total": 0,
+            "fast_detected": 0,
+            "filtered_out_before_cascade": 0,
+            "escalated_to_cascade": 0,
+            "cascade_detected": 0,
+            "combined_detected": 0,
+        }
         for st in PERTURBATION_SUBTYPES
     }
     entailed_total = 0
@@ -689,16 +700,26 @@ def cmd_verify_cascade(args: argparse.Namespace) -> int:
     for rec in stage2["scored_labeled"]:
         gt = rec["ground_truth_class"]
         fast_hit = bool(rec["fast_nli_detected"])
+        escalated = bool(rec["cascade_selected"])
+        filtered_out = (not fast_hit) and (not escalated)
         casc_hit = rec["pair_id"] in cascade_by_pair
         combined_hit = fast_hit or casc_hit
         if gt in PERTURBATION_SUBTYPES:
             per_subtype_counts[gt]["total"] += 1
+            per_subtype_funnel[gt]["total"] += 1
             if fast_hit:
                 per_subtype_counts[gt]["fast_detected"] += 1
+                per_subtype_funnel[gt]["fast_detected"] += 1
+            if filtered_out:
+                per_subtype_funnel[gt]["filtered_out_before_cascade"] += 1
+            if escalated:
+                per_subtype_funnel[gt]["escalated_to_cascade"] += 1
             if casc_hit:
                 per_subtype_counts[gt]["cascade_detected"] += 1
+                per_subtype_funnel[gt]["cascade_detected"] += 1
             if combined_hit:
                 per_subtype_counts[gt]["combined_detected"] += 1
+                per_subtype_funnel[gt]["combined_detected"] += 1
         elif gt == "entailed_paraphrase":
             entailed_total += 1
             if fast_hit:
@@ -778,6 +799,7 @@ def cmd_verify_cascade(args: argparse.Namespace) -> int:
         "fast_only_contradiction_recall": fast_only_recall,
         "per_subtype_recall": per_subtype_recall,
         "per_subtype_counts": per_subtype_counts,
+        "per_subtype_funnel": per_subtype_funnel,
         "entailed_paraphrase_fp_rate": entailed_paraphrase_fp_rate,
         "entailed_paraphrase_fp_counts": {
             "total": entailed_total,

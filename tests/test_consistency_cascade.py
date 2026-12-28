@@ -14,6 +14,7 @@ from analysis.consistency_cascade import (
     ALLOWED_LABELS,
     CLAIM_ROLES,
     CONFLICT_LABELS,
+    LABEL_DEFINITIONS,
     CascadeCandidate,
     CascadeUnit,
     ScopeShiftVerdict,
@@ -22,7 +23,7 @@ from analysis.consistency_cascade import (
     run_consistency_cascade,
     select_cascade_candidates,
 )
-from analysis.signal_contract import SIGNAL_SCHEMA_V2, validate_signal_v2
+from analysis.signal_contract import SIGNAL_SCHEMA_V2, lint_non_directive_label, validate_signal_v2
 
 
 def _make_unit(
@@ -249,6 +250,30 @@ class TestPromptAndParser(unittest.TestCase):
         self.assertIn("Discussion", prompt)
         for label in ALLOWED_LABELS:
             self.assertIn(label, prompt)
+
+    def test_prompt_includes_crisp_non_directive_label_definitions(self) -> None:
+        self.assertEqual(set(LABEL_DEFINITIONS.keys()), ALLOWED_LABELS)
+        cand = _make_candidate(
+            1,
+            text_a="Higher intake correlates with lower blood pressure.",
+            text_b="Higher intake directly causes lower blood pressure.",
+        )
+        prompt = build_scope_shift_prompt(cand)
+        # Static prompt and every definition must satisfy I8 / D-197 non-directive lint.
+        lint_non_directive_label(prompt)
+        for label, definition in LABEL_DEFINITIONS.items():
+            self.assertIsInstance(definition, str)
+            self.assertGreater(len(definition.strip()), 20)
+            lint_non_directive_label(definition)
+            self.assertIn(f"- {label}: {definition}", prompt)
+
+        # Verify key semantic distinctions are explicitly present in definitions.
+        self.assertIn("correlation", LABEL_DEFINITIONS["causal_shift"].lower())
+        self.assertIn("causation", LABEL_DEFINITIONS["causal_shift"].lower())
+        self.assertIn("subset", LABEL_DEFINITIONS["scope_shift"].lower())
+        self.assertIn("universal", LABEL_DEFINITIONS["scope_shift"].lower())
+        self.assertIn("certainty", LABEL_DEFINITIONS["qualifier_conflict"].lower())
+        self.assertIn("opposite", LABEL_DEFINITIONS["direct_contradiction"].lower())
 
     def test_parse_valid_json_and_fenced_json(self) -> None:
         raw = json.dumps(

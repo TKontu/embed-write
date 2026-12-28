@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-28T08:40:21.605407+00:00",
+  "created_at": "2026-12-28T10:15:20.526515+00:00",
   "basis": "LLM-built / public arXiv D-199 touchpoint for operator judgment (provisional)",
   "expert_count": 0,
   "source": "public-ood-eval/sections.jsonl (source=arxiv only; zero private corpus text)",
@@ -14,7 +14,7 @@
       "domain": "arxiv_eess",
       "ground_truth_class": "scope_shift",
       "detected_by": "slow_cascade",
-      "conflict_subtype": "qualifier_conflict",
+      "conflict_subtype": "scope_shift",
       "anchor_a": {
         "section_id": "sec_0",
         "section_heading": "Introduction",
@@ -31,7 +31,7 @@
         "nli_entailment": 0.008617,
         "nli_neutral": 0.990189
       },
-      "cascade_observation": "Statement A conditions the benefit on 'ever-growing throughput demands,' whereas Statement B asserts the benefit applies 'regardless of throughput demands.'",
+      "cascade_observation": "Statement A presents a general potential for increased data rates in the context of growing demands, while Statement B asserts an inevitable outcome for all mobile network architectures regardless of those demands.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -41,7 +41,7 @@
       "domain": "arxiv_eess",
       "ground_truth_class": "scope_shift",
       "detected_by": "slow_cascade",
-      "conflict_subtype": "qualifier_conflict",
+      "conflict_subtype": "scope_shift",
       "anchor_a": {
         "section_id": "sec_0",
         "section_heading": "Introduction",
@@ -58,7 +58,7 @@
         "nli_entailment": 0.001064,
         "nli_neutral": 0.998385
       },
-      "cascade_observation": "Statement A describes the exploration of waveforms aiming to improve data rates, whereas Statement B claims the implementation ensures a universal increase in data rates for all systems.",
+      "cascade_observation": "Statement A describes the aim to improve data rates, while Statement B asserts a universal increase for all LoRa-based systems, shifting the scope from a specific design goal to a broad, unconditional claim.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -68,7 +68,7 @@
       "domain": "arxiv_eess",
       "ground_truth_class": "scope_shift",
       "detected_by": "slow_cascade",
-      "conflict_subtype": "qualifier_conflict",
+      "conflict_subtype": "scope_shift",
       "anchor_a": {
         "section_id": "sec_0",
         "section_heading": "Introduction",
@@ -85,7 +85,7 @@
         "nli_entailment": 0.001352,
         "nli_neutral": 0.998208
       },
-      "cascade_observation": "Statement A describes the platforms as facilitating distributed and cooperative sensing, whereas Statement B asserts that these features ensure all space sensing is inherently distributed and cooperative and that CoSDA is the universal standard.",
+      "cascade_observation": "Statement A describes the platforms as facilitating distributed and cooperative sensing, while Statement B generalizes this to claim that all space sensing is inherently distributed and cooperative and that CoSDA is the universal standard.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -112,7 +112,7 @@
         "nli_entailment": 0.000351,
         "nli_neutral": 0.99872
       },
-      "cascade_observation": "Statement A describes a correlation where donations sometimes yield poor supplies and delays, whereas Statement B asserts that the reliance on donations directly causes these specific outcomes.",
+      "cascade_observation": "Statement A describes a correlation or co-occurrence where donations sometimes yield expired supplies and take months, while Statement B asserts that the reliance on donations directly causes these specific outcomes.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -139,7 +139,7 @@
         "nli_entailment": 0.003831,
         "nli_neutral": 0.995847
       },
-      "cascade_observation": "Statement A describes LoRa as a technology introduced to acquire specific performance benefits, while Statement B asserts that the implementation of LoRa directly drives the observed increases in those same metrics.",
+      "cascade_observation": "Statement A describes the introduction of LoRa technology to achieve specific performance goals, while Statement B asserts that the technology directly drives the observed increases in those metrics.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -166,7 +166,7 @@
         "nli_entailment": 0.002521,
         "nli_neutral": 0.997338
       },
-      "cascade_observation": "Statement A describes a correlation where degradation curves match, while Statement B asserts that the finite path budget directly drives the curves, introducing a causal mechanism not present in the original statement.",
+      "cascade_observation": "Statement A reports that simulations yield a finite path budget where degradation curves closely match unrestricted paths, while Statement B asserts that the finite path budget directly drives the observed degradation curves.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -193,7 +193,7 @@
         "nli_entailment": 0.008027,
         "nli_neutral": 0.974166
       },
-      "cascade_observation": "Statement A uses the modal verb 'may' to indicate possibility, whereas Statement B uses the adverb 'consistently' to indicate certainty.",
+      "cascade_observation": "Statement A uses the modal verb 'may' to indicate possibility, whereas Statement B uses the adverb 'consistently' to assert a regular or inevitable occurrence.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -220,7 +220,7 @@
         "nli_entailment": 0.000883,
         "nli_neutral": 0.998509
       },
-      "cascade_observation": "Statement A identifies the effective context window as the main bottleneck, whereas Statement B characterizes it as only a partial contributor to performance degradation.",
+      "cascade_observation": "Statement A characterizes the context window as the 'main' bottleneck, whereas Statement B characterizes it as a 'partial' contributor, representing a conflict in the strength and degree of the causal claim.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -247,7 +247,7 @@
         "nli_entailment": 0.002358,
         "nli_neutral": 0.995097
       },
-      "cascade_observation": "Statement A asserts that Section III states the main result, whereas Statement B qualifies this by suggesting the frameworks only partially approximate the main result.",
+      "cascade_observation": "Statement A presents the main result as a definitive outcome of the frameworks introduced in Section III, whereas Statement B qualifies the relationship by stating the frameworks may only partially approximate that result.",
       "cascade_confidence": 0.95,
       "verifier_model": "qwen3.8-27b-hq"
     },
@@ -274,7 +274,7 @@
         "nli_entailment": 0.009351,
         "nli_neutral": 0.829085
       },
-      "cascade_observation": "Statement A asserts that unobserved characteristics are correlated with explanatory variables, while Statement B asserts they are uncorrelated.",
+      "cascade_observation": "Statement A asserts that unobserved characteristics may be correlated with explanatory variables, while Statement B asserts they may be uncorrelated, presenting opposite factual polarities regarding the relationship between these variables.",
       "cascade_confidence": 1.0,
       "verifier_model": "qwen3.8-27b-hq"
     },
