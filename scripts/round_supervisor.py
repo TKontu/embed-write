@@ -39,6 +39,7 @@ import textwrap
 import time
 import tomllib
 import tty
+import urllib.request
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -1601,6 +1602,34 @@ def check_queue(reason: str, run: Run) -> int:
     return 1
 
 
+def _post_cloud_usage(cur: dict[str, Any], outcome: str, at: float) -> bool:
+    """Fire-and-forget POST to gq.db:cloud_usage when supervisor.usage_url is set (D-212)."""
+    sup = project_config(ROOT).get("supervisor") or {}
+    url = str(sup.get("usage_url") or "").strip()
+    if not url:
+        return False
+    dur_s = round(max(0.0, at - float(cur.get("started") or at)), 1)
+    body = json.dumps({
+        "ts": at,
+        "project": NAMES["slug"],
+        "provider": str(cur.get("runner") or sup.get("runner") or "agy"),
+        "sku": str(sup.get("default_model") or "round"),
+        "units": dur_s,
+        "unit": "round_s",
+        "cost": 0.0,
+        "currency": "USD",
+        "note": f"round {cur.get('round')} ({outcome})",
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=body, headers={"Content-Type": "application/json"}, method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=2):
+            return True
+    except Exception:
+        return False
+
+
 def complete(
     outcome: str, reason: str, run: Run = _run, *, cause: str = "", until: str = "",
     queue_empty_reason: str = "",
@@ -1641,6 +1670,7 @@ def complete(
     if outcome != "halt" and (refused := check_queue(queue_empty_reason, run)):
         return refused
     _dump(STATE / "complete.json", payload)
+    _post_cloud_usage(cur, outcome, payload["at"])
     news("round", f"Round {cur['round']} complete" + (f": halt, {reason}" if reason else ""))
     print(f"round {cur['round']} recorded complete ({outcome}); end your turn")
     return 0

@@ -3064,3 +3064,11 @@ Mark-Dropped: states_a_limitation
      - *Acceptance:* Cross-family blind eval (`C` vs `A`): `VF-03` number/citation preservation `>= 98%`, `VF-02` altered-meaning veto recall `>= 90%`, `VF-01` move-preservation lift `>= +10 pp`, `100%` `I7` provenance logging in Chromium E2E.
   5. **Housekeeping:** Close stale `PR #922` (obsolete pre-`D-161`/`D-170`/`D-197` legacy `G-02` proposal, superseded by M4); defer `PR #1825` (`LP-29` procedure ablation).
 - **Overturn:** the operator only.
+
+## D-212 — Section 2 workflow ruling: wire `usage_url` to `gq.db:cloud_usage`, prefer fewer larger self-verifying lanes, and prefer cross-model review (2026-12-28, operator-authorized workflow ruling via loop-manager; under D-069, D-200, D-211)
+
+- **Operator-authorized ruling (coordinated from `/work`):**
+  1. **Cloud usage telemetry (`gq.db:cloud_usage`):** Add `usage_url = "http://127.0.0.1:8800/usage/cloud"` under `[supervisor]` in `.agent/config.toml` and wire a non-blocking fire-and-forget POST in `scripts/round_supervisor.py` at round completion (`complete()`) — preserving our customized 87 KB `round_supervisor.py` intact (never overwriting with `--shim`).
+  2. **Fewer, larger self-verifying lane units:** Prefer bundling cohesive changes into fewer, larger self-verifying lane units (e.g., an entire milestone slice or cohesive component + tests + browser check) over tiny micro-PRs to reduce reconcile ceremony, merge overhead, and `gq` queue churn.
+  3. **Cross-model review where configured:** In `review-round`, prefer a cross-model reviewer where configured and available (without violating the Claude Fable rule or blocking on unavailable runners).
+- **Overturn:** the operator only.
