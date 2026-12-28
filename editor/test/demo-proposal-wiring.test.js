@@ -1151,3 +1151,86 @@ test('PR #2002 nit #2: invokePythonProposalBridge bounds stderrChunks to 64 KiB 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('PR #2003 nit #2: explicit null action.panel does NOT fall back to activeProposal fallbackPanel in edit log', async () => {
+  const fallbackPanel = {
+    axes: [
+      {
+        axis: 'Support preserved',
+        status: 'ok',
+        value: { preserved: true, missing: {}, added: {} },
+        confidence: 'deterministic-literal',
+        method_link: 'docs/architecture.md#59-proposals-and-verification',
+      },
+      {
+        axis: 'Length delta',
+        status: 'ok',
+        value: { original_words: 6, candidate_words: 7, word_delta: 1, original_chars: 48, candidate_chars: 52, char_delta: 4 },
+        confidence: 'deterministic',
+        method_link: 'docs/architecture.md#59-proposals-and-verification',
+      },
+    ],
+    methods: ['docs/methods/llm-not-final-judge.md'],
+  };
+
+  const ctx = await bootDemo('pr2003-nit2-null-panel', {
+    proposalsEnabled: true,
+    editLogEnabled: true,
+    proposalResponse: (body) => jsonRes({
+      from: body.from,
+      to: body.to,
+      original: body.text,
+      candidate: 'Candidate one with panel.',
+      ops: [{ kind: 'replace', original_text: body.text, candidate_text: 'Candidate one with panel.' }],
+      panel: fallbackPanel,
+      generation_run_id: 'run-pr2003-nit2',
+      candidates: [
+        {
+          index: 0,
+          text: 'Candidate one with panel.',
+          ops: [{ kind: 'replace', original_text: body.text, candidate_text: 'Candidate one with panel.' }],
+          panel: fallbackPanel,
+          hidden: false,
+        },
+        {
+          index: 1,
+          text: 'Candidate two without panel.',
+          ops: [{ kind: 'replace', original_text: body.text, candidate_text: 'Candidate two without panel.' }],
+          panel: null,
+          hidden: false,
+        },
+      ],
+    }),
+  });
+
+  try {
+    const { demoState, postedEditLogs } = ctx;
+    const view = demoState.editor.view;
+    const range = findTextRange(view.state.doc, 'Initial synthetic paragraph for testing proposals.');
+    assert.ok(range);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+
+    pressModShiftP(view);
+    for (let i = 0; i < 150 && !demoState.activeProposalPanel; i += 1) await wait(10);
+    const panel = demoState.activeProposalPanel;
+    assert.ok(panel, 'proposal panel must mount');
+
+    // Switch to Candidate 2 (which has panel: null) and accept
+    const cand2Btn = /** @type {HTMLButtonElement} */ (panel.querySelector('.proposal-candidate-btn[data-candidate-index="1"]'));
+    assert.ok(cand2Btn);
+    cand2Btn.click();
+    /** @type {HTMLButtonElement} */ (panel.querySelector('button[data-action="accept"]')).click();
+    await demoState.flushEditLog();
+
+    assert.equal(postedEditLogs.length, 1);
+    assert.equal(postedEditLogs[0].action, 'accept');
+    assert.equal(postedEditLogs[0].candidate, 'Candidate two without panel.');
+    assert.deepEqual(
+      postedEditLogs[0].panel_values,
+      {},
+      'explicit null action.panel must NOT fall back to fallbackPanel',
+    );
+  } finally {
+    ctx.cleanup();
+  }
+});

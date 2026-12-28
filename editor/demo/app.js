@@ -2278,7 +2278,7 @@ function handleProposalAction(action, editor, generationRunId, fallbackPanel, se
     ? 'Proposal accepted'
     : (action.action === 'edit' ? 'Proposal edited and accepted' : 'Proposal rejected');
   setStatus(label);
-  const panelValues = extractProposalPanelValues(action.panel ?? fallbackPanel);
+  const panelValues = extractProposalPanelValues(action.panel !== undefined ? action.panel : fallbackPanel);
   if (!STATIC && !placementActive && !editor.view?.isDestroyed) {
     let nodeId = '';
     try {

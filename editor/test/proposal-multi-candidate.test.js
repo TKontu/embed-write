@@ -279,6 +279,51 @@ test('VF-08/VF-09/EL-02 app.js wiring: multi-candidate switcher, revealing hidde
   }
 });
 
+test('PR #2003 nit #1: hiddenCount > 0 with zero hidden candidate objects renders counter without no-op Show hidden button or empty group', async () => {
+  const panel1 = makeCandidatePanel(0, 0.93);
+  const ctx = await bootMultiCandidateDemo('pr2003-nit1-hidden-count-only', (body) => ({
+    from: body.from,
+    to: body.to,
+    original: body.text,
+    candidate: 'Candidate one revised paragraph.',
+    ops: [{ kind: 'replace', original_text: body.text, candidate_text: 'Candidate one revised paragraph.' }],
+    panel: panel1,
+    generation_run_id: 'run-pr2003-nit1',
+    hidden_count: 2,
+    ordering_note: 'Default order by move and register fit, not a verdict.',
+    candidates: [
+      {
+        index: 0,
+        text: 'Candidate one revised paragraph.',
+        ops: [{ kind: 'replace', original_text: body.text, candidate_text: 'Candidate one revised paragraph.' }],
+        panel: panel1,
+        hidden: false,
+      },
+    ],
+  }));
+
+  try {
+    const { demoState } = ctx;
+    const view = demoState.editor.view;
+    const range = findTextRange(view.state.doc, 'Initial synthetic paragraph for testing proposals.');
+    assert.ok(range);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+
+    pressModShiftP(view);
+    for (let i = 0; i < 150 && !demoState.activeProposalPanel; i += 1) await wait(10);
+    const panel = demoState.activeProposalPanel;
+    assert.ok(panel, 'proposal panel must mount');
+
+    const counter = panel.querySelector('.proposal-hidden-counter');
+    assert.ok(counter, '.proposal-hidden-counter must render when hiddenCount > 0');
+    assert.equal(counter.textContent, '2 hidden (meaning preservation)');
+    assert.equal(panel.querySelector('.proposal-hidden-toggle'), null, 'must NOT render no-op Show hidden button when zero hidden candidate objects are present');
+    assert.equal(panel.querySelector('.proposal-hidden-group'), null, 'must NOT render empty .proposal-hidden-group when zero hidden candidate objects are present');
+  } finally {
+    ctx.cleanup();
+  }
+});
+
 test('DE-17 CSS token compliance: new .proposal-* rules in editor/demo/demo.css contain zero literal hex/rgb/hsl colours', () => {
   const css = readFileSync(join(DEMO_DIR, 'demo.css'), 'utf8');
   const requiredSelectors = [
@@ -288,6 +333,7 @@ test('DE-17 CSS token compliance: new .proposal-* rules in editor/demo/demo.css 
     '.proposal-candidate-btn[data-hidden="true"]',
     '.proposal-hidden-counter',
     '.proposal-hidden-toggle',
+    '.proposal-hidden-group',
     '.proposal-ordering-note',
   ];
   for (const sel of requiredSelectors) {
