@@ -1,6 +1,7 @@
 """PT-02 tests; all vectors and labels are LLM-built synthetic, linearly separable fixtures."""
 
 import json
+import math
 import os
 import random
 import subprocess
@@ -9,8 +10,9 @@ import tempfile
 import time
 import unittest
 
-from analysis.classifier_head import evaluate, load_model, make_model
+from analysis.classifier_head import evaluate, load_model, load_vectors, make_model
 from analysis.label_store import CandidateLabelStore
+from service.vectors import CrossLevelError, Level, LevelVector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LABELS = ["claim", "method", "result"]
@@ -230,6 +232,147 @@ class ClassifierHeadTests(unittest.TestCase):
         m2 = make_model("mlp", seed=3, epochs=5, hidden=16, batch_size=32).fit(rows, vectors)
         self.assertEqual(m1.params, m2.params)
         self.assertEqual(p1, m2.predict_proba(rows[:64], vectors))
+
+    def test_i2_level_vector_guard(self):
+        train, held, vectors = synthetic(n_docs=8, per_doc=6, seed=13)
+        sent_vectors = {k: LevelVector(Level.SENTENCE, tuple(v)) for k, v in vectors.items()}
+        for name in ("logreg", "mlp"):
+            model = make_model(name, seed=0, **FAST).fit(train, sent_vectors)
+            probs = model.predict_proba(held, sent_vectors)
+            self.assertEqual(len(probs), len(held))
+            for bad_level in (Level.BLOCK, Level.SECTION):
+                bad_vecs = dict(sent_vectors)
+                bad_vecs[train[0][0]] = LevelVector(bad_level, tuple(vectors[train[0][0]]))
+                with self.assertRaises(CrossLevelError):
+                    make_model(name, seed=0, **FAST).fit(train, bad_vecs)
+                bad_held_vecs = dict(sent_vectors)
+                bad_held_vecs[held[0][0]] = LevelVector(bad_level, tuple(vectors[held[0][0]]))
+                with self.assertRaises(CrossLevelError):
+                    model.predict_proba(held, bad_held_vecs)
+
+    def test_vector_rejects_bool_nan_inf_naming_node(self):
+        train, held, vectors = synthetic(n_docs=8, per_doc=6, seed=17)
+        model = make_model("logreg", seed=0, **FAST).fit(train, vectors)
+        bad_values = [
+            [True] + [0.0] * (DIM - 1),
+            [False] + [0.0] * (DIM - 1),
+            [float("nan")] + [0.0] * (DIM - 1),
+            [float("inf")] + [0.0] * (DIM - 1),
+            [float("-inf")] + [0.0] * (DIM - 1),
+        ]
+        for bad_vec in bad_values:
+            with self.subTest(bad_vec=bad_vec[0]):
+                bad_train_vecs = dict(vectors)
+                bad_train_vecs[train[1][0]] = bad_vec
+                with self.assertRaisesRegex(ValueError, train[1][0]):
+                    make_model("logreg", seed=0, **FAST).fit(train, bad_train_vecs)
+                bad_held_vecs = dict(vectors)
+                bad_held_vecs[held[0][0]] = bad_vec
+                with self.assertRaisesRegex(ValueError, held[0][0]):
+                    model.predict_proba(held, bad_held_vecs)
+
+    def test_invalid_hyperparameters_raise_value_error(self):
+        bad_kwargs_list = [
+            {"seed": True},
+            {"seed": False},
+            {"seed": 1.5},
+            {"epochs": True},
+            {"epochs": 0},
+            {"epochs": -3},
+            {"epochs": 2.5},
+            {"batch_size": True},
+            {"batch_size": 0},
+            {"batch_size": -1},
+            {"hidden": True},
+            {"hidden": 0},
+            {"hidden": -4},
+            {"learning_rate": True},
+            {"learning_rate": 0},
+            {"learning_rate": -0.1},
+            {"learning_rate": float("nan")},
+            {"learning_rate": float("inf")},
+            {"l2": True},
+            {"l2": -1e-5},
+            {"l2": float("nan")},
+            {"l2": float("inf")},
+        ]
+        for bad_kwargs in bad_kwargs_list:
+            for name in ("logreg", "mlp"):
+                with self.subTest(model=name, kwargs=bad_kwargs):
+                    with self.assertRaises(ValueError):
+                        make_model(name, **bad_kwargs)
+
+    def test_unfitted_predict_proba_invalid_batch_size_and_load_vectors_str_guard(self):
+        train, held, vectors = synthetic(n_docs=8, per_doc=6, seed=21)
+        for name in ("logreg", "mlp"):
+            unfitted = make_model(name, seed=0, **FAST)
+            with self.assertRaisesRegex(ValueError, "fitted"):
+                unfitted.predict_proba(held, vectors)
+            fitted = unfitted.fit(train, vectors)
+            for bad_bs in (0, -1, True, False, 1.5, "16"):
+                with self.subTest(model=name, predict_batch_size=bad_bs):
+                    with self.assertRaises(ValueError):
+                        fitted.predict_proba(held, vectors, predict_batch_size=bad_bs)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vecs.jsonl")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"node_id": "n1", "vector": [1.0, 2.0]}) + "\n")
+            with self.assertRaises(TypeError):
+                load_vectors(path, "n1")
+            with self.assertRaises(TypeError):
+                load_vectors(path, b"n1")
+
+    def test_predict_proba_chunked_parity(self):
+        train, held, vectors = synthetic(n_docs=16, per_doc=6, seed=23)
+        for name in ("logreg", "mlp"):
+            model = make_model(name, seed=2, **FAST).fit(train, vectors)
+            full_probs = model.predict_proba(held, vectors, predict_batch_size=4096)
+            chunked_probs = model.predict_proba(held, vectors, predict_batch_size=7)
+            self.assertEqual(len(chunked_probs), len(full_probs))
+            self.assertEqual(chunked_probs, full_probs)
+            self.assertEqual(
+                model.predict(held, vectors, predict_batch_size=7),
+                model.predict(held, vectors),
+            )
+
+    def test_predict_proba_100k_sentence_chunked_scale(self):
+        dim = 16
+        n_rows = 100_000
+        rng = random.Random(29)
+        train_rows, train_vecs = [], {}
+        for i in range(60):
+            node = f"tr{i}"
+            label = LABELS[i % len(LABELS)]
+            train_rows.append((node, f"doc{i // 10}", label, "slow_layer"))
+            v = [rng.gauss(0.0, 0.2) for _ in range(dim)]
+            v[LABELS.index(label)] += 2.5
+            train_vecs[node] = v
+
+        # Precompute a small pool of deterministic vectors cycled via callable lookup
+        # so the 100k stream does not materialize 100k distinct vector lists in RAM.
+        pool = [
+            [math.sin(k * 0.37 + j * 0.13) for j in range(dim)]
+            for k in range(32)
+        ]
+
+        def lookup(node_id):
+            return pool[int(node_id) & 31]
+
+        for name in ("logreg", "mlp"):
+            model = make_model(name, seed=5, epochs=10, hidden=16, batch_size=32).fit(
+                train_rows, train_vecs
+            )
+            row_gen = ((str(i), "doc0", "claim", "slow_layer") for i in range(n_rows))
+            t0 = time.perf_counter()
+            probs = model.predict_proba(row_gen, lookup, predict_batch_size=4096)
+            elapsed = time.perf_counter() - t0
+            self.assertEqual(len(probs), n_rows)
+            self.assertLess(elapsed, 10.0, f"{name} 100k predict_proba took {elapsed:.3f}s")
+            for idx in (0, 1, 4095, 4096, 50_000, n_rows - 1):
+                p = probs[idx]
+                self.assertEqual(len(p), len(LABELS))
+                self.assertAlmostEqual(sum(p), 1.0, places=9)
+                self.assertTrue(all(0.0 <= v <= 1.0 for v in p))
 
 
 if __name__ == "__main__":

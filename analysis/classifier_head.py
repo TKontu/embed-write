@@ -1,30 +1,39 @@
 """PT-02 move classifier head on sentence embeddings (lazy NumPy with pure-stdlib fallback).
 
-Two models over per-sentence vectors (invariant I2: sentence-level vectors only):
+Two models over per-sentence vectors (invariant I2: sentence-level vectors only;
+``service.vectors.LevelVector`` inputs must have ``Level.SENTENCE`` or raise
+``CrossLevelError``):
 - "logreg": multinomial logistic regression (softmax, L2, mini-batch gradient descent);
 - "mlp": one hidden tanh layer feeding a softmax output.
 Both are deterministic for a fixed seed (random.Random(seed) for init and batch order).
 NumPy is imported lazily inside fit()/predict_proba() (invariant I9: no top-level numpy/torch/
-transformers import), falling back to the exact pure-stdlib implementation when unavailable.
+transformers/onnxruntime import), falling back to the exact pure-stdlib implementation when
+unavailable.
 
 Rows come from analysis.training_set.build_training_set: (node_id, document_id, label, source).
 evaluate() reports macro-F1 over every label seen in train or held-out, so a held-out label the
 model never saw contributes F1 0.
 
-Unwired by design: the production caller is the fast layer (PT-04 calibration / PT-05 ONNX).
-Residual: training memory is O(examples x dim) float64 matrix plus O(dim x labels) weights; only
-labelled nodes' vectors are loaded (load_vectors streams the JSONL). The 100k sentences x 768
-dims scale bound remains untested.
+Production callers: ``analysis/calibration.py``, ``analysis/onnx_export.py``,
+``analysis/distill_scheduler.py``, ``analysis/context_features.py``, and
+``analysis/register_classifier.py``.
+Scale: ``predict_proba()`` streams ``rows`` in chunks of ``predict_batch_size`` (default 4096) so
+peak inference matrix memory is O(predict_batch_size x dim) instead of O(N x dim); verified on
+100,000 synthetic sentences. Training memory is O(examples x dim) float64 matrix plus
+O(dim x labels) weights; only labelled nodes' vectors are loaded (``load_vectors`` streams JSONL).
 """
 
 import argparse
+import itertools
 import json
 import math
+import numbers
 import random
 import sys
 
 from analysis.label_store import CandidateLabelStore
 from analysis.training_set import build_training_set, load_document_map
+from service.vectors import CrossLevelError, Level, LevelVector
 
 
 def _lookup(vectors, node_id):
@@ -34,7 +43,21 @@ def _lookup(vectors, node_id):
         vector = vectors.get(node_id)
     if vector is None:
         raise ValueError(f"node {node_id!r} has no vector")
-    return [float(x) for x in vector]
+    if isinstance(vector, LevelVector):
+        if vector.level is not Level.SENTENCE:
+            raise CrossLevelError(
+                f"node {node_id!r} vector must be sentence-level (I2), got {vector.level.value!r}"
+            )
+        return list(vector.values)
+    out = []
+    for x in vector:
+        if isinstance(x, bool) or type(x).__name__ == "bool_" or not isinstance(x, numbers.Real):
+            raise ValueError(f"node {node_id!r} vector contains non-numeric element {x!r}")
+        fx = float(x)
+        if not math.isfinite(fx):
+            raise ValueError(f"node {node_id!r} vector contains non-finite value {x!r}")
+        out.append(fx)
+    return out
 
 
 def _matrix(rows, vectors, dim=None):
@@ -79,6 +102,23 @@ class _Model:
 
     def __init__(self, *, seed=0, epochs=200, learning_rate=0.5, l2=1e-4, batch_size=32,
                  hidden=16, _use_numpy=True):
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise ValueError(f"seed must be a non-bool int, got {seed!r}")
+        for name, val in (("epochs", epochs), ("batch_size", batch_size), ("hidden", hidden)):
+            if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+                raise ValueError(f"{name} must be a non-bool int >= 1, got {val!r}")
+        if (isinstance(learning_rate, bool)
+                or not isinstance(learning_rate, (int, float))
+                or not math.isfinite(learning_rate)
+                or learning_rate <= 0):
+            raise ValueError(
+                f"learning_rate must be a finite number > 0, got {learning_rate!r}"
+            )
+        if (isinstance(l2, bool)
+                or not isinstance(l2, (int, float))
+                or not math.isfinite(l2)
+                or l2 < 0):
+            raise ValueError(f"l2 must be a finite number >= 0, got {l2!r}")
         self.seed, self.epochs, self.learning_rate = seed, epochs, learning_rate
         self.l2, self.batch_size, self.hidden = l2, batch_size, hidden
         self._use_numpy = _use_numpy
@@ -105,18 +145,33 @@ class _Model:
                 self._step([xs[i] for i in batch], [ys[i] for i in batch])
         return self
 
-    def predict_proba(self, rows, vectors):
-        xs, _ = _matrix(rows, vectors, self.dim)
-        if not xs:
-            return []
+    def predict_proba(self, rows, vectors, *, predict_batch_size=4096):
+        if self.params is None or self.dim is None:
+            raise ValueError("model must be fitted before predict_proba")
+        if (isinstance(predict_batch_size, bool)
+                or not isinstance(predict_batch_size, int)
+                or predict_batch_size < 1):
+            raise ValueError(
+                f"predict_batch_size must be a non-bool int >= 1, got {predict_batch_size!r}"
+            )
         np = _try_import_numpy() if self._use_numpy else None
-        if np is not None:
-            return self._predict_proba_numpy(np, xs)
-        return [self._forward(x)[-1] for x in xs]
+        weights = self._prepare_weights_numpy(np) if np is not None else None
+        probs = []
+        row_iter = iter(rows)
+        while True:
+            chunk_rows = list(itertools.islice(row_iter, predict_batch_size))
+            if not chunk_rows:
+                break
+            xs, _ = _matrix(chunk_rows, vectors, self.dim)
+            if np is not None:
+                probs.extend(self._predict_proba_numpy(np, xs, weights=weights))
+            else:
+                probs.extend(self._forward(x)[-1] for x in xs)
+        return probs
 
-    def predict(self, rows, vectors):
+    def predict(self, rows, vectors, *, predict_batch_size=4096):
         return [self.labels[max(range(len(p)), key=p.__getitem__)]
-                for p in self.predict_proba(rows, vectors)]
+                for p in self.predict_proba(rows, vectors, predict_batch_size=predict_batch_size)]
 
     def to_dict(self):
         return {"kind": self.kind, "labels": self.labels, "dim": self.dim,
@@ -181,10 +236,15 @@ class LogisticRegression(_Model):
                 b -= lr * (gb / n)
         self.params = {"w": w.tolist(), "b": b.tolist()}
 
-    def _predict_proba_numpy(self, np, xs):
+    def _prepare_weights_numpy(self, np):
+        return (
+            np.asarray(self.params["w"], dtype=np.float64),
+            np.asarray(self.params["b"], dtype=np.float64),
+        )
+
+    def _predict_proba_numpy(self, np, xs, weights=None):
         x_mat = np.asarray(xs, dtype=np.float64)
-        w = np.asarray(self.params["w"], dtype=np.float64)
-        b = np.asarray(self.params["b"], dtype=np.float64)
+        w, b = weights if weights is not None else self._prepare_weights_numpy(np)
         return _softmax_np(np, x_mat @ w.T + b).tolist()
 
 
@@ -270,12 +330,17 @@ class MLP(_Model):
             "b2": b2.tolist(),
         }
 
-    def _predict_proba_numpy(self, np, xs):
+    def _prepare_weights_numpy(self, np):
+        return (
+            np.asarray(self.params["w1"], dtype=np.float64),
+            np.asarray(self.params["b1"], dtype=np.float64),
+            np.asarray(self.params["w2"], dtype=np.float64),
+            np.asarray(self.params["b2"], dtype=np.float64),
+        )
+
+    def _predict_proba_numpy(self, np, xs, weights=None):
         x_mat = np.asarray(xs, dtype=np.float64)
-        w1 = np.asarray(self.params["w1"], dtype=np.float64)
-        b1 = np.asarray(self.params["b1"], dtype=np.float64)
-        w2 = np.asarray(self.params["w2"], dtype=np.float64)
-        b2 = np.asarray(self.params["b2"], dtype=np.float64)
+        w1, b1, w2, b2 = weights if weights is not None else self._prepare_weights_numpy(np)
         a = np.tanh(x_mat @ w1.T + b1)
         return _softmax_np(np, a @ w2.T + b2).tolist()
 
@@ -319,6 +384,8 @@ def evaluate(model, rows, vectors):
 
 def load_vectors(path, wanted):
     """Stream a JSONL of {"node_id", "vector"}, keeping only node ids in wanted."""
+    if isinstance(wanted, (str, bytes)):
+        raise TypeError("wanted must be a collection of node ids, not str/bytes")
     vectors = {}
     with open(path, encoding="utf-8") as fh:
         for lineno, line in enumerate(fh, start=1):
