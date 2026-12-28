@@ -206,14 +206,16 @@ class AnalysisServiceTest(unittest.TestCase):
             self.assertEqual(body2["calls"], 2)
 
     def test_debug_endpoint_rejects_nan_and_hides_exception_details(self):
-        def nan_debug():
-            return {"bad": float("nan")}
+        for bad_val in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad_val=bad_val):
+                def bad_debug(v=bad_val):
+                    return {"bad": v}
 
-        with AnalysisService(echo_handler, contract=False, debug_handler=nan_debug) as svc:
-            status, body = _call(svc, "GET", "/v1/debug")
-            self.assertEqual(status, 500)
-            self.assertIn("error", body)
-            self.assertNotIn("Traceback", body["error"])
+                with AnalysisService(echo_handler, contract=False, debug_handler=bad_debug) as svc:
+                    status, body = _call(svc, "GET", "/v1/debug")
+                    self.assertEqual(status, 500)
+                    self.assertEqual(body, {"error": "debug handler failed"})
+                    self.assertNotIn("Traceback", body["error"])
 
         def failing_debug():
             raise RuntimeError("SECRET_TOKEN_12345 in /private/path")
@@ -226,6 +228,29 @@ class AnalysisServiceTest(unittest.TestCase):
             self.assertNotIn("Traceback", body["error"])
             # Server remains healthy after debug handler exception
             self.assertEqual(_call(svc, "GET", "/v1/health"), (200, {"status": "ok"}))
+
+    def test_batch_rejects_non_finite_floats_with_500_strict_json(self):
+        for bad_val in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad_val=bad_val):
+                def bad_handler(items, v=bad_val):
+                    return [{"score": v} for _ in items]
+
+                with AnalysisService(bad_handler, contract=False) as svc:
+                    status, body = _post(svc, {"items": [{"id": "a", "text": "x"}]})
+                    self.assertEqual(status, 500)
+                    self.assertIn("error", body)
+                    self.assertIn("ValueError", body["error"])
+                    self.assertEqual(_call(svc, "GET", "/v1/health"), (200, {"status": "ok"}))
+
+    def test_request_handler_send_enforces_strict_json_without_allow_nan_kwarg(self):
+        import inspect
+
+        svc = AnalysisService(echo_handler, contract=False)
+        try:
+            sig = inspect.signature(svc._server.RequestHandlerClass._send)
+            self.assertNotIn("allow_nan", sig.parameters)
+        finally:
+            svc.stop()
 
     def test_debug_endpoint_read_only_methods_return_405(self):
         with AnalysisService(echo_handler, contract=False, debug_handler=lambda: {"ok": True}) as svc:

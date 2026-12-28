@@ -165,13 +165,15 @@ class AnalysisService:
             def log_message(self, *args):  # keep test output quiet
                 pass
 
-            def _send(self, status: int, body: dict, *, allow_nan: bool = True) -> None:
-                data = json.dumps(body, allow_nan=allow_nan).encode()
+            def _send_bytes(self, status: int, data: bytes) -> None:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+
+            def _send(self, status: int, body: dict) -> None:
+                self._send_bytes(status, json.dumps(body, allow_nan=False).encode())
 
             def do_GET(self):
                 if self.path == "/v1/health":
@@ -186,11 +188,7 @@ class AnalysisService:
                     except Exception:
                         self._send(500, {"error": "debug handler failed"})
                         return
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
+                    self._send_bytes(200, data)
                 else:
                     self._send(404, {"error": f"unknown path {self.path}"})
 
@@ -248,14 +246,13 @@ class AnalysisService:
                             f"handler returned {len(outputs)} results for {len(items)} items"
                         )
                     results = [{"id": it["id"], "result": out} for it, out in zip(items, outputs)]
-                    data = {"results": results}
-                    json.dumps(data)
+                    raw_response = json.dumps({"results": results}, allow_nan=False).encode()
                 except NetworkGuardError as exc:
                     self._send(500, {"error": f"network guard: {exc}"})
                     return
                 except Exception as exc:  # handler failure must not take the server down
                     self._send(500, {"error": f"handler failed: {type(exc).__name__}: {exc}"})
                     return
-                self._send(200, data)
+                self._send_bytes(200, raw_response)
 
         return _RequestHandler

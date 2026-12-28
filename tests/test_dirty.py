@@ -101,5 +101,55 @@ class HierarchyValidationTest(unittest.TestCase):
         self.assertEqual(dirty_set(h, ['s4']), _expect(['s4'], ['b3'], ['x2']))
 
 
+def _build_100k_word_hierarchy():
+    """Deterministic ~100k-word document hierarchy: 50 sections, 1,000 blocks, 5,000 sentences."""
+    nodes = []
+    block_idx = 0
+    sent_idx = 0
+    for sec in range(50):
+        sec_id = f'x{sec}'
+        nodes.append(NodeRef(sec_id, X, None))
+        for _ in range(20):
+            blk_id = f'b{block_idx}'
+            nodes.append(NodeRef(blk_id, B, sec_id))
+            for _ in range(5):
+                nodes.append(NodeRef(f's{sent_idx}', S, blk_id))
+                sent_idx += 1
+            block_idx += 1
+    return Hierarchy.from_nodes(nodes)
+
+
+class DirtySetScaleTest(unittest.TestCase):
+    def test_100k_word_single_sentence_exact_ancestors_and_fast(self):
+        import time
+
+        h = _build_100k_word_hierarchy()
+        self.assertEqual(len(h), 6050)
+
+        t0 = time.perf_counter()
+        dirty = dirty_set(h, ['s2500'])
+        elapsed = time.perf_counter() - t0
+
+        # s2500 -> block 500 (2500 // 5) -> section 25 (500 // 20)
+        self.assertEqual(dirty, _expect(['s2500'], ['b500'], ['x25']))
+        self.assertLess(elapsed, 0.05)
+
+    def test_100k_word_multi_sentence_union_exact_no_sibling_pollution(self):
+        import time
+
+        h = _build_100k_word_hierarchy()
+        # Pick 25 sentences across 5 sections (5 blocks per section, 1 sentence per block)
+        changed = [f's{(sec * 20 + blk) * 5 + 2}' for sec in (0, 12, 25, 37, 49) for blk in range(5)]
+        expected_blocks = [f'b{sec * 20 + blk}' for sec in (0, 12, 25, 37, 49) for blk in range(5)]
+        expected_sections = [f'x{sec}' for sec in (0, 12, 25, 37, 49)]
+
+        t0 = time.perf_counter()
+        dirty = dirty_set(h, changed)
+        elapsed = time.perf_counter() - t0
+
+        self.assertEqual(dirty, _expect(changed, expected_blocks, expected_sections))
+        self.assertLess(elapsed, 0.05)
+
+
 if __name__ == '__main__':
     unittest.main()
