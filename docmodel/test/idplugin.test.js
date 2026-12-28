@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EditorState, Plugin } from 'prosemirror-state';
+import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
 import { history, undo, redo } from 'prosemirror-history';
 import * as model from '../src/index.js';
 
@@ -106,4 +106,45 @@ test('valid text edits and empty transactions append no transaction', () => {
   valid(result.state.doc);
   assert.deepEqual(ids(result.state.doc), ids(state.doc));
   assert.equal(model.idPlugin().spec.appendTransaction([], state, state), null);
+});
+
+test('NI-04: selection-only and meta-only transactions short-circuit without scanning or repairing', () => {
+  const docWithNullIds = model.parseMarkdown('alpha\n\nbeta');
+  const state = EditorState.create({
+    doc: docWithNullIds,
+    plugins: [model.idPlugin(opts)],
+  });
+
+  // Selection-only transaction (!docChanged) must not append a repair transaction or scan doc.
+  const selResult = state.applyTransaction(
+    state.tr.setSelection(TextSelection.create(state.doc, 2)),
+  );
+  assert.equal(selResult.transactions.length, 1);
+  assert.ok(ids(selResult.state.doc).every((id) => id === null));
+
+  // Meta-only transaction (!docChanged) must not append a repair transaction or scan doc.
+  const metaResult = selResult.state.applyTransaction(
+    selResult.state.tr.setMeta('overlay', { active: true }),
+  );
+  assert.equal(metaResult.transactions.length, 1);
+  assert.ok(ids(metaResult.state.doc).every((id) => id === null));
+
+  // Direct appendTransaction call with non-docChanged transactions must not touch newState.doc.descendants.
+  const fakeNewState = {
+    doc: {
+      descendants() { throw new Error('should not scan doc when !docChanged'); },
+    },
+    get tr() { throw new Error('should not allocate tr when !docChanged'); },
+  };
+  assert.equal(
+    model.idPlugin(opts).spec.appendTransaction([state.tr.setMeta('k', 1)], state, fakeNewState),
+    null,
+  );
+
+  // Doc-changing transaction still repairs null/duplicate IDs as expected.
+  const editResult = metaResult.state.applyTransaction(
+    metaResult.state.tr.insertText('!', 2),
+  );
+  assert.equal(editResult.transactions.length, 2);
+  valid(editResult.state.doc);
 });

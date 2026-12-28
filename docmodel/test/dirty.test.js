@@ -100,3 +100,78 @@ test('insertion then deletion back to the original leaves only the mapped point'
   assert.deepEqual(api.dirtySet(tr), new Set());
   assert.deepEqual(api.dirtyRanges(tr), [{ from: 2, to: 2 }]);
 });
+
+test('HS-02: single-paragraph edit in a 1000-paragraph doc prunes untouched subtrees', () => {
+  const md = Array.from({ length: 1000 }, (_, i) => `Paragraph ${i} body text.`).join('\n\n');
+  const d = doc(md);
+  let targetPos = 0;
+  for (let i = 0; i < 500; i++) targetPos += d.child(i).nodeSize;
+  const targetNode = d.child(500);
+  const tr = new Transform(d).insert(targetPos + 2, api.schema.text('X'));
+
+  // Instrument tr.before.descendants to confirm dirtySet does NOT do a full-doc before scan.
+  let beforeDescendantsCalls = 0;
+  const origBeforeDescendants = tr.before.descendants;
+  tr.before.descendants = function (...args) {
+    beforeDescendantsCalls++;
+    return origBeforeDescendants.apply(this, args);
+  };
+  try {
+    const dirty = api.dirtySet(tr);
+    assert.deepEqual(dirty, new Set([targetNode.attrs.id]));
+    assert.equal(beforeDescendantsCalls, 0, 'dirtySet must not call tr.before.descendants on full doc');
+  } finally {
+    tr.before.descendants = origBeforeDescendants;
+  }
+});
+
+test('HS-02: pruned dirtySet matches full-doc recompute across edit kinds', () => {
+  const fullRecompute = (beforeDoc, afterDoc) => {
+    const before = new Map();
+    beforeDoc.descendants((node) => { if (node.attrs.id != null) before.set(node.attrs.id, node); });
+    const out = new Set();
+    const walk = (node, anc) => {
+      const id = node.attrs.id;
+      let next = anc;
+      if (id != null) {
+        if (!before.get(id)?.eq(node)) { out.add(id); anc.forEach((a) => out.add(a)); }
+        next = [...anc, id];
+      }
+      node.forEach((c) => walk(c, next));
+    };
+    walk(afterDoc, []);
+    return out;
+  };
+
+  const base = doc('# Heading\n\nAlpha one\n\n> Beta two\n>\n> Gamma three\n\nDelta four');
+
+  // 1. Single edit inside nested blockquote
+  const bqPos = base.child(0).nodeSize + base.child(1).nodeSize;
+  const trEdit = new Transform(base).insert(bqPos + 3, api.schema.text('Z'));
+  assert.deepEqual(api.dirtySet(trEdit), fullRecompute(trEdit.before, trEdit.doc));
+
+  // 2. Split a paragraph (and assign distinct id to second half)
+  const p1Pos = base.child(0).nodeSize;
+  const trSplit = new Transform(base).split(p1Pos + 5);
+  trSplit.setNodeAttribute(p1Pos + trSplit.doc.child(1).nodeSize, 'id', 'split-new-id');
+  assert.deepEqual(api.dirtySet(trSplit), fullRecompute(trSplit.before, trSplit.doc));
+
+  // 3. Join two paragraphs inside blockquote
+  const bqFirstSize = base.child(2).child(0).nodeSize;
+  const trJoin = new Transform(base).join(bqPos + 1 + bqFirstSize);
+  assert.deepEqual(api.dirtySet(trJoin), fullRecompute(trJoin.before, trJoin.doc));
+
+  // 4. Mark-only edit
+  const trMark = new Transform(base).addMark(p1Pos + 1, p1Pos + 4, api.schema.marks.em.create());
+  assert.deepEqual(api.dirtySet(trMark), fullRecompute(trMark.before, trMark.doc));
+
+  // 5. Attr-only edit on heading
+  const trAttr = new Transform(base).setNodeAttribute(0, 'level', 3);
+  assert.deepEqual(api.dirtySet(trAttr), fullRecompute(trAttr.before, trAttr.doc));
+
+  // 6. Block move (move last paragraph before second child)
+  const last = base.lastChild;
+  const lastStart = base.content.size - last.nodeSize;
+  const trMove = new Transform(base).delete(lastStart, base.content.size).insert(p1Pos, last);
+  assert.deepEqual(api.dirtySet(trMove), fullRecompute(trMove.before, trMove.doc));
+});

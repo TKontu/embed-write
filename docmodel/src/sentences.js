@@ -37,6 +37,12 @@ export function defaultSegment(text) {
  * @param {{maxEntries?: number, segment?: (text: string) => string[]}} [opts]
  */
 export function createSentenceLayer(opts = {}) {
+  if (
+    opts.maxEntries !== undefined &&
+    (typeof opts.maxEntries !== 'number' || !Number.isInteger(opts.maxEntries) || opts.maxEntries < 1)
+  ) {
+    throw new RangeError('maxEntries must be a positive integer');
+  }
   const maxEntries = opts.maxEntries ?? 10000;
   const segment = opts.segment ?? defaultSegment;
   /** @type {Map<string, {index:number,text:string,start:number,end:number,hash:string}[]>} */
