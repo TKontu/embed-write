@@ -3,10 +3,11 @@
 Labels are derived only from sentence move labels, never from vectors: any
 LevelVector (or other non-SentenceLabel item) is rejected with TypeError.
 
-Unwired by design until PT-02: its classifier output is the production caller,
-feeding paragraph/section overlays. O(n) time over a single pass of the input;
-O(distinct moves) memory. Weights are accumulated as exact Fractions so the
-result is independent of input order. The 100 000-word bound is untested.
+Production callers: PT-02 / ``analysis.bundle_fast_path`` / paragraph-section
+overlays. O(n) time over a single streaming pass of the input; O(distinct moves)
+memory. Weights are accumulated as exact Fractions so the result is independent
+of input order. Verified at 100,000-sentence streaming scale for both
+``aggregate`` and ``aggregate_section``.
 """
 
 from collections.abc import Iterable
@@ -49,6 +50,8 @@ class AggregateLabel:
 
 
 def _accumulate(labels, weights, counts):
+    if isinstance(labels, (str, bytes, bytearray)):
+        raise TypeError(f'expected iterable of SentenceLabel, got {type(labels).__name__}')
     support = 0
     for label in labels:
         if isinstance(label, LevelVector):
@@ -85,6 +88,8 @@ def aggregate(labels: Iterable[SentenceLabel], level: Level) -> AggregateLabel:
 
 def aggregate_section(paragraphs: Iterable[Iterable[SentenceLabel]]) -> AggregateLabel:
     """Section label pooled over all sentences of all paragraphs (not a paragraph vote)."""
+    if isinstance(paragraphs, (str, bytes, bytearray)):
+        raise TypeError(f'aggregate_section expects an iterable of paragraphs, got {type(paragraphs).__name__}')
     weights, counts = {}, {}
     support = 0
     for paragraph in paragraphs:

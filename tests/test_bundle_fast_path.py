@@ -11,6 +11,7 @@ import math
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -24,6 +25,7 @@ from analysis.bundle_fast_path import (
     apply_mark_thresholds,
     benchmark_bundle_gpu,
     calibrate_role_logits,
+    iter_predict_bundle_texts,
     load_bundle_metadata,
     main as bundle_cli_main,
     make_bundle_fast_path_classifier,
@@ -132,6 +134,24 @@ class ZeroTorchImportTest(unittest.TestCase):
             "assert 'torch' not in sys.modules, 'torch must not be imported at load time'; "
             "assert 'transformers' not in sys.modules, 'transformers must not be imported at load time'; "
             "assert m.D191_MARK_THRESHOLD_OVERRIDES == {'states_own_conclusion': 0.50}"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(REPO),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+
+    def test_i9_lazy_import_hygiene_excludes_heavy_ml_and_numpy(self):
+        code = (
+            "import sys; "
+            "import analysis.bundle_fast_path as m; "
+            "forbidden = {'numpy', 'torch', 'transformers', 'onnxruntime'}; "
+            "loaded = sorted(forbidden & set(sys.modules)); "
+            "assert not loaded, f'unexpected eager imports: {loaded}'; "
+            "assert m.BUNDLE_SCHEMA == 'mv135-production-bundle/1'"
         )
         proc = subprocess.run(
             [sys.executable, "-c", code],
@@ -432,6 +452,202 @@ class FastPathIntegrationTest(unittest.TestCase):
                     scalar_mark_score_fn,
                     metadata=meta,
                 )
+
+
+class ChunkedStreamingTest(unittest.TestCase):
+    def _deterministic_score_fn(self, calls: list[int]):
+        n_roles = len(ROLE_CLASSES)
+
+        def score_fn(texts: list[str]) -> dict[str, np.ndarray]:
+            calls.append(len(texts))
+            n = len(texts)
+            role_logits = np.zeros((n, n_roles), dtype=np.float64)
+            mark_pair = np.zeros((n, 2), dtype=np.float64)
+            for i, text in enumerate(texts):
+                key = sum(ord(ch) for ch in text)
+                role_logits[i, key % n_roles] = 4.5
+                role_logits[i, (key + 1) % n_roles] = 1.0
+                mark_pair[i, 0] = -0.5 if (key % 2 == 0) else 0.8
+                mark_pair[i, 1] = 1.2 if (key % 2 == 0) else -0.4
+            marks = {m: mark_pair.copy() for m in MARKS}
+            return {"role": role_logits, "marks": marks}
+
+        return score_fn
+
+    def test_iter_and_chunked_predict_parity_and_chunk_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = _write_synthetic_bundle(Path(tmp))
+            meta = load_bundle_metadata(bdir)
+            texts = [f"Invented synthetic sentence number {i}." for i in range(11)]
+            node_ids = [f"doc_s{i}" for i in range(11)]
+
+            unchunked_calls: list[int] = []
+            expected = predict_bundle_texts(
+                texts,
+                self._deterministic_score_fn(unchunked_calls),
+                metadata=meta,
+                node_ids=node_ids,
+            )
+            self.assertEqual(unchunked_calls, [11])
+
+            iter_calls: list[int] = []
+            streamed = tuple(
+                iter_predict_bundle_texts(
+                    (t for t in texts),
+                    self._deterministic_score_fn(iter_calls),
+                    metadata=meta,
+                    node_ids=(nid for nid in node_ids),
+                    batch_size=4,
+                )
+            )
+            self.assertEqual(iter_calls, [4, 4, 3])
+            self.assertEqual(streamed, expected)
+
+            chunked_calls: list[int] = []
+            chunked = predict_bundle_texts(
+                texts,
+                self._deterministic_score_fn(chunked_calls),
+                metadata=meta,
+                node_ids=node_ids,
+                batch_size=4,
+            )
+            self.assertEqual(chunked_calls, [4, 4, 3])
+            self.assertEqual(chunked, expected)
+
+            # Default node_ids parity when node_ids=None
+            expected_default_ids = predict_bundle_texts(
+                texts,
+                self._deterministic_score_fn([]),
+                metadata=meta,
+            )
+            streamed_default_ids = tuple(
+                iter_predict_bundle_texts(
+                    (t for t in texts),
+                    self._deterministic_score_fn([]),
+                    metadata=meta,
+                    batch_size=3,
+                )
+            )
+            self.assertEqual(streamed_default_ids, expected_default_ids)
+            self.assertEqual([p.node_id for p in streamed_default_ids], [f"node_{i}" for i in range(11)])
+
+    def test_make_bundle_fast_path_classifier_chunked_parity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = _write_synthetic_bundle(Path(tmp))
+            meta = load_bundle_metadata(bdir)
+            nodes = tuple(
+                DirtyNode(node_id=f"s{i}", text=f"Synthetic line {i}.", section_id="sec0")
+                for i in range(9)
+            )
+            fixed_clock = lambda: "2026-12-28T00:00:00Z"
+
+            single_calls: list[int] = []
+            clf_single = make_bundle_fast_path_classifier(
+                self._deterministic_score_fn(single_calls),
+                metadata=meta,
+                method_ref="mv135p-r313/bundle",
+                clock=fixed_clock,
+            )
+            sigs_single = clf_single(nodes, None)
+            self.assertEqual(single_calls, [9])
+
+            chunk_calls: list[int] = []
+            clf_chunked = make_bundle_fast_path_classifier(
+                self._deterministic_score_fn(chunk_calls),
+                metadata=meta,
+                method_ref="mv135p-r313/bundle",
+                clock=fixed_clock,
+                batch_size=4,
+            )
+            sigs_chunked = clf_chunked(nodes, None)
+            self.assertEqual(chunk_calls, [4, 4, 1])
+            self.assertEqual(sigs_chunked, sigs_single)
+
+            with self.assertRaises(ValueError):
+                make_bundle_fast_path_classifier(
+                    self._deterministic_score_fn([]),
+                    metadata=meta,
+                    method_ref="mv135p-r313/bundle",
+                    batch_size=0,
+                )
+            with self.assertRaises(ValueError):
+                make_bundle_fast_path_classifier(
+                    self._deterministic_score_fn([]),
+                    metadata=meta,
+                    method_ref="mv135p-r313/bundle",
+                    batch_size=True,
+                )
+
+    def test_iter_and_predict_input_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = _write_synthetic_bundle(Path(tmp))
+            meta = load_bundle_metadata(bdir)
+            score_fn = self._deterministic_score_fn([])
+
+            for bad_bs in (0, -1, True, False, 1.5, "4"):
+                with self.assertRaises(ValueError):
+                    iter_predict_bundle_texts(["a"], score_fn, metadata=meta, batch_size=bad_bs)  # type: ignore[arg-type]
+                with self.assertRaises(ValueError):
+                    predict_bundle_texts(["a"], score_fn, metadata=meta, batch_size=bad_bs)  # type: ignore[arg-type]
+
+            for bad_texts in ("bare string", b"bare bytes", ""):
+                with self.assertRaises(TypeError):
+                    iter_predict_bundle_texts(bad_texts, score_fn, metadata=meta)  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    predict_bundle_texts(bad_texts, score_fn, metadata=meta)  # type: ignore[arg-type]
+
+            for bad_ids in ("s0", b"s0", ""):
+                with self.assertRaises(TypeError):
+                    iter_predict_bundle_texts(["a"], score_fn, metadata=meta, node_ids=bad_ids)  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    predict_bundle_texts(["a"], score_fn, metadata=meta, node_ids=bad_ids)  # type: ignore[arg-type]
+
+            # Length mismatch on sized sequences and on streaming generators (shorter & longer)
+            with self.assertRaises(ValueError):
+                list(iter_predict_bundle_texts(["a", "b"], score_fn, metadata=meta, node_ids=["n0"], batch_size=2))
+            with self.assertRaises(ValueError):
+                list(iter_predict_bundle_texts((x for x in ["a", "b", "c"]), score_fn, metadata=meta, node_ids=(x for x in ["n0", "n1"]), batch_size=2))
+            with self.assertRaises(ValueError):
+                list(iter_predict_bundle_texts((x for x in ["a", "b"]), score_fn, metadata=meta, node_ids=(x for x in ["n0", "n1", "n2"]), batch_size=2))
+
+    def test_streaming_10k_sentences_bounded_batch_and_wall_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = _write_synthetic_bundle(Path(tmp))
+            meta = load_bundle_metadata(bdir)
+            total_n = 10_000
+            batch_size = 512
+            max_seen_batch = 0
+            n_roles = len(ROLE_CLASSES)
+
+            def fast_score_fn(texts: list[str]) -> dict[str, np.ndarray]:
+                nonlocal max_seen_batch
+                n = len(texts)
+                if n > max_seen_batch:
+                    max_seen_batch = n
+                idx = np.arange(n, dtype=np.int64) % n_roles
+                role_logits = np.zeros((n, n_roles), dtype=np.float64)
+                role_logits[np.arange(n), idx] = 5.0
+                return {"role": role_logits}
+
+            t0 = time.perf_counter()
+            count = 0
+            last_id = ""
+            text_gen = (f"Synthetic streaming item {i}." for i in range(total_n))
+            for pred in iter_predict_bundle_texts(
+                text_gen,
+                fast_score_fn,
+                metadata=meta,
+                batch_size=batch_size,
+            ):
+                count += 1
+                last_id = pred.node_id
+            elapsed = time.perf_counter() - t0
+
+            self.assertEqual(count, total_n)
+            self.assertEqual(last_id, f"node_{total_n - 1}")
+            self.assertLessEqual(max_seen_batch, batch_size)
+            self.assertGreater(max_seen_batch, 0)
+            self.assertLess(elapsed, 10.0, msg=f"10k streaming took {elapsed:.2f}s >= 10s")
 
 
 class BenchmarkPathGuardTest(unittest.TestCase):

@@ -1,5 +1,6 @@
 import itertools
 import math
+import time
 import unittest
 
 from analysis.aggregate import AggregateLabel, SentenceLabel, aggregate, aggregate_section
@@ -88,6 +89,66 @@ class AggregateTest(unittest.TestCase):
         results = {(r.move, r.distribution) for r in
                    (aggregate(p, Level.SECTION) for p in itertools.permutations(labels))}
         self.assertEqual(len(results), 1)
+
+    def test_bare_str_and_bytes_rejected(self):
+        for bad in ('abc', '', b'abc', b''):
+            with self.assertRaises(TypeError):
+                aggregate(bad, Level.BLOCK)  # type: ignore[arg-type]
+            with self.assertRaises(TypeError):
+                aggregate_section(bad)  # type: ignore[arg-type]
+            with self.assertRaises(TypeError):
+                aggregate_section([bad])  # type: ignore[list-item]
+
+    def test_streaming_100k_scale_order_independence_and_wall_time(self):
+        moves = ('background', 'method', 'finding', 'caveat', 'conclusion')
+        confs = (0.25, 0.5, 0.75, 0.875, 0.625)
+        n_paragraphs = 2_000
+        sents_per_para = 50
+        total_n = n_paragraphs * sents_per_para
+
+        def gen_flat(reverse: bool = False):
+            indices = range(total_n - 1, -1, -1) if reverse else range(total_n)
+            for i in indices:
+                yield SentenceLabel(f's{i}', moves[i % len(moves)], confs[(i * 3) % len(confs)])
+
+        def gen_paragraphs(reverse: bool = False):
+            p_indices = range(n_paragraphs - 1, -1, -1) if reverse else range(n_paragraphs)
+            for p in p_indices:
+                base = p * sents_per_para
+                s_indices = (
+                    range(base + sents_per_para - 1, base - 1, -1)
+                    if reverse
+                    else range(base, base + sents_per_para)
+                )
+                yield (
+                    SentenceLabel(f's{i}', moves[i % len(moves)], confs[(i * 3) % len(confs)])
+                    for i in s_indices
+                )
+
+        t0 = time.perf_counter()
+        fwd_block = aggregate(gen_flat(reverse=False), Level.BLOCK)
+        rev_block = aggregate(gen_flat(reverse=True), Level.BLOCK)
+        fwd_sec = aggregate_section(gen_paragraphs(reverse=False))
+        rev_sec = aggregate_section(gen_paragraphs(reverse=True))
+        elapsed = time.perf_counter() - t0
+
+        for res in (fwd_block, rev_block, fwd_sec, rev_sec):
+            self.assertEqual(res.support, total_n)
+            self.assertAlmostEqual(math.fsum(w for _, w in res.distribution), 1.0, places=12)
+
+        self.assertEqual(
+            (fwd_block.move, fwd_block.confidence, fwd_block.distribution),
+            (rev_block.move, rev_block.confidence, rev_block.distribution),
+        )
+        self.assertEqual(
+            (fwd_sec.move, fwd_sec.confidence, fwd_sec.distribution),
+            (rev_sec.move, rev_sec.confidence, rev_sec.distribution),
+        )
+        self.assertEqual(
+            (fwd_block.move, fwd_block.confidence, fwd_block.distribution),
+            (fwd_sec.move, fwd_sec.confidence, fwd_sec.distribution),
+        )
+        self.assertLess(elapsed, 10.0, msg=f'100k streaming scale took {elapsed:.2f}s >= 10s')
 
 
 if __name__ == '__main__':
