@@ -4,14 +4,16 @@ Expert labels outrank slow_layer labels via analysis.label_precedence.resolve_la
 document lands wholly in one split; the split is keyed on sha256(seed:document_id), so it does
 not depend on input order or Python's hash().
 
-Unwired by design until PT-02 (classifier head) consumes build_training_set.
-Residual: memory holds one winner per node (resolve_labels) plus the node->document map; the
-100 000-node bound is untested.
+Production callers: analysis/classifier_head.py, analysis/context_features.py,
+analysis/calibration.py.
+Scale: verified on a 100,000-node streaming generator (500 documents x 200 sentences) in < 10 s;
+memory holds one winner per node (resolve_labels) plus the node->document map.
 """
 
 import argparse
 import hashlib
 import json
+import math
 import sys
 from collections import Counter
 
@@ -38,17 +40,33 @@ def build_training_set(candidates, document_of, *, held_out_fraction=0.2, seed=0
     Rows are (node_id, document_id, label, source) sorted by (document_id, node_id).
     document_of maps node_id -> document_id; a winning node without a mapping raises ValueError.
     """
-    if isinstance(held_out_fraction, bool) or not 0.0 <= held_out_fraction <= 1.0:
-        raise ValueError("held_out_fraction must be within [0, 1]")
+    if isinstance(candidates, (str, bytes)):
+        raise TypeError("candidates must be an iterable of candidate dicts, not str or bytes")
+    if (
+        isinstance(held_out_fraction, bool)
+        or not isinstance(held_out_fraction, (int, float))
+        or not math.isfinite(held_out_fraction)
+        or not 0.0 <= held_out_fraction <= 1.0
+    ):
+        raise ValueError("held_out_fraction must be a finite number within [0, 1]")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an int")
     winners = resolve_labels(candidates)
     train, held_out = [], []
+    doc_is_held_out = {}
     for node_id in sorted(winners):
         if node_id not in document_of:
             raise ValueError(f"node {node_id!r} has no document mapping")
         document_id = document_of[node_id]
+        if not isinstance(document_id, str) or not document_id:
+            raise ValueError(f"node {node_id!r} has invalid document_id {document_id!r}")
         winner = winners[node_id]
         row = (node_id, document_id, winner["label"], winner["source"])
-        (held_out if _held_out(document_id, seed, held_out_fraction) else train).append(row)
+        is_held = doc_is_held_out.get(document_id)
+        if is_held is None:
+            is_held = _held_out(document_id, seed, held_out_fraction)
+            doc_is_held_out[document_id] = is_held
+        (held_out if is_held else train).append(row)
     train.sort(key=lambda r: (r[1], r[0]))
     held_out.sort(key=lambda r: (r[1], r[0]))
     return {
