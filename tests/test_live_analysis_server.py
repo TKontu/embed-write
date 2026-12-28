@@ -5825,5 +5825,124 @@ class TestR313A942ServeUnblockAndPr2028Nits(unittest.TestCase):
             self.assertIn("or slow_llm_url/slow_llm_model", str(ctx.exception))
 
 
+class TestR313A946ProvisionalMovesShowCautious(unittest.TestCase):
+    """TDD tests for R313/A946 Part 0: enable_provisional_moves surfaces cautious moves under G-04."""
+
+    def test_provisional_moves_opt_in_surfaces_cautious_move_signals_under_real_g04(self) -> None:
+        from analysis.signals import Signal
+        from analysis.visibility import load_visibility_policy
+        from service import live_analysis_server as las
+
+        # Confirm the real G-04 visibility policy marks 'move' as cautious.
+        policy = load_visibility_policy(las.DEFAULT_RESULTS_DIR)
+        self.assertEqual(policy.mode_for("move"), "cautious")
+
+        def _fake_classify(nodes, _vecs):
+            return [
+                Signal(
+                    node_id=nodes[0].node_id,
+                    level="paragraph",
+                    kind="move",
+                    value="background",
+                    confidence=0.82,
+                    method_ref="test-modernbert-provisional",
+                    layer="provisional",
+                    computed_at="2026-12-28T00:00:00Z",
+                )
+            ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = las.build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                enable_provisional_moves=True,
+                enforce_gates=False,
+                classify_fn=_fake_classify,
+            )
+            try:
+                out = handler.handle_batch(
+                    [
+                        {
+                            "id": "sec1::p0",
+                            "text": "Prior studies established a baseline for thermal annealing.",
+                            "hash": las.node_hash(
+                                "Prior studies established a baseline for thermal annealing."
+                            ),
+                        }
+                    ]
+                )
+            finally:
+                service.close()
+                handler.shutdown()
+
+        move_signals = [
+            s
+            for item in out
+            for s in item.get("signals", [])
+            if s.get("kind") == "move"
+        ]
+        self.assertEqual(
+            len(move_signals),
+            1,
+            f"expected 1 provisional move signal when enable_provisional_moves=True, got {out!r}",
+        )
+        self.assertEqual(move_signals[0]["layer"], "provisional")
+        self.assertEqual(move_signals[0]["value"], "background")
+
+    def test_default_off_suppresses_provisional_cautious_move_signals(self) -> None:
+        from analysis.signals import Signal
+        from service import live_analysis_server as las
+
+        def _fake_classify(nodes, _vecs):
+            return [
+                Signal(
+                    node_id=nodes[0].node_id,
+                    level="paragraph",
+                    kind="move",
+                    value="background",
+                    confidence=0.82,
+                    method_ref="test-modernbert-provisional",
+                    layer="provisional",
+                    computed_at="2026-12-28T00:00:00Z",
+                )
+            ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+            service, handler = las.build_live_analysis_service(
+                onnx_path=onnx_path,
+                embedder="hash-stub",
+                device="cpu",
+                enable_provisional_moves=False,
+                enforce_gates=True,
+                classify_fn=_fake_classify,
+            )
+            try:
+                out = handler.handle_batch(
+                    [
+                        {
+                            "id": "sec1::p0",
+                            "text": "Prior studies established a baseline for thermal annealing.",
+                            "hash": las.node_hash(
+                                "Prior studies established a baseline for thermal annealing."
+                            ),
+                        }
+                    ]
+                )
+            finally:
+                service.close()
+                handler.shutdown()
+
+        move_signals = [
+            s
+            for item in out
+            for s in item.get("signals", [])
+            if s.get("kind") == "move"
+        ]
+        self.assertEqual(move_signals, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4014,6 +4014,8 @@ def build_live_analysis_service(
 
     latency_tracker = LatencyTracker()
 
+    resolved_show_cautious = bool(show_cautious or enable_provisional_moves)
+
     handler = TwoLayerAnalysisHandler(
         embed_fn=handler_embed,
         classify_fn=resolved_classify,
@@ -4025,7 +4027,7 @@ def build_live_analysis_service(
         enforce_gates=enforce_gates,
         visibility=visibility,
         results_dir=results_dir,
-        show_cautious=show_cautious,
+        show_cautious=resolved_show_cautious,
         triage_cutoff=validated_slow_triage_cutoff,
         role_accept_tau=role_accept_tau,
         latency_tracker=latency_tracker,
@@ -5586,6 +5588,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         port=args.port,
         redundancy_threshold=args.redundancy_threshold,
         enforce_gates=not args.enable_provisional_moves,
+        show_cautious=args.enable_provisional_moves,
         enable_contextual_density=args.enable_contextual_density,
         enable_cross_section_consistency=args.enable_cross_section_consistency,
         enable_consistency_cascade=args.enable_consistency_cascade,
