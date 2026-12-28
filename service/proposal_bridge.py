@@ -21,13 +21,17 @@ Invariants upheld:
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator, Sequence
+import errno
 import hashlib
 import ipaddress
 import json
 import math
 import os
+from pathlib import Path
 import re
 import socket
+import stat
 import sys
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -35,6 +39,7 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from generation.context import Passage, Section, build_context
+from generation.exemplars import Exemplar
 from generation.llm_client import LLMClient
 from generation.propose import propose
 from generation.run_record import SamplingParams
@@ -67,6 +72,10 @@ DEFAULT_EMBED_DIM = 128
 DEFAULT_MEANING_THRESHOLD = 0.8
 DEFAULT_ORDERING_NOTE = "Default order by move and register fit, not a verdict."
 MAX_STDIN_BYTES = 2 * 1024 * 1024
+DEFAULT_EXEMPLARS_MAX_BYTES = 16 * 1024 * 1024
+MAX_EXEMPLAR_LIMIT = 10
+MAX_NEIGHBOURS_PER_SIDE = 5
+_EXEMPLAR_REQUIRED_FIELDS = ("id", "document_id", "section_type", "move", "text")
 
 
 class DisallowedGatewayUrlError(ValueError):
@@ -247,6 +256,116 @@ def _validate_finite_number(value: Any, name: str, *, min_val: float | None = No
     return num
 
 
+def _validate_neighbours(value: Any, name: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{name} must be a list or tuple of non-empty strings")
+    if len(value) > MAX_NEIGHBOURS_PER_SIDE:
+        raise ValueError(f"{name} must have at most {MAX_NEIGHBOURS_PER_SIDE} entries")
+    out: list[str] = []
+    for idx, item in enumerate(value):
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{name}[{idx}] must be a non-empty string")
+        out.append(item)
+    return tuple(out)
+
+
+def iter_exemplars_jsonl(
+    path: str | Path,
+    *,
+    max_bytes: int = DEFAULT_EXEMPLARS_MAX_BYTES,
+) -> Iterator[Exemplar]:
+    """Stream ``Exemplar`` records from a local regular JSONL file fail-closed.
+
+    Refuses symlinks (``lstat`` + ``O_NOFOLLOW``), non-regular files, missing
+    files, files exceeding ``max_bytes``, and malformed lines with ``ValueError``.
+    Streams line-by-line without loading the entire file into memory.
+    """
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+        raise ValueError("max_bytes must be a positive integer")
+    if isinstance(path, str):
+        if not path.strip():
+            raise ValueError("exemplars_path must be a non-empty path")
+        target = Path(path)
+    elif isinstance(path, Path):
+        target = path
+    else:
+        raise ValueError("exemplars_path must be a string or Path")
+
+    try:
+        lst = os.lstat(target)
+    except FileNotFoundError as exc:
+        raise ValueError("exemplars file not found") from exc
+    except OSError as exc:
+        raise ValueError(f"cannot stat exemplars file: {exc.strerror or type(exc).__name__}") from exc
+
+    if stat.S_ISLNK(lst.st_mode):
+        raise ValueError("exemplars_path must not be a symlink")
+    if not stat.S_ISREG(lst.st_mode):
+        raise ValueError("exemplars_path must be a regular file")
+    if lst.st_size > max_bytes:
+        raise ValueError(f"exemplars file exceeds max_bytes ({max_bytes})")
+
+    def _stream() -> Iterator[Exemplar]:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(target, flags)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise ValueError("exemplars_path must not be a symlink") from exc
+            if exc.errno == errno.ENOENT:
+                raise ValueError("exemplars file not found") from exc
+            if exc.errno == errno.EISDIR:
+                raise ValueError("exemplars_path must be a regular file") from exc
+            raise ValueError(
+                f"cannot open exemplars file: {exc.strerror or type(exc).__name__}"
+            ) from exc
+
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError("exemplars_path must be a regular file")
+            if st.st_size > max_bytes:
+                raise ValueError(f"exemplars file exceeds max_bytes ({max_bytes})")
+        except Exception:
+            os.close(fd)
+            raise
+
+        total_bytes = 0
+        with os.fdopen(fd, "rb") as fh:
+            for lineno, raw_line in enumerate(fh, start=1):
+                total_bytes += len(raw_line)
+                if total_bytes > max_bytes:
+                    raise ValueError(f"exemplars file exceeds max_bytes ({max_bytes})")
+                try:
+                    line = raw_line.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise ValueError(f"exemplars line {lineno}: invalid UTF-8") from exc
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    record = json.loads(stripped)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"exemplars line {lineno}: malformed JSON") from exc
+                if not isinstance(record, dict):
+                    raise ValueError(f"exemplars line {lineno}: expected JSON object")
+                for field in _EXEMPLAR_REQUIRED_FIELDS:
+                    val = record.get(field)
+                    if not isinstance(val, str) or not val.strip():
+                        raise ValueError(
+                            f"exemplars line {lineno}: field {field!r} must be a non-empty string"
+                        )
+                yield Exemplar(
+                    id=record["id"],
+                    document_id=record["document_id"],
+                    section_type=record["section_type"],
+                    move=record["move"],
+                    text=record["text"],
+                )
+
+    return _stream()
+
+
 def generate_proposal(
     *,
     text: str,
@@ -264,6 +383,10 @@ def generate_proposal(
     section_title: str = "Section",
     section_type: str = "body",
     move: str = "context",
+    exemplars_path: str | Path | None = None,
+    exemplar_limit: int = 0,
+    neighbours_before: Sequence[str] = (),
+    neighbours_after: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Run ``build_context`` -> ``propose`` -> ``word_diff`` + ``build_panel`` over local LLM."""
     if not isinstance(text, str) or not text.strip():
@@ -282,6 +405,18 @@ def generate_proposal(
         raise ValueError("top_p must be in (0, 1]")
     max_tok_val = _validate_int_range(max_tokens, "max_tokens", 1, 8192)
     timeout_val = _validate_finite_number(timeout_s, "timeout_s", min_val=0.1)
+    exemplar_limit_val = _validate_int_range(
+        exemplar_limit, "exemplar_limit", 0, MAX_EXEMPLAR_LIMIT
+    )
+    if exemplars_path is not None:
+        if isinstance(exemplars_path, str):
+            if not exemplars_path.strip():
+                raise ValueError("exemplars_path must be a non-empty string or Path")
+        elif not isinstance(exemplars_path, Path):
+            raise ValueError("exemplars_path must be a string, Path, or None")
+
+    before_tuple = _validate_neighbours(neighbours_before, "neighbours_before")
+    after_tuple = _validate_neighbours(neighbours_after, "neighbours_after")
 
     for label, val in (
         ("document_id", document_id),
@@ -300,15 +435,39 @@ def generate_proposal(
         timeout_s=timeout_val,
     )
 
-    passage = Passage(id="p0", text=text, move=move.strip())
+    move_clean = move.strip()
+    passage = Passage(id="p0", text=text, move=move_clean)
+    if before_tuple or after_tuple:
+        before_passages = tuple(
+            Passage(id=f"b{idx}", text=nb, move=move_clean)
+            for idx, nb in enumerate(before_tuple)
+        )
+        after_passages = tuple(
+            Passage(id=f"a{idx}", text=na, move=move_clean)
+            for idx, na in enumerate(after_tuple)
+        )
+        passages = before_passages + (passage,) + after_passages
+        section_text = "\n\n".join(p.text for p in passages)
+        k_window = max(len(before_tuple), len(after_tuple))
+    else:
+        passages = (passage,)
+        section_text = text
+        k_window = 0
+
     section = Section(
         id=section_id.strip(),
         title=section_title.strip(),
-        text=text,
-        passages=(passage,),
+        text=section_text,
+        passages=passages,
     )
-    budget = max(16000, len(text) * 4 + 2048)
-    context = build_context(section, passage.id, k=0, max_chars=budget)
+    budget = max(16000, len(section_text) * 4 + 2048)
+    context = build_context(section, passage.id, k=k_window, max_chars=budget)
+
+    exemplar_stream: Iterable[Exemplar] = (
+        iter_exemplars_jsonl(exemplars_path)
+        if exemplars_path is not None and exemplar_limit_val > 0
+        else ()
+    )
 
     embedder = HashedVectorEmbedder(dim=DEFAULT_EMBED_DIM, level=Level.BLOCK)
     sampling = SamplingParams(
@@ -320,7 +479,7 @@ def generate_proposal(
 
     proposal = propose(
         context,
-        (),
+        exemplar_stream,
         client=client,
         base_sampling=sampling,
         n=n_val,
@@ -328,7 +487,7 @@ def generate_proposal(
         cutoff=DEFAULT_DEDUP_CUTOFF,
         current_document_id=document_id.strip(),
         section_type=section_type.strip(),
-        exemplar_limit=0,
+        exemplar_limit=exemplar_limit_val,
     )
     if not proposal.candidates or not proposal.panels:
         raise ValueError("no proposal candidates were retained")
@@ -370,6 +529,7 @@ def generate_proposal(
         "hidden_count": reranked.hidden_count,
         "ordering_note": DEFAULT_ORDERING_NOTE,
         "generation_run_id": proposal.record.run_id,
+        "exemplar_ids": list(proposal.record.exemplar_ids),
         "candidates_count": len(candidates_payload),
         "dropped_count": proposal.dropped_count,
         "model": proposal.record.model,
@@ -395,6 +555,32 @@ def _sanitize_error(exc: BaseException) -> str:
     return f"proposal_bridge_error: {type(exc).__name__}"
 
 
+def _parse_request(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("stdin payload must be a JSON object")
+    return {
+        "text": payload.get("text"),
+        "base_url": payload.get("base_url"),
+        "model": payload.get("model"),
+        "allow_lan": payload.get("allow_lan", False),
+        "n_candidates": payload.get("n_candidates", DEFAULT_CANDIDATES),
+        "seed": payload.get("seed", DEFAULT_SEED),
+        "temperature": payload.get("temperature", DEFAULT_TEMPERATURE),
+        "top_p": payload.get("top_p", DEFAULT_TOP_P),
+        "max_tokens": payload.get("max_tokens", DEFAULT_MAX_TOKENS),
+        "timeout_s": payload.get("timeout_s", DEFAULT_TIMEOUT_S),
+        "document_id": payload.get("document_id", "demo-doc"),
+        "section_id": payload.get("section_id", "section-1"),
+        "section_title": payload.get("section_title", "Section"),
+        "section_type": payload.get("section_type", "body"),
+        "move": payload.get("move", "context"),
+        "exemplars_path": payload.get("exemplars_path"),
+        "exemplar_limit": payload.get("exemplar_limit", 0),
+        "neighbours_before": payload.get("neighbours_before", ()),
+        "neighbours_after": payload.get("neighbours_after", ()),
+    }
+
+
 def main() -> int:
     """CLI entrypoint: read one JSON request on stdin, write one JSON result on stdout."""
     try:
@@ -402,26 +588,8 @@ def main() -> int:
         if len(raw_bytes) > MAX_STDIN_BYTES:
             raise ValueError("stdin payload exceeds size limit")
         payload = json.loads(raw_bytes.decode("utf-8"))
-        if not isinstance(payload, dict):
-            raise ValueError("stdin payload must be a JSON object")
-
-        result = generate_proposal(
-            text=payload.get("text"),
-            base_url=payload.get("base_url"),
-            model=payload.get("model"),
-            allow_lan=payload.get("allow_lan", False),
-            n_candidates=payload.get("n_candidates", DEFAULT_CANDIDATES),
-            seed=payload.get("seed", DEFAULT_SEED),
-            temperature=payload.get("temperature", DEFAULT_TEMPERATURE),
-            top_p=payload.get("top_p", DEFAULT_TOP_P),
-            max_tokens=payload.get("max_tokens", DEFAULT_MAX_TOKENS),
-            timeout_s=payload.get("timeout_s", DEFAULT_TIMEOUT_S),
-            document_id=payload.get("document_id", "demo-doc"),
-            section_id=payload.get("section_id", "section-1"),
-            section_title=payload.get("section_title", "Section"),
-            section_type=payload.get("section_type", "body"),
-            move=payload.get("move", "context"),
-        )
+        kwargs = _parse_request(payload)
+        result = generate_proposal(**kwargs)
         json.dump(result, sys.stdout, ensure_ascii=False)
         sys.stdout.write("\n")
         sys.stdout.flush()
