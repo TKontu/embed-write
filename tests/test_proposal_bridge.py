@@ -648,6 +648,413 @@ class ProposalBridgeTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_signals_context_forwarding_and_validation(self) -> None:
+        from analysis.signal_contract import (
+            SignalProvenance,
+            build_signal_v2,
+            format_signals_for_llm_context,
+        )
+        from service.proposal_bridge import generate_proposal
+
+        seen_prompts: list[str] = []
+
+        class CaptureHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                msgs = body.get("messages") or []
+                seen_prompts.append(msgs[-1]["content"] if msgs else "")
+                raw = json.dumps({
+                    "id": "chatcmpl-sig-1",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "Revised passage with 5 kg."}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        sig = build_signal_v2(
+            node_id="p0",
+            level="block",
+            kind="source_coverage",
+            subkind="unaddressed_source_item",
+            label="Unaddressed source item",
+            confidence=0.82,
+            method_ref="docs/architecture.md#54",
+            layer="provisional",
+            computed_at="2026-12-28T00:00:00Z",
+            provenance=SignalProvenance(basis="llm-built", expert_count=0),
+            observation="Source item S-1 not mentioned in current block.",
+            section_id="sec-1",
+            section_heading="Methods",
+            section_type="methods",
+        )
+        envelope = format_signals_for_llm_context([sig])
+
+        server, base_url = _start_fake_openai_server(CaptureHandler)
+        try:
+            res_plain = generate_proposal(
+                text="Initial synthetic paragraph with 5 kg.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=1,
+            )
+            res_with_sig = generate_proposal(
+                text="Initial synthetic paragraph with 5 kg.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=1,
+                signals_context=envelope,
+            )
+            self.assertEqual(len(seen_prompts), 2)
+            self.assertNotIn("stw.signal/v2", seen_prompts[0])
+            self.assertIn("stw.signal/v2", seen_prompts[1])
+            self.assertIn("Unaddressed source item", seen_prompts[1])
+            self.assertNotEqual(res_plain["generation_run_id"], res_with_sig["generation_run_id"])
+            self.assertIsNone(FORBIDDEN_I8_KEY_RE.search(json.dumps(res_with_sig)))
+
+            # Non-mapping rejected
+            with self.assertRaises((TypeError, ValueError)):
+                generate_proposal(
+                    text="Initial synthetic paragraph.",
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    signals_context=["not-a-mapping"],  # type: ignore[arg-type]
+                )
+
+            # Oversized (> 64 KiB) rejected
+            with self.assertRaises(ValueError):
+                generate_proposal(
+                    text="Initial synthetic paragraph.",
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    signals_context={"blob": "x" * (65 * 1024)},
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_dedup_cutoff_and_custom_embedder_injection(self) -> None:
+        from service.proposal_bridge import generate_proposal
+        from service.vectors import Level, LevelVector
+
+        call_counter = {"n": 0}
+        replies = ["Candidate alpha.", "Candidate near-alpha."]
+
+        class TwoReplyHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                idx = call_counter["n"]
+                call_counter["n"] += 1
+                raw = json.dumps({
+                    "id": f"chatcmpl-dedup-{idx}",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": replies[idx % 2]}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        embed_calls: list[list[str]] = []
+
+        def custom_embedder(texts: list[str]) -> list[LevelVector]:
+            embed_calls.append(list(texts))
+            # Cosine similarity ~ 0.980: dropped at cutoff=0.95, kept at cutoff=0.990
+            vecs = [
+                LevelVector(Level.BLOCK, (1.0, 0.0)),
+                LevelVector(Level.BLOCK, (0.98, 0.198997487421324)),
+            ]
+            return [vecs[i % 2] for i in range(len(texts))]
+
+        server, base_url = _start_fake_openai_server(TwoReplyHandler)
+        try:
+            res_strict = generate_proposal(
+                text="Original text.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=2,
+                dedup_cutoff=0.95,
+                embedder=custom_embedder,
+            )
+            self.assertEqual(res_strict["candidates_count"], 1)
+            self.assertEqual(res_strict["dropped_count"], 1)
+
+            res_bge = generate_proposal(
+                text="Original text.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=2,
+                dedup_cutoff=0.990,
+                embedder=custom_embedder,
+            )
+            self.assertEqual(res_bge["candidates_count"], 2)
+            self.assertEqual(res_bge["dropped_count"], 0)
+            self.assertEqual(len(embed_calls), 2)
+
+            for bad_cutoff in (0.0, -0.5, 1.01, float("nan"), float("inf"), True):
+                with self.subTest(bad_cutoff=bad_cutoff), self.assertRaises((ValueError, TypeError)):
+                    generate_proposal(
+                        text="Original text.",
+                        base_url=base_url,
+                        model="test-local-model",
+                        n_candidates=1,
+                        dedup_cutoff=bad_cutoff,  # type: ignore[arg-type]
+                    )
+            with self.assertRaises((TypeError, ValueError)):
+                generate_proposal(
+                    text="Original text.",
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=1,
+                    embedder="not-callable",  # type: ignore[arg-type]
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_axis_builders_default_off_and_vf02_contra_veto_hidden_filtering(self) -> None:
+        import tempfile
+        from analysis.entailment import LABEL_ENTAILS, EntailmentResult
+        from service.meaning_check import MEANING_AXIS, meaning_axis_entry
+        from service.proposal_bridge import generate_proposal
+        from service.proposal_filter import HIDDEN_REASON_MEANING
+
+        call_counter = {"n": 0}
+        replies = [
+            "First candidate with subtle contradiction retaining 5 kg.",
+            "Second clean candidate retaining 5 kg.",
+        ]
+
+        class TwoReplyHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                idx = call_counter["n"]
+                call_counter["n"] += 1
+                raw = json.dumps({
+                    "id": f"chatcmpl-vf02-{idx}",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": replies[idx % 2]}}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(TwoReplyHandler)
+        try:
+            # Default OFF (I6): Meaning preserved stays not_available
+            res_default = generate_proposal(
+                text="Original paragraph retaining 5 kg.",
+                base_url=base_url,
+                model="test-local-model",
+                n_candidates=2,
+            )
+            meaning_axes = [
+                axis
+                for axis in res_default["panel"]["axes"]
+                if axis["axis"] == MEANING_AXIS
+            ]
+            self.assertEqual(meaning_axes[0]["status"], "not_available")
+            self.assertEqual(res_default["hidden_count"], 0)
+
+            # Opted-in VF-02 contra_veto with passed G-08 triggers filter_candidates hidden filtering
+            with tempfile.TemporaryDirectory() as tmpdir:
+                results_dir = Path(tmpdir)
+                (results_dir / "G-08.md").write_text(
+                    "# Gate G-08\n\n## Verdict\n\npassed\n",
+                    encoding="utf-8",
+                )
+
+                def fake_nli(premise: str, hypothesis: str) -> EntailmentResult:
+                    if "subtle contradiction" in premise or "subtle contradiction" in hypothesis:
+                        return EntailmentResult(LABEL_ENTAILS, 0.80, 0.00, 0.20, "borderline contra")
+                    return EntailmentResult(LABEL_ENTAILS, 0.94, 0.04, 0.02, "clean")
+
+                builders = {
+                    MEANING_AXIS: lambda orig, cand: meaning_axis_entry(
+                        orig,
+                        cand,
+                        entailment_fn=fake_nli,
+                        results_dir=results_dir,
+                        contra_veto=0.15,
+                    )
+                }
+                res_veto = generate_proposal(
+                    text="Original paragraph retaining 5 kg.",
+                    base_url=base_url,
+                    model="test-local-model",
+                    n_candidates=2,
+                    axis_builders=builders,
+                    results_dir=results_dir,
+                )
+                self.assertEqual(res_veto["hidden_count"], 1)
+                self.assertEqual(len(res_veto["candidates"]), 2)
+                self.assertEqual(res_veto["candidates"][0]["text"], replies[1])
+                self.assertIs(res_veto["candidates"][0]["hidden"], False)
+                self.assertEqual(res_veto["candidates"][1]["text"], replies[0])
+                self.assertIs(res_veto["candidates"][1]["hidden"], True)
+                self.assertEqual(res_veto["candidates"][1]["filterReason"], HIDDEN_REASON_MEANING)
+                self.assertIsNone(FORBIDDEN_I8_KEY_RE.search(json.dumps(res_veto)))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_ge05_sse_streaming_thought_suppression_error_sanitization_and_ndjson_cli(self) -> None:
+        from service.proposal_bridge import generate_proposal
+
+        seen_stream_flags: list[bool] = []
+        mode = {"value": "ok"}
+
+        class SSEHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                seen_stream_flags.append(bool(body.get("stream")))
+                if mode["value"] == "error500":
+                    err_body = b"internal error echoing PRIVATE_CANARY_TEXT_XYZ"
+                    self.send_response(500)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(err_body)))
+                    self.end_headers()
+                    self.wfile.write(err_body)
+                    return
+
+                # Split <thought>...</thought> and <think>...</think> across SSE chunks
+                chunks = [
+                    "<tho",
+                    "ught>secret reasoning ",
+                    "must never leak</thou",
+                    "ght>Visible ",
+                    "<THINK>hidden</think>",
+                    "candidate text.",
+                ]
+                sse_lines = [
+                    f"data: {json.dumps({'choices': [{'delta': {'content': chunk}}]})}\n\n"
+                    for chunk in chunks
+                ]
+                sse_lines.append("data: [DONE]\n\n")
+                raw = "".join(sse_lines).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, format, *args):
+                return
+
+        server, base_url = _start_fake_openai_server(SSEHandler)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT)
+        env["LOCAL_LLM_API_KEY"] = "secret-stream-key-777"
+        try:
+            # 1. Python API with on_token streams visible tokens only
+            streamed: list[tuple[int, str]] = []
+            res = generate_proposal(
+                text="Original text.",
+                base_url=base_url,
+                model="test-stream-model",
+                n_candidates=1,
+                on_token=lambda idx, delta: streamed.append((idx, delta)),
+            )
+            self.assertEqual(seen_stream_flags, [True])
+            self.assertEqual(res["candidate"], "Visible candidate text.")
+            joined_tokens = "".join(delta for _, delta in streamed)
+            self.assertEqual(joined_tokens.strip(), "Visible candidate text.")
+            self.assertNotIn("secret reasoning", joined_tokens)
+            self.assertNotIn("hidden", joined_tokens)
+            self.assertNotIn("<thought>", joined_tokens)
+            self.assertNotIn("<THINK>", joined_tokens)
+
+            # 2. CLI --stream-ndjson emits token lines followed by final result line
+            proc = subprocess.run(
+                [sys.executable, "-m", "service.proposal_bridge", "--stream-ndjson"],
+                input=json.dumps({
+                    "text": "Original text.",
+                    "base_url": base_url,
+                    "model": "test-stream-model",
+                    "n_candidates": 1,
+                }),
+                text=True,
+                capture_output=True,
+                cwd=str(REPO_ROOT),
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+            self.assertGreaterEqual(len(lines), 2)
+            token_events = [ev for ev in lines[:-1] if ev.get("type") == "token"]
+            self.assertEqual(len(token_events), len(lines) - 1)
+            self.assertEqual(
+                "".join(ev["delta"] for ev in token_events).strip(),
+                "Visible candidate text.",
+            )
+            self.assertTrue(all(ev["candidate_index"] == 0 for ev in token_events))
+            self.assertEqual(lines[-1]["type"], "result")
+            self.assertEqual(lines[-1]["result"]["candidate"], "Visible candidate text.")
+
+            # 3. HTTP 500 error in streaming mode is sanitized (no prompt or API key leak)
+            mode["value"] = "error500"
+            proc_err = subprocess.run(
+                [sys.executable, "-m", "service.proposal_bridge", "--stream-ndjson"],
+                input=json.dumps({
+                    "text": "PRIVATE_CANARY_TEXT_XYZ",
+                    "base_url": base_url,
+                    "model": "test-stream-model",
+                    "n_candidates": 1,
+                }),
+                text=True,
+                capture_output=True,
+                cwd=str(REPO_ROOT),
+                env=env,
+                timeout=15,
+            )
+            self.assertNotEqual(proc_err.returncode, 0)
+            self.assertIn("llm_http_error: HTTP 500", proc_err.stderr)
+            self.assertNotIn("PRIVATE_CANARY_TEXT_XYZ", proc_err.stderr)
+            self.assertNotIn("secret-stream-key-777", proc_err.stderr)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_clean_subprocess_i9_import_hygiene(self) -> None:
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT)
+        code = (
+            "import sys\n"
+            "import service.meaning_check\n"
+            "import generation.propose\n"
+            "import service.proposal_bridge\n"
+            "forbidden = {'torch', 'transformers', 'numpy', 'onnxruntime'}\n"
+            "loaded = sorted(m for m in forbidden if m in sys.modules)\n"
+            "assert not loaded, f'forbidden heavy modules loaded: {loaded}'\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            text=True,
+            capture_output=True,
+            cwd=str(REPO_ROOT),
+            env=env,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

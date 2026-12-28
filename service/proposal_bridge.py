@@ -21,7 +21,8 @@ Invariants upheld:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+import argparse
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import errno
 import hashlib
 import ipaddress
@@ -46,6 +47,7 @@ from generation.run_record import SamplingParams
 from service.proposal_filter import filter_candidates
 from service.proposal_rerank import rerank_filtered
 from service.vectors import Level, LevelVector
+from service.verify_panel import AxisEntry
 from service.word_diff import word_diff
 
 _RFC1918_NETWORKS: tuple[ipaddress.IPv4Network, ...] = (
@@ -72,6 +74,7 @@ DEFAULT_EMBED_DIM = 128
 DEFAULT_MEANING_THRESHOLD = 0.8
 DEFAULT_ORDERING_NOTE = "Default order by move and register fit, not a verdict."
 MAX_STDIN_BYTES = 2 * 1024 * 1024
+MAX_SIGNALS_CONTEXT_BYTES = 64 * 1024
 DEFAULT_EXEMPLARS_MAX_BYTES = 16 * 1024 * 1024
 MAX_EXEMPLAR_LIMIT = 10
 MAX_NEIGHBOURS_PER_SIDE = 5
@@ -197,6 +200,73 @@ class HashedVectorEmbedder:
         return [self._embed_one(text) for text in texts]
 
 
+class _ThoughtStreamFilter:
+    """Stateful streaming filter suppressing ``<thought>...</thought>`` and ``<think>...</think>``."""
+
+    _OPEN_TAGS: tuple[tuple[str, str], ...] = (
+        ("<thought>", "thought"),
+        ("<think>", "think"),
+    )
+
+    def __init__(self) -> None:
+        self._in_tag: str | None = None
+        self._buf: str = ""
+
+    def feed(self, chunk: str) -> str:
+        if not chunk:
+            return ""
+        self._buf += chunk
+        out: list[str] = []
+        while self._buf:
+            if self._in_tag is not None:
+                close_tag = f"</{self._in_tag}>"
+                lower = self._buf.lower()
+                end_pos = lower.find(close_tag)
+                if end_pos != -1:
+                    self._buf = self._buf[end_pos + len(close_tag):]
+                    self._in_tag = None
+                    continue
+                keep = len(close_tag) - 1
+                if len(self._buf) > keep:
+                    self._buf = self._buf[-keep:]
+                break
+
+            lt_pos = self._buf.find("<")
+            if lt_pos == -1:
+                out.append(self._buf)
+                self._buf = ""
+                break
+            if lt_pos > 0:
+                out.append(self._buf[:lt_pos])
+                self._buf = self._buf[lt_pos:]
+
+            lower = self._buf.lower()
+            matched_tag: str | None = None
+            for open_tag, tag_name in self._OPEN_TAGS:
+                if lower.startswith(open_tag):
+                    self._buf = self._buf[len(open_tag):]
+                    self._in_tag = tag_name
+                    matched_tag = tag_name
+                    break
+            if matched_tag is not None:
+                continue
+
+            if any(open_tag.startswith(lower) for open_tag, _ in self._OPEN_TAGS):
+                break
+
+            out.append(self._buf[0])
+            self._buf = self._buf[1:]
+        return "".join(out)
+
+    def flush(self) -> str:
+        if self._in_tag is not None:
+            self._buf = ""
+            return ""
+        rem = self._buf
+        self._buf = ""
+        return rem
+
+
 class _LocalProposalLLMClient(LLMClient):
     """Thin ``LLMClient`` subclass adding timeout, optional bearer header, and empty-output guard."""
 
@@ -236,6 +306,34 @@ class _LocalProposalLLMClient(LLMClient):
     def complete(self, prompt: str, sampling: SamplingParams) -> str:
         raw_text = super().complete(prompt, sampling)
         cleaned = _THINK_RE.sub("", raw_text).strip()
+        if not cleaned:
+            raise ValueError("empty LLM proposal candidate")
+        return cleaned
+
+    def stream_complete(
+        self,
+        prompt: str,
+        sampling: SamplingParams,
+        *,
+        on_token: Callable[[str], None] | None = None,
+    ) -> str:
+        """Stream SSE content tokens, suppressing reasoning blocks, and return assembled candidate."""
+        if on_token is not None and not callable(on_token):
+            raise TypeError(f"on_token must be callable or None, got {type(on_token).__name__}")
+        stream_filter = _ThoughtStreamFilter()
+        visible_parts: list[str] = []
+        for chunk in self.stream(prompt, sampling):
+            visible = stream_filter.feed(chunk)
+            if visible:
+                visible_parts.append(visible)
+                if on_token is not None:
+                    on_token(visible)
+        tail = stream_filter.flush()
+        if tail:
+            visible_parts.append(tail)
+            if on_token is not None:
+                on_token(tail)
+        cleaned = _THINK_RE.sub("", "".join(visible_parts)).strip()
         if not cleaned:
             raise ValueError("empty LLM proposal candidate")
         return cleaned
@@ -366,6 +464,31 @@ def iter_exemplars_jsonl(
     return _stream()
 
 
+def _validate_signals_context(
+    signals_context: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    if signals_context is None:
+        return None
+    if not isinstance(signals_context, Mapping):
+        raise ValueError(
+            f"signals_context must be a Mapping or None, got {type(signals_context).__name__}"
+        )
+    try:
+        encoded = json.dumps(
+            dict(signals_context),
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("signals_context must be JSON-serializable without NaN/Inf") from exc
+    if len(encoded) > MAX_SIGNALS_CONTEXT_BYTES:
+        raise ValueError(
+            f"signals_context exceeds size limit ({MAX_SIGNALS_CONTEXT_BYTES} bytes)"
+        )
+    return signals_context
+
+
 def generate_proposal(
     *,
     text: str,
@@ -387,6 +510,12 @@ def generate_proposal(
     exemplar_limit: int = 0,
     neighbours_before: Sequence[str] = (),
     neighbours_after: Sequence[str] = (),
+    signals_context: Mapping[str, Any] | None = None,
+    dedup_cutoff: float = DEFAULT_DEDUP_CUTOFF,
+    embedder: Callable[[list[str]], list[LevelVector]] | None = None,
+    axis_builders: Mapping[str, Callable[[str, str], AxisEntry]] | None = None,
+    on_token: Callable[[int, str], None] | None = None,
+    results_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run ``build_context`` -> ``propose`` -> ``word_diff`` + ``build_panel`` over local LLM."""
     if not isinstance(text, str) or not text.strip():
@@ -405,6 +534,12 @@ def generate_proposal(
         raise ValueError("top_p must be in (0, 1]")
     max_tok_val = _validate_int_range(max_tokens, "max_tokens", 1, 8192)
     timeout_val = _validate_finite_number(timeout_s, "timeout_s", min_val=0.1)
+    dedup_cutoff_val = _validate_finite_number(dedup_cutoff, "dedup_cutoff", min_val=0.0)
+    if dedup_cutoff_val <= 0.0 or dedup_cutoff_val > 1.0:
+        raise ValueError("dedup_cutoff must be in (0, 1]")
+    if embedder is not None and not callable(embedder):
+        raise TypeError(f"embedder must be callable or None, got {type(embedder).__name__}")
+    validated_signals = _validate_signals_context(signals_context)
     exemplar_limit_val = _validate_int_range(
         exemplar_limit, "exemplar_limit", 0, MAX_EXEMPLAR_LIMIT
     )
@@ -469,7 +604,11 @@ def generate_proposal(
         else ()
     )
 
-    embedder = HashedVectorEmbedder(dim=DEFAULT_EMBED_DIM, level=Level.BLOCK)
+    resolved_embedder = (
+        embedder
+        if embedder is not None
+        else HashedVectorEmbedder(dim=DEFAULT_EMBED_DIM, level=Level.BLOCK)
+    )
     sampling = SamplingParams(
         seed=seed,
         temperature=temp_val,
@@ -483,20 +622,31 @@ def generate_proposal(
         client=client,
         base_sampling=sampling,
         n=n_val,
-        embed=embedder,
-        cutoff=DEFAULT_DEDUP_CUTOFF,
+        embed=resolved_embedder,
+        cutoff=dedup_cutoff_val,
         current_document_id=document_id.strip(),
         section_type=section_type.strip(),
         exemplar_limit=exemplar_limit_val,
+        axis_builders=axis_builders,
+        signals_context=validated_signals,
+        on_token=on_token,
     )
     if not proposal.candidates or not proposal.panels:
         raise ValueError("no proposal candidates were retained")
 
-    filtered = filter_candidates(
-        proposal.candidates,
-        proposal.panels,
-        threshold=DEFAULT_MEANING_THRESHOLD,
-    )
+    if results_dir is not None:
+        filtered = filter_candidates(
+            proposal.candidates,
+            proposal.panels,
+            threshold=DEFAULT_MEANING_THRESHOLD,
+            results_dir=Path(results_dir),
+        )
+    else:
+        filtered = filter_candidates(
+            proposal.candidates,
+            proposal.panels,
+            threshold=DEFAULT_MEANING_THRESHOLD,
+        )
     reranked = rerank_filtered(filtered)
     ordered = reranked.all_candidates(include_hidden=True)
 
@@ -578,21 +728,49 @@ def _parse_request(payload: Any) -> dict[str, Any]:
         "exemplar_limit": payload.get("exemplar_limit", 0),
         "neighbours_before": payload.get("neighbours_before", ()),
         "neighbours_after": payload.get("neighbours_after", ()),
+        "signals_context": payload.get("signals_context"),
+        "dedup_cutoff": payload.get("dedup_cutoff", DEFAULT_DEDUP_CUTOFF),
     }
 
 
-def main() -> int:
-    """CLI entrypoint: read one JSON request on stdin, write one JSON result on stdout."""
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint: read one JSON request on stdin, write JSON (or NDJSON) on stdout."""
+    parser = argparse.ArgumentParser(
+        prog="proposal_bridge",
+        description="Local-LLM proposal bridge (stdin JSON -> stdout JSON or NDJSON).",
+    )
+    parser.add_argument(
+        "--stream-ndjson",
+        action="store_true",
+        default=False,
+        help="Emit NDJSON token events followed by a final result event on stdout.",
+    )
     try:
+        args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
         raw_bytes = sys.stdin.buffer.read(MAX_STDIN_BYTES + 1)
         if len(raw_bytes) > MAX_STDIN_BYTES:
             raise ValueError("stdin payload exceeds size limit")
         payload = json.loads(raw_bytes.decode("utf-8"))
         kwargs = _parse_request(payload)
-        result = generate_proposal(**kwargs)
-        json.dump(result, sys.stdout, ensure_ascii=False)
-        sys.stdout.write("\n")
-        sys.stdout.flush()
+        if args.stream_ndjson:
+            def _emit_token(idx: int, delta: str) -> None:
+                json.dump(
+                    {"type": "token", "candidate_index": idx, "delta": delta},
+                    sys.stdout,
+                    ensure_ascii=False,
+                )
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+
+            result = generate_proposal(**kwargs, on_token=_emit_token)
+            json.dump({"type": "result", "result": result}, sys.stdout, ensure_ascii=False)
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+        else:
+            result = generate_proposal(**kwargs)
+            json.dump(result, sys.stdout, ensure_ascii=False)
+            sys.stdout.write("\n")
+            sys.stdout.flush()
         return 0
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write(_sanitize_error(exc) + "\n")

@@ -196,7 +196,15 @@ class CheckMeaningPreservationTests(unittest.TestCase):
         payload = res.to_dict()
         self.assertEqual(
             set(payload.keys()),
-            {"preserved", "entailment", "contradicted", "forward", "backward"},
+            {
+                "preserved",
+                "entailment",
+                "contradicted",
+                "max_contradiction_prob",
+                "contra_veto_triggered",
+                "forward",
+                "backward",
+            },
         )
         expected_dir_keys = {
             "label",
@@ -213,6 +221,8 @@ class CheckMeaningPreservationTests(unittest.TestCase):
         self.assertEqual(roundtripped["preserved"], True)
         self.assertAlmostEqual(roundtripped["entailment"], 0.80)
         self.assertEqual(roundtripped["contradicted"], False)
+        self.assertAlmostEqual(roundtripped["max_contradiction_prob"], 0.05)
+        self.assertEqual(roundtripped["contra_veto_triggered"], False)
         self.assertEqual(roundtripped["forward"]["label"], LABEL_ENTAILS)
         self.assertEqual(roundtripped["backward"]["rationale"], "bwd ok")
 
@@ -461,6 +471,132 @@ class ValidationRefusalTests(unittest.TestCase):
                     entailment_fn=ok_fn,
                     require_gate=bad_flag,  # type: ignore[arg-type]
                 )
+
+
+class ContraVetoTests(unittest.TestCase):
+    def test_contra_veto_none_preserves_existing_behavior(self):
+        forward = EntailmentResult(LABEL_ENTAILS, 0.85, 0.05, 0.10, "fwd")
+        backward = EntailmentResult(LABEL_ENTAILS, 0.82, 0.03, 0.15, "bwd")
+        results = iter([forward, backward])
+        res = check_meaning_preservation(
+            "Original sentence.",
+            "Candidate sentence.",
+            entailment_fn=lambda _p, _h: next(results),
+            contra_veto=None,
+        )
+        self.assertTrue(res.preserved)
+        self.assertFalse(res.contradicted)
+        self.assertAlmostEqual(res.entailment, 0.82)
+        self.assertAlmostEqual(res.max_contradiction_prob, 0.15)
+        self.assertFalse(res.contra_veto_triggered)
+
+    def test_contra_veto_triggers_when_both_entail_but_contradiction_prob_reaches_threshold(self):
+        forward = EntailmentResult(LABEL_ENTAILS, 0.86, 0.04, 0.10, "fwd")
+        backward = EntailmentResult(LABEL_ENTAILS, 0.84, 0.01, 0.15, "bwd")
+        results = iter([forward, backward])
+        res = check_meaning_preservation(
+            "The dosage is 5 mg.",
+            "The dosage is roughly 5 mg.",
+            entailment_fn=lambda _p, _h: next(results),
+            contra_veto=0.15,
+        )
+        self.assertTrue(res.contra_veto_triggered)
+        self.assertFalse(res.preserved)
+        self.assertTrue(res.contradicted)
+        self.assertAlmostEqual(res.max_contradiction_prob, 0.15)
+        self.assertAlmostEqual(res.entailment, 0.0)
+        payload = res.to_dict()
+        self.assertTrue(payload["contra_veto_triggered"])
+        self.assertFalse(payload["preserved"])
+        self.assertTrue(payload["contradicted"])
+        self.assertAlmostEqual(payload["max_contradiction_prob"], 0.15)  # type: ignore[arg-type]
+
+    def test_contra_veto_does_not_trigger_below_threshold(self):
+        forward = EntailmentResult(LABEL_ENTAILS, 0.88, 0.08, 0.04, "fwd")
+        backward = EntailmentResult(LABEL_ENTAILS, 0.85, 0.06, 0.09, "bwd")
+        results = iter([forward, backward])
+        res = check_meaning_preservation(
+            "The dosage is 5 mg.",
+            "Dosage is 5 mg.",
+            entailment_fn=lambda _p, _h: next(results),
+            contra_veto=0.10,
+        )
+        self.assertFalse(res.contra_veto_triggered)
+        self.assertTrue(res.preserved)
+        self.assertFalse(res.contradicted)
+        self.assertAlmostEqual(res.max_contradiction_prob, 0.09)
+        self.assertAlmostEqual(res.entailment, 0.85)
+
+    def test_contra_veto_validation_rejects_invalid_values(self):
+        ok_fn = lambda _p, _h: EntailmentResult(LABEL_ENTAILS, 0.9, 0.05, 0.05)
+        for bad_type in (True, False, "0.2", [0.2], {}):
+            with self.subTest(bad_type=bad_type), self.assertRaises(TypeError):
+                check_meaning_preservation(
+                    "orig", "cand", entailment_fn=ok_fn, contra_veto=bad_type  # type: ignore[arg-type]
+                )
+            with self.subTest(axis_bad_type=bad_type), self.assertRaises(TypeError):
+                meaning_axis_entry(
+                    "orig", "cand", entailment_fn=ok_fn, contra_veto=bad_type  # type: ignore[arg-type]
+                )
+
+        for bad_val in (0.0, -0.1, 1.01, float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad_val=bad_val), self.assertRaises(ValueError):
+                check_meaning_preservation(
+                    "orig", "cand", entailment_fn=ok_fn, contra_veto=bad_val
+                )
+            with self.subTest(axis_bad_val=bad_val), self.assertRaises(ValueError):
+                meaning_axis_entry(
+                    "orig", "cand", entailment_fn=ok_fn, contra_veto=bad_val
+                )
+
+    def test_contra_veto_axis_entry_respects_i6_gate_and_triggers_proposal_filter(self):
+        called = False
+
+        def guarded_fn(_p: str, _h: str) -> EntailmentResult:
+            nonlocal called
+            called = True
+            return EntailmentResult(LABEL_ENTAILS, 0.80, 0.00, 0.20)
+
+        blocked = meaning_axis_entry(
+            "Original text.",
+            "Candidate text.",
+            entailment_fn=guarded_fn,
+            contra_veto=0.20,
+        )
+        self.assertFalse(called)
+        self.assertEqual(blocked.status, "not_available")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            results_dir = Path(tmp)
+            _write_g08(results_dir, "passed")
+            entry_vetoed = meaning_axis_entry(
+                "The valve remained closed.",
+                "The valve remained mostly closed.",
+                entailment_fn=guarded_fn,
+                results_dir=results_dir,
+                contra_veto=0.20,
+            )
+            self.assertTrue(called)
+            self.assertEqual(entry_vetoed.status, "ok")
+            self.assertIsInstance(entry_vetoed.value, dict)
+            self.assertTrue(entry_vetoed.value["contra_veto_triggered"])  # type: ignore[index]
+            self.assertFalse(entry_vetoed.value["preserved"])  # type: ignore[index]
+            self.assertTrue(entry_vetoed.value["contradicted"])  # type: ignore[index]
+
+            panel = _panel_with_meaning_axis(
+                "The valve remained closed.",
+                "The valve remained mostly closed.",
+                entry_vetoed,
+            )
+            self.assertTrue(meaning_axis_fails(panel, 0.80))
+            filtered = filter_candidates(
+                ["The valve remained mostly closed."],
+                [panel],
+                threshold=0.80,
+                results_dir=results_dir,
+            )
+            self.assertEqual(filtered.hidden_count, 1)
+            self.assertEqual(filtered.hidden[0].reason, HIDDEN_REASON_MEANING)
 
 
 class LintNoAggregateTests(unittest.TestCase):

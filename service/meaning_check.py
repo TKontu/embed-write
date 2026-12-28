@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import math
 from pathlib import Path
 
 from analysis.entailment import (
@@ -67,6 +68,19 @@ def _direction_dict(result: EntailmentResult) -> dict[str, object]:
     }
 
 
+def _validate_contra_veto(contra_veto: float | None) -> float | None:
+    if contra_veto is None:
+        return None
+    if isinstance(contra_veto, bool) or not isinstance(contra_veto, (int, float)):
+        raise TypeError(
+            f"contra_veto must be a finite number in (0.0, 1.0] or None, got {type(contra_veto).__name__}"
+        )
+    value = float(contra_veto)
+    if not math.isfinite(value) or value <= 0.0 or value > 1.0:
+        raise ValueError("contra_veto must be a finite number in (0.0, 1.0]")
+    return value
+
+
 @dataclass(frozen=True)
 class BidirectionalEntailment:
     """Bidirectional entailment outcome for one (original, candidate) pair."""
@@ -76,12 +90,16 @@ class BidirectionalEntailment:
     entailment: float
     preserved: bool
     contradicted: bool
+    max_contradiction_prob: float = 0.0
+    contra_veto_triggered: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
             "preserved": self.preserved,
             "entailment": self.entailment,
             "contradicted": self.contradicted,
+            "max_contradiction_prob": self.max_contradiction_prob,
+            "contra_veto_triggered": self.contra_veto_triggered,
             "forward": _direction_dict(self.forward),
             "backward": _direction_dict(self.backward),
         }
@@ -92,12 +110,14 @@ def check_meaning_preservation(
     candidate: str,
     *,
     entailment_fn: Callable[[str, str], EntailmentResult],
+    contra_veto: float | None = None,
 ) -> BidirectionalEntailment:
     """Run bidirectional entailment: ``original -> candidate`` then ``candidate -> original``."""
     _require_nonempty_str("original", original)
     _require_nonempty_str("candidate", candidate)
     if not callable(entailment_fn):
         raise TypeError("entailment_fn must be callable")
+    veto_threshold = _validate_contra_veto(contra_veto)
 
     forward = entailment_fn(original, candidate)
     if not isinstance(forward, EntailmentResult):
@@ -110,6 +130,17 @@ def check_meaning_preservation(
     entailment = min(float(forward.entailment_prob), float(backward.entailment_prob))
     preserved = forward.label == LABEL_ENTAILS and backward.label == LABEL_ENTAILS
     contradicted = forward.label == LABEL_CONTRADICTS or backward.label == LABEL_CONTRADICTS
+    max_contradiction_prob = max(
+        float(forward.contradiction_prob),
+        float(backward.contradiction_prob),
+    )
+    contra_veto_triggered = (
+        veto_threshold is not None and max_contradiction_prob >= veto_threshold
+    )
+    if contra_veto_triggered:
+        preserved = False
+        contradicted = True
+        entailment = 0.0
 
     return BidirectionalEntailment(
         forward=forward,
@@ -117,6 +148,8 @@ def check_meaning_preservation(
         entailment=entailment,
         preserved=preserved,
         contradicted=contradicted,
+        max_contradiction_prob=max_contradiction_prob,
+        contra_veto_triggered=contra_veto_triggered,
     )
 
 
@@ -127,10 +160,12 @@ def meaning_axis_entry(
     entailment_fn: Callable[[str, str], EntailmentResult] | None,
     results_dir: Path = DEFAULT_RESULTS_DIR,
     require_gate: bool = True,
+    contra_veto: float | None = None,
 ) -> AxisEntry:
     """Build the G-08-gated ``Meaning preserved`` :class:`AxisEntry` for one passage pair."""
     if not isinstance(require_gate, bool):
         raise TypeError(f"require_gate must be a bool, got {type(require_gate).__name__}")
+    veto_threshold = _validate_contra_veto(contra_veto)
 
     if require_gate and not gate_passed(Path(results_dir) / f"{G08_GATE}.md"):
         return AxisEntry(
@@ -154,7 +189,12 @@ def meaning_axis_entry(
             note=_MISSING_CHECKER_NOTE,
         )
 
-    result = check_meaning_preservation(original, candidate, entailment_fn=entailment_fn)
+    result = check_meaning_preservation(
+        original,
+        candidate,
+        entailment_fn=entailment_fn,
+        contra_veto=veto_threshold,
+    )
     return AxisEntry(
         axis=MEANING_AXIS,
         status="ok",
