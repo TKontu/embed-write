@@ -73,3 +73,42 @@ test('EP-03: the cache stays at its limit over many edits', () => {
   }
   assert.deepEqual([...sizes], [50]);
 });
+
+test('HI-03: maxEntries validation rejects invalid values and accepts positive integers or undefined', () => {
+  for (const bad of [0, -1, 1.5, NaN, Infinity, -Infinity, '10', null]) {
+    assert.throws(
+      () => createSentenceLayer({ maxEntries: /** @type {any} */ (bad) }),
+      { name: 'RangeError' },
+      `expected RangeError for maxEntries=${String(bad)}`,
+    );
+  }
+  assert.doesNotThrow(() => createSentenceLayer());
+  assert.doesNotThrow(() => createSentenceLayer({ maxEntries: undefined }));
+  assert.doesNotThrow(() => createSentenceLayer({ maxEntries: 1 }));
+  assert.doesNotThrow(() => createSentenceLayer({ maxEntries: 100 }));
+});
+
+test('HI-03: LRU cache hit refreshes recency and evicts least-recently-used entry', () => {
+  let calls = 0;
+  const spy = (t) => { calls++; return t.split(/(?<=\.) /); };
+  const layer = createSentenceLayer({ maxEntries: 2, segment: spy });
+
+  const blockA = block('Alpha sentence.\n');
+  const blockB = block('Beta sentence.\n');
+  const blockC = block('Gamma sentence.\n');
+
+  layer.sentences(blockA, 'a'); // miss -> [A]
+  assert.equal(calls, 1);
+  layer.sentences(blockB, 'b'); // miss -> [A, B]
+  assert.equal(calls, 2);
+  layer.sentences(blockA, 'a'); // hit -> refreshes A -> [B, A]
+  assert.equal(calls, 2);
+  layer.sentences(blockC, 'c'); // miss -> evicts B, NOT A -> [A, C]
+  assert.equal(calls, 3);
+  assert.equal(layer.size, 2);
+
+  layer.sentences(blockA, 'a'); // hit -> spy count unchanged
+  assert.equal(calls, 3);
+  layer.sentences(blockB, 'b'); // miss -> spy count increments
+  assert.equal(calls, 4);
+});

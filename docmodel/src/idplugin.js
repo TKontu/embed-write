@@ -36,7 +36,8 @@ export function fixIds(doc, tr, opts = {}) {
  */
 export function idPlugin(opts = {}) {
   return new Plugin({
-    appendTransaction(_transactions, _oldState, newState) {
+    appendTransaction(transactions, _oldState, newState) {
+      if (!transactions.some((t) => t.docChanged)) return null;
       const tr = newState.tr;
       return fixIds(newState.doc, tr, opts) ? tr : null;
     },
