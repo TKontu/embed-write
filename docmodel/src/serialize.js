@@ -259,7 +259,7 @@ function codeSpan(t, inTable) {
   return tick + pad + body + pad + tick;
 }
 
-const ORDER = ['link', 'em', 'strong'];
+const ORDER = ['link', 'strike', 'em', 'strong'];
 
 /**
  * The Markdown of one textblock (paragraph, heading, table cell) in its block form, before list or
@@ -374,6 +374,7 @@ function reparse(node, md, defs) {
 /** @param {PMMark} m @param {any} ctx */
 function open(m) {
   if (m.type.name === 'link') return '[';
+  if (m.type.name === 'strike') return m.attrs.marker === '~' ? '~' : '~~';
   const c = m.attrs.marker === '_' ? '_' : '*';
   return m.type.name === 'em' ? c : c + c;
 }
@@ -567,6 +568,8 @@ function write(segs, ctx, inTable, relaxed, bare) {
       else out += (relaxed ? escapeText(t, inTable, bare ? (j) => bare.has(off + j) : undefined) : escapeStrict(t, inTable)).replace(/ /g, BREAK);
     } else if (node.type.name === 'hard_break') {
       out += '\\\n';
+    } else if (node.type.name === 'html_inline') {
+      out += node.attrs.value;
     } else if (node.type.name === 'image') {
       const { src, alt, title, ref } = node.attrs;
       const a = (relaxed ? escapeText : escapeStrict)(alt ?? '', inTable);

@@ -19,7 +19,7 @@ document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<scri
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 let text = '# Synthetic title A\n\nA made-up paragraph.\n';
-const ROTEXT = 'A ~~struck~~ word.\n'; // unsupported construct: opens read-only
+const ROTEXT = 'A <span>inline</span> word.\n'; // unsupported construct: opens read-only
 let disk = '"v0"';
 let n = 0;
 let failGet = false;

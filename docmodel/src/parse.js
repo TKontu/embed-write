@@ -14,6 +14,9 @@ import { hasLiteral, relaxedOk } from './serialize.js'; // used only at call tim
 
 const processor = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml', 'toml']);
 
+// D-211 M1a: fail-closed allowlist for passthrough inline HTML (no attributes, case-insensitive).
+const ALLOWED_INLINE_HTML = /^(?:<br(?:[ \t]*\/)?>|<\/?su[bp]>)$/i;
+
 /** @typedef {import('prosemirror-model').Node} PMNode */
 /** @typedef {import('prosemirror-model').Mark} PMMark */
 /** @typedef {{type: string, children?: any[], position?: any, [k: string]: any}} MdNode */
@@ -206,6 +209,14 @@ function inline(node, ctx, marks) {
       return inlineChildren(node, ctx, addMark(marks, 'em', { marker: src[startOffset(node)] }));
     case 'strong':
       return inlineChildren(node, ctx, addMark(marks, 'strong', { marker: src[startOffset(node)] }));
+    case 'delete': {
+      const marker = src.startsWith('~~', startOffset(node)) ? '~~' : '~';
+      return inlineChildren(node, ctx, addMark(marks, 'strike', { marker }));
+    }
+    case 'html': {
+      if (!ALLOWED_INLINE_HTML.test(node.value ?? '')) throw unsupported(node);
+      return [schema.node('html_inline', { value: node.value }, null, marks)];
+    }
     case 'inlineCode':
       return node.value ? [schema.text(node.value, addMark(marks, 'code'))] : [];
     case 'break':

@@ -215,23 +215,47 @@ test('reference without definition stays literal text', () => {
   assert.equal(first('[x][nope]').content[0].text, '[x][nope]');
 });
 
+test('strike mark', () => {
+  assert.deepEqual(first('~~gone~~').content, [
+    { type: 'text', text: 'gone', marks: [{ type: 'strike', attrs: { marker: '~~' } }] },
+  ]);
+  assert.deepEqual(first('~gone~').content, [
+    { type: 'text', text: 'gone', marks: [{ type: 'strike', attrs: { marker: '~' } }] },
+  ]);
+});
+
+test('html_inline allowlist', () => {
+  assert.deepEqual(first('H<sub>2</sub>O<br />x<sup>2</sup>').content, [
+    { type: 'text', text: 'H' },
+    { type: 'html_inline', attrs: { value: '<sub>' } },
+    { type: 'text', text: '2' },
+    { type: 'html_inline', attrs: { value: '</sub>' } },
+    { type: 'text', text: 'O' },
+    { type: 'html_inline', attrs: { value: '<br />' } },
+    { type: 'text', text: 'x' },
+    { type: 'html_inline', attrs: { value: '<sup>' } },
+    { type: 'text', text: '2' },
+    { type: 'html_inline', attrs: { value: '</sup>' } },
+  ]);
+});
+
 test('unsupported mdast node throws UnsupportedNodeError naming the type', () => {
-  assert.throws(() => parseMarkdown('~~gone~~'), (e) => {
+  assert.throws(() => parseMarkdown('a <b>x</b>'), (e) => {
     assert.ok(e instanceof UnsupportedNodeError);
     assert.ok(e instanceof Error);
     assert.equal(e.name, 'UnsupportedNodeError');
-    assert.equal(e.nodeType, 'delete');
-    assert.match(e.message, /delete/);
+    assert.equal(e.nodeType, 'html');
+    assert.match(e.message, /html/);
     return true;
   });
-  assert.throws(() => parseMarkdown('a <b>x</b>'), (e) => e instanceof UnsupportedNodeError && e.nodeType === 'html');
+  assert.throws(() => parseMarkdown('a <sup class="x">1</sup>'), (e) => e instanceof UnsupportedNodeError && e.nodeType === 'html');
 });
 
 test('schema declares every DM-01 node and mark', () => {
   const nodes = ['doc', 'paragraph', 'heading', 'blockquote', 'bullet_list', 'ordered_list',
     'list_item', 'code_block', 'thematic_break', 'html_block', 'table', 'table_row', 'table_cell',
-    'front_matter', 'footnote_definition', 'image', 'hard_break', 'text'];
-  const marks = ['em', 'strong', 'code', 'link', 'footnote_reference'];
+    'front_matter', 'footnote_definition', 'image', 'html_inline', 'hard_break', 'text'];
+  const marks = ['em', 'strong', 'strike', 'code', 'link', 'footnote_reference'];
   for (const n of nodes) assert.ok(schema.nodes[n], n);
   for (const m of marks) assert.ok(schema.marks[m], m);
 });

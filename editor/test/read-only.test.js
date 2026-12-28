@@ -55,8 +55,8 @@ function tryToChange(ed, root, source) {
 }
 
 const UNSUPPORTED = {
-  strikethrough: 'A ~~struck~~ word.\n',
-  'HTML line break': 'one<br>two\r\n\r\n\r\nthree',
+  'inline HTML span': 'A <span>inline</span> word.\n',
+  'inline HTML script': 'one<script>two</script>\r\n\r\n\r\nthree',
   'inline HTML emphasis': 'A <em>soft</em> word.\n',
 };
 for (const [name, source] of Object.entries(UNSUPPORTED)) {

@@ -40,7 +40,7 @@ test('source text that does not round-trip: Rich view refuses, text kept, Save s
   assert.equal(demoState.editor.readOnly, false);
   document.getElementById('source-btn').click();
   assert.equal(demoState.editor.isSourceView(), true);
-  const bad = 'A ~~struck~~ word.\n';
+  const bad = 'A <span>inline</span> word.\n';
   ta().value = bad;
   document.getElementById('source-btn').click(); // "Rich view"
   assert.equal(demoState.editor.isSourceView(), true, 'stays in source view');

@@ -14,10 +14,15 @@
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
+const HTML_BR = /^<br(?:[ \t]*\/)?>$/i;
+
 /** @param {import('prosemirror-model').Node} node */
 function collect(node, out) {
   if (node.isText) { out.push(node.text ?? ''); return; }
-  if (node.type.name === 'hard_break') { out.push(' '); return; }
+  if (node.type.name === 'hard_break' || (node.type.name === 'html_inline' && HTML_BR.test(node.attrs.value ?? ''))) {
+    out.push(' ');
+    return;
+  }
   node.forEach((child) => {
     if (child.isBlock) out.push(' ');
     collect(child, out);

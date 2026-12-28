@@ -36,11 +36,13 @@ covered by `docmodel/test/schema-coverage.test.js` (each type occurs in some rou
 | node | front_matter | leading YAML `---` … `---` | value | P "front_matter"; RT front-matter.md |
 | node | footnote_definition | `[^label]: body` | label | P "footnote_definition and footnote_reference mark"; RT footnotes.md |
 | node | image | `![alt](src "title")` or `![alt][ref]` | src, alt, title, ref | P "image", "reference image resolves src and keeps ref" |
+| node | html_inline | allowlisted inline HTML (`<br>`, `<br/>`, `<br />`, `<sup>`, `</sup>`, `<sub>`, `</sub>`; case-insensitive, no attributes), kept verbatim | value | P "html_inline allowlist"; RT inline-html-strike.md |
 | node | hard_break | trailing two spaces or `\` before newline | — | P "hard_break"; RT hard-breaks.md |
 | node | text | inline text | — | P "doc + paragraph + text" |
 | mark | link | `[t](href "title")` or `[t][ref]` + definition | href, title, ref | P "inline link…", "reference link resolves href and keeps ref label"; RT reference-links.md |
 | mark | em | `*x*` / `_x_` | marker | P "em marker * vs _"; RT nested-emphasis.md |
 | mark | strong | `**x**` / `__x__` | marker | P "strong marker ** vs __" |
+| mark | strike | GFM strikethrough `~~x~~` / `~x~` | marker | P "strike mark"; RT inline-html-strike.md |
 | mark | code | `` `x` `` (may carry link, em and strong; excludes footnote_reference) | — | P "code mark" |
 | mark | footnote_reference | `[^label]` (text = label, one text node per reference; may carry link, em and strong; excludes code; not inclusive: text typed after it is plain) | label, again (differs between adjacent references with one label: false and true in turn at parse, `'edit'` as a third value after an edit; never written) | P "footnote_definition and footnote_reference mark" |
 <!-- schema-table:end -->

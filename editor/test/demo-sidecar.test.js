@@ -29,7 +29,7 @@ Second made-up paragraph.
 | --- | --- |
 | 1 | 2 |
 `;
-const BAD = 'A ~~struck~~ word.\n';
+const BAD = 'A <span>inline</span> word.\n';
 const dir = mkdtempSync(join(tmpdir(), 'demo-sidecar-'));
 const file = (name) => join(dir, name);
 const side = (name) => file(`${name}.stw.json`);
