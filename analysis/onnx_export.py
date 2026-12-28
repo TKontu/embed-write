@@ -11,20 +11,25 @@ Invariants upheld:
   raises `service.vectors.CrossLevelError`.
 - I8 (no aggregate quality/coherence score): emits only per-move class probabilities and labels.
 - I9 (local models only, offline): `onnxruntime.InferenceSession` runs strictly on
-  `CPUExecutionProvider` with no network calls.
+  `CPUExecutionProvider` with no network calls; `numpy` and `onnxruntime` are imported lazily on
+  first use so importing this module loads no heavy ML/runtime dependencies.
 
 Connections / scale:
 - Unwired in live editor/fast-path orchestration by design until a real corpus classifier head is
   trained and gate G-04 passes; consumes PT-02 (`analysis.classifier_head`), PT-04
   (`analysis.calibration`), and `service.vectors` (`Level`, `LevelVector`, `CrossLevelError`).
-- `OnnxClassifier.predict_one` uses O(dim * hidden + hidden * labels) constant memory per sentence;
-  batch `predict_proba` holds an O(batch * dim) float32 array (100k-sentence batch bound untested).
+- `OnnxClassifier.predict_one` uses O(dim * hidden + hidden * labels) constant memory per sentence.
+- `OnnxClassifier.iter_predict_proba` streams arbitrary iterables in bounded `O(batch_size * dim)`
+  float32 chunks (verified to 100,000 sentences); `predict_proba` chunks automatically above
+  `_DEFAULT_BATCH_SIZE` (1024) or when `batch_size` is provided, while returning a materialized
+  list of per-sentence probability rows.
 """
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import itertools
 import json
 import math
 import os
@@ -32,20 +37,34 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-from typing import Any, Iterable, Sequence
-
-import numpy as np
-import onnxruntime as ort
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Sequence
 
 from analysis.calibration import IsotonicCalibration, TemperatureScaling, load_calibrator
 from analysis.classifier_head import LogisticRegression, MLP, load_model
 from service.vectors import CrossLevelError, Level, LevelVector
+
+if TYPE_CHECKING:
+    import numpy as np
+    import onnxruntime as ort
 
 _ONNX_IR_VERSION = 8
 _ONNX_FLOAT = 1
 _ATTR_INT = 2
 _PRODUCER_NAME = "embed-write.analysis.onnx_export"
 _PLAIN_NUMERIC_TYPES = frozenset((float, int))
+_DEFAULT_BATCH_SIZE = 1024
+
+
+def _import_numpy():
+    import numpy as np
+
+    return np
+
+
+def _import_onnxruntime():
+    import onnxruntime as ort
+
+    return ort
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +102,7 @@ def _field_string(field_number: int, text: str) -> bytes:
 
 
 def _tensor_proto(name: str, array: np.ndarray) -> bytes:
+    np = _import_numpy()
     arr = np.ascontiguousarray(array, dtype="<f4")
     parts = [_field_varint(1, int(dim)) for dim in arr.shape]
     parts.append(_field_varint(2, _ONNX_FLOAT))
@@ -175,10 +195,21 @@ def _model_proto(
 # ---------------------------------------------------------------------------
 
 def _is_bool(value: Any) -> bool:
-    return isinstance(value, (bool, np.bool_))
+    if isinstance(value, bool):
+        return True
+    np = sys.modules.get("numpy")
+    return np is not None and isinstance(value, np.bool_)
+
+
+def _validate_batch_size(batch_size: Any) -> int:
+    if _is_bool(batch_size) or not isinstance(batch_size, int) or batch_size <= 0:
+        raise ValueError(f"batch_size must be a positive int, got {batch_size!r}")
+    return batch_size
 
 
 def _validate_2d_weights(raw: Any, rows: int, cols: int, name: str) -> np.ndarray:
+    np = _import_numpy()
+    f32_max = float(np.finfo(np.float32).max)
     if not isinstance(raw, (list, tuple, np.ndarray)) or len(raw) != rows:
         raise ValueError(f"parameter {name!r} must have {rows} rows")
     matrix = []
@@ -193,7 +224,7 @@ def _validate_2d_weights(raw: Any, rows: int, cols: int, name: str) -> np.ndarra
                 fval = float(val)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"parameter {name!r} contains non-numeric value") from exc
-            if not math.isfinite(fval):
+            if not math.isfinite(fval) or abs(fval) > f32_max:
                 raise ValueError(f"parameter {name!r} contains non-finite value")
             clean_row.append(fval)
         matrix.append(clean_row)
@@ -201,6 +232,8 @@ def _validate_2d_weights(raw: Any, rows: int, cols: int, name: str) -> np.ndarra
 
 
 def _validate_1d_weights(raw: Any, size: int, name: str) -> np.ndarray:
+    np = _import_numpy()
+    f32_max = float(np.finfo(np.float32).max)
     if not isinstance(raw, (list, tuple, np.ndarray)) or len(raw) != size:
         raise ValueError(f"parameter {name!r} must have length {size}")
     clean = []
@@ -211,7 +244,7 @@ def _validate_1d_weights(raw: Any, size: int, name: str) -> np.ndarray:
             fval = float(val)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"parameter {name!r} contains non-numeric value") from exc
-        if not math.isfinite(fval):
+        if not math.isfinite(fval) or abs(fval) > f32_max:
             raise ValueError(f"parameter {name!r} contains non-finite value")
         clean.append(fval)
     return np.asarray(clean, dtype=np.float32)
@@ -256,15 +289,20 @@ def _check_sentence_level(level: Any) -> None:
 
 
 def _validate_vector(vector: Any, dim: int) -> np.ndarray:
+    np = _import_numpy()
+    f32_max = float(np.finfo(np.float32).max)
+
     if isinstance(vector, LevelVector):
         if vector.level is not Level.SENTENCE:
             raise CrossLevelError(
                 f"OnnxClassifier only accepts Level.SENTENCE vectors (I2); got {vector.level.name}"
             )
-        arr = np.asarray(vector.values, dtype=np.float32)
-        if arr.shape != (dim,):
-            raise ValueError(f"expected vector of dimension {dim}, got {arr.shape[0]}")
-        return arr
+        arr64 = np.asarray(vector.values, dtype=np.float64)
+        if arr64.shape != (dim,):
+            raise ValueError(f"expected vector of dimension {dim}, got {arr64.shape[0]}")
+        if not bool(np.all(np.isfinite(arr64))) or bool(np.any(np.abs(arr64) > f32_max)):
+            raise ValueError("vector must contain only finite floats")
+        return arr64.astype(np.float32)
 
     if isinstance(vector, np.ndarray):
         if vector.ndim != 1:
@@ -273,10 +311,18 @@ def _validate_vector(vector: Any, dim: int) -> np.ndarray:
             raise ValueError("vector must not contain boolean values")
         if vector.shape[0] != dim:
             raise ValueError(f"expected vector of dimension {dim}, got {vector.shape[0]}")
-        if not np.issubdtype(vector.dtype, np.number):
+        if not (
+            np.issubdtype(vector.dtype, np.floating)
+            or np.issubdtype(vector.dtype, np.integer)
+        ):
             raise ValueError(f"vector must be numeric, got dtype {vector.dtype}")
-        if not np.isfinite(vector).all():
-            raise ValueError("vector must contain only finite floats")
+        if vector.dtype == np.float32:
+            if not bool(np.all(np.isfinite(vector))):
+                raise ValueError("vector must contain only finite floats")
+            return vector
+        if np.issubdtype(vector.dtype, np.floating):
+            if not bool(np.all(np.isfinite(vector))) or bool(np.any(np.abs(vector) > f32_max)):
+                raise ValueError("vector must contain only finite floats")
         return np.asarray(vector, dtype=np.float32)
 
     if isinstance(vector, (str, bytes)) or not isinstance(vector, Sequence):
@@ -286,12 +332,16 @@ def _validate_vector(vector: Any, dim: int) -> np.ndarray:
     if any(_is_bool(v) for v in vector):
         raise ValueError("vector must not contain boolean values")
     try:
-        arr = np.asarray(vector, dtype=np.float32)
-    except (TypeError, ValueError) as exc:
+        arr64 = np.asarray(vector, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("vector must contain numeric values") from exc
-    if arr.shape != (dim,) or not np.isfinite(arr).all():
+    if (
+        arr64.shape != (dim,)
+        or not bool(np.all(np.isfinite(arr64)))
+        or bool(np.any(np.abs(arr64) > f32_max))
+    ):
         raise ValueError("vector must contain only finite floats")
-    return arr
+    return arr64.astype(np.float32)
 
 
 def validate_sentence_batch(
@@ -304,11 +354,14 @@ def validate_sentence_batch(
 
     Fast-paths 2D numeric ``np.ndarray`` inputs and plain ``list[list[float|int]]`` batches
     without Python per-element loops, while preserving exact ``CrossLevelError`` (I2) and
-    ``ValueError`` (bool, non-numeric, NaN/Inf, wrong dim/rank) semantics.
+    ``ValueError`` (bool, non-numeric, NaN/Inf, float32 overflow, wrong dim/rank) semantics.
     """
     _check_sentence_level(level)
     if _is_bool(dim) or not isinstance(dim, int) or dim <= 0:
         raise ValueError(f"dim must be a positive int, got {dim!r}")
+
+    np = _import_numpy()
+    f32_max = float(np.finfo(np.float32).max)
 
     if isinstance(vectors, np.ndarray):
         if vectors.ndim != 2:
@@ -324,13 +377,14 @@ def validate_sentence_batch(
             raise ValueError(f"expected vectors of dimension {dim}, got {vectors.shape[1]}")
         if vectors.shape[0] == 0:
             return np.empty((0, dim), dtype=np.float32)
-        if np.issubdtype(vectors.dtype, np.floating) and not bool(np.all(np.isfinite(vectors))):
-            raise ValueError("vector batch must contain only finite floats")
-        with np.errstate(over="ignore"):
-            arr = np.ascontiguousarray(vectors, dtype=np.float32)
-        if vectors.dtype != np.float32 and not bool(np.all(np.isfinite(arr))):
-            raise ValueError("vector batch must contain only finite floats")
-        return arr
+        if vectors.dtype == np.float32:
+            if not bool(np.all(np.isfinite(vectors))):
+                raise ValueError("vector batch must contain only finite floats")
+            return np.ascontiguousarray(vectors, dtype=np.float32)
+        if np.issubdtype(vectors.dtype, np.floating):
+            if not bool(np.all(np.isfinite(vectors))) or bool(np.any(np.abs(vectors) > f32_max)):
+                raise ValueError("vector batch must contain only finite floats")
+        return np.ascontiguousarray(vectors, dtype=np.float32)
 
     if isinstance(vectors, (str, bytes)):
         raise ValueError(f"expected iterable of sentence vectors, got {type(vectors).__name__}")
@@ -346,12 +400,16 @@ def validate_sentence_batch(
         for row in items
     ):
         try:
-            arr = np.asarray(items, dtype=np.float32)
+            arr64 = np.asarray(items, dtype=np.float64)
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("vector batch must contain finite numeric values") from exc
-        if arr.shape != (len(items), dim) or not bool(np.all(np.isfinite(arr))):
+        if (
+            arr64.shape != (len(items), dim)
+            or not bool(np.all(np.isfinite(arr64)))
+            or bool(np.any(np.abs(arr64) > f32_max))
+        ):
             raise ValueError("vector batch must contain only finite floats")
-        return np.ascontiguousarray(arr, dtype=np.float32)
+        return np.ascontiguousarray(arr64, dtype=np.float32)
 
     rows = [_validate_vector(vec, dim) for vec in items]
     return np.ascontiguousarray(np.stack(rows, axis=0), dtype=np.float32)
@@ -414,6 +472,7 @@ def export_onnx(
 
     cal_method, temperature, cal_dict = _validate_calibrator(calibrator)
 
+    np = _import_numpy()
     num_labels = len(labels)
     initializers: list[bytes] = []
     nodes: list[bytes] = []
@@ -582,6 +641,7 @@ class OnnxClassifier:
             raise ValueError(
                 f"intra_op_num_threads must be a positive int, got {intra_op_num_threads!r}"
             )
+        ort = _import_onnxruntime()
         sess_options = ort.SessionOptions()
         sess_options.intra_op_num_threads = intra_op_num_threads
         sess_options.inter_op_num_threads = 1
@@ -620,20 +680,109 @@ class OnnxClassifier:
             opset_version=opset_version,
         )
 
-    def predict_proba(self, vectors: Iterable[Any], *, level: Any = "sentence") -> list[list[float]]:
-        batch = validate_sentence_batch(vectors, self.dim, level=level)
-        if batch.shape[0] == 0:
-            return []
+    def _run_batch(self, batch: np.ndarray) -> list[list[float]]:
         raw_out = self._session.run([self._output_name], {self._input_name: batch})[0]
         probs = raw_out.tolist()
         if self._isotonic is not None:
             probs = self._isotonic.apply(probs)
         return probs
 
-    def predict(self, vectors: Iterable[Any], *, level: Any = "sentence") -> list[str]:
+    def iter_predict_proba(
+        self,
+        vectors: Iterable[Any],
+        *,
+        level: Any = "sentence",
+        batch_size: int = _DEFAULT_BATCH_SIZE,
+    ) -> Iterator[list[float]]:
+        """Stream per-sentence probability rows in O(batch_size * dim) float32 chunks (I2)."""
+        _check_sentence_level(level)
+        chunk_size = _validate_batch_size(batch_size)
+        if isinstance(vectors, (str, bytes)):
+            raise ValueError(
+                f"expected iterable of sentence vectors, got {type(vectors).__name__}"
+            )
+        return self._iter_predict_proba_chunks(vectors, level=level, batch_size=chunk_size)
+
+    def _iter_predict_proba_chunks(
+        self,
+        vectors: Iterable[Any],
+        *,
+        level: Any,
+        batch_size: int,
+    ) -> Iterator[list[float]]:
+        np = sys.modules.get("numpy")
+        if np is not None and isinstance(vectors, np.ndarray):
+            if vectors.ndim != 2 or vectors.shape[0] == 0:
+                batch = validate_sentence_batch(vectors, self.dim, level=level)
+                if batch.shape[0] == 0:
+                    return
+                yield from self._run_batch(batch)
+                return
+            for start in range(0, vectors.shape[0], batch_size):
+                batch = validate_sentence_batch(
+                    vectors[start : start + batch_size], self.dim, level=level
+                )
+                yield from self._run_batch(batch)
+            return
+
+        it = iter(vectors)
+        while True:
+            chunk = list(itertools.islice(it, batch_size))
+            if not chunk:
+                break
+            batch = validate_sentence_batch(chunk, self.dim, level=level)
+            yield from self._run_batch(batch)
+
+    def predict_proba(
+        self,
+        vectors: Iterable[Any],
+        *,
+        level: Any = "sentence",
+        batch_size: int | None = None,
+    ) -> list[list[float]]:
+        if batch_size is not None:
+            return list(self.iter_predict_proba(vectors, level=level, batch_size=batch_size))
+        _check_sentence_level(level)
+        if isinstance(vectors, (str, bytes)):
+            raise ValueError(
+                f"expected iterable of sentence vectors, got {type(vectors).__name__}"
+            )
+        np = sys.modules.get("numpy")
+        if np is not None and isinstance(vectors, np.ndarray):
+            if vectors.ndim == 2 and vectors.shape[0] > _DEFAULT_BATCH_SIZE:
+                return list(
+                    self.iter_predict_proba(
+                        vectors, level=level, batch_size=_DEFAULT_BATCH_SIZE
+                    )
+                )
+        elif isinstance(vectors, (list, tuple)):
+            if len(vectors) > _DEFAULT_BATCH_SIZE:
+                return list(
+                    self.iter_predict_proba(
+                        vectors, level=level, batch_size=_DEFAULT_BATCH_SIZE
+                    )
+                )
+        else:
+            return list(
+                self.iter_predict_proba(
+                    vectors, level=level, batch_size=_DEFAULT_BATCH_SIZE
+                )
+            )
+        batch = validate_sentence_batch(vectors, self.dim, level=level)
+        if batch.shape[0] == 0:
+            return []
+        return self._run_batch(batch)
+
+    def predict(
+        self,
+        vectors: Iterable[Any],
+        *,
+        level: Any = "sentence",
+        batch_size: int | None = None,
+    ) -> list[str]:
         return [
             self.labels[max(range(len(p)), key=p.__getitem__)]
-            for p in self.predict_proba(vectors, level=level)
+            for p in self.predict_proba(vectors, level=level, batch_size=batch_size)
         ]
 
     def predict_one(self, vector: Any, *, level: Any = "sentence") -> tuple[str, float, list[float]]:
@@ -693,6 +842,7 @@ def benchmark_inference(
     if _is_bool(threshold_ms) or not math.isfinite(float(threshold_ms)) or float(threshold_ms) <= 0.0:
         raise ValueError(f"threshold_ms must be > 0, got {threshold_ms!r}")
 
+    np = _import_numpy()
     rng = np.random.default_rng(seed)
     vectors = rng.normal(0.0, 1.0, size=(warmup + n_sentences, classifier.dim)).astype(np.float32)
 
