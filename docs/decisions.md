@@ -3040,3 +3040,27 @@ Mark-Dropped: states_a_limitation
   3. **Defer exploratory pilots/ablations/replays/sweeps while Stage-1 Workbench has runnable `[ ]` rows:** Let currently running `R313/A865` and `R313/A866` finish cleanly, then do **not** launch new `*-pilot`, `*-ablation`, `*-replay`, or `*-sweep` lanes on partial/deferred rows (`RG-*`, `EX-*`, `VF-*`, `GE-*`, `SP-*`, `AD-*`, `DS-*`) unless strictly blocking Stage-1 Workbench delivery. Resume those backlog rows once Stage-1 Workbench is usable end-to-end.
   4. **Keep `D-200` (`<= 3` concurrent lanes) and `D-209` (`gpu.a2000:6GB` for `< 10 GB` GPU jobs).**
 - **Overturn:** the operator only.
+
+## D-211 — Adopt `Gemini Carbon (High)` M1–M4 Stage-1 Real-Manuscript Unblock & Stage-2 Epistemic Roadmap; close stale `PR #922`, defer `PR #1825` (2026-12-28, operator ruling via loop-manager; under D-170, D-191, D-194, D-197, D-199, D-200, D-209, D-210)
+
+- **Operator's words:** "approve M1–M4" (accepting the bounded advisory `Gemini Carbon (High)` review-evaluate-plan memo produced on 2026-12-27; 1-line keystone justification: Stage-1 Workbench is ~95% complete at 472/646, so locking Stage-1 real-manuscript unblocks and Stage-2 dyadic epistemic framing prevents wasted GPU/hardening churn).
+- **Decided (execute in strict M1 -> M2 -> M3 -> M4 order on Neon lanes, `<= 3` cap `D-200`, `gpu.a2000:6GB` for `< 10 GB` GPU jobs `D-209`; stop speculative `PT-*/RG-*` hardening polish while M1–M4 rows remain open):**
+  1. **M1 — Stage-1 Real-Manuscript Unblock (Immediate P0):**
+     - Ship CVD/WCAG-validated `examples/genres/d161-academic.json` (the 8 frozen `D-161` roles emitted by `ModernBERT-large`, light/dark) as `workbench_launcher` default genre so real roles render with color instead of transparent/`other`.
+     - Add explicit opt-in `--preset stage1-live` (keeping `SF-04` default-OFF when omitted) + active-flags UI notice so users never hit a silent blank screen.
+     - Add passthrough inline HTML (`<br>`, `<sup>`, `<sub>`) and GFM strikethrough (`~~x~~`) in `docmodel` so real academic/MinerU `.md` manuscripts open editable (not read-only).
+     - *Acceptance:* Chromium E2E on `gpu.a2000:6GB` (`< 5.3 GB` VRAM) on an unedited public arXiv `.md`: `editable=true`, `> 0` colored `D-161` role overlays + 8-role `IN-05` dropdown, 1-paragraph save diff, `0` `I3`/`I6`/`I8`/`D-197`/`I9` violations.
+  2. **M2 — Live Source-Pack & `D-192` P3 Source-Coverage UI + LLM Context Export (`gpu.a2000:6GB`):**
+     - Add opt-in `--sources <path>` to `workbench_launcher` / `live_analysis_server` / `editor/demo/`; run co-resident `BGE-M3` + `ModernBERT-large` + async `DeBERTa-NLI` (`< 5 GB` VRAM on A2000) partitioning attached sources into `addressed` / `partial` / `unaddressed_source_item` + `SP-04` numeric diff, with `D-199` side-by-side highlights, `"Mark intentional"` (`RD-03`), and `format_signals_for_llm_context` JSON export.
+     - **Epistemic guardrail:** Never flag prose assertions as "unsupported" when no source pack is attached (`G-05` analogue); never judge intentionality (`D-194`, `D-197`).
+     - *Acceptance:* 40-doc public OOD source-pack suite on `gpu.a2000:6GB`: paraphrase-vs-omission AUROC `>= 0.95`, `SP-04` numeric mismatch recall `100%`, warm `/v1/batch` fast-path p95 `< 100 ms`, Chromium `4/4` light/dark `0` errors.
+  3. **M3 — Cross-Section & Scope-Shift Cascade (`D-192` P2 + `SP-03` NLI->LLM; `gpu.a2000:6GB` + plain `llm=`):**
+     - Wire opt-in `LY-02` async slow-cascade escalating *only* neutral/borderline (`~20–25%`) high-similarity `states_own_conclusion`/`report_finding_or_observation` pairs to cross-family `$GQ_MODEL` (`D-196` + `scripts/llm_unload.py`) to catch scope/causal/qualifier conflicts (`some -> all`), plus one 15-pair `D-199` side-by-side operator touchpoint.
+     - *Acceptance:* 4-perturbation public benchmark (`generator != verifier`): contradiction recall `>= 0.90`, entailed-paraphrase FP `<= 0.05`, unperturbed clean-doc volume `<= 1.0` pair/doc.
+  4. **M4 — On-Request Diff-First Proposals (`UX-01..03` + `VF-01..09` + `EL-02`; `gpu.a2000:6GB` + plain `llm=`):**
+     - Prepare re-scoped `G-02`/`G-08` via cross-family multi-LLM consensus (`D-170`) + one 20-pair `D-199` operator touchpoint (`[H]` verdict before default-ON per `I6`).
+     - Wire opt-in selection-only `Mod+Shift+P` (`UX-03`) -> `$GQ_MODEL` streaming (`GE-05`) conditioned on `EX-01` 128-dim PCA exemplars + `stw.signal/v2` evidence context -> A2000 `VF-01..08` verification panel (`0.990` BGE-M3 dedup, `contra_veto` `VF-02`, zero aggregate `I8`) -> word-diff (`UX-01`/`02`) + `EL-02` `I7` log.
+     - Keep `AD-*`/`FT-*` auto-drafting deferred in backlog until real `EL-*` edit-log pairs accumulate.
+     - *Acceptance:* Cross-family blind eval (`C` vs `A`): `VF-03` number/citation preservation `>= 98%`, `VF-02` altered-meaning veto recall `>= 90%`, `VF-01` move-preservation lift `>= +10 pp`, `100%` `I7` provenance logging in Chromium E2E.
+  5. **Housekeeping:** Close stale `PR #922` (obsolete pre-`D-161`/`D-170`/`D-197` legacy `G-02` proposal, superseded by M4); defer `PR #1825` (`LP-29` procedure ablation).
+- **Overturn:** the operator only.
