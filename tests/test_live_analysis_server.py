@@ -5748,6 +5748,82 @@ class TestR313A942ServeUnblockAndPr2028Nits(unittest.TestCase):
             self.assertIsNotNone(first_call.get("vectors_provider"))
             self.assertTrue(callable(first_call.get("vectors_provider")))
 
+    def test_build_live_analysis_service_cascade_falls_back_to_slow_llm(self) -> None:
+        from unittest import mock
+        import os
+        from service import live_analysis_server as las
+
+        with tempfile.TemporaryDirectory() as tmp:
+            onnx_path = _export_tiny_onnx(Path(tmp) / "tiny.onnx", dim=16)
+
+            def _fake_nli(premise: str, hypothesis: str) -> dict[str, float]:
+                return {"entailment": 0.1, "neutral": 0.8, "contradiction": 0.1}
+
+            detector_calls: list[dict[str, object]] = []
+            real_make = las.make_cross_section_consistency_detector
+
+            def _spy_make(*a: object, **kw: object):
+                detector_calls.append(dict(kw))
+                return real_make(*a, **kw)
+
+            gateway_calls: list[dict[str, object]] = []
+            real_client_cls = las.LocalGatewayClient
+
+            def _spy_client(*a: object, **kw: object):
+                gateway_calls.append(dict(kw))
+                return real_client_cls(*a, **kw)
+
+            env_without_gq = {k: v for k, v in os.environ.items() if k != "GQ_MODEL"}
+            with (
+                mock.patch.dict(os.environ, env_without_gq, clear=True),
+                mock.patch.object(
+                    las,
+                    "make_cross_section_consistency_detector",
+                    side_effect=_spy_make,
+                ),
+                mock.patch.object(
+                    las,
+                    "LocalGatewayClient",
+                    side_effect=_spy_client,
+                ),
+            ):
+                las.build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_consistency_cascade=True,
+                    nli_fn=_fake_nli,
+                    slow_llm_url="http://127.0.0.1:9292",
+                    slow_llm_model="slow-fallback-model",
+                    slow_timeout_s=17.5,
+                )
+
+            self.assertGreaterEqual(len(detector_calls), 1)
+            det_kw = detector_calls[0]
+            self.assertTrue(det_kw.get("enable_consistency_cascade"))
+            self.assertEqual(det_kw.get("cascade_verifier_model"), "slow-fallback-model")
+            cascade_client = det_kw.get("cascade_verifier_fn")
+            self.assertIsInstance(cascade_client, real_client_cls)
+            self.assertGreaterEqual(len(gateway_calls), 1)
+            cascade_gw_call = gateway_calls[0]
+            self.assertEqual(cascade_gw_call.get("base_url"), "http://127.0.0.1:9292")
+            self.assertEqual(cascade_gw_call.get("model"), "slow-fallback-model")
+            self.assertEqual(cascade_gw_call.get("timeout_s"), 17.5)
+
+            # Without cascade_llm_* or slow_llm_*, error message names both fallback pairs.
+            with (
+                mock.patch.dict(os.environ, env_without_gq, clear=True),
+                self.assertRaises(ValueError) as ctx,
+            ):
+                las.build_live_analysis_service(
+                    onnx_path=onnx_path,
+                    embedder="hash-stub",
+                    device="cpu",
+                    enable_consistency_cascade=True,
+                    nli_fn=_fake_nli,
+                )
+            self.assertIn("or slow_llm_url/slow_llm_model", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

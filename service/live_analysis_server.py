@@ -3684,27 +3684,30 @@ def build_live_analysis_service(
             resolved_cascade_verifier_fn = cascade_verifier_fn
             resolved_cascade_model = (
                 validated_cascade_model
+                or validated_slow_model
                 or os.environ.get("GQ_MODEL", "").strip()
                 or CASCADE_DEFAULT_VERIFIER_MODEL
             )
         else:
-            fallback_url = validated_cascade_url
+            fallback_url = validated_cascade_url or validated_slow_url
             fallback_model = (
                 validated_cascade_model
+                or validated_slow_model
                 or os.environ.get("GQ_MODEL", "").strip()
                 or None
             )
             if fallback_url is None or fallback_model is None:
                 raise ValueError(
                     "enable_consistency_cascade=True requires cascade_verifier_fn or "
-                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model)"
+                    "a local gateway URL and model (cascade_llm_url/cascade_llm_model "
+                    "or slow_llm_url/slow_llm_model)"
                 )
             resolved_cascade_gateway_url = fallback_url
             resolved_cascade_model = fallback_model
             resolved_cascade_verifier_fn = LocalGatewayClient(
                 base_url=fallback_url,
                 model=fallback_model,
-                timeout_s=30.0,
+                timeout_s=float(slow_timeout_s),
             )
 
     def _get_predictions() -> Mapping[str, BundlePrediction]:
