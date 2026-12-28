@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // @ts-check
-// R313/A945 D-211 M3 & M4 Touchpoint Review Pages live Headless Chromium verification
-// (D-211, D-212, D-199, D-197, D-079, D-080, I8, I9).
+// R313/A948 D-213 & D-211 M4 Touchpoint Review Page live Headless Chromium verification
+// (D-213, D-211 M4, D-212, D-199, D-197, D-079, D-080, I8, I9).
 //
-// Builds both real D-211 touchpoint pages into gitignored /work/embed-write/output/d211-{m3,m4}-touchpoint/
-// using `service.review_d211_touchpoints`, serves them over an ephemeral loopback HTTP server,
-// and verifies both in real Headless Chromium across 4 viewport/theme combinations (1440x900 &
-// 390x844 in light & dark, plus Side by side `b` view on desktop).
+// Verifies that M3 is refused per D-213, builds the D-211 M4 page into gitignored
+// /work/embed-write/output/d211-m4-touchpoint/ with m4_key.json written outside the
+// public directory to /work/embed-write/output/d211-touchpoint-keys/m4_key.json, serves
+// M4 over an ephemeral loopback HTTP server, and verifies M4 in real Headless Chromium
+// across 4 viewport/theme combinations (1440x900 & 390x844 in light & dark) with the
+// hardened D-213 visual-premise check and desktop first-load PNG screenshot capture.
 // Writes counts/metrics-only JSON to experiments/results/D211-M3-M4-touchpoints-browser.json.
 // Developer bench, unwired by design; CI has no browser.
 
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +25,9 @@ const DEFAULT_PYTHON = existsSync('/work/embed-write/.venv/bin/python')
   ? '/work/embed-write/.venv/bin/python'
   : 'python3';
 const DEFAULT_SECTIONS = '/work/embed-write/output/public-ood-eval/sections.jsonl';
-const DEFAULT_M3_OUT = '/work/embed-write/output/d211-m3-touchpoint';
 const DEFAULT_M4_OUT = '/work/embed-write/output/d211-m4-touchpoint';
+const DEFAULT_M4_KEY_OUT = '/work/embed-write/output/d211-touchpoint-keys/m4_key.json';
+const DEFAULT_SHOT_OUT = '/work/embed-write/output/d211-m4-touchpoint/shots/desktop-first-load.png';
 const DEFAULT_RESULT_OUT = join(REPO_DIR, 'experiments', 'results', 'D211-M3-M4-touchpoints-browser.json');
 
 const VIEWPORTS = [
@@ -34,6 +37,7 @@ const VIEWPORTS = [
 const THEMES = ['light', 'dark'];
 
 const TEMPLATE_FONT_PREFIX = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/';
+const MAX_SINGLE_DEL_PARAGRAPH_RATIO = 0.85;
 
 const FORBIDDEN_DOM_TOKENS = [
   'ground_truth_class',
@@ -69,21 +73,36 @@ function runPythonJson(pythonBin, args) {
 }
 
 /**
- * Start an ephemeral loopback HTTP server serving the built M3 & M4 HTML pages.
- * @param {string} m3HtmlPath
+ * Confirm M3 build is refused per D-213.
+ * @param {string} pythonBin
+ * @returns {boolean}
+ */
+function verifyM3RefusedPerD213(pythonBin) {
+  const proc = spawnSync(
+    pythonBin,
+    [
+      '-m',
+      'service.review_d211_touchpoints',
+      '--m3',
+      '--input',
+      join(REPO_DIR, 'experiments', 'results', 'D211-M3-touchpoint-15pair.json'),
+      '--out',
+      '/tmp/d213-m3-refusal-check',
+    ],
+    { cwd: REPO_DIR, encoding: 'utf8' },
+  );
+  return proc.status !== 0 && String(proc.stderr || '').includes('D-213');
+}
+
+/**
+ * Start an ephemeral loopback HTTP server serving the built M4 HTML page.
  * @param {string} m4HtmlPath
  */
-async function startStaticServer(m3HtmlPath, m4HtmlPath) {
-  const m3Html = readFileSync(m3HtmlPath, 'utf8');
+async function startStaticServer(m4HtmlPath) {
   const m4Html = readFileSync(m4HtmlPath, 'utf8');
 
   const server = createServer((req, reply) => {
     const pathname = (req.url || '/').split('?')[0];
-    if (pathname === '/m3/' || pathname === '/m3/index.html') {
-      reply.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      reply.end(m3Html);
-      return;
-    }
     if (pathname === '/m4/' || pathname === '/m4/index.html') {
       reply.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       reply.end(m4Html);
@@ -126,16 +145,17 @@ async function stopBrowser() {
 }
 
 /**
- * Verify one (page, viewport, theme) case in Headless Chromium.
+ * Verify one (M4, viewport, theme) case in Headless Chromium.
  * @param {import('../demo/cdp.js').Cdp} cdp
  * @param {string[]} errors
  * @param {{ external: string[], fontIntercepted: number }} netLog
- * @param {{ kind: 'm3' | 'm4', path: string, expectedItems: number, pageId: string }} pageSpec
+ * @param {{ kind: 'm4', path: string, expectedItems: number, pageId: string }} pageSpec
  * @param {string} baseUrl
  * @param {{ name: string, width: number, height: number }} vp
  * @param {string} theme
+ * @param {string | null} screenshotPath
  */
-async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
+async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme, screenshotPath) {
   const errStart = errors.length;
   const extStart = netLog.external.length;
   const fontStart = netLog.fontIntercepted;
@@ -150,8 +170,6 @@ async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
     features: [{ name: 'prefers-color-scheme', value: theme }],
   });
 
-  // Navigate to about:blank first so localStorage can be cleared cleanly for this origin after navigation,
-  // then navigate to the page and reset state.
   const url = `${baseUrl}${pageSpec.path}`;
   await cdp.send('Page.navigate', { url });
   await waitFor(
@@ -161,7 +179,7 @@ async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
     15_000,
   );
 
-  // Clear localStorage and reload so each case tests a fresh undecided state.
+  // Clear localStorage and reload so each case tests a fresh first-load undecided state.
   await cdp.eval(`localStorage.clear(); true;`);
   await cdp.send('Page.reload', { ignoreCache: true });
   await waitFor(
@@ -170,9 +188,57 @@ async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
     `${pageSpec.kind} ${vp.name} ${theme} clean reload`,
     15_000,
   );
-  await sleep(150);
+  await sleep(200);
 
-  // On desktop, also test switching to Side by side (`b`) view!
+  // Hardened D-213 visual-premise check on FIRST LOAD (inline view):
+  // - Inspect all rendered <del> and .chg.del spans inside #doc paragraphs; assert NO paragraph
+  //   has a single deleted span covering >= 85% of the paragraph's text.
+  // - Assert both "Option X (edit to original):" and "Option Y (edit to original):" are visibly
+  //   rendered on first load.
+  const firstLoadCheck = await cdp.eval(`(() => {
+    const paras = Array.from(document.querySelectorAll('#doc p'));
+    let maxDelRatio = 0;
+    let delElementsInspected = 0;
+    let fullParagraphDelCount = 0;
+    let optXVisible = 0;
+    let optYVisible = 0;
+    for (const p of paras) {
+      const pText = (p.textContent || '').trim();
+      const pLen = pText.length;
+      const rect = p.getBoundingClientRect();
+      const isVisible = rect.width > 0 && rect.height > 0 && getComputedStyle(p).display !== 'none';
+      if (isVisible && pText.includes('Option X (edit to original):')) optXVisible += 1;
+      if (isVisible && pText.includes('Option Y (edit to original):')) optYVisible += 1;
+      if (pLen === 0) continue;
+      const dels = Array.from(p.querySelectorAll('del, .chg.del'));
+      for (const d of dels) {
+        delElementsInspected += 1;
+        const ratio = (d.textContent || '').trim().length / pLen;
+        if (ratio > maxDelRatio) maxDelRatio = ratio;
+        if (ratio >= 0.85) fullParagraphDelCount += 1;
+      }
+    }
+    const overflowPx = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+    return {
+      max_del_paragraph_ratio: Number(maxDelRatio.toFixed(4)),
+      del_elements_inspected: delElementsInspected,
+      full_paragraph_del_count: fullParagraphDelCount,
+      option_x_visible_count: optXVisible,
+      option_y_visible_count: optYVisible,
+      first_load_overflow_px: overflowPx,
+    };
+  })()`);
+
+  // Capture desktop (1440x900) light-mode first-load PNG screenshot for loop-manager inspection.
+  let screenshotBytes = 0;
+  if (screenshotPath) {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    mkdirSync(dirname(screenshotPath), { recursive: true });
+    writeFileSync(screenshotPath, Buffer.from(shot.data, 'base64'));
+    screenshotBytes = statSync(screenshotPath).size;
+  }
+
+  // On desktop, also test switching to Side by side (`b`) view.
   let sbsChecked = false;
   let sbsVisible = false;
   let sbsOverflowPx = 0;
@@ -255,16 +321,32 @@ async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
     && clickResult.stored_count === 1
     && clickResult.mcount_after.startsWith('1/');
 
+  const d213PremiseOk =
+    firstLoadCheck.del_elements_inspected > 0
+    && firstLoadCheck.full_paragraph_del_count === 0
+    && firstLoadCheck.max_del_paragraph_ratio < MAX_SINGLE_DEL_PARAGRAPH_RATIO
+    && firstLoadCheck.option_x_visible_count === pageSpec.expectedItems
+    && firstLoadCheck.option_y_visible_count === pageSpec.expectedItems;
+
+  const screenshotOk = !screenshotPath || screenshotBytes > 0;
+  const maxOverflowPx = Math.max(
+    firstLoadCheck.first_load_overflow_px,
+    domState.overflow_px,
+    sbsOverflowPx,
+  );
+
   const ok =
     caseErrors.length === 0
     && caseExternal.length === 0
-    && domState.overflow_px === 0
+    && maxOverflowPx === 0
     && (!sbsChecked || (sbsVisible && sbsOverflowPx === 0))
     && domState.rendered_units === pageSpec.expectedItems
     && domState.bubble_count === pageSpec.expectedItems
     && domState.applied_theme === theme
     && domState.leaked_count === 0
-    && decisionUpdated;
+    && decisionUpdated
+    && d213PremiseOk
+    && screenshotOk;
 
   return {
     page: pageSpec.kind,
@@ -273,10 +355,17 @@ async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
     height: vp.height,
     theme,
     ok,
+    d213_premise_ok: d213PremiseOk,
+    max_del_paragraph_ratio: firstLoadCheck.max_del_paragraph_ratio,
+    del_elements_inspected: firstLoadCheck.del_elements_inspected,
+    full_paragraph_del_count: firstLoadCheck.full_paragraph_del_count,
+    option_x_visible_count: firstLoadCheck.option_x_visible_count,
+    option_y_visible_count: firstLoadCheck.option_y_visible_count,
+    screenshot_bytes: screenshotBytes,
     console_page_errors: caseErrors.length,
     external_requests_i9: caseExternal.length,
     template_font_imports_intercepted: caseFontIntercepted,
-    horizontal_overflow_px: Math.max(domState.overflow_px, sbsOverflowPx),
+    horizontal_overflow_px: maxOverflowPx,
     sbs_checked: sbsChecked,
     sbs_visible: sbsVisible,
     expected_items: pageSpec.expectedItems,
@@ -293,9 +382,11 @@ async function runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme) {
 async function main() {
   const pythonBin = argValue('--python') ?? DEFAULT_PYTHON;
   const sectionsPath = argValue('--sections') ?? DEFAULT_SECTIONS;
-  const m3OutDir = argValue('--m3-out') ?? DEFAULT_M3_OUT;
   const m4OutDir = argValue('--m4-out') ?? DEFAULT_M4_OUT;
+  const m4KeyOut = argValue('--key-out') ?? DEFAULT_M4_KEY_OUT;
+  const shotOut = argValue('--shot-out') ?? DEFAULT_SHOT_OUT;
   const resultOut = resolve(argValue('--out') ?? DEFAULT_RESULT_OUT);
+  const gqLeaseId = argValue('--gq-lease-id') ?? process.env.GQ_LEASE_ID ?? process.env.GQ_LEASE ?? 'unrecorded';
 
   const chromeBin = findChrome();
   if (!chromeBin) {
@@ -305,18 +396,13 @@ async function main() {
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
 
-  // 1. Build both real pages into gitignored output/d211-{m3,m4}-touchpoint/
-  const m3Build = runPythonJson(pythonBin, [
-    '-m',
-    'service.review_d211_touchpoints',
-    'build-m3',
-    '--input',
-    join(REPO_DIR, 'experiments', 'results', 'D211-M3-touchpoint-15pair.json'),
-    '--sections',
-    sectionsPath,
-    '--out',
-    m3OutDir,
-  ]);
+  // 1. Confirm M3 is refused per D-213.
+  const m3RefusedPerD213 = verifyM3RefusedPerD213(pythonBin);
+  if (!m3RefusedPerD213) {
+    throw new Error('D-213 guard failed: --m3 was not refused with D-213');
+  }
+
+  // 2. Build M4 into gitignored output/d211-m4-touchpoint/ with key written outside public dir.
   const m4Build = runPythonJson(pythonBin, [
     '-m',
     'service.review_d211_touchpoints',
@@ -327,15 +413,17 @@ async function main() {
     sectionsPath,
     '--out',
     m4OutDir,
+    '--key-out',
+    m4KeyOut,
     '--seed',
     '21104',
   ]);
+  const keySeparatedFromPublicDir = !existsSync(join(m4OutDir, 'm4_key.json')) && existsSync(m4KeyOut);
+  if (!keySeparatedFromPublicDir) {
+    throw new Error('m4_key.json must not exist inside public d211-m4-touchpoint directory');
+  }
 
-  const { server, baseUrl } = await startStaticServer(
-    join(m3OutDir, 'index.html'),
-    join(m4OutDir, 'index.html'),
-  );
-
+  const { server, baseUrl } = await startStaticServer(join(m4OutDir, 'index.html'));
   const netLog = { external: /** @type {string[]} */ ([]), fontIntercepted: 0 };
 
   try {
@@ -367,50 +455,59 @@ async function main() {
       cdp.send('Fetch.failRequest', { requestId: reqId, errorReason: 'BlockedByClient' }).catch(() => {});
     });
 
-    const pages = [
-      { kind: /** @type {const} */ ('m3'), path: '/m3/', expectedItems: 15, pageId: m3Build.page },
-      { kind: /** @type {const} */ ('m4'), path: '/m4/', expectedItems: 20, pageId: m4Build.page },
-    ];
+    const pageSpec = {
+      kind: /** @type {const} */ ('m4'),
+      path: '/m4/',
+      expectedItems: 20,
+      pageId: m4Build.page,
+    };
 
     const cases = [];
-    for (const pageSpec of pages) {
-      for (const vp of VIEWPORTS) {
-        for (const theme of THEMES) {
-          const c = await runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme);
-          cases.push(c);
-          console.log(
-            `[${c.ok ? 'PASS' : 'FAIL'}] ${c.page} ${c.viewport} (${c.width}x${c.height}) ${c.theme}: `
-            + `errors=${c.console_page_errors} ext=${c.external_requests_i9} `
-            + `overflow=${c.horizontal_overflow_px}px sbs=${c.sbs_checked ? c.sbs_visible : 'n/a'} `
-            + `items=${c.rendered_items}/${c.expected_items} bubbles=${c.margin_bubbles} `
-            + `leaked=${c.leaked_blind_or_gt_tokens} click=${c.decision_click_updated} (${c.mcount_after})`,
-          );
-        }
+    for (const vp of VIEWPORTS) {
+      for (const theme of THEMES) {
+        const takeShot = vp.name === 'desktop' && theme === 'light' ? shotOut : null;
+        const c = await runCase(cdp, errors, netLog, pageSpec, baseUrl, vp, theme, takeShot);
+        cases.push(c);
+        console.log(
+          `[${c.ok ? 'PASS' : 'FAIL'}] ${c.page} ${c.viewport} (${c.width}x${c.height}) ${c.theme}: `
+          + `d213=${c.d213_premise_ok} maxDel=${c.max_del_paragraph_ratio} `
+          + `optX=${c.option_x_visible_count} optY=${c.option_y_visible_count} `
+          + `errors=${c.console_page_errors} ext=${c.external_requests_i9} `
+          + `overflow=${c.horizontal_overflow_px}px sbs=${c.sbs_checked ? c.sbs_visible : 'n/a'} `
+          + `items=${c.rendered_items}/${c.expected_items} bubbles=${c.margin_bubbles} `
+          + `leaked=${c.leaked_blind_or_gt_tokens} click=${c.decision_click_updated} (${c.mcount_after})`
+          + (c.screenshot_bytes > 0 ? ` shot=${c.screenshot_bytes}B` : ''),
+        );
       }
     }
 
-    const overallOk = cases.every((c) => c.ok);
+    const maxDelParagraphRatio = Math.max(...cases.map((c) => c.max_del_paragraph_ratio));
+    const desktopShotBytes = cases.find((c) => c.viewport === 'desktop' && c.theme === 'light')?.screenshot_bytes ?? 0;
+    const d213Compliant =
+      m3RefusedPerD213
+      && keySeparatedFromPublicDir
+      && desktopShotBytes > 0
+      && cases.every((c) => c.d213_premise_ok);
+    const overallOk = d213Compliant && cases.every((c) => c.ok);
+
     const summary = {
-      schema_version: 'd211-touchpoints-browser-v1',
+      schema_version: 'd211-touchpoints-browser-v2',
       timestamp_utc: startedAt,
       elapsed_ms: Date.now() - t0,
-      basis: 'LLM-built / Headless Chromium verification of D-211 M3 & M4 diff-review pages (provisional)',
+      basis: 'LLM-built / public arXiv D-213 M4 touchpoint & synthetic browser verification (provisional)',
       expert_count: 0,
       cost_usd: 0.0,
       offline_i9: true,
+      d213_compliant: d213Compliant,
+      m3_refused_per_d213: m3RefusedPerD213,
+      key_separated_from_public_dir: keySeparatedFromPublicDir,
+      max_del_paragraph_ratio: maxDelParagraphRatio,
+      desktop_first_load_screenshot_bytes: desktopShotBytes,
+      gq_lease_id: gqLeaseId,
       overall_ok: overallOk,
       cases_total: cases.length,
       cases_passed: cases.filter((c) => c.ok).length,
       builds: {
-        m3: {
-          page: m3Build.page,
-          pair_count: m3Build.pair_count,
-          documents: m3Build.documents,
-          anchor_a_context_matched: m3Build.anchor_a_context_matched,
-          anchor_b_context_matched: m3Build.anchor_b_context_matched,
-          template_sha256: m3Build.template_sha256,
-          page_sha256: m3Build.page_sha256,
-        },
         m4: {
           page: m4Build.page,
           seed: m4Build.seed,
