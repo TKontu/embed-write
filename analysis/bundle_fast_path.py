@@ -1,13 +1,19 @@
 """LY-01 / PT-05 production serve-bundle FastPath adapter and live GPU benchmark.
 
 Loads ``mv135-production-bundle/1`` metadata and calibration in Gate Python
-(stdlib + numpy only; zero top-level ``torch`` or ``transformers`` imports),
-applies D-191 Option A mark threshold overrides by default, calibrates role
-and mark logits, and adapts any ``score_fn(texts)`` into a ``FastPath``-compatible
-``classify_fn(nodes, embeddings) -> tuple[Signal, ...]`` emitting I4-compliant
-provisional ``move`` signals.
+with zero top-level ``numpy``, ``torch``, ``transformers``, or ``onnxruntime``
+imports (I9 import hygiene; ``numpy`` is imported lazily inside calibration and
+scoring paths), applies D-191 Option A mark threshold overrides by default,
+calibrates role and mark logits, and adapts any ``score_fn(texts)`` into a
+``FastPath``-compatible ``classify_fn(nodes, embeddings) -> tuple[Signal, ...]``
+emitting I4-compliant provisional ``move`` signals.
 
-Unwired in the editor by design until ``G-04`` passes (invariant I6).
+``G-04`` passed in ``D-194``; the production caller is
+``service/live_analysis_server.py``.
+
+Scale: ``iter_predict_bundle_texts`` (and optional ``batch_size`` on
+``predict_bundle_texts`` / ``make_bundle_fast_path_classifier``) streams inputs
+in bounded ``O(batch_size)`` chunks, verified at 10,000-sentence streaming scale.
 
 Live GPU benchmark CLI (run in ``TRAIN_PYTHON`` under a ``gq`` GPU lease)::
 
@@ -24,6 +30,7 @@ import contextlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+from itertools import islice
 import json
 import math
 import os
@@ -31,12 +38,13 @@ from pathlib import Path
 import sys
 import time
 from types import MappingProxyType
-from typing import Any, Callable, Iterable, Mapping, Sequence
-
-import numpy as np
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, Sequence, Sized
 
 from analysis.fast_path import DirtyNode
 from analysis.signals import Signal
+
+if TYPE_CHECKING:
+    import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 BUNDLE_SCHEMA = "mv135-production-bundle/1"
@@ -54,6 +62,12 @@ _SYNTH_WORDS: tuple[str, ...] = (
     "linden", "pewter", "garnet", "cobalt", "sorrel", "wicker", "jasper", "tallow",
     "alder", "brazier", "citron", "damask", "ermine", "flagon", "gimble", "heather",
 )
+
+
+def _import_numpy() -> Any:
+    import numpy as np
+
+    return np
 
 
 def _utc_now_iso() -> str:
@@ -286,6 +300,7 @@ def calibrate_role_logits(
     if tau is not None and (not _is_finite_number(tau) or not (0.0 < float(tau) <= 1.0)):
         raise ValueError(f"tau must be None or in (0, 1], got {tau!r}")
 
+    np = _import_numpy()
     arr = np.asarray(logits, dtype=np.float64)
     if arr.ndim != 1 or arr.size == 0:
         raise ValueError(f"role logits must be a non-empty 1-D array, got shape {arr.shape}")
@@ -314,6 +329,7 @@ def apply_mark_thresholds(
     Accepts either scalar binary logits/probabilities or 2-class ``[no, yes]``
     logit/probability pairs for each mark in ``thresholds``.
     """
+    np = _import_numpy()
     out: dict[str, dict[str, Any]] = {}
     for mark, thr in thresholds.items():
         if mark not in logits_or_probs:
@@ -387,6 +403,7 @@ def _extract_batch_logits(
     metadata: BundleMetadata,
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """Normalize ``score_fn(texts)`` output into ``(role_logits[N, K], mark_logits_by_name)``."""
+    np = _import_numpy()
     n_roles = len(metadata.role_classes)
     if isinstance(raw_outputs, Mapping):
         if "role" not in raw_outputs:
@@ -442,35 +459,30 @@ def _extract_batch_logits(
     raise TypeError(f"unsupported score_fn return type {type(raw_outputs).__name__}")
 
 
-def predict_bundle_texts(
-    texts: Sequence[str],
-    score_fn: Callable[[list[str]], Any],
-    *,
-    metadata: BundleMetadata,
-    node_ids: Sequence[str] | None = None,
-) -> tuple[BundlePrediction, ...]:
-    """Run ``score_fn`` on ``texts`` and return calibrated ``BundlePrediction`` objects."""
-    if not callable(score_fn):
-        raise TypeError("score_fn must be callable")
-    if not isinstance(metadata, BundleMetadata):
-        raise TypeError("metadata must be a BundleMetadata instance")
-    text_list = list(texts)
-    if not text_list:
-        return ()
-    if node_ids is None:
-        ids = [f"node_{i}" for i in range(len(text_list))]
-    else:
-        ids = list(node_ids)
-        if len(ids) != len(text_list):
-            raise ValueError("node_ids length must match texts length")
+def _validate_batch_size(batch_size: object) -> int:
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError(f"batch_size must be a positive integer, got {batch_size!r}")
+    return batch_size
 
-    raw_outputs = score_fn(text_list)
-    role_arr, mark_arrays = _extract_batch_logits(raw_outputs, len(text_list), metadata)
+
+def _check_not_bare_str_or_bytes(value: object, name: str) -> None:
+    if isinstance(value, (str, bytes, bytearray)):
+        raise TypeError(f"{name} must be an iterable of strings, not {type(value).__name__}")
+
+
+def _predict_bundle_chunk(
+    text_chunk: list[str],
+    id_chunk: list[str],
+    score_fn: Callable[[list[str]], Any],
+    metadata: BundleMetadata,
+) -> list[BundlePrediction]:
+    raw_outputs = score_fn(text_chunk)
+    role_arr, mark_arrays = _extract_batch_logits(raw_outputs, len(text_chunk), metadata)
     role_temp = metadata.temperatures["role"]
     role_tau = metadata.role_accept_tau
 
     predictions: list[BundlePrediction] = []
-    for idx, node_id in enumerate(ids):
+    for idx, node_id in enumerate(id_chunk):
         probs, best_idx, conf, accepted = calibrate_role_logits(
             role_arr[idx],
             temperature=role_temp,
@@ -503,7 +515,107 @@ def predict_bundle_texts(
                 marks=MappingProxyType(marks_out),
             )
         )
-    return tuple(predictions)
+    return predictions
+
+
+def iter_predict_bundle_texts(
+    texts: Iterable[str],
+    score_fn: Callable[[list[str]], Any],
+    *,
+    metadata: BundleMetadata,
+    node_ids: Iterable[str] | None = None,
+    batch_size: int = 256,
+) -> Iterator[BundlePrediction]:
+    """Stream calibrated ``BundlePrediction`` objects in bounded ``O(batch_size)`` chunks.
+
+    Preserves exact bit-for-bit parity with ``predict_bundle_texts`` while capping
+    each ``score_fn`` invocation to at most ``batch_size`` texts.
+    """
+    if not callable(score_fn):
+        raise TypeError("score_fn must be callable")
+    if not isinstance(metadata, BundleMetadata):
+        raise TypeError("metadata must be a BundleMetadata instance")
+    chunk_size = _validate_batch_size(batch_size)
+    _check_not_bare_str_or_bytes(texts, "texts")
+    if node_ids is not None:
+        _check_not_bare_str_or_bytes(node_ids, "node_ids")
+        if isinstance(texts, Sized) and isinstance(node_ids, Sized) and len(texts) != len(node_ids):
+            raise ValueError("node_ids length must match texts length")
+
+    def _stream() -> Iterator[BundlePrediction]:
+        text_iter = iter(texts)
+        id_iter = None if node_ids is None else iter(node_ids)
+        offset = 0
+        while True:
+            text_chunk = list(islice(text_iter, chunk_size))
+            if not text_chunk:
+                if id_iter is not None:
+                    try:
+                        next(id_iter)
+                    except StopIteration:
+                        pass
+                    else:
+                        raise ValueError("node_ids length must match texts length")
+                break
+            if id_iter is None:
+                id_chunk = [f"node_{offset + i}" for i in range(len(text_chunk))]
+            else:
+                id_chunk = list(islice(id_iter, len(text_chunk)))
+                if len(id_chunk) != len(text_chunk):
+                    raise ValueError("node_ids length must match texts length")
+            yield from _predict_bundle_chunk(text_chunk, id_chunk, score_fn, metadata)
+            offset += len(text_chunk)
+
+    return _stream()
+
+
+def predict_bundle_texts(
+    texts: Iterable[str],
+    score_fn: Callable[[list[str]], Any],
+    *,
+    metadata: BundleMetadata,
+    node_ids: Iterable[str] | None = None,
+    batch_size: int | None = None,
+) -> tuple[BundlePrediction, ...]:
+    """Run ``score_fn`` on ``texts`` and return calibrated ``BundlePrediction`` objects.
+
+    When ``batch_size`` is ``None``, calls ``score_fn`` once on all texts; when set,
+    chunks ``score_fn`` calls to at most ``batch_size`` texts per call via
+    ``iter_predict_bundle_texts``.
+    """
+    if not callable(score_fn):
+        raise TypeError("score_fn must be callable")
+    if not isinstance(metadata, BundleMetadata):
+        raise TypeError("metadata must be a BundleMetadata instance")
+    _check_not_bare_str_or_bytes(texts, "texts")
+    if node_ids is not None:
+        _check_not_bare_str_or_bytes(node_ids, "node_ids")
+
+    if batch_size is not None:
+        chunk_size = _validate_batch_size(batch_size)
+        return tuple(
+            iter_predict_bundle_texts(
+                texts,
+                score_fn,
+                metadata=metadata,
+                node_ids=node_ids,
+                batch_size=chunk_size,
+            )
+        )
+
+    text_list = list(texts)
+    if node_ids is None:
+        if not text_list:
+            return ()
+        ids = [f"node_{i}" for i in range(len(text_list))]
+    else:
+        ids = list(node_ids)
+        if len(ids) != len(text_list):
+            raise ValueError("node_ids length must match texts length")
+        if not text_list:
+            return ()
+
+    return tuple(_predict_bundle_chunk(text_list, ids, score_fn, metadata))
 
 
 def make_bundle_fast_path_classifier(
@@ -512,12 +624,15 @@ def make_bundle_fast_path_classifier(
     metadata: BundleMetadata,
     method_ref: str,
     clock: Callable[[], str] | None = None,
+    batch_size: int | None = None,
 ) -> Callable[[tuple[DirtyNode, ...], Any], tuple[Signal, ...]]:
     """Return a ``FastPath``-compatible ``classify_fn(nodes, embeddings) -> tuple[Signal, ...]``.
 
     Emits I4-compliant provisional ``move`` ``Signal``s calibrated with
     ``metadata.temperatures['role']`` and ``metadata.role_accept_tau``.
-    Unwired in the editor by design until ``G-04`` passes (I6).
+    ``G-04`` passed in ``D-194``; production caller is
+    ``service/live_analysis_server.py``. When ``batch_size`` is set, chunks
+    ``score_fn`` calls to at most ``batch_size`` texts per call.
     """
     if not callable(score_fn):
         raise TypeError("score_fn must be callable")
@@ -527,6 +642,7 @@ def make_bundle_fast_path_classifier(
         raise ValueError("method_ref must be a non-empty string")
     if clock is not None and not callable(clock):
         raise TypeError("clock must be callable or None")
+    validated_batch_size = None if batch_size is None else _validate_batch_size(batch_size)
     time_fn = _utc_now_iso if clock is None else clock
 
     def classify_fn(nodes: tuple[DirtyNode, ...], embeddings: Any) -> tuple[Signal, ...]:
@@ -539,6 +655,7 @@ def make_bundle_fast_path_classifier(
             score_fn,
             metadata=metadata,
             node_ids=[n.node_id for n in node_tuple],
+            batch_size=validated_batch_size,
         )
         computed_at = time_fn()
         return tuple(
@@ -560,6 +677,7 @@ def make_bundle_fast_path_classifier(
 
 def _make_synthetic_sentences(count: int, *, words_per_sentence: int = 16, seed: int = 313717) -> list[str]:
     """Generate deterministic newly invented synthetic sentences (never corpus text)."""
+    np = _import_numpy()
     rng = np.random.default_rng(seed)
     sentences: list[str] = []
     for _ in range(count):
@@ -603,6 +721,7 @@ def benchmark_bundle_gpu(
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["USE_HUB_KERNELS"] = "NO"
 
+    np = _import_numpy()
     import tokenizers
     import torch
     from safetensors.torch import load_file
