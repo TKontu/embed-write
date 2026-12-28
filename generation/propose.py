@@ -18,15 +18,19 @@ Vectors must share one level and dimension with ``cutoff`` from the caller; no
 model, network policy or corpus access lives in this module (invariant I9).
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Iterable
+import json
+from typing import Any
 
 from generation.candidates import remove_near_duplicates, vary_sampling
 from generation.context import GenerationContext
 from generation.exemplars import Exemplar, render_prompt
 from generation.run_record import GenerationRunRecord, SamplingParams
 from service.vectors import LevelVector
-from service.verify_panel import VerificationPanel, build_panel
+from service.verify_panel import AxisEntry, VerificationPanel, build_panel
 
 
 @dataclass(frozen=True)
@@ -39,30 +43,119 @@ class Proposal:
     dropped_count: int
 
 
-def propose(context: GenerationContext, exemplars: Iterable[Exemplar], *,
-            client, base_sampling: SamplingParams, n: int,
-            embed: Callable[[list[str]], list[LevelVector]], cutoff: float,
-            current_document_id: str, section_type: str,
-            exemplar_limit: int) -> Proposal:
+def _validate_axis_builders(
+    axis_builders: Mapping[str, Callable[[str, str], AxisEntry]] | None,
+) -> dict[str, Callable[[str, str], AxisEntry]] | None:
+    if axis_builders is None:
+        return None
+    if not isinstance(axis_builders, Mapping):
+        raise TypeError(
+            f"axis_builders must be a Mapping or None, got {type(axis_builders).__name__}"
+        )
+    validated: dict[str, Callable[[str, str], AxisEntry]] = {}
+    for key, builder in axis_builders.items():
+        if not isinstance(key, str):
+            raise TypeError(
+                f"axis_builders keys must be str, got {type(key).__name__}"
+            )
+        if not callable(builder):
+            raise TypeError(
+                f"axis_builders[{key!r}] must be callable, got {type(builder).__name__}"
+            )
+        validated[key] = builder
+    return validated
+
+
+def _format_signals_context_block(signals_context: Mapping[str, Any]) -> str:
+    payload = json.dumps(
+        dict(signals_context),
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return (
+        "\n\nEvidence context (read-only observations; writer decides):\n"
+        f"{payload}"
+    )
+
+
+def propose(
+    context: GenerationContext,
+    exemplars: Iterable[Exemplar],
+    *,
+    client,
+    base_sampling: SamplingParams,
+    n: int,
+    embed: Callable[[list[str]], list[LevelVector]],
+    cutoff: float,
+    current_document_id: str,
+    section_type: str,
+    exemplar_limit: int,
+    axis_builders: Mapping[str, Callable[[str, str], AxisEntry]] | None = None,
+    signals_context: Mapping[str, Any] | None = None,
+    on_token: Callable[[int, str], None] | None = None,
+) -> Proposal:
     """Generate, record, deduplicate and panel one batch of candidate rewrites.
 
-    Calls ``client.complete`` exactly once per varied sampling setting, in
-    order, with the same rendered prompt; no retries and no streaming. The
-    record keeps all raw candidates, while ``candidates`` and ``panels`` hold
-    only those kept by ``remove_near_duplicates``, in input order. ``embed`` is
-    called once with all raw candidates. Errors from the client, sampling,
-    embedder or panel propagate and no partial ``Proposal`` is returned.
+    Calls ``client.complete`` (or ``client.stream_complete`` when ``on_token`` is
+    provided and supported) once per varied sampling setting, in order, with the
+    same rendered prompt; no retries. The record keeps all raw candidates and the
+    exact rendered prompt (including any optional ``signals_context`` block for
+    I7 reproducibility), while ``candidates`` and ``panels`` hold only those kept
+    by ``remove_near_duplicates``, in input order. ``embed`` is called once with
+    all raw candidates. Errors from the client, sampling, embedder or panel
+    propagate and no partial ``Proposal`` is returned.
     """
+    validated_builders = _validate_axis_builders(axis_builders)
+    if signals_context is not None and not isinstance(signals_context, Mapping):
+        raise TypeError(
+            f"signals_context must be a Mapping or None, got {type(signals_context).__name__}"
+        )
+    if on_token is not None and not callable(on_token):
+        raise TypeError(
+            f"on_token must be callable or None, got {type(on_token).__name__}"
+        )
+
     prompt, exemplar_ids = render_prompt(
         context, exemplars, current_document_id=current_document_id,
         section_type=section_type, limit=exemplar_limit)
+    if signals_context is not None:
+        prompt = prompt + _format_signals_context_block(signals_context)
     sampling = vary_sampling(base_sampling, n)
-    raw = [client.complete(prompt, params) for params in sampling]
+
+    use_stream = on_token is not None and callable(getattr(client, "stream_complete", None))
+    raw: list[str] = []
+    for idx, params in enumerate(sampling):
+        if use_stream:
+            raw.append(
+                client.stream_complete(
+                    prompt,
+                    params,
+                    on_token=lambda tok, _idx=idx: on_token(_idx, tok),
+                )
+            )
+        else:
+            raw.append(client.complete(prompt, params))
+
     record = GenerationRunRecord.build(prompt, exemplar_ids, client.model,
                                        sampling, raw)
     vectors = embed(raw)
     if len(vectors) != len(raw):
         raise ValueError('embed must return one vector per candidate')
     kept = remove_near_duplicates(raw, vectors, cutoff)
-    panels = tuple(build_panel(context.passage.text, candidate) for candidate in kept)
+    if validated_builders:
+        panels = tuple(
+            build_panel(
+                context.passage.text,
+                candidate,
+                axis_entries={
+                    axis: builder(context.passage.text, candidate)
+                    for axis, builder in validated_builders.items()
+                },
+            )
+            for candidate in kept
+        )
+    else:
+        panels = tuple(build_panel(context.passage.text, candidate) for candidate in kept)
     return Proposal(record, tuple(kept), panels, len(raw) - len(kept))

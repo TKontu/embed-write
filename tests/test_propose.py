@@ -14,7 +14,7 @@ from generation.context import GenerationContext, Passage
 from generation.exemplars import Exemplar, render_prompt
 from generation.llm_client import LLMClient
 from generation.run_record import SamplingParams, replay
-from service.verify_panel import build_panel
+from service.verify_panel import ARCHITECTURE_ANCHOR, AxisEntry, build_panel
 from service.vectors import Level, LevelVector
 
 
@@ -187,6 +187,240 @@ class ProposeTests(unittest.TestCase):
         self.assertEqual(client.model, 'local-model')
         with self.assertRaises(AttributeError):
             client.model = 'other'
+
+    def test_axis_builders_forwarded_to_build_panel_for_each_kept_candidate(self):
+        replies = {10: 'alpha', 11: 'alpha', 12: 'beta'}
+        client = FakeClient(replies=replies)
+        embed = FakeEmbed({'alpha': vector(1, 0), 'beta': vector(0, 1)})
+        builder_calls = []
+
+        def meaning_builder(original, candidate):
+            builder_calls.append((original, candidate))
+            return AxisEntry(
+                axis='Meaning preserved',
+                status='ok',
+                value={'preserved': True, 'entailment': 0.91},
+                confidence='0.9100',
+                method_link=ARCHITECTURE_ANCHOR,
+                implementation='service/meaning_check.py',
+                note='synthetic test axis',
+            )
+
+        result = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=client,
+            base_sampling=self.base,
+            n=3,
+            embed=embed,
+            cutoff=0.95,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            axis_builders={'Meaning preserved': meaning_builder},
+        )
+        self.assertEqual(result.candidates, ('alpha', 'beta'))
+        self.assertEqual(
+            builder_calls,
+            [
+                (self.context.passage.text, 'alpha'),
+                (self.context.passage.text, 'beta'),
+            ],
+        )
+        for panel in result.panels:
+            entry = panel.entry('Meaning preserved')
+            self.assertEqual(entry.status, 'ok')
+            self.assertEqual(entry.value, {'preserved': True, 'entailment': 0.91})
+
+        # Invalid axis_builders rejected before calling client
+        bad_client = FakeClient()
+        for bad_builders in ('not-a-mapping', {123: meaning_builder}, {'Meaning preserved': 'not-callable'}):
+            with self.subTest(bad_builders=bad_builders), self.assertRaises(TypeError):
+                self.api.propose(
+                    self.context,
+                    self.exemplars,
+                    client=bad_client,
+                    base_sampling=self.base,
+                    n=1,
+                    embed=embed,
+                    cutoff=0.95,
+                    current_document_id='current',
+                    section_type='results',
+                    exemplar_limit=2,
+                    axis_builders=bad_builders,
+                )
+        self.assertEqual(bad_client.calls, [])
+
+    def test_signals_context_appended_deterministically_and_recorded_in_run_record(self):
+        client_plain = FakeClient()
+        client_a = FakeClient()
+        client_b = FakeClient()
+        texts = [f'text-{s}' for s in range(10, 12)]
+        embed = self.orthogonal_embed(texts)
+
+        res_plain = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=client_plain,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            signals_context=None,
+        )
+        expected_base_prompt = render_prompt(
+            self.context,
+            self.exemplars,
+            current_document_id='current',
+            section_type='results',
+            limit=2,
+        )[0]
+        self.assertEqual(res_plain.record.prompt, expected_base_prompt)
+
+        sig_a = {
+            'schema': 'stw.signal/v2',
+            'epistemic_notice': 'Objective, non-directive observations for writer awareness only.',
+            'grounding_and_consistency': [{'kind': 'source_coverage', 'label': 'Unaddressed source item'}],
+            'structural_awareness_only': [],
+        }
+        sig_b = {
+            'structural_awareness_only': [],
+            'grounding_and_consistency': [{'label': 'Unaddressed source item', 'kind': 'source_coverage'}],
+            'epistemic_notice': 'Objective, non-directive observations for writer awareness only.',
+            'schema': 'stw.signal/v2',
+        }
+        res_a = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=client_a,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            signals_context=sig_a,
+        )
+        res_b = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=client_b,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            signals_context=sig_b,
+        )
+        self.assertTrue(res_a.record.prompt.startswith(expected_base_prompt))
+        self.assertIn('stw.signal/v2', res_a.record.prompt)
+        self.assertIn('Unaddressed source item', res_a.record.prompt)
+        self.assertEqual(res_a.record.prompt, client_a.calls[0][0])
+        self.assertEqual(res_a.record.prompt, res_b.record.prompt)
+        self.assertEqual(res_a.record.run_id, res_b.record.run_id)
+        self.assertNotEqual(res_a.record.run_id, res_plain.record.run_id)
+
+        # Non-mapping signals_context rejected before calling client
+        bad_client = FakeClient()
+        with self.assertRaises(TypeError):
+            self.api.propose(
+                self.context,
+                self.exemplars,
+                client=bad_client,
+                base_sampling=self.base,
+                n=1,
+                embed=embed,
+                cutoff=0.9,
+                current_document_id='current',
+                section_type='results',
+                exemplar_limit=2,
+                signals_context=['not-a-mapping'],
+            )
+        self.assertEqual(bad_client.calls, [])
+
+    def test_on_token_delegates_to_stream_complete_with_candidate_index(self):
+        class StreamingFakeClient:
+            def __init__(self):
+                self.model = 'stream-model'
+                self.complete_calls = []
+                self.stream_calls = []
+
+            def complete(self, prompt, sampling):
+                self.complete_calls.append((prompt, sampling))
+                return f'complete-{sampling.seed}'
+
+            def stream_complete(self, prompt, sampling, *, on_token=None):
+                self.stream_calls.append((prompt, sampling))
+                parts = ['part-', str(sampling.seed)]
+                if on_token is not None:
+                    for part in parts:
+                        on_token(part)
+                return ''.join(parts)
+
+        stream_client = StreamingFakeClient()
+        tokens = []
+        embed = self.orthogonal_embed(['part-10', 'part-11'])
+        result = self.api.propose(
+            self.context,
+            self.exemplars,
+            client=stream_client,
+            base_sampling=self.base,
+            n=2,
+            embed=embed,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            on_token=lambda idx, tok: tokens.append((idx, tok)),
+        )
+        self.assertEqual(stream_client.complete_calls, [])
+        self.assertEqual(len(stream_client.stream_calls), 2)
+        self.assertEqual(tokens, [(0, 'part-'), (0, '10'), (1, 'part-'), (1, '11')])
+        self.assertEqual(result.candidates, ('part-10', 'part-11'))
+
+        # When on_token is None, client.complete is used even if stream_complete exists
+        plain_stream_client = StreamingFakeClient()
+        embed_plain = self.orthogonal_embed(['complete-10', 'complete-11'])
+        self.api.propose(
+            self.context,
+            self.exemplars,
+            client=plain_stream_client,
+            base_sampling=self.base,
+            n=2,
+            embed=embed_plain,
+            cutoff=0.9,
+            current_document_id='current',
+            section_type='results',
+            exemplar_limit=2,
+            on_token=None,
+        )
+        self.assertEqual(len(plain_stream_client.complete_calls), 2)
+        self.assertEqual(plain_stream_client.stream_calls, [])
+
+        # Non-callable on_token raises TypeError before calling client
+        bad_client = StreamingFakeClient()
+        with self.assertRaises(TypeError):
+            self.api.propose(
+                self.context,
+                self.exemplars,
+                client=bad_client,
+                base_sampling=self.base,
+                n=1,
+                embed=embed,
+                cutoff=0.9,
+                current_document_id='current',
+                section_type='results',
+                exemplar_limit=2,
+                on_token='not-callable',
+            )
+        self.assertEqual(bad_client.stream_calls, [])
+        self.assertEqual(bad_client.complete_calls, [])
 
 
 if __name__ == '__main__':
