@@ -673,6 +673,113 @@ class TestWorkbenchLauncherConfigAndCommands(unittest.TestCase):
                 self.assertIn("--sources-attached", u_cmd)
                 self.assertIn("source_coverage", u_cmd[u_cmd.index("--active-flags") + 1].split(","))
 
+    def test_lan_host_opt_in_defaults_and_validation_d215(self) -> None:
+        from service.workbench_launcher import (
+            LauncherConfig,
+            build_analysis_command,
+            build_ui_command,
+            config_from_args,
+            main,
+            validate_config,
+        )
+
+        # Default loopback-only unchanged (I9)
+        default_cfg = validate_config(config_from_args([]))
+        self.assertEqual(default_cfg.host, "127.0.0.1")
+        self.assertIsNone(default_cfg.ui_host)
+        self.assertEqual(default_cfg.allow_lan_hosts, ())
+
+        # --host 0.0.0.0 still refused even with --allow-lan-host
+        with self.assertRaises(ValueError):
+            validate_config(
+                config_from_args(
+                    [
+                        "--host",
+                        "0.0.0.0",
+                        "--allow-lan-host",
+                        "embed-write-v1.review.lan.tuomovendelin.fi",
+                    ]
+                )
+            )
+
+        # --ui-host 0.0.0.0 without --allow-lan-host refused (ValueError and CLI exit 2)
+        with self.assertRaisesRegex(ValueError, r"I9|D-215"):
+            validate_config(config_from_args(["--ui-host", "0.0.0.0"]))
+        self.assertEqual(main(["--ui-host", "0.0.0.0"]), 2)
+
+        # Arbitrary non-loopback --ui-host refused even with --allow-lan-host
+        with self.assertRaisesRegex(ValueError, r"I9|D-215"):
+            validate_config(
+                config_from_args(
+                    [
+                        "--ui-host",
+                        "192.168.0.94",
+                        "--allow-lan-host",
+                        "embed-write-v1.review.lan.tuomovendelin.fi",
+                    ]
+                )
+            )
+
+        # Invalid --allow-lan-host values refused
+        for bad_host in (
+            "",
+            "   ",
+            "https://embed-write-v1.review.lan.tuomovendelin.fi",
+            "http://embed-write-v1.review.lan.tuomovendelin.fi",
+            "*.review.lan.tuomovendelin.fi",
+            "embed-write-v1.review.lan.tuomovendelin.fi/path",
+            "embed-write-v1.review.lan.tuomovendelin.fi:4173",
+            "bad host",
+        ):
+            with self.assertRaises(ValueError, msg=f"should reject allow_lan_host={bad_host!r}"):
+                validate_config(
+                    LauncherConfig(
+                        ui_host="0.0.0.0",
+                        allow_lan_hosts=(bad_host,),
+                    )
+                )
+
+        # Valid --ui-host 0.0.0.0 with repeatable --allow-lan-host forwards to UI only, never analysis
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            cfg = validate_config(
+                config_from_args(
+                    [
+                        "--profile",
+                        "cpu",
+                        "--state-dir",
+                        str(state_dir),
+                        "--ui-host",
+                        "0.0.0.0",
+                        "--allow-lan-host",
+                        "Embed-Write-V1.review.lan.tuomovendelin.fi",
+                        "--allow-lan-host",
+                        "embed-write-alt.review.lan.tuomovendelin.fi",
+                    ]
+                )
+            )
+            a_cmd = build_analysis_command(cfg)
+            self.assertEqual(a_cmd[a_cmd.index("--host") + 1], "127.0.0.1")
+            self.assertNotIn("--ui-host", a_cmd)
+            self.assertNotIn("--allow-lan-host", a_cmd)
+
+            u_cmd = build_ui_command(
+                cfg,
+                analysis_url="http://127.0.0.1:8123",
+                state_dir=state_dir,
+            )
+            self.assertEqual(u_cmd[u_cmd.index("--ui-host") + 1], "0.0.0.0")
+            lan_args = [
+                u_cmd[i + 1] for i, tok in enumerate(u_cmd[:-1]) if tok == "--allow-lan-host"
+            ]
+            self.assertEqual(
+                lan_args,
+                [
+                    "embed-write-v1.review.lan.tuomovendelin.fi",
+                    "embed-write-alt.review.lan.tuomovendelin.fi",
+                ],
+            )
+
 
 class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
     def test_two_process_cpu_loopback_end_to_end(self) -> None:
@@ -933,6 +1040,83 @@ class TestWorkbenchLauncherLoopbackIntegration(unittest.TestCase):
                     demo_corr_file.unlink()
 
             # Confirm no orphaned child processes remain
+            self.assertIsNotNone(launcher.analysis_proc)
+            self.assertIsNotNone(launcher.ui_proc)
+            assert launcher.analysis_proc is not None
+            assert launcher.ui_proc is not None
+            self.assertIsNotNone(launcher.analysis_proc.poll())
+            self.assertIsNotNone(launcher.ui_proc.poll())
+
+    def test_cpu_launcher_lan_host_opt_in_smoke_d215(self) -> None:
+        """Real CPU launcher smoke test for --ui-host 0.0.0.0 --allow-lan-host <host> (D-215)."""
+        if shutil.which("node") is None:
+            self.fail("node binary is required for two-process launcher smoke test")
+
+        from service.workbench_launcher import LauncherConfig, WorkbenchLauncher
+
+        lan_host = "embed-write-v1.review.lan.tuomovendelin.fi"
+        with tempfile.TemporaryDirectory(prefix="wb-launcher-lan-") as tmp:
+            tmp_path = Path(tmp)
+            onnx_path = _export_tiny_onnx(tmp_path / "tiny.onnx", dim=16)
+            state_dir = tmp_path / "state"
+            report_path = tmp_path / "synthetic-lan-smoke.md"
+            report_path.write_text(
+                "# Synthetic LAN Preview Report\n\n"
+                "Calibration measurements remained stable across all test cycles.\n",
+                encoding="utf-8",
+            )
+
+            cfg = LauncherConfig(
+                profile="cpu",
+                host="127.0.0.1",
+                ui_host="0.0.0.0",
+                allow_lan_hosts=(lan_host,),
+                analysis_port=0,
+                ui_port=0,
+                report=report_path,
+                genres_dir=REPO_ROOT / "examples" / "demo",
+                state_dir=state_dir,
+                python_bin=sys.executable,
+                node_bin="node",
+                onnx_model=onnx_path,
+                startup_timeout=45.0,
+            )
+
+            launcher = WorkbenchLauncher(cfg, repo_root=REPO_ROOT)
+            try:
+                info = launcher.start()
+                self.assertEqual(info["host"], "127.0.0.1")
+                self.assertEqual(info["ui_host"], "0.0.0.0")
+                self.assertEqual(info["allow_lan_hosts"], [lan_host])
+                u_port = int(info["ui_port"])
+                self.assertGreater(u_port, 0)
+
+                # Loopback health works
+                status, _, _ = _http_request("127.0.0.1", u_port, "GET", "/api/analysis/status")
+                self.assertEqual(status, 200)
+
+                # Configured LAN host returns HTTP 200
+                status, _, raw = _http_request(
+                    "127.0.0.1",
+                    u_port,
+                    "GET",
+                    "/api/samples",
+                    headers={"Host": lan_host},
+                )
+                self.assertEqual(status, 200, msg=raw.decode("utf-8", errors="replace"))
+
+                # Arbitrary non-configured host returns HTTP 403
+                status, _, raw = _http_request(
+                    "127.0.0.1",
+                    u_port,
+                    "GET",
+                    "/api/samples",
+                    headers={"Host": "evil.example.com"},
+                )
+                self.assertEqual(status, 403, msg=raw.decode("utf-8", errors="replace"))
+            finally:
+                launcher.stop()
+
             self.assertIsNotNone(launcher.analysis_proc)
             self.assertIsNotNone(launcher.ui_proc)
             assert launcher.analysis_proc is not None
