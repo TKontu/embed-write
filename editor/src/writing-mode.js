@@ -521,8 +521,11 @@ export function createWritingModeController(opts = {}) {
           const prevBlock = latestBlocks[caretIdx - 1];
           if (prevBlock && endsWithTerminalPunctuation(prevBlock.text)) {
             scheduleSealed(latestBlocks, WRITING_MODE_TRIGGERS.PUNCTUATION_SPACE, timings.punctuationSpaceMs);
+            return;
           }
         }
+        // Resumed typing mid-sentence: cancel any pending boundary debounce so no fetch fires mid-sentence.
+        clearDispatchTimer();
       }
     },
 

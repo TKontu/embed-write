@@ -303,7 +303,8 @@ export {
   renderDocumentIoBar,
   mountDocumentIoBar,
 } from './document-io-bar.js';
-// D-216 Milestone N1: framework-free completed-sentence-only writing-mode engine (wired into editor/demo/live-analysis.js & app.js).
+// D-216 Milestone N1 / D-217: framework-free completed-sentence-only writing-mode engine
+// (wired into editor/demo/live-analysis.js, editor/demo/app.js, and obsidian-plugin/src/writing-mode.ts).
 export {
   SENTENCE_STATES,
   WRITING_MODE_TRIGGERS,
@@ -311,5 +312,33 @@ export {
   splitCompletedSentences,
   countWords,
   endsWithCompletedSentenceBoundary,
+  endsWithTerminalPunctuation,
   createWritingModeController,
 } from './writing-mode.js';
+// D-217: single shared framework-free UX policy core over stw.signal/v2
+// (wired into editor/demo/live-analysis.js and obsidian-plugin/src/{signals,client}.ts).
+export {
+  DEFAULT_BACKEND_URL,
+  LoopbackGuardError,
+  assertLoopbackUrl,
+  ROLE_SPECS,
+  MARK_SPECS,
+  getRoleSpec,
+  resolveRoleSpec,
+  getMarkSpec,
+  FORBIDDEN_I8_RE,
+  FORBIDDEN_D197_RE,
+  RAW_FLOAT_RE,
+  isNonDirectiveText,
+  sanitizeObjectiveText,
+  hasRawFloat,
+  formatConfidenceTier,
+  formatPercent,
+  GUIDING_NOTE_PRIORITY,
+  makePairKey,
+  flattenBatchSignals,
+  extractParagraphRole,
+  selectParagraphGuidingNote,
+  extractAllIssues,
+  extractSourceItems,
+} from './ux-core.js';

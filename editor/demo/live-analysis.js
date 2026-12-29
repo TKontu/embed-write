@@ -1,16 +1,46 @@
 // @ts-check
-// LY-01 (D-050, D-191, D-194): browser-safe live analysis client helper for editor/demo.
+// LY-01 (D-050, D-191, D-194, D-217): browser-safe live analysis client helper for editor/demo.
 // Zero external dependencies and zero `node:` imports so server.js buildImportMap() serves it cleanly.
+// Shared UX policy (I9 loopback guard, D-208 palette/marks, D-197/I8 guards, D-216 confidence tiers
+// and paragraph guiding notes) is imported directly from ../src/ux-core.js.
+
+import {
+  assertLoopbackUrl,
+  DEFAULT_BACKEND_URL,
+  FORBIDDEN_D197_RE,
+  FORBIDDEN_I8_RE,
+  formatConfidenceTier,
+  formatPercent,
+  getMarkSpec,
+  getRoleSpec,
+  GUIDING_NOTE_PRIORITY,
+  LoopbackGuardError,
+  makePairKey,
+  MARK_SPECS,
+  ROLE_SPECS,
+  sanitizeObjectiveText,
+  selectParagraphGuidingNote,
+} from '../src/ux-core.js';
+
+export {
+  assertLoopbackUrl,
+  DEFAULT_BACKEND_URL,
+  formatConfidenceTier,
+  formatPercent,
+  getMarkSpec,
+  getRoleSpec,
+  GUIDING_NOTE_PRIORITY,
+  LoopbackGuardError,
+  makePairKey,
+  MARK_SPECS,
+  ROLE_SPECS,
+  selectParagraphGuidingNote,
+};
 
 const VALID_LAYERS = new Set(['provisional', 'confirmed']);
 const VALID_OVERLAYS = new Set(['moves', 'register', 'support', 'redundancy', 'topic']);
 const VALID_GRANULARITIES = new Set(['document', 'section', 'paragraph', 'sentence']);
 const VALID_FITS = new Set(['out-of-place', 'off-register', 'unsupported']);
-// I8: banned quality/coherence/score vocabulary (matches analysis/signals.py BANNED_WORDS).
-const FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
-// D-197: banned judgmental/prescriptive vocabulary for objective signal labels
-// (word-boundary regex synced with Python analysis/signals.py _NON_DIRECTIVE_WORD_RE).
-const FORBIDDEN_D197_RE = /(?<![A-Za-z])(?:qualities|coherent|fillers?|fluffy?|cuttable|trims?|trimmed|trimming|keeps?|keeping|cuts?|cutting|deletes?|deleted|deleting|removes?|removed|removing|rewrites?|rewritten|rewriting|throat[_ -]clearing|empty[_ -]metadiscourse|bloat(?:ed)?|verbose|verbosity|wordy|shortens?|shortened|shortening|condenses?|condensed|condensing|eliminates?|eliminated|eliminating|must[_ -]fix|should[_ -](?:cut|trim|delete|remove|rewrite|shorten))(?![A-Za-z])/i;
 
 /**
  * Compute SHA-256 hex digest of UTF-8 text, matching `service.contract.node_hash`.
@@ -414,18 +444,6 @@ export function createLiveAnalysisClient(opts = {}) {
   }
 
   return { schedule, analyzeNow, cancel };
-}
-
-/**
- * Return a trimmed string if it is non-empty and free of I8/D-197 forbidden vocabulary, else ''.
- * @param {unknown} raw
- * @returns {string}
- */
-function sanitizeObjectiveText(raw) {
-  if (typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
-  if (!trimmed || FORBIDDEN_I8_RE.test(trimmed) || FORBIDDEN_D197_RE.test(trimmed)) return '';
-  return trimmed;
 }
 
 /**
@@ -1663,22 +1681,6 @@ export function buildLiveRegisterFlags(signals, doc) {
 }
 
 /**
- * RD-03: Canonical unordered pair key so `{a, b}` and `{b, a}` match identically.
- * Returns `''` for invalid or self-referential pairs.
- * Production caller: `editor/demo/app.js` and `filterSuppressedRedundancy`.
- * @param {unknown} first
- * @param {unknown} second
- * @returns {string}
- */
-export function makePairKey(first, second) {
-  if (typeof first !== 'string' || typeof second !== 'string') return '';
-  const a = first.trim();
-  const b = second.trim();
-  if (!a || !b || a === b) return '';
-  return a <= b ? `${a}\0${b}` : `${b}\0${a}`;
-}
-
-/**
  * Extract the canonical unordered pair key of a `redundancy` signal, supporting `stw.signal/v2`
  * `value.pair.{anchor_a, anchor_b}`, legacy `value.{other_node_id, paired_node_id, peer_node_id}`,
  * and `meta.{peer_node_id, paired_node_id}`.
@@ -2115,203 +2117,4 @@ export function computeVisibleDocViewport(view, win = globalThis.window, margin 
   const from = Math.max(0, Math.min(docSize, Math.trunc(Math.min(rawFrom, rawTo))));
   const to = Math.max(from, Math.min(docSize, Math.trunc(Math.max(rawFrom, rawTo))));
   return { from, to, margin: safeMargin };
-}
-
-// ---------------------------------------------------------------------------
-// D-216 Milestone N1: Calm UI formatting & paragraph-level guiding notes
-// ---------------------------------------------------------------------------
-
-/** Strict D-216 priority order for paragraph-level guiding notes (<= 1 pill per paragraph). */
-export const GUIDING_NOTE_PRIORITY = Object.freeze([
-  'cross_section_consistency',
-  'source_coverage',
-  'section_pacing',
-  'redundancy',
-  'contextual_density',
-]);
-
-/**
- * Map a numeric confidence/similarity `[0, 1]` to a calm verbal tier (`High` / `Moderate` / `Low`)
- * so the UI never displays raw `/\b0\.\d{3,}/` floats.
- * @param {unknown} value
- * @returns {'High' | 'Moderate' | 'Low'}
- */
-export function formatConfidenceTier(value) {
-  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-  if (n >= 0.8) return 'High';
-  if (n >= 0.55) return 'Moderate';
-  return 'Low';
-}
-
-/**
- * Format a `[0, 1]` ratio as a rounded integer percentage (e.g. `91%`), never a raw 3+ decimal float.
- * @param {unknown} value
- * @returns {string}
- */
-export function formatPercent(value) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '';
-  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
-}
-
-/**
- * Select at most ONE calm, non-directive paragraph guiding note for `nodeId` following D-216
- * strict priority order:
- * 1. `cross_section_consistency`
- * 2. `source_coverage` (strictly silent when `sourcesAttached` is false)
- * 3. `section_pacing`
- * 4. `redundancy` (label: "Repeated passage") / `contextual_density`
- *
- * @param {string} nodeId
- * @param {Array<{ node_id: string, kind: string, subkind?: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
- * @param {{ sourcesAttached?: boolean, suppressedPairKeys?: Set<string>, textById?: Map<string, string> }} [opts]
- */
-export function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
-  if (!nodeId || !Array.isArray(signals) || signals.length === 0) return null;
-  const sourcesAttached = opts.sourcesAttached === true;
-  const suppressed = opts.suppressedPairKeys ?? new Set();
-  const textById = opts.textById ?? new Map();
-
-  /** @type {Array<{ priority: number, kind: string, pillLabel: string, title: string, tier: 'High' | 'Moderate' | 'Low', summary: string, peerLabel: string, peerText: string, suppressionPair: { first: string, second: string } }>} */
-  const candidates = [];
-
-  for (const sig of signals) {
-    if (!sig || typeof sig !== 'object') continue;
-    const kind = sig.kind;
-    const priority = GUIDING_NOTE_PRIORITY.indexOf(kind);
-    if (priority < 0) continue;
-    if (kind === 'source_coverage' && !sourcesAttached) continue;
-
-    const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
-      ? /** @type {Record<string, any>} */ (sig.value)
-      : {};
-    const ev = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
-      ? /** @type {Record<string, any>} */ (val.evidence)
-      : {};
-    const pairObj = val.pair && typeof val.pair === 'object' && !Array.isArray(val.pair)
-      ? /** @type {Record<string, any>} */ (val.pair)
-      : null;
-    const anchorA = pairObj?.anchor_a && typeof pairObj.anchor_a === 'object' && !Array.isArray(pairObj.anchor_a)
-      ? /** @type {Record<string, any>} */ (pairObj.anchor_a)
-      : null;
-    const anchorB = pairObj?.anchor_b && typeof pairObj.anchor_b === 'object' && !Array.isArray(pairObj.anchor_b)
-      ? /** @type {Record<string, any>} */ (pairObj.anchor_b)
-      : null;
-    const anchorAId = typeof anchorA?.node_id === 'string' ? anchorA.node_id.trim() : '';
-    const anchorBId = typeof anchorB?.node_id === 'string' ? anchorB.node_id.trim() : '';
-    const peerAnchor = anchorBId && anchorBId !== nodeId
-      ? anchorB
-      : (anchorAId && anchorAId !== nodeId ? anchorA : anchorB);
-    const anchorPeerId = typeof peerAnchor?.node_id === 'string' ? peerAnchor.node_id.trim() : '';
-    const anchorPeerText = (
-      typeof peerAnchor?.sentence_text === 'string' && peerAnchor.sentence_text.trim()
-        ? peerAnchor.sentence_text.trim()
-        : (typeof peerAnchor?.context_text === 'string' && peerAnchor.context_text.trim()
-          ? peerAnchor.context_text.trim()
-          : '')
-    );
-
-    const peerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
-      ? val.peer_node_id.trim()
-      : (typeof val.other_node_id === 'string' && val.other_node_id.trim()
-        ? val.other_node_id.trim()
-        : (typeof ev.peer_node_id === 'string' && ev.peer_node_id.trim()
-          ? ev.peer_node_id.trim()
-          : anchorPeerId));
-    const bestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
-      ? val.best_match_unit_id.trim()
-      : (typeof ev.best_match_unit_id === 'string' && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : '');
-
-    const appliesToNode = sig.node_id === nodeId
-      || (kind === 'source_coverage' && bestMatchId === nodeId)
-      || ((kind === 'cross_section_consistency' || kind === 'redundancy') && (anchorAId === nodeId || anchorBId === nodeId));
-    if (!appliesToNode) continue;
-
-    const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? '').trim();
-    const first = kind === 'source_coverage' ? `source_coverage:${factId || nodeId}` : nodeId;
-    const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? 'note'}`;
-    const pairKey = makePairKey(first, second);
-    if (pairKey && suppressed.has(pairKey)) continue;
-
-    const tier = formatConfidenceTier(sig.confidence);
-    if (kind === 'cross_section_consistency') {
-      const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? (textById.get(peerId) ?? '') : '')).trim();
-      candidates.push({
-        priority,
-        kind,
-        pillLabel: 'Cross-section note',
-        title: 'Cross-section consistency',
-        tier,
-        summary: 'Related statement appears in another section with differing details.',
-        peerLabel: 'Other section passage',
-        peerText: peerText || 'Related passage in another section.',
-        suppressionPair: { first, second },
-      });
-    } else if (kind === 'source_coverage') {
-      const factText = String(val.fact_text ?? ev.fact_text ?? '').trim();
-      const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
-      candidates.push({
-        priority,
-        kind,
-        pillLabel: 'Source note',
-        title: 'Source coverage',
-        tier,
-        summary: simPct
-          ? `Attached source item relates to this passage (${simPct} overlap).`
-          : 'Attached source item relates to this passage.',
-        peerLabel: 'Source item',
-        peerText: factText || 'Attached source material.',
-        suppressionPair: { first, second },
-      });
-    } else if (kind === 'section_pacing') {
-      const observed = typeof val.observed === 'number' && Number.isFinite(val.observed) ? Math.round(val.observed) : null;
-      const low = typeof val.low_bound === 'number' && Number.isFinite(val.low_bound) ? Math.round(val.low_bound) : null;
-      const high = typeof val.high_bound === 'number' && Number.isFinite(val.high_bound) ? Math.round(val.high_bound) : null;
-      const summary = observed !== null && low !== null && high !== null
-        ? `Section length is ${observed} words compared to the typical ${low}–${high} range.`
-        : 'Section length differs from the typical range for this section type.';
-      candidates.push({
-        priority,
-        kind,
-        pillLabel: 'Section pacing',
-        title: 'Section pacing',
-        tier,
-        summary,
-        peerLabel: 'Reference envelope',
-        peerText: low !== null && high !== null ? `Typical range: ${low}–${high} words.` : 'Based on reference section pacing.',
-        suppressionPair: { first, second },
-      });
-    } else if (kind === 'redundancy') {
-      const simPct = formatPercent(val.similarity ?? ev.similarity);
-      const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? (textById.get(peerId) ?? '') : '')).trim();
-      candidates.push({
-        priority,
-        kind,
-        pillLabel: 'Repeated passage',
-        title: 'Repeated passage',
-        tier,
-        summary: simPct
-          ? `Similar wording appears in another passage (${simPct} similarity).`
-          : 'Similar wording appears in another passage.',
-        peerLabel: 'Matching passage',
-        peerText: peerText || 'Related passage elsewhere in this document.',
-        suppressionPair: { first, second },
-      });
-    } else if (kind === 'contextual_density') {
-      candidates.push({
-        priority,
-        kind,
-        pillLabel: 'Passage density',
-        title: 'Contextual density',
-        tier,
-        summary: 'Passage has lower concrete-detail density than surrounding paragraphs.',
-        peerLabel: 'Context',
-        peerText: 'Descriptive observation for this paragraph.',
-        suppressionPair: { first, second },
-      });
-    }
-  }
-
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => a.priority - b.priority);
-  return candidates[0];
 }
