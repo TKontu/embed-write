@@ -2103,3 +2103,177 @@ export function computeVisibleDocViewport(view, win = globalThis.window, margin 
   const to = Math.max(from, Math.min(docSize, Math.trunc(Math.max(rawFrom, rawTo))));
   return { from, to, margin: safeMargin };
 }
+
+// ---------------------------------------------------------------------------
+// D-216 Milestone N1: Calm UI formatting & paragraph-level guiding notes
+// ---------------------------------------------------------------------------
+
+/** Strict D-216 priority order for paragraph-level guiding notes (<= 1 pill per paragraph). */
+export const GUIDING_NOTE_PRIORITY = Object.freeze([
+  'cross_section_consistency',
+  'source_coverage',
+  'section_pacing',
+  'redundancy',
+  'contextual_density',
+]);
+
+/**
+ * Map a numeric confidence/similarity `[0, 1]` to a calm verbal tier (`High` / `Moderate` / `Low`)
+ * so the UI never displays raw `/\b0\.\d{3,}/` floats.
+ * @param {unknown} value
+ * @returns {'High' | 'Moderate' | 'Low'}
+ */
+export function formatConfidenceTier(value) {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  if (n >= 0.8) return 'High';
+  if (n >= 0.55) return 'Moderate';
+  return 'Low';
+}
+
+/**
+ * Format a `[0, 1]` ratio as a rounded integer percentage (e.g. `91%`), never a raw 3+ decimal float.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function formatPercent(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '';
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+}
+
+/**
+ * Select at most ONE calm, non-directive paragraph guiding note for `nodeId` following D-216
+ * strict priority order:
+ * 1. `cross_section_consistency`
+ * 2. `source_coverage` (strictly silent when `sourcesAttached` is false)
+ * 3. `section_pacing`
+ * 4. `redundancy` (label: "Repeated passage") / `contextual_density`
+ *
+ * @param {string} nodeId
+ * @param {Array<{ node_id: string, kind: string, subkind?: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals
+ * @param {{ sourcesAttached?: boolean, suppressedPairKeys?: Set<string>, textById?: Map<string, string> }} [opts]
+ */
+export function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
+  if (!nodeId || !Array.isArray(signals) || signals.length === 0) return null;
+  const sourcesAttached = opts.sourcesAttached === true;
+  const suppressed = opts.suppressedPairKeys ?? new Set();
+  const textById = opts.textById ?? new Map();
+
+  /** @type {Array<{ priority: number, kind: string, pillLabel: string, title: string, tier: 'High' | 'Moderate' | 'Low', summary: string, peerLabel: string, peerText: string, suppressionPair: { first: string, second: string } }>} */
+  const candidates = [];
+
+  for (const sig of signals) {
+    if (!sig || typeof sig !== 'object') continue;
+    const kind = sig.kind;
+    const priority = GUIDING_NOTE_PRIORITY.indexOf(kind);
+    if (priority < 0) continue;
+    if (kind === 'source_coverage' && !sourcesAttached) continue;
+
+    const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
+      ? /** @type {Record<string, any>} */ (sig.value)
+      : {};
+    const ev = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
+      ? /** @type {Record<string, any>} */ (val.evidence)
+      : {};
+
+    const peerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
+      ? val.peer_node_id.trim()
+      : (typeof val.other_node_id === 'string' && val.other_node_id.trim()
+        ? val.other_node_id.trim()
+        : (typeof ev.peer_node_id === 'string' && ev.peer_node_id.trim() ? ev.peer_node_id.trim() : ''));
+    const bestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
+      ? val.best_match_unit_id.trim()
+      : (typeof ev.best_match_unit_id === 'string' && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : '');
+
+    const appliesToNode = sig.node_id === nodeId
+      || (kind === 'source_coverage' && bestMatchId === nodeId);
+    if (!appliesToNode) continue;
+
+    const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? '').trim();
+    const first = kind === 'source_coverage' ? `source_coverage:${factId || nodeId}` : nodeId;
+    const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? 'note'}`;
+    const pairKey = makePairKey(first, second);
+    if (pairKey && suppressed.has(pairKey)) continue;
+
+    const tier = formatConfidenceTier(sig.confidence);
+    if (kind === 'cross_section_consistency') {
+      const peerText = String(val.text_b ?? ev.text_b ?? (peerId ? (textById.get(peerId) ?? '') : '')).trim();
+      candidates.push({
+        priority,
+        kind,
+        pillLabel: 'Cross-section note',
+        title: 'Cross-section consistency',
+        tier,
+        summary: 'Related statement appears in another section with differing details.',
+        peerLabel: 'Other section passage',
+        peerText: peerText || 'Related passage in another section.',
+        suppressionPair: { first, second },
+      });
+    } else if (kind === 'source_coverage') {
+      const factText = String(val.fact_text ?? ev.fact_text ?? '').trim();
+      const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
+      candidates.push({
+        priority,
+        kind,
+        pillLabel: 'Source note',
+        title: 'Source coverage',
+        tier,
+        summary: simPct
+          ? `Attached source item relates to this passage (${simPct} overlap).`
+          : 'Attached source item relates to this passage.',
+        peerLabel: 'Source item',
+        peerText: factText || 'Attached source material.',
+        suppressionPair: { first, second },
+      });
+    } else if (kind === 'section_pacing') {
+      const observed = typeof val.observed === 'number' && Number.isFinite(val.observed) ? Math.round(val.observed) : null;
+      const low = typeof val.low_bound === 'number' && Number.isFinite(val.low_bound) ? Math.round(val.low_bound) : null;
+      const high = typeof val.high_bound === 'number' && Number.isFinite(val.high_bound) ? Math.round(val.high_bound) : null;
+      const summary = observed !== null && low !== null && high !== null
+        ? `Section length is ${observed} words compared to the typical ${low}–${high} range.`
+        : 'Section length differs from the typical range for this section type.';
+      candidates.push({
+        priority,
+        kind,
+        pillLabel: 'Section pacing',
+        title: 'Section pacing',
+        tier,
+        summary,
+        peerLabel: 'Reference envelope',
+        peerText: low !== null && high !== null ? `Typical range: ${low}–${high} words.` : 'Based on reference section pacing.',
+        suppressionPair: { first, second },
+      });
+    } else if (kind === 'redundancy') {
+      const simPct = formatPercent(val.similarity ?? ev.similarity);
+      const peerText = String(val.text_b ?? ev.text_b ?? (peerId ? (textById.get(peerId) ?? '') : '')).trim();
+      candidates.push({
+        priority,
+        kind,
+        pillLabel: 'Repeated passage',
+        title: 'Repeated passage',
+        tier,
+        summary: simPct
+          ? `Similar wording appears in another passage (${simPct} similarity).`
+          : 'Similar wording appears in another passage.',
+        peerLabel: 'Matching passage',
+        peerText: peerText || 'Related passage elsewhere in this document.',
+        suppressionPair: { first, second },
+      });
+    } else if (kind === 'contextual_density') {
+      candidates.push({
+        priority,
+        kind,
+        pillLabel: 'Passage density',
+        title: 'Contextual density',
+        tier,
+        summary: 'Passage has lower concrete-detail density than surrounding paragraphs.',
+        peerLabel: 'Context',
+        peerText: 'Descriptive observation for this paragraph.',
+        suppressionPair: { first, second },
+      });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.priority - b.priority);
+  return candidates[0];
+}

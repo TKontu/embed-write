@@ -28,13 +28,26 @@ document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(read('../demo/index.htm
 document.querySelector('header.bar').getBoundingClientRect = () => rect(0, BAR);
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/legend' || u === '/api/genre') return json(JSON.parse(read(`../../examples/demo/${u.slice(5)}.json`)));
   if (u === '/api/samples') return json({ mode: 'report', samples: [SAMPLE] });
   if (u === `/api/sample/${SAMPLE}`) return new Response(markdown());
   if (u === `/api/moves/${SAMPLE}`) return json(moves());
   if (u === `/api/corrections/${SAMPLE}`) return json([]);
+  if (u === '/api/analysis/status') return json({ enabled: true, url: 'http://127.0.0.1:9999' });
+  if (u === '/api/analysis/batch' && init?.method === 'POST') {
+    const items = JSON.parse(String(init.body));
+    const list = Array.isArray(items) ? items : (items.items ?? []);
+    const results = list.map((item, idx) => ({
+      id: item.node_id,
+      node_id: item.node_id,
+      signals: (idx === 6 || idx === 34)
+        ? [{ node_id: item.node_id, level: 'paragraph', kind: 'support', overlay: 'support', fit: 'unsupported', value: { candidates: [] }, confidence: 0.85, method_ref: 'test/support', layer: 'confirmed' }]
+        : [],
+    }));
+    return json({ results });
+  }
   return json({ error: 'not found' }, 404);
 };
 

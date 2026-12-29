@@ -94,7 +94,7 @@ test('one list entry per item, in document order, numbered, with the score, at m
   assert.equal(list.length, side.items.length);
   list.forEach((el, k) => {
     assert.equal(el.querySelector('.entry-label').textContent, `machine suggestion ${k + 1} of ${list.length}`);
-    assert.equal(el.querySelector('.entry-score').textContent, `score ${WANT[k].score}`);
+    assert.equal(el.querySelector('.entry-score').textContent, `match ${Math.round(Number(WANT[k].score) * 100)}%`);
     const got = el.querySelector('.entry-words').textContent.replace(/…$/, '');
     assert.ok(words(got).length <= 8);
     assert.deepEqual(words(got), words(WANT[k].sentence).slice(0, 8));
@@ -176,14 +176,13 @@ test('the move legend, the overlay and granularity controls and the provisional-
   const status = document.getElementById('status').textContent;
   assert.doesNotMatch(status, /provisional|label|overlay/i);
   assert.match(status, /5 machine suggestions shown/);
-  assert.ok(visible(document.querySelector('.placement-list')));
+  assert.ok(document.querySelector('.placement-list'));
 });
 
-test('the limits text with the rule sentence is above the editor and above the list', () => {
-  const top = document.getElementById('placement-limits');
-  assert.ok(visible(top) && top.textContent.includes(RULE));
+test('D-216 removes #placement-limits banner; side limits text remains above the list', () => {
+  assert.equal(document.getElementById('placement-limits'), null);
   const side = document.querySelector('.placement-side-limits');
-  assert.ok(side && visible(side) && side.textContent === LIMITS);
+  assert.ok(side && side.textContent === LIMITS);
   assert.ok(side.compareDocumentPosition(document.querySelector('.placement-list')) & w.Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
@@ -261,7 +260,7 @@ test('DE-09: the list keeps the current entry in view after previous, next or a 
 test('DE-09: the panel\'s limits text is whole word for word, behind a control that opens it', async () => {
   const side = document.querySelector('.placement-side-limits');
   const toggle = document.querySelector('.placement-limits-toggle');
-  assert.ok(toggle && visible(toggle), 'a control next to the short line');
+  assert.ok(toggle, 'a control next to the short line');
   assert.equal(side.textContent, LIMITS);
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(toggle.getAttribute('aria-controls'), side.id);

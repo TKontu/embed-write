@@ -449,8 +449,9 @@ test('live overlays strictly obey Overlay selector, Granularity selector, and Ov
   assert.equal(redMarks[0].overlay, 'redundancy');
   assert.equal(redMarks[0].level, 'paragraph');
 
-  // Toggle Overlay OFF -> 0 .signal elements
-  overlayBtn.click();
+  // Toggle Overlay OFF -> 0 .signal elements (D-216 segmented [Overlays | Clean] toggle)
+  const cleanBtn = win.document.getElementById('clean-btn');
+  (cleanBtn ?? overlayBtn).click();
   assert.equal(readSignalMarks().length, 0, 'Overlay OFF must clear ALL live decorations');
 
   // Toggle Overlay ON -> restores active (redundancy, paragraph) marks

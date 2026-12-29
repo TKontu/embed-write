@@ -54,8 +54,7 @@ test('serves, labels and saves exactly the one report (name with spaces/non-ASCI
 
       const page = await (await fetch(run.url)).text();
       assert.doesNotMatch(page, /synthetic/i);
-      assert.match(page, /Provisional/);
-      assert.ok(page.includes(REPORT_LEGEND));
+      assert.match(page, /id="legend-panel-popover"/);
       const legend = await (await fetch(new URL('api/legend', run.url))).json();
       assert.equal(legend.provisional, true);
     } finally {
@@ -110,13 +109,12 @@ test('report mode keeps the Host/Origin guard', async () => {
   }
 });
 
-test('legend says synthetic only for the shipped sample folder', async () => {
-  const { SYNTHETIC_LEGEND } = await import('../demo/server.js');
+test('D-216: calm web shell omits legacy synthetic legend banner', async () => {
   let run = await startServer({ port: 0 });
   try {
     const page = await (await fetch(run.url)).text();
-    assert.ok(page.includes(SYNTHETIC_LEGEND));
-    assert.ok(page.includes('Provisional labels: synthetic'));
+    assert.ok(!page.includes('Provisional labels: synthetic'));
+    assert.match(page, /id="legend-panel-popover"/);
   } finally { await run.close(); }
   const dir = mkdtempSync(join(tmpdir(), 'demo-legend-'));
   try {
@@ -124,8 +122,8 @@ test('legend says synthetic only for the shipped sample folder', async () => {
     run = await startServer({ dir, port: 0 });
     try {
       const page = await (await fetch(run.url)).text();
-      assert.ok(page.includes('Provisional labels: unreviewed placeholders'));
-      assert.ok(!page.includes(SYNTHETIC_LEGEND));
+      assert.ok(!page.includes('Provisional labels: synthetic'));
+      assert.match(page, /id="legend-panel-popover"/);
     } finally { await run.close(); }
   } finally {
     rmSync(dir, { recursive: true, force: true });

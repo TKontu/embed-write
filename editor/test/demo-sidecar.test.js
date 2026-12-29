@@ -190,8 +190,7 @@ for (const [name, text] of [['malformed', '{"version": 1, "nodes": ['], ['unsupp
     assert.equal(ed.readOnly, false);
     assert.equal(ed.getMarkdown(), SRC);
     assert.equal(pageIds().filter(Boolean).length, 17);
-    assert.equal(el('doc-warning').hidden, false);
-    assert.match(el('doc-warning').textContent, /block ids/i);
+    assert.equal(el('doc-warning'), null, 'D-216 deletes #doc-warning banner');
     assert.equal(readFileSync(side('s.md'), 'utf8'), text, 'opening writes nothing');
     const before = pageIds();
     await save(/^Saved s\.md .*s\.md\.stw\.json\.bad-2/);
@@ -199,7 +198,7 @@ for (const [name, text] of [['malformed', '{"version": 1, "nodes": ['], ['unsupp
     assert.equal(readFileSync(`${side('s.md')}.bad-2`, 'utf8'), text);
     await open('s.md');
     assert.deepEqual(pageIds(), before);
-    assert.equal(el('doc-warning').hidden, true);
+    assert.equal(el('doc-warning'), null);
   });
 }
 
@@ -231,7 +230,7 @@ test('a sidecar that could not be read is not replaced by one with new ids', asy
   const old = readFileSync(side('s.md'), 'utf8');
   intercept = (url, init) => (!init && url.startsWith('/api/sidecar/') ? Promise.resolve(new Response('no', { status: 500 })) : null);
   await open('s.md');
-  assert.equal(el('doc-warning').hidden, false);
+  assert.equal(el('doc-warning'), null, 'D-216 deletes #doc-warning banner');
   await save(/^Text of s\.md saved .*block ids were not saved/);
   assert.equal(readFileSync(side('s.md'), 'utf8'), old);
 });
@@ -239,8 +238,8 @@ test('a sidecar that could not be read is not replaced by one with new ids', asy
 test('unsupported document in the page: warning, Save disabled and refused, then an editable one works', async () => {
   const ed = await open('unsupported.md');
   assert.equal(ed.readOnly, true);
-  assert.equal(el('doc-warning').hidden, false);
-  assert.match(el('doc-warning').textContent, /read-only/);
+  assert.equal(el('doc-warning'), null, 'D-216 deletes #doc-warning banner');
+  assert.match(status(), /read-only/);
   assert.equal(document.querySelector('textarea.md-source').value, BAD);
   assert.equal(el('save-btn').disabled, true);
   el('source-btn').click();
@@ -255,7 +254,7 @@ test('unsupported document in the page: warning, Save disabled and refused, then
   assert.equal(existsSync(side('unsupported.md')), false);
   await open('s.md');
   assert.equal(el('save-btn').disabled, false);
-  assert.equal(el('doc-warning').hidden, true);
+  assert.equal(el('doc-warning'), null);
 });
 
 /** Raw request: fetch would normalise `..` before sending. */

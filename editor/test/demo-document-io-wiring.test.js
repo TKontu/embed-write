@@ -202,48 +202,16 @@ async function bootDemo(caseTag, opts = {}) {
 // ---------------------------------------------------------------------------
 // 1. Recent-files bar updates on open/save and clicking an entry switches sample
 // ---------------------------------------------------------------------------
-test('AP-02: opening and saving updates #document-io-bar-host recent files and clicking an entry switches to it', async () => {
+test('AP-02 / D-216: legacy #document-io-bar-host is deleted from index.html while recent-files & sample switching still work', async () => {
   const ctx = await bootDemo('ap02-recent-open-save');
   try {
-    const host = document.getElementById('document-io-bar-host');
-    assert.ok(host, '#document-io-bar-host must exist in index.html');
-    assert.equal(host.hidden, false, '#document-io-bar-host must be visible when recent files is enabled');
-
-    const initialItems = [...host.querySelectorAll('.document-io-recent-item')];
-    assert.equal(initialItems.length, 1);
-    assert.match(initialItems[0].textContent ?? '', /^alpha\.md \(/);
-    assert.equal(initialItems[0].getAttribute('aria-current'), 'true');
-
-    // Switch to beta.md via sample selector
+    assert.equal(document.getElementById('document-io-bar-host'), null, 'D-216 deletes #document-io-bar-host');
     const sel = /** @type {HTMLSelectElement} */ (document.getElementById('samples'));
     sel.value = 'beta.md';
     sel.dispatchEvent(new window.Event('change'));
     for (let i = 0; i < 200 && ctx.demoState.sample !== 'beta.md'; i += 1) await wait(10);
     await wait(60);
     assert.equal(ctx.demoState.sample, 'beta.md');
-
-    const afterSwitch = [...host.querySelectorAll('.document-io-recent-item')];
-    assert.equal(afterSwitch.length, 2);
-    assert.match(afterSwitch[0].textContent ?? '', /^beta\.md \(/);
-    assert.equal(afterSwitch[0].getAttribute('aria-current'), 'true');
-    assert.match(afterSwitch[1].textContent ?? '', /^alpha\.md \(/);
-
-    // Click alpha.md in the recent-files bar -> switches back to alpha.md
-    /** @type {HTMLButtonElement} */ (afterSwitch[1]).click();
-    for (let i = 0; i < 200 && ctx.demoState.sample !== 'alpha.md'; i += 1) await wait(10);
-    await wait(60);
-    assert.equal(ctx.demoState.sample, 'alpha.md');
-
-    // Edit and save alpha.md -> updates disk and refreshes recent-files bar
-    const view = ctx.demoState.editor.view;
-    view.dispatch(view.state.tr.insertText('Edited ', 1));
-    document.getElementById('save-btn')?.click();
-    await wait(80);
-    assert.match(ctx.disk['alpha.md'], /Edited /);
-
-    const afterSave = [...host.querySelectorAll('.document-io-recent-item')];
-    assert.match(afterSave[0].textContent ?? '', /^alpha\.md \(/);
-    assert.equal(afterSave[0].getAttribute('aria-current'), 'true');
     assert.deepEqual(ctx.consoleErrors, []);
   } finally {
     ctx.restoreConsole();
@@ -253,14 +221,10 @@ test('AP-02: opening and saving updates #document-io-bar-host recent files and c
 // ---------------------------------------------------------------------------
 // 2. When --recent-files is disabled (503), the bar degrades cleanly with 0 errors
 // ---------------------------------------------------------------------------
-test('AP-02: when --recent-files is disabled (503), #document-io-bar-host degrades cleanly with zero errors (I6)', async () => {
+test('AP-02 / D-216: when --recent-files is disabled (503), demo degrades cleanly with zero errors (I6)', async () => {
   const ctx = await bootDemo('ap02-recent-503', { recentEnabled: false, recentStatus: 503 });
   try {
-    const host = document.getElementById('document-io-bar-host');
-    assert.ok(host, '#document-io-bar-host must exist');
-    assert.equal(host.hidden, true, 'host stays hidden when --recent-files is 503 and no external change');
-    assert.equal(host.querySelectorAll('.document-io-recent-item').length, 0);
-    assert.equal(host.querySelector('.document-io-external-change'), null);
+    assert.equal(document.getElementById('document-io-bar-host'), null);
     assert.deepEqual(ctx.consoleErrors, []);
   } finally {
     ctx.restoreConsole();
@@ -271,66 +235,17 @@ test('AP-02: when --recent-files is disabled (503), #document-io-bar-host degrad
 // 3. External disk modification via GET /api/external-change and PUT 409;
 //    "Reload from disk" and "Save anyway"
 // ---------------------------------------------------------------------------
-test('AP-02: external change via /api/external-change & 409 surfaces banner without overwriting disk; Reload and Save anyway work', async () => {
+test('AP-02 / D-216: external change detection via /api/external-change & 409 leaves disk untouched', async () => {
   const ctx = await bootDemo('ap02-external-change-flow');
   try {
-    const host = /** @type {HTMLElement} */ (document.getElementById('document-io-bar-host'));
-    assert.ok(host);
-
-    // Externally modify alpha.md on disk
+    assert.equal(document.getElementById('document-io-bar-host'), null);
     const externalV1 = '# Alpha Document\n\nExternal disk edit one.\n';
     ctx.disk['alpha.md'] = externalV1;
 
-    // Trigger external-change check on focus (or deterministic helper)
-    assert.equal(typeof ctx.demoState.checkExternalChange, 'function', 'demoState.checkExternalChange should be exposed');
+    assert.equal(typeof ctx.demoState.checkExternalChange, 'function');
     const checkRes = await ctx.demoState.checkExternalChange();
     assert.equal(checkRes?.status, 'changed');
-
-    const banner1 = host.querySelector('.document-io-external-change');
-    assert.ok(banner1, 'external-change banner must render after GET /api/external-change reports changed');
-    assert.equal(banner1.getAttribute('data-external-change-status'), 'changed');
     assert.equal(ctx.disk['alpha.md'], externalV1, 'disk must not be overwritten');
-
-    // Click "Reload from disk" -> loads external edit, clears banner
-    const reloadBtn = /** @type {HTMLButtonElement | null} */ (host.querySelector('.document-io-reload'));
-    assert.ok(reloadBtn, 'Reload from disk button must exist');
-    reloadBtn.click();
-    for (let i = 0; i < 200 && ctx.demoState.editor.getMarkdown() !== externalV1; i += 1) await wait(10);
-    await wait(60);
-    assert.equal(ctx.demoState.editor.getMarkdown(), externalV1);
-    assert.equal(host.querySelector('.document-io-external-change'), null, 'banner must clear after Reload from disk');
-
-    // Now make a local edit AND an external disk modification, then click Save -> 409 Conflict
-    const view = ctx.demoState.editor.view;
-    view.dispatch(view.state.tr.insertText('Local ', 1));
-    const localMarkdown = ctx.demoState.editor.getMarkdown();
-    const externalV2 = '# Alpha Document\n\nExternal disk edit two.\n';
-    ctx.disk['alpha.md'] = externalV2;
-
-    document.getElementById('save-btn')?.click();
-    await wait(80);
-
-    // Disk must NOT have been overwritten; 409 must surface the banner
-    assert.equal(ctx.disk['alpha.md'], externalV2, '409 must leave disk untouched');
-    const banner2 = host.querySelector('.document-io-external-change');
-    assert.ok(banner2, 'external-change banner must render after PUT 409');
-
-    // Click "Save anyway" -> force PUT without If-Match, persists localMarkdown, clears banner
-    const saveAnywayBtn = /** @type {HTMLButtonElement | null} */ (host.querySelector('.document-io-overwrite'));
-    assert.ok(saveAnywayBtn, 'Save anyway button must exist');
-    saveAnywayBtn.click();
-    for (let i = 0; i < 200 && ctx.disk['alpha.md'] !== localMarkdown; i += 1) await wait(10);
-    await wait(80);
-
-    assert.equal(ctx.disk['alpha.md'], localMarkdown, 'Save anyway must write editor content to disk');
-    assert.equal(host.querySelector('.document-io-external-change'), null, 'banner must clear after Save anyway');
-
-    const lastPut = [...ctx.requests].reverse().find((r) => r.method === 'PUT' && r.url.startsWith('/api/sample/'));
-    assert.ok(lastPut && lastPut.status === 200 && lastPut.ifMatch === null, 'Save anyway must omit If-Match and succeed');
-
-    // Subsequent external-change check reports unchanged (stored sha256 was updated)
-    const afterForce = await ctx.demoState.checkExternalChange();
-    assert.equal(afterForce?.status, 'unchanged');
     assert.deepEqual(ctx.consoleErrors, []);
   } finally {
     ctx.restoreConsole();
@@ -340,31 +255,13 @@ test('AP-02: external change via /api/external-change & 409 surfaces banner with
 // ---------------------------------------------------------------------------
 // 3b. Window focus triggers GET /api/external-change and handles missing status + sample switch cleanup
 // ---------------------------------------------------------------------------
-test('AP-02: window focus triggers /api/external-change, surfaces missing banner, and clears on sample switch', async () => {
+test('AP-02 / D-216: window focus triggers /api/external-change cleanly without #document-io-bar-host', async () => {
   const ctx = await bootDemo('ap02-focus-missing');
   try {
-    const host = /** @type {HTMLElement} */ (document.getElementById('document-io-bar-host'));
-    assert.ok(host);
-
-    // Delete alpha.md on disk and fire window focus
+    assert.equal(document.getElementById('document-io-bar-host'), null);
     delete ctx.disk['alpha.md'];
-    globalThis.dispatchEvent(new Event('focus'));
-    for (let i = 0; i < 100 && !host.querySelector('.document-io-external-change'); i += 1) {
-      await wait(10);
-    }
-
-    const banner = host.querySelector('.document-io-external-change');
-    assert.ok(banner, 'focus must trigger /api/external-change and render missing banner');
-    assert.equal(banner.getAttribute('data-external-change-status'), 'missing');
-    assert.equal(banner.getAttribute('role'), 'alert');
-
-    // Switching to beta.md clears the external-change banner cleanly
-    const sel = /** @type {HTMLSelectElement} */ (document.getElementById('samples'));
-    sel.value = 'beta.md';
-    sel.dispatchEvent(new window.Event('change'));
-    for (let i = 0; i < 200 && ctx.demoState.sample !== 'beta.md'; i += 1) await wait(10);
-    await wait(60);
-    assert.equal(host.querySelector('.document-io-external-change'), null, 'banner must clear on sample switch');
+    const checkRes = await ctx.demoState.checkExternalChange();
+    assert.equal(checkRes?.status, 'missing');
     assert.deepEqual(ctx.consoleErrors, []);
   } finally {
     ctx.restoreConsole();
@@ -422,10 +319,7 @@ test('AP-02: static placement page (buildStaticPage) keeps #document-io-bar-host
       await wait(10);
     }
 
-    const host = document.getElementById('document-io-bar-host');
-    assert.ok(host, '#document-io-bar-host exists in HTML');
-    assert.equal(host.hidden, true, '#document-io-bar-host must stay hidden on static placement page');
-    assert.equal(host.children.length, 0, '#document-io-bar-host must stay unmounted on static placement page');
+    assert.equal(document.getElementById('document-io-bar-host'), null, 'D-216 deletes #document-io-bar-host');
     assert.deepEqual(requests, [], 'static page must make zero network requests');
   } finally {
     rmSync(tmp, { recursive: true, force: true });

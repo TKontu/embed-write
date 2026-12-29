@@ -347,8 +347,10 @@ assert.ok(
 );
 
 // Edit ONLY S2 (leaving S1 untouched), then count ProseMirror doc steps during all post-edit analysis updates.
+// D-216 completed-sentence writing mode seals S2 on blur / sentence completion.
 phase = 'post-edit';
-view.dispatch(view.state.tr.insertText(' EDITED_S2', s2.pos + s2.size - 1));
+view.dispatch(view.state.tr.insertText(' EDITED_S2. ', s2.pos + s2.size - 1));
+view.dom.dispatchEvent(new window.FocusEvent('blur'));
 
 let postEditDocSteps = 0;
 const origDispatch = view.dispatch.bind(view);

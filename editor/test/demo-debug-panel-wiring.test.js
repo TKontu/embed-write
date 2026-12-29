@@ -399,8 +399,10 @@ test('LY-08: refreshLiveDebugPanel preserves open toggle state, refreshes on exp
     activePayload = payloadAfterBatch;
     const beforeBatchDebugCount = debugRequests.length;
     const view = demoState.editor.view;
-    view.dispatch(view.state.tr.insertText(' Updated.', view.state.doc.content.size - 1));
-    for (let i = 0; i < 100 && debugRequests.length <= beforeBatchDebugCount; i += 1) {
+    const insertAt = view.state.doc.content.size - 1;
+    view.dispatch(view.state.tr.insertText(' Updated. ', insertAt));
+    view.dom.dispatchEvent(new window.FocusEvent('blur'));
+    for (let i = 0; i < 120 && debugRequests.length <= beforeBatchDebugCount; i += 1) {
       await wait(15);
     }
     await wait(30);

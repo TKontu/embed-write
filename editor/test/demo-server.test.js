@@ -68,7 +68,8 @@ test('the page and browser modules are served over localhost', async () => {
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.match(html, /type="importmap"/);
-    assert.match(html, /Provisional labels: synthetic/);
+    assert.match(html, /id="bar"/);
+    assert.doesNotMatch(html, /Provisional labels: synthetic/);
     for (const path of ['@app/demo/app.js', '@docmodel/src/index.js', '@nm/e/prosemirror-view/dist/index.js']) {
       const res = await fetch(new URL(path, run.url));
       assert.equal(res.status, 200, path);

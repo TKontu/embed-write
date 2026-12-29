@@ -264,7 +264,7 @@ test('static mode (!liveAnalysisEnabled): open issues are byte-for-byte unchange
   assert.equal(issues.some((i) => i.kind === 'unsupported-claim'), false, 'static mode must not emit unsupported-claim');
   assert.equal(issues.some((i) => i.kind === 'off-register'), false, 'static mode must not emit off-register');
   assert.ok(issues.some((i) => i.kind === 'missing-move'), 'static mode still emits missing-move');
-  assert.ok(issues.some((i) => i.kind === 'unlabeled'), 'static mode still emits unlabeled');
+  assert.equal(issues.some((i) => i.kind === 'unlabeled'), false, 'D-216 suppresses Unlabeled passage spam');
 
   await demoState.editor.destroy();
 });

@@ -1,12 +1,12 @@
 // @ts-check
 // DE-02: the thin demo page. One document at a time; no corpus loop.
-import { createEditor, showProposal } from '../src/index.js';
+import { createEditor, createWritingModeController, showProposal } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
   buildPairedObservations, computeVisibleDocViewport, createLiveAnalysisClient, filterLiveNonMoveSignals,
-  filterSuppressedRedundancy, makePairKey, renderPairedPanel, viewportsEqual } from './live-analysis.js';
+  filterSuppressedRedundancy, makePairKey, renderPairedPanel, selectParagraphGuidingNote, viewportsEqual } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
@@ -28,7 +28,6 @@ import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionP
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
 import { BANNER_LINE, BANNER_MORE } from './banner.js';
-import { mountInsertBar } from './insert-bar.js';
 import { paletteCss, themeFromSearch } from '../src/palette.js';
 import { createAutosave } from '../src/autosave-core.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
@@ -85,8 +84,26 @@ const ui = {
   granularity: /** @type {HTMLSelectElement} */ (byId('granularity-select')),
   overlaySelect: /** @type {HTMLSelectElement} */ (byId('overlay-select')),
   status: byId('status'),
-  warning: byId('doc-warning'),
-  limits: byId('placement-limits'),
+  statusDot: /** @type {HTMLElement | null} */ (document.getElementById('status-dot')),
+  cleanBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('clean-btn')),
+  legendToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('legend-toggle-btn')),
+  legendPopover: /** @type {HTMLElement | null} */ (document.getElementById('legend-panel-popover')),
+  filtersToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('filters-toggle-btn')),
+  filtersPopover: /** @type {HTMLElement | null} */ (document.getElementById('filters-popover')),
+  issuesDrawerBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('issues-drawer-btn')),
+  issuesDrawer: /** @type {HTMLElement | null} */ (document.getElementById('drawer-issues')),
+  issuesBadge: /** @type {HTMLElement | null} */ (document.getElementById('issues-badge')),
+  sourcesDrawerBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('sources-drawer-btn')),
+  sourcesDrawer: /** @type {HTMLElement | null} */ (document.getElementById('drawer-sources')),
+  sourcesBadge: /** @type {HTMLElement | null} */ (document.getElementById('sources-badge')),
+  settingsDrawerBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('settings-drawer-btn')),
+  settingsDrawer: /** @type {HTMLElement | null} */ (document.getElementById('drawer-settings')),
+  exportDrawer: /** @type {HTMLElement | null} */ (document.getElementById('drawer-export')),
+  themeToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('theme-toggle-btn')),
+  marginNotes: /** @type {HTMLElement | null} */ (document.getElementById('margin-notes')),
+  paraNotePopover: /** @type {HTMLElement | null} */ (document.getElementById('para-note-popover')),
+  warning: /** @type {HTMLElement | null} */ (document.getElementById('doc-warning')),
+  limits: /** @type {HTMLElement | null} */ (document.getElementById('placement-limits')),
   analysisFlagsNotice: /** @type {HTMLElement | null} */ (document.getElementById('analysis-flags-notice')),
   root: byId('editor'),
   minimap: byId('minimap'),
@@ -176,8 +193,278 @@ const state = {
 };
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
 export const demoState = state;
-/** BH-08 slice 1: the insert bar above the editor; served demo only, never on the static page (DE-11). */
-const insertBar = STATIC ? null : mountInsertBar(/** @type {HTMLElement} */ (document.querySelector('main.layout')), () => state.editor);
+/** D-216 Milestone N1: completed-sentence-only writing-mode controller (disposed on doc switch). */
+/** @type {ReturnType<typeof createWritingModeController> | null} */
+let writingMode = null;
+/** @type {'typing' | 'paste' | 'undo'} */
+let lastInputKind = 'typing';
+/** @type {string | null} */
+let openParaNoteId = null;
+
+/**
+ * Extract writing-mode block inputs `{ nodeId, text, sectionId, sectionHeading }` from a ProseMirror doc.
+ * @param {import('prosemirror-model').Node} doc
+ */
+function extractWritingModeBlocks(doc) {
+  /** @type {Array<{ nodeId: string, text: string, sectionId: string, sectionHeading: string }>} */
+  const blocks = [];
+  let currentSectionId = 'doc';
+  let currentSectionHeading = '';
+  doc.descendants((node) => {
+    const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+    if (node.type?.name === 'heading') {
+      if (id) currentSectionId = id;
+      currentSectionHeading = typeof node.textContent === 'string' ? node.textContent.trim() : '';
+    }
+    if (node.isTextblock) {
+      if (id) {
+        blocks.push({
+          nodeId: id,
+          text: typeof node.textContent === 'string' ? node.textContent : '',
+          sectionId: currentSectionId,
+          sectionHeading: currentSectionHeading,
+        });
+      }
+      return false;
+    }
+    return true;
+  });
+  return blocks;
+}
+
+/**
+ * Extract caret `{ nodeId, offset }` within the active textblock from a ProseMirror EditorState.
+ * @param {import('@milkdown/prose/state').EditorState} editorState
+ */
+function extractWritingModeCaret(editorState) {
+  const { $from } = editorState.selection;
+  for (let d = $from.depth; d >= 1; d -= 1) {
+    const node = $from.node(d);
+    if (node.isTextblock) {
+      const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      if (id) {
+        return { nodeId: id, offset: $from.parentOffset };
+      }
+    }
+  }
+  return null;
+}
+
+/** Close all floating calm popovers and drawers. */
+function closeAllCalmPopovers(exceptId = null) {
+  /** @type {Array<[HTMLButtonElement | null, HTMLElement | null]>} */
+  const pairs = [
+    [ui.legendToggleBtn, ui.legendPopover],
+    [ui.filtersToggleBtn, ui.filtersPopover],
+    [ui.issuesDrawerBtn, ui.issuesDrawer],
+    [ui.sourcesDrawerBtn, ui.sourcesDrawer],
+    [ui.settingsDrawerBtn, ui.settingsDrawer],
+    [ui.exportContextBtn, ui.exportDrawer],
+  ];
+  for (const [btn, panel] of pairs) {
+    if (!panel) continue;
+    if (exceptId && panel.id === exceptId) continue;
+    panel.hidden = true;
+    btn?.setAttribute('aria-expanded', 'false');
+  }
+  if (ui.paraNotePopover && exceptId !== ui.paraNotePopover.id) {
+    ui.paraNotePopover.hidden = true;
+    openParaNoteId = null;
+  }
+}
+
+/** Toggle one floating popover or drawer cleanly without paper reflow. */
+function toggleCalmPopover(btn, panel) {
+  if (!panel) return;
+  const willOpen = panel.hidden;
+  closeAllCalmPopovers(willOpen ? panel.id : null);
+  panel.hidden = !willOpen;
+  btn?.setAttribute('aria-expanded', String(willOpen));
+}
+
+/** Close the paragraph guiding-note peer-context popover. */
+function closeParagraphNotePopover() {
+  if (!ui.paraNotePopover) return;
+  ui.paraNotePopover.hidden = true;
+  ui.paraNotePopover.replaceChildren();
+  openParaNoteId = null;
+  if (ui.marginNotes) {
+    for (const pill of ui.marginNotes.querySelectorAll('.para-note-pill')) {
+      pill.setAttribute('aria-expanded', 'false');
+    }
+  }
+}
+
+/**
+ * Open the calm, strictly non-directive peer-context popover (D-197/I8/D-213: NEVER <del> diff).
+ * @param {NonNullable<ReturnType<typeof selectParagraphGuidingNote>>} note
+ * @param {string} nodeId
+ * @param {NonNullable<typeof state.editor>} editor
+ */
+function openParagraphNotePopover(note, nodeId, editor) {
+  const pop = ui.paraNotePopover;
+  if (!pop) return;
+  closeAllCalmPopovers(pop.id);
+  openParaNoteId = nodeId;
+
+  const head = document.createElement('div');
+  head.className = 'para-note-head';
+  const title = document.createElement('p');
+  title.className = 'para-note-title';
+  title.textContent = note.title;
+  const tier = document.createElement('span');
+  tier.className = 'para-note-tier';
+  tier.textContent = note.tier;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'ib';
+  closeBtn.textContent = 'Close';
+  closeBtn.addEventListener('click', () => closeParagraphNotePopover());
+  head.append(title, tier, closeBtn);
+
+  const summary = document.createElement('p');
+  summary.className = 'para-note-summary';
+  summary.textContent = note.summary;
+
+  const peerBox = document.createElement('div');
+  peerBox.className = 'para-note-peer-box';
+  const peerLabel = document.createElement('p');
+  peerLabel.className = 'para-note-peer-label';
+  peerLabel.textContent = note.peerLabel;
+  const peerText = document.createElement('p');
+  peerText.className = 'para-note-peer-text';
+  peerText.textContent = note.peerText;
+  peerBox.append(peerLabel, peerText);
+
+  const actions = document.createElement('div');
+  actions.className = 'para-note-actions';
+  const intentionalBtn = document.createElement('button');
+  intentionalBtn.type = 'button';
+  intentionalBtn.className = 'para-note-btn';
+  intentionalBtn.textContent = 'Mark intentional';
+  intentionalBtn.addEventListener('click', () => {
+    const key = makePairKey(note.suppressionPair.first, note.suppressionPair.second);
+    if (key) suppressedPairKeys.add(key);
+    if (suppressionApiEnabled) {
+      void handleSuppressPair(note.suppressionPair);
+    }
+    closeParagraphNotePopover();
+    renderParagraphGuidingNotes(editor);
+  });
+  actions.append(intentionalBtn);
+
+  pop.replaceChildren(head, summary, peerBox, actions);
+  pop.hidden = false;
+}
+
+/**
+ * D-216: Render at most ONE quiet margin pill per completed paragraph in `#margin-notes`,
+ * ONLY when the caret is outside paragraph P, Overlays mode is active, and >= 1 concrete finding applies.
+ * @param {typeof state.editor} editor
+ */
+function renderParagraphGuidingNotes(editor) {
+  const rail = ui.marginNotes;
+  if (!rail) return;
+  if (STATIC || placementActive || !liveAnalysisEnabled || !editor || !editor.parsed || !overlayOn) {
+    rail.replaceChildren();
+    closeParagraphNotePopover();
+    return;
+  }
+
+  const doc = editor.view.state.doc;
+  const activeParaId = writingMode?.getActiveParagraphId() ?? null;
+  /** @type {Map<string, string>} */
+  const textById = new Map();
+  /** @type {Array<{ nodeId: string, pos: number, text: string }>} */
+  const paragraphs = [];
+
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) {
+      const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      const text = typeof node.textContent === 'string' ? node.textContent.trim() : '';
+      if (id && text) {
+        textById.set(id, text);
+        if (node.type?.name === 'paragraph') {
+          paragraphs.push({ nodeId: id, pos, text });
+        }
+      }
+      return false;
+    }
+    return true;
+  });
+
+  /** @type {HTMLElement[]} */
+  const pills = [];
+  const railRect = typeof rail.getBoundingClientRect === 'function' ? rail.getBoundingClientRect() : null;
+  let lastBottom = 0;
+
+  for (const para of paragraphs) {
+    // D-216 invariant: never show/shift margin pill on the paragraph containing the caret.
+    if (activeParaId && para.nodeId === activeParaId) continue;
+
+    const note = selectParagraphGuidingNote(para.nodeId, liveSignals, {
+      sourcesAttached,
+      suppressedPairKeys,
+      textById,
+    });
+    if (!note) continue;
+
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'para-note-pill';
+    pill.dataset.nodeId = para.nodeId;
+    pill.dataset.noteKind = note.kind;
+    pill.setAttribute('aria-expanded', String(openParaNoteId === para.nodeId));
+    const dot = document.createElement('span');
+    dot.className = 'pill-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const lbl = document.createElement('span');
+    lbl.textContent = note.pillLabel;
+    pill.append(dot, lbl);
+
+    // Position calmly beside the paragraph without shifting layout
+    try {
+      const domNode = /** @type {HTMLElement | null} */ (editor.view.nodeDOM(para.pos));
+      if (domNode && railRect && typeof domNode.getBoundingClientRect === 'function') {
+        const paraTop = Math.max(0, Math.round(domNode.getBoundingClientRect().top - railRect.top));
+        const top = Math.max(paraTop, lastBottom);
+        pill.style.top = `${top}px`;
+        lastBottom = top + 30;
+      }
+    } catch { /* jsdom fallback */ }
+
+    pill.addEventListener('click', () => {
+      if (openParaNoteId === para.nodeId) {
+        closeParagraphNotePopover();
+      } else {
+        openParagraphNotePopover(note, para.nodeId, editor);
+        pill.setAttribute('aria-expanded', 'true');
+      }
+    });
+    pills.push(pill);
+  }
+
+  rail.replaceChildren(...pills);
+  if (openParaNoteId && !pills.some((p) => p.dataset.nodeId === openParaNoteId)) {
+    closeParagraphNotePopover();
+  }
+}
+
+/** Update top-bar drawer badges cleanly (zero raw floats). */
+function updateDrawerBadges(pairsCount, descriptiveCount, sourcesCount) {
+  const issuesTotal = pairsCount + descriptiveCount;
+  if (ui.issuesBadge) {
+    ui.issuesBadge.textContent = String(issuesTotal);
+    ui.issuesBadge.hidden = issuesTotal <= 0;
+  }
+  if (ui.sourcesDrawerBtn) {
+    ui.sourcesDrawerBtn.hidden = !sourcesAttached;
+  }
+  if (ui.sourcesBadge) {
+    ui.sourcesBadge.textContent = String(sourcesCount);
+    ui.sourcesBadge.hidden = !sourcesAttached || sourcesCount <= 0;
+  }
+}
 
 /**
  * FM-01 (demo): the in-page link dialog behind createEditor's onLinkRequest. Resolves the trimmed
@@ -283,6 +570,12 @@ function overlaySummary() {
 function setStatus(message, bad = false) {
   ui.status.textContent = message;
   ui.status.dataset.bad = bad ? '1' : '0';
+  if (ui.statusDot) {
+    ui.statusDot.title = message;
+    ui.statusDot.dataset.state = bad
+      ? 'error'
+      : (/^Saved\b/i.test(message) ? 'saved' : 'idle');
+  }
 }
 
 /** @param {string} url @returns {Promise<any>} */
@@ -303,12 +596,24 @@ function renderLegend() {
 
 function updateSourceButton() {
   ui.source.textContent = state.editor?.isSourceView() ? 'Rich view' : 'Source view';
-  insertBar?.refresh();
+}
+
+/** Sync the [Overlays | Clean] segmented toggle with 0 px paper reflow. @param {boolean} on */
+function syncOverlayToggleUi(on) {
+  document.body.dataset.overlayMode = on ? 'overlays' : 'clean';
+  if (ui.cleanBtn) {
+    ui.overlay.setAttribute('aria-pressed', String(on));
+    ui.overlay.textContent = 'Overlays';
+    ui.cleanBtn.setAttribute('aria-pressed', String(!on));
+  } else {
+    updateOverlayButton(ui.overlay, on);
+  }
+  if (state.editor) renderParagraphGuidingNotes(state.editor);
 }
 
 /** @param {boolean} on */
 function overlayChanged(on) {
-  updateOverlayButton(ui.overlay, on);
+  syncOverlayToggleUi(on);
   setStatus(on ? `Overlay on (${overlaySummary()})` : `Overlay off (${DEFAULT_OFF_SHORTCUT} to show)`);
 }
 
@@ -2237,6 +2542,9 @@ function refreshVisibleLiveSignals() {
   renderSourceCoveragePanel(liveSignals, editor);
   const descriptive = buildDescriptiveObservations(liveSignals, editor.view.state.doc);
   renderDescriptiveSignalsPanel(descriptive, editor);
+  const sourcesCount = sourcesAttached ? liveSignals.filter((s) => s.kind === 'source_coverage').length : 0;
+  updateDrawerBadges(pairs.length, descriptive.length, sourcesCount);
+  renderParagraphGuidingNotes(editor);
 }
 
 /** @param {Array<{ node_id: string, kind: string, level: string, value: unknown, confidence: number, method_ref: string, layer: 'provisional' | 'confirmed' }>} signals */
@@ -3457,13 +3765,14 @@ async function load(name) {
   if (token !== loadToken) return;
 
   if (state.editor) await state.editor.destroy();
+  writingMode?.dispose();
+  writingMode = null;
   state.editor = null;
   state.docDir = null;
   currentSectionIndex = null;
   state.comparisonSectionType = null;
   state.lastSequenceEvidence = null;
-  insertBar?.refresh();
-  ui.warning.hidden = true;
+  if (ui.warning) ui.warning.hidden = true;
   supportFlags = flags;
   registerFlags = regFlags;
   state.sample = name;
@@ -3504,8 +3813,12 @@ async function load(name) {
   sidecarBlocked = idFile.blocked;
   const warnings = [...editor.warnings, ...(idFile.blocked
     ? [`Block ids could not be read (${idFile.blocked}); a save will not change the stored ones. Reload to try again.`] : [])];
-  ui.warning.textContent = warnings.join(' — ');
-  ui.warning.hidden = warnings.length === 0;
+  if (ui.warning) {
+    ui.warning.textContent = warnings.join(' — ');
+    ui.warning.hidden = warnings.length === 0;
+  } else if (warnings.length > 0) {
+    setStatus(warnings.join(' — '), true);
+  }
   const plugin = moveOverlayPlugin(() => staticOverlayMoves(), () => staticOverlayGenre(), {
     initiallyOn: overlayOn,
     initialGranularity: granularity,
@@ -3562,15 +3875,15 @@ async function load(name) {
     if (orderTest) renderOrderPanel(orderPanel, order, placedOrder.unplaced);
     else orderPanel.replaceChildren();
   }
-  if (orderProblem) {
+  if (orderProblem && ui.warning) {
     ui.warning.textContent = [ui.warning.textContent, `Zone order could not be read (${orderProblem}).`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;
   }
-  if (characterisationProblem) {
+  if (characterisationProblem && ui.warning) {
     ui.warning.textContent = [ui.warning.textContent, `Zones and scores could not be read (${characterisationProblem}).`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;
   }
-  if (placementMismatch || placementProblem || (shown && shown.dropped)) {
+  if ((placementMismatch || placementProblem || (shown && shown.dropped)) && ui.warning) {
     ui.warning.textContent = [ui.warning.textContent, placementMismatch ? MISMATCH_TEXT : placementProblem
       ? `Placement suggestions could not be read (${placementProblem}).`
       : `${shown?.dropped} machine suggestion(s) could not be placed in the text as shown and are not drawn.`].filter(Boolean).join(' — ');
@@ -3599,10 +3912,53 @@ async function load(name) {
             }),
           ]
         : []),
-      // ED-05: a changed document schedules the autosave.
-      new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
-      // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
-      ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
+      // ED-05: a changed document schedules the autosave; D-216 routes live analysis through writingMode.
+      new Plugin({
+        view: (editorView) => {
+          const onBlur = () => {
+            if (writingMode && state.editor?.view === editorView) {
+              void writingMode.onBlur({ blocks: extractWritingModeBlocks(editorView.state.doc) });
+            }
+          };
+          editorView.dom.addEventListener('blur', onBlur);
+          return {
+            update: (view, prev) => {
+              if (!view.state.doc.eq(prev.doc)) {
+                edited();
+                if (writingMode && state.editor?.view === view) {
+                  writingMode.onInput({
+                    blocks: extractWritingModeBlocks(view.state.doc),
+                    caret: extractWritingModeCaret(view.state),
+                    kind: lastInputKind,
+                  });
+                  lastInputKind = 'typing';
+                }
+              } else if (!view.state.selection.eq(prev.selection)) {
+                if (writingMode && state.editor?.view === view) {
+                  writingMode.onCursorMove({
+                    blocks: extractWritingModeBlocks(view.state.doc),
+                    caret: extractWritingModeCaret(view.state),
+                  });
+                }
+              }
+            },
+            destroy: () => {
+              editorView.dom.removeEventListener('blur', onBlur);
+            },
+          };
+        },
+        state: {
+          init: () => null,
+          apply(tr) {
+            if (tr.docChanged) {
+              if (tr.getMeta('paste') || tr.getMeta('uiEvent') === 'paste') lastInputKind = 'paste';
+              else if (tr.getMeta('history$')) lastInputKind = 'undo';
+              else lastInputKind = 'typing';
+            }
+            return null;
+          },
+        },
+      }),
       // IA-04 & IA-05: selection hook, provenancePlugin, and editLogHookPlugin in live demo mode only.
       ...(!STATIC && !shown
         ? [
@@ -3662,7 +4018,6 @@ async function load(name) {
   if (!STATIC && !shown) {
     renderSelectionHookSnapshot(selectionHookKey.getState(editor.view.state) ?? null);
   }
-  insertBar?.refresh();
   if (version) versions.set(editor, version);
   if (sampleSha256) docSha256s.set(editor, sampleSha256);
   cleanText.set(editor, editor.getMarkdown());
@@ -3694,7 +4049,7 @@ async function load(name) {
   ui.samples.value = name;
   rememberRecent(name);
   updateSourceButton();
-  updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
+  syncOverlayToggleUi(isMoveOverlayOn(editor.view.state));
   ui.granularity.value = selectedMoveGranularity(editor.view.state);
   ui.overlaySelect.value = selectedMoveOverlaySelection(editor.view.state);
   // DE-08: a placement page says only what belongs to it (no provisional labels, overlay or level).
@@ -3702,7 +4057,17 @@ async function load(name) {
   else setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
   if (liveAnalysisEnabled && liveAnalysisClient && editor.parsed && !shown) {
     void loadSuppressions(name, token);
-    void liveAnalysisClient.analyzeNow(editor.view.state.doc);
+    writingMode?.dispose();
+    writingMode = createWritingModeController({
+      dispatchBatch: async () => {
+        if (!liveAnalysisClient || state.editor !== editor) return null;
+        return liveAnalysisClient.analyzeNow(editor.view.state.doc);
+      },
+      onStateChange: () => {
+        if (state.editor === editor) renderParagraphGuidingNotes(editor);
+      },
+    });
+    void writingMode.analyzeInitial({ blocks: extractWritingModeBlocks(editor.view.state.doc) });
   }
   void probeGenreSelector(name);
 }
@@ -3729,7 +4094,7 @@ function placeLegends() {
   // DE-13 (2): DE-11's one-line banner sticks just under the header, so it stays in view after the
   // load-time scroll; the strip sticks under the banner.
   const bar = Math.round(document.querySelector('.bar')?.getBoundingClientRect().height ?? 0);
-  ui.limits.style.top = `${bar}px`;
+  if (ui.limits) ui.limits.style.top = `${bar}px`;
   // The side panel's sticky place is below the banner, so the banner never covers its top.
   // (the stylesheet reads --placement-banner-bottom on a placement page's side panel).
   document.documentElement.style.setProperty('--placement-banner-bottom', `${bar + bannerHeight()}px`);
@@ -3739,7 +4104,7 @@ function placeLegends() {
 }
 /** DE-13 (2): the sticky banner's height, 0 while it is hidden. */
 function bannerHeight() {
-  return ui.limits.hidden ? 0 : Math.round(ui.limits.getBoundingClientRect().height);
+  return !ui.limits || ui.limits.hidden ? 0 : Math.round(ui.limits.getBoundingClientRect().height);
 }
 window.addEventListener('resize', placeLegends);
 
@@ -3805,24 +4170,26 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape') se
  */
 function mountPlacement(editor, placement, shown) {
   placementWording = shown ? placement.wording : null;
-  ui.limits.hidden = !shown;
-  ui.limits.replaceChildren();
-  if (shown) {
-    // DE-11: one line above the text; the limits text, word for word, folded behind a control.
-    const line = document.createElement('span');
-    line.className = 'placement-banner-line';
-    line.textContent = BANNER_LINE;
-    const fold = document.createElement('details');
-    fold.className = 'placement-banner-fold';
-    const summary = document.createElement('summary');
-    summary.textContent = BANNER_MORE;
-    const more = document.createElement('p');
-    more.className = 'placement-banner-more';
-    more.textContent = placement.wording.limits;
-    fold.append(summary, more);
-    // DE-14 (3): the fold changes the banner's height; re-place the legend strip under it at once.
-    fold.addEventListener('toggle', placeLegends);
-    ui.limits.append(line, fold);
+  if (ui.limits) {
+    ui.limits.hidden = !shown;
+    ui.limits.replaceChildren();
+    if (shown) {
+      // DE-11: one line above the text; the limits text, word for word, folded behind a control.
+      const line = document.createElement('span');
+      line.className = 'placement-banner-line';
+      line.textContent = BANNER_LINE;
+      const fold = document.createElement('details');
+      fold.className = 'placement-banner-fold';
+      const summary = document.createElement('summary');
+      summary.textContent = BANNER_MORE;
+      const more = document.createElement('p');
+      more.className = 'placement-banner-more';
+      more.textContent = placement.wording.limits;
+      fold.append(summary, more);
+      // DE-14 (3): the fold changes the banner's height; re-place the legend strip under it at once.
+      fold.addEventListener('toggle', placeLegends);
+      ui.limits.append(line, fold);
+    }
   }
   setMoveUiHidden(Boolean(shown));
   if (!shown) { placementEl?.remove(); placementEl = null; setLimitsOpen = null; return; }
@@ -3989,7 +4356,7 @@ function showPlacementInspector(/** @type {any} */ editor, /** @type {any} */ it
       return s;
     };
     b.append(part('entry-label', `${placementWording?.label} ${n + 1} of ${entries.length}`),
-      part('entry-score', `score ${e.item.score.toFixed(3)}`),
+      part('entry-score', `match ${Math.round(e.item.score * 100)}%`),
       part('entry-words', `${e.words}${e.more ? '…' : ''}`),
       ...(e.distance ? [part('entry-distance', e.distance)] : []));
     b.addEventListener('click', () => choosePlacement(editor, e.item.index));
@@ -4270,7 +4637,7 @@ function resolveActiveSectionType(editor) {
 }
 
 function mountComparisonStrip() {
-  if (STATIC || placementActive) {
+  if (STATIC || placementActive || sampleMoves.length === 0) {
     comparisonMount?.replaceChildren();
     state.comparisonSectionType = null;
     return;
@@ -4508,6 +4875,14 @@ function mountIssues(/** @type {any} */ editor) {
     // OV-05: not scrollIntoView, which does nothing before the editor's first focus and ignores the sticky bar.
     revealBelowHeader(/** @type {HTMLElement | null} */ (view.nodeDOM(pos))?.getBoundingClientRect());
   } });
+  // D-216: never spam "Unlabeled passage" entries in the calm UI.
+  if (issuesMount) {
+    for (const li of [...issuesMount.querySelectorAll('li')]) {
+      if (/unlabeled passage/i.test(li.textContent ?? '')) li.remove();
+    }
+    const list = issuesMount.querySelector('ul, ol');
+    if (list && list.children.length === 0) issuesMount.replaceChildren();
+  }
 }
 
 /** AP-11: the version of the file each open document was read as (GET ETag), then last saved as. @type {WeakMap<object, string>} */
@@ -4539,6 +4914,9 @@ async function put(url, type, body, ifMatch) {
 
 async function save() {
   if (!state.editor || !state.sample) return false;
+  if (writingMode && liveAnalysisEnabled && !STATIC && !placementActive) {
+    void writingMode.onSave({ blocks: extractWritingModeBlocks(state.editor.view.state.doc) });
+  }
   return saveDoc(state.editor, state.sample, false);
 }
 
@@ -4642,12 +5020,13 @@ const cleanText = new WeakMap();
 let saveGen = 0;
 let checking = false;
 
-/** ED-05 + AP-13 + LY-01: an edit; after the clean-document notice it becomes AP-12's two choices. */
+/** ED-05 + AP-13 + D-216: mark unsaved edits; live analysis is routed through completed-sentence writingMode. */
 function edited() {
   const editor = state.editor;
   if (editor && refused?.editor === editor && refused.clean) offerChoices(editor, refused.sample);
+  if (ui.statusDot) ui.statusDot.dataset.state = 'dirty';
   autosave?.edited();
-  if (liveAnalysisEnabled && !STATIC && !placementActive && liveAnalysisClient && editor && editor.parsed) {
+  if (!writingMode && liveAnalysisEnabled && !STATIC && !placementActive && liveAnalysisClient && editor && editor.parsed) {
     liveAnalysisClient.schedule(editor.view.state.doc);
   }
 }
@@ -4883,8 +5262,44 @@ async function init() {
     });
     ui.source.addEventListener('click', toggleSource);
     document.addEventListener('keydown', onSourceShortcut);
-    ui.overlay.addEventListener('click', toggleOverlay);
-    ui.exportContextBtn?.addEventListener('click', () => { void handleExportLlmContext(); });
+    if (ui.cleanBtn) {
+      ui.overlay.addEventListener('click', () => {
+        if (!overlayOn) toggleOverlay();
+      });
+      ui.cleanBtn.addEventListener('click', () => {
+        if (overlayOn) toggleOverlay();
+      });
+    } else {
+      ui.overlay.addEventListener('click', toggleOverlay);
+    }
+    ui.legendToggleBtn?.addEventListener('click', () => toggleCalmPopover(ui.legendToggleBtn, ui.legendPopover));
+    ui.filtersToggleBtn?.addEventListener('click', () => toggleCalmPopover(ui.filtersToggleBtn, ui.filtersPopover));
+    ui.issuesDrawerBtn?.addEventListener('click', () => toggleCalmPopover(ui.issuesDrawerBtn, ui.issuesDrawer));
+    ui.sourcesDrawerBtn?.addEventListener('click', () => toggleCalmPopover(ui.sourcesDrawerBtn, ui.sourcesDrawer));
+    ui.settingsDrawerBtn?.addEventListener('click', () => toggleCalmPopover(ui.settingsDrawerBtn, ui.settingsDrawer));
+    for (const closeBtn of document.querySelectorAll('[data-close-popover]')) {
+      closeBtn.addEventListener('click', () => closeAllCalmPopovers());
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeAllCalmPopovers();
+    });
+    if (ui.themeToggleBtn) {
+      const syncThemeBtn = () => {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        ui.themeToggleBtn?.setAttribute('aria-pressed', String(isDark));
+        if (ui.themeToggleBtn) ui.themeToggleBtn.textContent = isDark ? 'Light' : 'Dark';
+      };
+      syncThemeBtn();
+      ui.themeToggleBtn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        syncThemeBtn();
+      });
+    }
+    ui.exportContextBtn?.addEventListener('click', () => {
+      if (ui.exportDrawer) toggleCalmPopover(ui.exportContextBtn, ui.exportDrawer);
+      void handleExportLlmContext();
+    });
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await probeLiveAnalysis();

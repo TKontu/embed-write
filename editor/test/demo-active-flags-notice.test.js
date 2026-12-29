@@ -158,77 +158,17 @@ test('CLI --active-flags "" returns [] and --active-flags "provisional_moves,mar
   }
 });
 
-test('#analysis-flags-notice stays hidden when live analysis is disabled or active_flags is null', async () => {
-  const disabled = await bootDemo('flags-disabled', { enabled: false, url: null, active_flags: null });
-  try {
-    const el = document.getElementById('analysis-flags-notice');
-    assert.ok(el, '#analysis-flags-notice must exist in index.html');
-    assert.equal(el.hidden, true);
-    assert.equal(el.getAttribute('style'), null);
-  } finally {
-    disabled.restore();
-  }
-
-  const omitted = await bootDemo('flags-null', { enabled: true, url: 'http://127.0.0.1:9999', active_flags: null });
-  try {
-    const el = document.getElementById('analysis-flags-notice');
-    assert.ok(el);
-    assert.equal(el.hidden, true);
-    assert.equal(el.getAttribute('style'), null);
-  } finally {
-    omitted.restore();
-  }
-});
-
-test('#analysis-flags-notice shows non-directive empty hint when live enabled with active_flags: []', async () => {
-  const booted = await bootDemo('flags-empty', {
-    enabled: true,
-    url: 'http://127.0.0.1:9999',
-    active_flags: [],
-  });
-  try {
-    const el = document.getElementById('analysis-flags-notice');
-    assert.ok(el);
-    assert.equal(el.hidden, false);
-    assert.equal(el.classList.contains('analysis-flags-notice'), true);
-    assert.equal(el.classList.contains('is-empty'), true);
-    assert.equal(el.classList.contains('is-active'), false);
-    assert.match(el.textContent ?? '', /--preset stage1-live/);
-    assert.equal(BANNED_I8_D197_RE.test(el.textContent ?? ''), false, `banned word in: ${el.textContent}`);
-    assert.equal(el.getAttribute('style'), null, 'zero inline styles (I3)');
-  } finally {
-    booted.restore();
-  }
-});
-
-test('#analysis-flags-notice lists active flags when live enabled with non-empty active_flags', async () => {
-  const booted = await bootDemo('flags-active', {
-    enabled: true,
-    url: 'http://127.0.0.1:9999',
-    active_flags: [
-      'provisional_moves',
-      'marks',
-      'contextual_density',
-      'section_pacing',
-      'cross_section_consistency',
-    ],
-  });
-  try {
-    const el = document.getElementById('analysis-flags-notice');
-    assert.ok(el);
-    assert.equal(el.hidden, false);
-    assert.equal(el.classList.contains('analysis-flags-notice'), true);
-    assert.equal(el.classList.contains('is-active'), true);
-    assert.equal(el.classList.contains('is-empty'), false);
-    const text = el.textContent ?? '';
-    assert.match(text, /provisional moves/i);
-    assert.match(text, /marks/i);
-    assert.match(text, /contextual density/i);
-    assert.match(text, /section pacing/i);
-    assert.match(text, /cross-section consistency/i);
-    assert.equal(BANNED_I8_D197_RE.test(text), false, `banned word in: ${text}`);
-    assert.equal(el.getAttribute('style'), null, 'zero inline styles (I3)');
-  } finally {
-    booted.restore();
+test('D-216: legacy #analysis-flags-notice banner is deleted from the calm web shell', async () => {
+  for (const [label, status] of [
+    ['flags-disabled', { enabled: false, url: null, active_flags: null }],
+    ['flags-empty', { enabled: true, url: 'http://127.0.0.1:9999', active_flags: [] }],
+    ['flags-active', { enabled: true, url: 'http://127.0.0.1:9999', active_flags: ['provisional_moves', 'marks'] }],
+  ]) {
+    const booted = await bootDemo(label, status);
+    try {
+      assert.equal(document.getElementById('analysis-flags-notice'), null, `#analysis-flags-notice must be deleted (${label})`);
+    } finally {
+      booted.restore();
+    }
   }
 });
