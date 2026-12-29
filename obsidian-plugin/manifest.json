@@ -1,0 +1,9 @@
+{
+  "id": "semantic-text-workbench",
+  "name": "Semantic Text Workbench",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Calm, completed-sentence-only writing overlays and paragraph guiding notes powered by a local loopback analysis server.",
+  "author": "Semantic Text Workbench",
+  "isDesktopOnly": true
+}
