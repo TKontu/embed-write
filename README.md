@@ -42,6 +42,22 @@ python3 -m service.workbench_launcher \
   --report /path/to/paper.md
 ```
 
+### Obsidian Plugin (MVP)
+
+Use the native Obsidian plugin (`obsidian-plugin/`) for calm, completed-sentence-only overlays and paragraph guiding notes directly inside an Obsidian vault:
+
+1. **Install the prebuilt bundle** by copying `obsidian-plugin/manifest.json`, `obsidian-plugin/main.js`, and `obsidian-plugin/styles.css` into your vault's plugin directory:
+
+```bash
+mkdir -p /path/to/vault/.obsidian/plugins/semantic-text-workbench
+cp obsidian-plugin/manifest.json obsidian-plugin/main.js obsidian-plugin/styles.css \
+  /path/to/vault/.obsidian/plugins/semantic-text-workbench/
+```
+
+*(Optional local build from source: `cd obsidian-plugin && npm ci && npm run build`.)*
+
+2. **Enable & connect:** Open Obsidian **Settings → Community plugins**, enable **Semantic Text Workbench**, and set the loopback backend URL (`http://127.0.0.1:<port>`, strictly loopback-only per `I9`) to a running local `service.workbench_launcher` or `service.live_analysis_server serve` instance. Press `Mod+Shift+O` to toggle overlays on or off.
+
 ### On-request rewrite proposals (`Mod+Shift+P`)
 
 When proposals are explicitly enabled (default-OFF behind opt-in flag `I6` until `G-02`/`G-08` `[H]` gate verdicts pass), pressing `Mod+Shift+P` on a non-empty selection streams candidates over SSE (`POST /api/proposals/stream`) into a non-mutating preview (`Cancel` / `Escape` aborts cleanly), followed by a word-level diff, a 6-axis `VF-07` verification panel (move preserved, meaning preserved, support preserved, register fit, grammar, length delta — never combined into a single quality score per `I8`), and local `EL-02` (`I7`) provenance logging on accept, reject, or subsequent manual edits.
@@ -51,6 +67,7 @@ When proposals are explicitly enabled (default-OFF behind opt-in flag `I6` until
 ```bash
 python3 scripts/run_gate.py --jobs 8
 cd editor && npm test
+cd obsidian-plugin && npm test
 ```
 
 ### Current status & honest scope
