@@ -26,6 +26,7 @@ import math
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -681,12 +682,24 @@ class TestModernBertScoreAndSweep(unittest.TestCase):
         return out, hw_meta
 
     def test_i9_runtime_sys_modules_isolation(self) -> None:
-        for mod in ("torch", "transformers", "numpy"):
-            self.assertNotIn(
-                mod,
-                sys.modules,
-                f"{mod!r} must remain absent from sys.modules (I9)",
-            )
+        # Verify in a clean child interpreter so earlier tests in single-process
+        # `unittest discover` (which legitimately import numpy) cannot cause false positives.
+        code = (
+            "import sys; "
+            "from analysis import live_register_style_pilot as pilot; "
+            "pilot.extract_style_features('However, the estimator was evaluated on 12 samples.'); "
+            "pilot._build_parser(); "
+            "bad = [m for m in ('torch', 'transformers', 'onnxruntime', 'numpy') if m in sys.modules]; "
+            "assert not bad, f'disallowed imports loaded by live_register_style_pilot (I9): {bad}'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=str(pilot.REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
     def test_score_modernbert_atomic_0o600_no_prose_and_path_guards(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
