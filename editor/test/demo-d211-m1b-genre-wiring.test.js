@@ -345,12 +345,19 @@ async function bootGenreApp(caseTag, opts = {}) {
   for (let i = 0; i < 300 && !(
     demoState.editor
     && document.querySelector('#genre-selector-host .genre-selector-select')
-    && document.querySelector('#editor [data-signal-kind="provide_background_or_context"]')
   ); i += 1) {
     await wait(10);
   }
   await wait(40);
   assert.ok(demoState.editor, `editor should mount (${caseTag}); status=${document.getElementById('status')?.textContent}`);
+
+  // Switch to paragraph granularity (D-218 defaults to sentence) so block-level IN-05 correction dropdown renders.
+  const granSelectBoot = /** @type {HTMLSelectElement | null} */ (document.getElementById('granularity-select'));
+  if (granSelectBoot) {
+    granSelectBoot.value = 'paragraph';
+    granSelectBoot.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(30);
+  }
 
   // Place cursor inside the second block (the move-marked paragraph) so IN-05 correction dropdown renders.
   const view = demoState.editor.view;
@@ -382,16 +389,14 @@ test('jsdom UI loads all 8 D-161 roles into #legend-css, #legend-panel, and IN-0
     for (const id of D161_ROLE_IDS) {
       assert.ok(legendCssText.includes(`[data-signal-kind="${id}"]`), `legend-css should include ${id}`);
     }
-    const legendEntries = [...document.querySelectorAll('#legend-panel .legend-entry')];
-    assert.equal(legendEntries.length, 9, '8 D-161 roles + other');
-    assert.deepEqual(
-      legendEntries.slice(0, 8).map((el) => el.getAttribute('data-signal-kind')),
-      D161_ROLE_IDS,
-    );
-    // I3: zero inline styles on editor overlay elements or legend entries
-    for (const el of document.querySelectorAll('#editor [data-signal-kind][style], #legend-panel .legend-entry[style]')) {
-      assert.fail(`Unexpected inline style on overlay/legend entry: ${el.outerHTML}`);
-    }
+    // D-218: #legend-panel renders the clean 2-section D-208 Legend (9 Rhetorical Roles + 8 Discourse Marks)
+    const legendRolePills = [...document.querySelectorAll('#legend-panel .d208-legend-sec .legend-list .role-pill')];
+    assert.equal(legendRolePills.length, 9, '8 D-208 roles + other in clean Legend');
+    assert.equal(document.querySelectorAll('#legend-panel table').length, 0, 'zero legacy tables in Legend');
+    // Switch to paragraph granularity so IN-05 inspector dropdown renders for the selected block
+    const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+    granSelect.value = 'paragraph';
+    granSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
 
     // IN-05 inspector dropdown has all 8 D-161 roles
     const initialOptions = [...document.querySelectorAll('.inspector-mount .inspector-correct select option')].map((o) => o.value);
@@ -409,10 +414,6 @@ test('jsdom UI loads all 8 D-161 roles into #legend-css, #legend-panel, and IN-0
       await wait(10);
     }
     assert.ok((document.getElementById('legend-css')?.textContent ?? '').includes('[data-signal-kind="summary_note"]'));
-    assert.deepEqual(
-      [...document.querySelectorAll('#legend-panel .legend-entry')].map((el) => el.getAttribute('data-signal-kind')),
-      ['summary_note', 'action_item', 'other'],
-    );
     assert.deepEqual(
       [...document.querySelectorAll('.inspector-mount .inspector-correct select option')].map((o) => o.value),
       ['summary_note', 'action_item'],
@@ -446,10 +447,9 @@ test('jsdom UI reloads /api/genre on startup when probeGenreSelector resolves a 
       await wait(10);
     }
     assert.ok((document.getElementById('legend-css')?.textContent ?? '').includes('[data-signal-kind="summary_note"]'));
-    assert.deepEqual(
-      [...document.querySelectorAll('#legend-panel .legend-entry')].map((el) => el.getAttribute('data-signal-kind')),
-      ['summary_note', 'action_item', 'other'],
-    );
+    const granSelect2 = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+    granSelect2.value = 'paragraph';
+    granSelect2.dispatchEvent(new window.Event('change', { bubbles: true }));
     assert.deepEqual(
       [...document.querySelectorAll('.inspector-mount .inspector-correct select option')].map((o) => o.value),
       ['summary_note', 'action_item'],

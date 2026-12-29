@@ -39,13 +39,20 @@ globalThis.fetch = async (url, init) => {
   if (u === '/api/analysis/batch' && init?.method === 'POST') {
     const items = JSON.parse(String(init.body));
     const list = Array.isArray(items) ? items : (items.items ?? []);
-    const results = list.map((item, idx) => ({
-      id: item.node_id,
-      node_id: item.node_id,
-      signals: (idx === 6 || idx === 34)
-        ? [{ node_id: item.node_id, level: 'paragraph', kind: 'support', overlay: 'support', fit: 'unsupported', value: { candidates: [] }, confidence: 0.85, method_ref: 'test/support', layer: 'confirmed' }]
-        : [],
-    }));
+    /** @type {Map<string, number>} */
+    const blockIdxByBase = new Map();
+    const results = list.map((item) => {
+      const baseId = String(item.node_id ?? '').replace(/::s\d+$/, '');
+      if (!blockIdxByBase.has(baseId)) blockIdxByBase.set(baseId, blockIdxByBase.size);
+      const bIdx = blockIdxByBase.get(baseId);
+      return {
+        id: item.node_id,
+        node_id: item.node_id,
+        signals: (bIdx === 6 || bIdx === 34)
+          ? [{ node_id: item.node_id, level: 'paragraph', kind: 'support', overlay: 'support', fit: 'unsupported', value: { candidates: [] }, confidence: 0.85, method_ref: 'test/support', layer: 'confirmed' }]
+          : [],
+      };
+    });
     return json({ results });
   }
   return json({ error: 'not found' }, 404);

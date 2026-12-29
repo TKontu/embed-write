@@ -202,8 +202,12 @@ export function selectionSnapshot(state, opts = {}) {
   if (seenIds.size > 0) {
     for (const item of /** @type {SelectionSignal[]} */ (candidateSignals)) {
       if (!item || typeof item !== 'object') continue;
-      if (typeof item.node_id !== 'string' || !seenIds.has(item.node_id)) continue;
-      if (empty || signalOverlapsSelection(item, nodeRanges.get(item.node_id), from, to)) {
+      if (typeof item.node_id !== 'string') continue;
+      const rawId = item.node_id.trim();
+      const baseId = rawId.replace(/::s\d+$/, '');
+      const matchedId = seenIds.has(rawId) ? rawId : (baseId && seenIds.has(baseId) ? baseId : '');
+      if (!matchedId) continue;
+      if (empty || signalOverlapsSelection(item, nodeRanges.get(matchedId), from, to)) {
         signals.push(item);
       }
     }

@@ -6,8 +6,7 @@ import { ItemView, WorkspaceLeaf } from 'obsidian';
 import {
   extractAllIssues,
   extractSourceItems,
-  MARK_SPECS,
-  ROLE_SPECS,
+  getLegendSpec,
   type StwSignal,
 } from './signals';
 
@@ -267,17 +266,28 @@ export class WorkbenchSidePanelRenderer {
   }
 
   private renderLegend(container: HTMLElement): void {
+    const spec = getLegendSpec();
     const rolesSection = document.createElement('section');
     rolesSection.className = 'stw-legend-section';
 
     const rolesTitle = document.createElement('h4');
     rolesTitle.className = 'stw-legend-heading';
-    rolesTitle.textContent = 'Rhetorical roles';
+    rolesTitle.textContent = spec.rolesTitle;
     rolesSection.append(rolesTitle);
+
+    const confKey = document.createElement('div');
+    confKey.className = 'stw-legend-conf-key';
+    for (const item of spec.confidenceKey) {
+      const span = document.createElement('span');
+      span.className = 'stw-legend-conf-item';
+      span.textContent = item.text;
+      confKey.append(span);
+    }
+    rolesSection.append(confKey);
 
     const roleList = document.createElement('ul');
     roleList.className = 'stw-legend-list';
-    for (const role of ROLE_SPECS) {
+    for (const role of spec.roles) {
       const li = document.createElement('li');
       li.className = 'stw-legend-item';
       li.dataset.role = role.cssSlug;
@@ -306,12 +316,12 @@ export class WorkbenchSidePanelRenderer {
 
     const marksTitle = document.createElement('h4');
     marksTitle.className = 'stw-legend-heading';
-    marksTitle.textContent = 'Discourse marks';
+    marksTitle.textContent = spec.marksTitle;
     marksSection.append(marksTitle);
 
     const markList = document.createElement('ul');
     markList.className = 'stw-legend-list';
-    for (const mark of MARK_SPECS) {
+    for (const mark of spec.marks) {
       const li = document.createElement('li');
       li.className = 'stw-legend-item';
       const pill = document.createElement('span');

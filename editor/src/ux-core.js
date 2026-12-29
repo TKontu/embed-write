@@ -179,6 +179,65 @@ export const MARK_SPECS = Object.freeze([
   Object.freeze({ key: 'states_own_conclusion', label: 'own conclusion', description: 'States a claim or takeaway attributed to this text.' }),
 ]);
 
+/**
+ * D-208 / D-218 confidence threshold separating solid high-confidence role pills (>= tau)
+ * from soft outlined moderate-confidence role pills.
+ */
+export const DEFAULT_ROLE_HIGH_CONFIDENCE = 0.75;
+
+/**
+ * @typedef {{ variant: 'solid' | 'soft', sampleLabel: string, sampleColor: string, text: string }} LegendConfidenceKeyItem
+ * @typedef {{
+ *   title: string,
+ *   rolesTitle: string,
+ *   marksTitle: string,
+ *   confidenceKey: readonly LegendConfidenceKeyItem[],
+ *   roles: readonly RoleSpec[],
+ *   marks: readonly MarkSpec[],
+ * }} LegendSpec
+ */
+
+/**
+ * D-208 / D-218 plain-English confidence key matching `scripts/build_showcase.py`.
+ * Zero internal IDs, zero raw floats, strictly I8/D-197 clean.
+ * @type {readonly LegendConfidenceKeyItem[]}
+ */
+export const LEGEND_CONFIDENCE_KEY = Object.freeze([
+  Object.freeze({
+    variant: 'solid',
+    sampleLabel: 'Method',
+    sampleColor: '#0077BB',
+    text: 'Solid pill: high confidence at or above tau',
+  }),
+  Object.freeze({
+    variant: 'soft',
+    sampleLabel: 'Method',
+    sampleColor: '#0077BB',
+    text: 'Outlined pill: moderate confidence',
+  }),
+]);
+
+/**
+ * Clean 2-section D-208 Legend specification shared across Web and Obsidian adapters (D-217/D-218).
+ * @type {LegendSpec}
+ */
+export const LEGEND_SPEC = Object.freeze({
+  title: 'Legend',
+  rolesTitle: 'Rhetorical Roles',
+  marksTitle: 'Discourse Marks',
+  confidenceKey: LEGEND_CONFIDENCE_KEY,
+  roles: ROLE_SPECS,
+  marks: MARK_SPECS,
+});
+
+/**
+ * Return the clean 2-section D-208 Legend specification.
+ * @returns {LegendSpec}
+ */
+export function getLegendSpec() {
+  return LEGEND_SPEC;
+}
+
 /** @type {Record<string, RoleSpec>} */
 const ROLE_ALIAS_MAP = (() => {
   /** @type {Record<string, RoleSpec>} */
@@ -398,36 +457,72 @@ export function flattenBatchSignals(response) {
 }
 
 /**
+ * Strip a trailing sentence index suffix (`::s0`, `::s1`, ...) from a signal `node_id`
+ * so paragraph-level consumers cleanly map sentence-level signals back to their parent block ID.
+ * @param {unknown} nodeId
+ * @returns {string}
+ */
+export function stripSentenceSuffix(nodeId) {
+  if (typeof nodeId !== 'string') return '';
+  return nodeId.trim().replace(/::s\d+$/, '');
+}
+
+/**
  * Extract the D-208 rhetorical role for `nodeId` from `signals`.
  * @param {string} nodeId
  * @param {readonly StwSignal[]} signals
  * @returns {RoleSpec | null}
  */
 export function extractParagraphRole(nodeId, signals) {
-  if (!nodeId || !Array.isArray(signals)) return null;
+  const baseNodeId = stripSentenceSuffix(nodeId);
+  if (!baseNodeId || !Array.isArray(signals)) return null;
+  /** @type {RoleSpec | null} */
+  let sentenceFallback = null;
   for (const sig of signals) {
-    if (!sig || sig.node_id !== nodeId || sig.kind !== 'move') continue;
+    if (!sig || sig.kind !== 'move') continue;
+    const rawId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    const isExact = rawId === nodeId;
+    const isChild = !isExact && stripSentenceSuffix(rawId) === baseNodeId;
+    if (!isExact && !isChild) continue;
     const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
       ? /** @type {Record<string, unknown>} */ (sig.value)
       : null;
     const rawRole = val ? (val.role ?? val.move ?? val.label) : sig.value;
     const resolved = getRoleSpec(rawRole);
-    if (resolved) return resolved;
+    if (!resolved) continue;
+    if (isExact) return resolved;
+    if (!sentenceFallback) sentenceFallback = resolved;
   }
-  return null;
+  return sentenceFallback;
+}
+
+/**
+ * Truncate a sanitized short label cleanly for right-margin pills without raw floats or forbidden words.
+ * @param {unknown} raw
+ * @param {number} [maxLen]
+ * @returns {string}
+ */
+function formatConciseTag(raw, maxLen = 20) {
+  const clean = sanitizeObjectiveText(raw);
+  if (!clean || hasRawFloat(clean)) return '';
+  const collapsed = clean.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= maxLen) return collapsed;
+  return `${collapsed.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
 }
 
 /**
  * Build a calm, non-directive paragraph guiding note candidate for `nodeId` from one `stw.signal/v2` signal.
  * Supports both nested `value.pair.{anchor_a, anchor_b}` and legacy flat peer fields.
+ * Produces concrete, scannable `pillLabel` copy (D-218) free of I8/D-197 words and raw floats.
  * @param {StwSignal} sig
  * @param {string} nodeId
  * @param {ReadonlyMap<string, string>} textById
  * @param {boolean} sourcesAttached
  * @param {ReadonlySet<string>} suppressedPairKeys
+ * @param {ReadonlyMap<string, string>} [sectionTitleById]
  * @returns {ParagraphGuidingNote | null}
  */
-function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressedPairKeys) {
+function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressedPairKeys, sectionTitleById) {
   const kind = /** @type {ParagraphGuidingNote['kind']} */ (sig.kind);
   const priority = GUIDING_NOTE_PRIORITY.indexOf(kind);
   if (priority < 0) return null;
@@ -449,13 +544,17 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     ? /** @type {Record<string, any>} */ (pairObj.anchor_b)
     : null;
 
-  const anchorAId = typeof anchorA?.node_id === 'string' ? anchorA.node_id.trim() : '';
-  const anchorBId = typeof anchorB?.node_id === 'string' ? anchorB.node_id.trim() : '';
-  const selfAnchor = anchorAId === nodeId ? anchorA : (anchorBId === nodeId ? anchorB : anchorA);
-  const peerAnchor = anchorBId && anchorBId !== nodeId
+  const baseNodeId = stripSentenceSuffix(nodeId);
+  if (!baseNodeId) return null;
+  const sigBaseId = stripSentenceSuffix(sig.node_id);
+
+  const anchorAId = stripSentenceSuffix(anchorA?.node_id);
+  const anchorBId = stripSentenceSuffix(anchorB?.node_id);
+  const selfAnchor = anchorAId === baseNodeId ? anchorA : (anchorBId === baseNodeId ? anchorB : anchorA);
+  const peerAnchor = anchorBId && anchorBId !== baseNodeId
     ? anchorB
-    : (anchorAId && anchorAId !== nodeId ? anchorA : anchorB);
-  const anchorPeerId = typeof peerAnchor?.node_id === 'string' ? peerAnchor.node_id.trim() : '';
+    : (anchorAId && anchorAId !== baseNodeId ? anchorA : anchorB);
+  const anchorPeerId = stripSentenceSuffix(peerAnchor?.node_id);
   const anchorSelfText = (
     typeof selfAnchor?.sentence_text === 'string' && selfAnchor.sentence_text.trim()
       ? selfAnchor.sentence_text.trim()
@@ -471,43 +570,54 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
         : '')
   );
 
-  const peerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
+  const rawPeerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
     ? val.peer_node_id.trim()
     : (typeof val.other_node_id === 'string' && val.other_node_id.trim()
       ? val.other_node_id.trim()
       : (typeof ev.peer_node_id === 'string' && ev.peer_node_id.trim()
         ? ev.peer_node_id.trim()
         : anchorPeerId));
-  const bestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
+  const peerId = stripSentenceSuffix(rawPeerId);
+  const rawBestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
     ? val.best_match_unit_id.trim()
     : (typeof ev.best_match_unit_id === 'string' && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : '');
+  const bestMatchId = stripSentenceSuffix(rawBestMatchId);
 
-  const appliesToNode = sig.node_id === nodeId
-    || (kind === 'source_coverage' && bestMatchId === nodeId)
-    || ((kind === 'cross_section_consistency' || kind === 'redundancy') && (anchorAId === nodeId || anchorBId === nodeId));
+  const appliesToNode = sigBaseId === baseNodeId
+    || (kind === 'source_coverage' && bestMatchId === baseNodeId)
+    || ((kind === 'cross_section_consistency' || kind === 'redundancy') && (anchorAId === baseNodeId || anchorBId === baseNodeId));
   if (!appliesToNode) return null;
 
   const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? '').trim();
-  const first = kind === 'source_coverage' ? `source_coverage:${factId || nodeId}` : nodeId;
+  const first = kind === 'source_coverage' ? `source_coverage:${factId || baseNodeId}` : baseNodeId;
   const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? 'note'}`;
   const pairKey = makePairKey(first, second);
   if (pairKey && suppressedPairKeys.has(pairKey)) return null;
 
   const tier = formatConfidenceTier(sig.confidence);
-  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(nodeId) || '').trim();
+  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(baseNodeId) || textById.get(nodeId) || '').trim();
 
   if (kind === 'cross_section_consistency') {
     const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? (textById.get(peerId) ?? '') : '')).trim();
+    const rawPeerSection = peerAnchor?.section_heading
+      ?? val.peer_section_heading
+      ?? val.section_b_heading
+      ?? ev.peer_section_heading
+      ?? (peerId ? sectionTitleById?.get(peerId) : '');
+    const peerSection = formatConciseTag(rawPeerSection, 18);
+    const pillLabel = peerSection ? `Conflict vs ${peerSection}` : 'Cross-section conflict';
     return {
       priority,
       kind,
       nodeId,
-      pillLabel: 'Cross-section note',
-      title: 'Cross-section consistency',
+      pillLabel,
+      title: peerSection ? `Consistency vs ${peerSection}` : 'Cross-section consistency',
       tier,
-      summary: 'Related statement appears in another section with differing details.',
+      summary: peerSection
+        ? `Related statement appears in ${peerSection} with differing details.`
+        : 'Related statement appears in another section with differing details.',
       currentText,
-      peerLabel: 'Other section passage',
+      peerLabel: peerSection ? `${peerSection} passage` : 'Other section passage',
       peerText: peerText || 'Related passage in another section.',
       suppressionPair: { first, second },
     };
@@ -516,11 +626,13 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
   if (kind === 'source_coverage') {
     const factText = String(val.fact_text ?? ev.fact_text ?? '').trim();
     const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
+    const topicTag = formatConciseTag(val.topic ?? val.source_title ?? ev.topic ?? ev.source_title, 18);
+    const pillLabel = topicTag ? `Source: ${topicTag}` : 'Unaddressed source';
     return {
       priority,
       kind,
       nodeId,
-      pillLabel: 'Source note',
+      pillLabel,
       title: 'Source coverage',
       tier,
       summary: simPct
@@ -537,14 +649,28 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     const observed = typeof val.observed === 'number' && Number.isFinite(val.observed) ? Math.round(val.observed) : null;
     const low = typeof val.low_bound === 'number' && Number.isFinite(val.low_bound) ? Math.round(val.low_bound) : null;
     const high = typeof val.high_bound === 'number' && Number.isFinite(val.high_bound) ? Math.round(val.high_bound) : null;
-    const summary = observed !== null && low !== null && high !== null
-      ? `Section length is ${observed} words compared to the typical ${low}–${high} range.`
-      : 'Section length differs from the typical range for this section type.';
+    const rawMissingMove = val.missing_move ?? val.missing_role ?? ev.missing_move ?? ev.missing_role;
+    const missingSpec = getRoleSpec(rawMissingMove);
+    const missingTag = missingSpec ? missingSpec.short : formatConciseTag(rawMissingMove, 16);
+    const dir = typeof val.direction === 'string' ? val.direction.trim().toLowerCase() : '';
+    let pillLabel = 'Section pacing';
+    if (missingTag) {
+      pillLabel = `Missing: ${missingTag}`;
+    } else if (dir === 'below_envelope' || (observed !== null && low !== null && observed < low)) {
+      pillLabel = 'Short section';
+    } else if (dir === 'above_envelope' || (observed !== null && high !== null && observed > high)) {
+      pillLabel = 'Long section';
+    }
+    const summary = missingTag
+      ? `Expected section move (${missingTag}) does not appear in this section.`
+      : (observed !== null && low !== null && high !== null
+        ? `Section length is ${observed} words compared to the typical ${low}–${high} range.`
+        : 'Section length differs from the typical range for this section type.');
     return {
       priority,
       kind,
       nodeId,
-      pillLabel: 'Section pacing',
+      pillLabel,
       title: 'Section pacing',
       tier,
       summary,
@@ -579,7 +705,7 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     priority,
     kind: 'contextual_density',
     nodeId,
-    pillLabel: 'Passage density',
+    pillLabel: 'Sparse detail',
     title: 'Contextual density',
     tier,
     summary: 'Passage has lower concrete-detail density than surrounding paragraphs.',
@@ -596,36 +722,55 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
  * 1. `cross_section_consistency`
  * 2. `source_coverage` (strictly silent when `sourcesAttached` is false)
  * 3. `section_pacing`
- * 4. `redundancy` (label: "Repeated passage") / `contextual_density`
+ * 4. `redundancy` (label: "Repeated passage") / `contextual_density` (label: "Sparse detail")
+ *
+ * When multiple distinct non-suppressed notes apply to `nodeId`, preserves `<= 1` pill per
+ * paragraph and appends ` (+N)` to `pillLabel` (with `additionalCount: N`).
  *
  * @param {string} nodeId
  * @param {readonly StwSignal[]} signals
- * @param {{ sourcesAttached?: boolean, suppressedPairKeys?: ReadonlySet<string>, textById?: ReadonlyMap<string, string> }} [opts]
- * @returns {ParagraphGuidingNote | null}
+ * @param {{ sourcesAttached?: boolean, suppressedPairKeys?: ReadonlySet<string>, textById?: ReadonlyMap<string, string>, sectionTitleById?: ReadonlyMap<string, string> }} [opts]
+ * @returns {(ParagraphGuidingNote & { additionalCount?: number }) | null}
  */
 export function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
   if (!nodeId || !Array.isArray(signals) || signals.length === 0) return null;
   const sourcesAttached = opts.sourcesAttached === true;
   const suppressed = opts.suppressedPairKeys ?? new Set();
   const textById = opts.textById ?? new Map();
+  const sectionTitleById = opts.sectionTitleById;
 
   /** @type {ParagraphGuidingNote[]} */
   const candidates = [];
+  /** @type {Set<string>} */
+  const seenKeys = new Set();
   for (const sig of signals) {
     if (!sig || typeof sig !== 'object') continue;
-    const note = buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressed);
-    if (note) candidates.push(note);
+    const note = buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressed, sectionTitleById);
+    if (!note) continue;
+    const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    candidates.push(note);
   }
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => a.priority - b.priority);
-  return candidates[0];
+  const top = candidates[0];
+  const additionalCount = candidates.length - 1;
+  if (additionalCount > 0) {
+    return {
+      ...top,
+      pillLabel: `${top.pillLabel} (+${additionalCount})`,
+      additionalCount,
+    };
+  }
+  return top;
 }
 
 /**
  * Extract all non-suppressed findings across the document for the sidebar `Issues` tab,
  * sorted by D-216 priority order and deduplicated by `kind + pairKey`.
  * @param {readonly StwSignal[]} signals
- * @param {{ sourcesAttached?: boolean, suppressedPairKeys?: ReadonlySet<string>, textById?: ReadonlyMap<string, string> }} [opts]
+ * @param {{ sourcesAttached?: boolean, suppressedPairKeys?: ReadonlySet<string>, textById?: ReadonlyMap<string, string>, sectionTitleById?: ReadonlyMap<string, string> }} [opts]
  * @returns {ParagraphGuidingNote[]}
  */
 export function extractAllIssues(signals, opts = {}) {
@@ -633,6 +778,7 @@ export function extractAllIssues(signals, opts = {}) {
   const sourcesAttached = opts.sourcesAttached === true;
   const suppressed = opts.suppressedPairKeys ?? new Set();
   const textById = opts.textById ?? new Map();
+  const sectionTitleById = opts.sectionTitleById;
   /** @type {Set<string>} */
   const seenKeys = new Set();
   /** @type {ParagraphGuidingNote[]} */
@@ -640,8 +786,8 @@ export function extractAllIssues(signals, opts = {}) {
 
   for (const sig of signals) {
     if (!sig || typeof sig !== 'object') continue;
-    const targetId = sig.node_id;
-    const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed);
+    const targetId = stripSentenceSuffix(sig.node_id);
+    const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed, sectionTitleById);
     if (!note) continue;
     const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
     if (seenKeys.has(key)) continue;

@@ -7,34 +7,45 @@
 import {
   assertLoopbackUrl,
   DEFAULT_BACKEND_URL,
+  DEFAULT_ROLE_HIGH_CONFIDENCE,
   FORBIDDEN_D197_RE,
   FORBIDDEN_I8_RE,
   formatConfidenceTier,
   formatPercent,
+  getLegendSpec,
   getMarkSpec,
   getRoleSpec,
   GUIDING_NOTE_PRIORITY,
+  LEGEND_CONFIDENCE_KEY,
+  LEGEND_SPEC,
   LoopbackGuardError,
   makePairKey,
   MARK_SPECS,
   ROLE_SPECS,
   sanitizeObjectiveText,
   selectParagraphGuidingNote,
+  stripSentenceSuffix,
 } from '../src/ux-core.js';
+import { splitCompletedSentences } from '../src/writing-mode.js';
 
 export {
   assertLoopbackUrl,
   DEFAULT_BACKEND_URL,
+  DEFAULT_ROLE_HIGH_CONFIDENCE,
   formatConfidenceTier,
   formatPercent,
+  getLegendSpec,
   getMarkSpec,
   getRoleSpec,
   GUIDING_NOTE_PRIORITY,
+  LEGEND_CONFIDENCE_KEY,
+  LEGEND_SPEC,
   LoopbackGuardError,
   makePairKey,
   MARK_SPECS,
   ROLE_SPECS,
   selectParagraphGuidingNote,
+  stripSentenceSuffix,
 };
 
 const VALID_LAYERS = new Set(['provisional', 'confirmed']);
@@ -68,12 +79,18 @@ export async function computeNodeHash(text) {
  * Walk ProseMirror block nodes with non-empty `id` attrs, track current heading `section_id`
  * (or `'doc'` fallback) and `section_heading` (or `''` before any heading), skip whitespace-only
  * blocks, and return batch items with content hashes.
+ * When `opts.granularity === 'sentence'`, splits each non-heading textblock into completed
+ * sentences via `splitCompletedSentences` (matching `buildLiveSentenceOverlays`) and emits one
+ * `level: 'sentence'` item per non-empty sentence with `node_id: "${blockId}::s${sIdx}"`.
+ * Headings remain `level: 'paragraph'` with `node_id: id`.
  * @param {import('prosemirror-model').Node} doc
- * @returns {Promise<Array<{ node_id: string, text: string, content_hash: string, level: 'paragraph', section_id: string, section_heading: string }>>}
+ * @param {{ granularity?: string }} [opts]
+ * @returns {Promise<Array<{ node_id: string, text: string, content_hash: string, level: 'paragraph' | 'sentence', section_id: string, section_heading: string }>>}
  */
-export async function extractBatchItems(doc) {
+export async function extractBatchItems(doc, opts = {}) {
   if (!doc || typeof doc.descendants !== 'function') return [];
-  /** @type {Array<{ node_id: string, text: string, section_id: string, section_heading: string }>} */
+  const sentenceMode = opts?.granularity === 'sentence';
+  /** @type {Array<{ node_id: string, text: string, level: 'paragraph' | 'sentence', section_id: string, section_heading: string }>} */
   const raw = [];
   /** @type {Set<string>} */
   const seen = new Set();
@@ -82,7 +99,8 @@ export async function extractBatchItems(doc) {
 
   doc.descendants((node) => {
     const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
-    if (node.type?.name === 'heading') {
+    const isHeading = node.type?.name === 'heading';
+    if (isHeading) {
       if (id) currentSectionId = id;
       currentSectionHeading = typeof node.textContent === 'string' ? node.textContent.trim() : '';
     }
@@ -91,12 +109,31 @@ export async function extractBatchItems(doc) {
         const text = typeof node.textContent === 'string' ? node.textContent : '';
         if (text.trim().length > 0) {
           seen.add(id);
-          raw.push({
-            node_id: id,
-            text,
-            section_id: currentSectionId,
-            section_heading: currentSectionHeading,
-          });
+          if (sentenceMode && !isHeading) {
+            const { completed, incomplete } = splitCompletedSentences(text);
+            const sentences = completed.length > 0
+              ? completed
+              : (incomplete && incomplete.text && incomplete.text.trim() ? [incomplete] : []);
+            for (let sIdx = 0; sIdx < sentences.length; sIdx += 1) {
+              const sent = sentences[sIdx];
+              if (!sent || !sent.text || !sent.text.trim()) continue;
+              raw.push({
+                node_id: `${id}::s${sIdx}`,
+                text: sent.text,
+                level: 'sentence',
+                section_id: currentSectionId,
+                section_heading: currentSectionHeading,
+              });
+            }
+          } else {
+            raw.push({
+              node_id: id,
+              text,
+              level: 'paragraph',
+              section_id: currentSectionId,
+              section_heading: currentSectionHeading,
+            });
+          }
         }
       }
       return false;
@@ -104,19 +141,15 @@ export async function extractBatchItems(doc) {
     return true;
   });
 
-  const out = [];
-  for (const item of raw) {
-    const content_hash = await computeNodeHash(item.text);
-    out.push({
-      node_id: item.node_id,
-      text: item.text,
-      content_hash,
-      level: /** @type {const} */ ('paragraph'),
-      section_id: item.section_id,
-      section_heading: item.section_heading,
-    });
-  }
-  return out;
+  const hashes = await Promise.all(raw.map((item) => computeNodeHash(item.text)));
+  return raw.map((item, idx) => ({
+    node_id: item.node_id,
+    text: item.text,
+    content_hash: hashes[idx],
+    level: item.level,
+    section_id: item.section_id,
+    section_heading: item.section_heading,
+  }));
 }
 
 /**
@@ -243,6 +276,7 @@ export function normalizeAnalysisSignals(batchResponse) {
  *   endpoint?: string,
  *   confirmPollIntervalMs?: number,
  *   confirmPollMaxAttempts?: number,
+ *   getGranularity?: () => string,
  * }} [opts]
  */
 export function createLiveAnalysisClient(opts = {}) {
@@ -251,6 +285,7 @@ export function createLiveAnalysisClient(opts = {}) {
   const onError = opts.onError;
   const debounceMs = typeof opts.debounceMs === 'number' && opts.debounceMs >= 0 ? opts.debounceMs : 150;
   const endpoint = opts.endpoint ?? '/api/analysis/batch';
+  const getGranularity = typeof opts.getGranularity === 'function' ? opts.getGranularity : () => 'paragraph';
   const confirmPollIntervalMs = typeof opts.confirmPollIntervalMs === 'number'
     && Number.isFinite(opts.confirmPollIntervalMs)
     && opts.confirmPollIntervalMs > 0
@@ -370,7 +405,7 @@ export function createLiveAnalysisClient(opts = {}) {
     const signal = analyzeOpts?.signal;
     if (signal?.aborted) return null;
     try {
-      const items = await extractBatchItems(doc);
+      const items = await extractBatchItems(doc, { granularity: getGranularity() });
       if (mySeq !== seq || signal?.aborted) return null;
       /** @type {Set<string>} */
       const currentSectionIds = new Set();
@@ -633,7 +668,7 @@ function normalizeSpan(raw, maxLen) {
  * @param {{ contextText?: unknown, sentenceText?: unknown, sectionHeading?: unknown, highlightSpan?: unknown, mentionSpan?: unknown }} [anchor]
  */
 function resolveSegment(nodeId, payloadText, payloadSection, blocks, headings, anchor = {}) {
-  const docBlock = blocks.get(nodeId);
+  const docBlock = blocks.get(nodeId) ?? blocks.get(stripSentenceSuffix(nodeId));
   const sentenceFromAnchor = typeof anchor.sentenceText === 'string' ? anchor.sentenceText.trim() : '';
   const textFromPayload = typeof payloadText === 'string' ? payloadText.trim() : '';
   const contextFromAnchor = typeof anchor.contextText === 'string' ? anchor.contextText.trim() : '';
@@ -754,8 +789,8 @@ export function buildPairedObservations(signals, doc = null) {
       rightSeg = resolveSegment(rawOther, val.other_text, val.section_b, blocks, headings);
     }
 
-    const leftOrder = blocks.get(leftId)?.order ?? Number.POSITIVE_INFINITY;
-    const rightOrder = blocks.get(rightId)?.order ?? Number.POSITIVE_INFINITY;
+    const leftOrder = blocks.get(leftId)?.order ?? blocks.get(stripSentenceSuffix(leftId))?.order ?? Number.POSITIVE_INFINITY;
+    const rightOrder = blocks.get(rightId)?.order ?? blocks.get(stripSentenceSuffix(rightId))?.order ?? Number.POSITIVE_INFINITY;
     const swap = rightOrder < leftOrder || (rightOrder === leftOrder && rightId < leftId);
     const segmentA = swap ? rightSeg : leftSeg;
     const segmentB = swap ? leftSeg : rightSeg;
@@ -1157,7 +1192,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       blocks,
       headings,
     );
-    const order = blocks.get(nodeId)?.order ?? Number.POSITIVE_INFINITY;
+    const order = blocks.get(nodeId)?.order ?? blocks.get(stripSentenceSuffix(nodeId))?.order ?? Number.POSITIVE_INFINITY;
     const id = hasMarkAxis
       ? `${nodeId}:${kind}:${markName}`
       : (hasMetricAxis
@@ -1344,7 +1379,7 @@ export function buildLiveBlockMoves(signals, doc) {
 
     const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
     if (!nodeId) continue;
-    const block = blockById.get(nodeId);
+    const block = blockById.get(nodeId) ?? blockById.get(stripSentenceSuffix(nodeId));
     if (block === undefined) continue;
 
     if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
@@ -1488,7 +1523,7 @@ export function buildLiveSupportFlags(signals, doc) {
 
     const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
     if (!nodeId) continue;
-    const block = blockById.get(nodeId);
+    const block = blockById.get(nodeId) ?? blockById.get(stripSentenceSuffix(nodeId));
     if (block === undefined) continue;
 
     if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
@@ -1525,7 +1560,8 @@ export function buildLiveSupportFlags(signals, doc) {
       /** @type {number | undefined} */
       let candBlock;
       if (typeof c.node_id === 'string' && c.node_id.trim()) {
-        candBlock = blockById.get(c.node_id.trim());
+        const cid = c.node_id.trim();
+        candBlock = blockById.get(cid) ?? blockById.get(stripSentenceSuffix(cid));
       } else if (Number.isInteger(c.block) && /** @type {number} */ (c.block) >= 0 && /** @type {number} */ (c.block) < blockCount) {
         candBlock = /** @type {number} */ (c.block);
       }
@@ -1605,7 +1641,7 @@ export function buildLiveRegisterFlags(signals, doc) {
 
     const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
     if (!nodeId) continue;
-    const block = blockById.get(nodeId);
+    const block = blockById.get(nodeId) ?? blockById.get(stripSentenceSuffix(nodeId));
     if (block === undefined) continue;
 
     if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
@@ -2117,4 +2153,239 @@ export function computeVisibleDocViewport(view, win = globalThis.window, margin 
   const from = Math.max(0, Math.min(docSize, Math.trunc(Math.min(rawFrom, rawTo))));
   const to = Math.max(from, Math.min(docSize, Math.trunc(Math.max(rawFrom, rawTo))));
   return { from, to, margin: safeMargin };
+}
+
+/**
+ * Map a block node's plain text characters to ProseMirror document positions.
+ * @param {import('prosemirror-model').Node} node
+ * @param {number} offset
+ * @returns {{ text: string, pos: number[] }}
+ */
+function mapBlockCharPositions(node, offset) {
+  let text = '';
+  /** @type {number[]} */
+  const pos = [];
+  node.descendants((child, p) => {
+    if (child.isText && child.text) {
+      for (let k = 0; k < child.text.length; k += 1) {
+        pos.push(offset + 1 + p + k);
+      }
+      text += child.text;
+    }
+    return true;
+  });
+  return { text, pos };
+}
+
+/**
+ * D-218 / D-216 / D-208: Build sentence-level rhetorical role + discourse mark overlay entries
+ * for all completed sentences in paragraph blocks across `doc`.
+ * - Supports explicit sentence-level signals (`node_id: "<blockId>::s<idx>"` or `sentence_index`),
+ *   paragraph-level live `move` / `mark` signals (both `level: 'sentence'` and `level: 'paragraph'`),
+ *   and static sidecar `moves` fallback so sentence highlights & margin pills appear on first load.
+ * - Strictly honors D-216: skips any sentence currently marked `COMPOSING` or `EDITING_MUTED`
+ *   under the active caret.
+ *
+ * @param {readonly any[]} signals
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @param {{
+ *   staticMoves?: ReadonlyArray<{ block: number, move?: string, overlay?: string, level?: string, sentence?: number, confidence?: number, layer?: string }>,
+ *   mutedSentenceKeys?: ReadonlySet<string>,
+ *   activeParagraphId?: string | null,
+ *   highConfidenceTau?: number,
+ * }} [opts]
+ */
+export function buildLiveSentenceOverlays(signals, doc, opts = {}) {
+  if (!doc || typeof doc.forEach !== 'function') return [];
+  const mutedSentenceKeys = opts.mutedSentenceKeys ?? new Set();
+  const activeParagraphId = opts.activeParagraphId ?? null;
+  const highTau = typeof opts.highConfidenceTau === 'number' && Number.isFinite(opts.highConfidenceTau)
+    ? opts.highConfidenceTau
+    : DEFAULT_ROLE_HIGH_CONFIDENCE;
+
+  /** @param {string} layer */
+  const layerRank = (layer) => (layer === 'confirmed' ? 2 : 1);
+
+  /** @type {Map<string, { role: NonNullable<ReturnType<typeof getRoleSpec>>, confidence: number, layer: 'provisional' | 'confirmed' }>} */
+  const moveBySentenceKey = new Map();
+  /** @type {Map<string, { role: NonNullable<ReturnType<typeof getRoleSpec>>, confidence: number, layer: 'provisional' | 'confirmed' }>} */
+  const moveByBlockId = new Map();
+  /** @type {Map<string, Map<string, NonNullable<ReturnType<typeof getMarkSpec>>>>} */
+  const marksBySentenceKey = new Map();
+  /** @type {Map<string, Map<string, NonNullable<ReturnType<typeof getMarkSpec>>>>} */
+  const marksByBlockId = new Map();
+
+  /**
+   * @param {Map<string, { role: NonNullable<ReturnType<typeof getRoleSpec>>, confidence: number, layer: 'provisional' | 'confirmed' }>} map
+   * @param {string} key
+   * @param {{ role: NonNullable<ReturnType<typeof getRoleSpec>>, confidence: number, layer: 'provisional' | 'confirmed' }} cand
+   */
+  const upsertMove = (map, key, cand) => {
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, cand);
+      return;
+    }
+    const diff = layerRank(cand.layer) - layerRank(existing.layer);
+    if (diff > 0 || (diff === 0 && cand.confidence > existing.confidence)) {
+      map.set(key, cand);
+    }
+  };
+
+  /**
+   * @param {Map<string, Map<string, NonNullable<ReturnType<typeof getMarkSpec>>>>} map
+   * @param {string} key
+   * @param {NonNullable<ReturnType<typeof getMarkSpec>>} spec
+   */
+  const addMark = (map, key, spec) => {
+    let set = map.get(key);
+    if (!set) {
+      set = new Map();
+      map.set(key, set);
+    }
+    set.set(spec.key, spec);
+  };
+
+  if (Array.isArray(signals)) {
+    for (const raw of signals) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const sig = /** @type {Record<string, any>} */ (raw);
+      if (sig.abstained === true || sig.cautious === true) continue;
+      const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+      if (!nodeId) continue;
+      const kind = typeof sig.kind === 'string' ? sig.kind.trim() : '';
+      const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
+        ? /** @type {Record<string, any>} */ (sig.value)
+        : null;
+      const explicitSentIdx = Number.isInteger(sig.sentence)
+        ? sig.sentence
+        : (Number.isInteger(val?.sentence_index) ? val.sentence_index : null);
+
+      if (kind === 'move') {
+        const rawRole = val ? (val.role ?? val.move ?? val.label) : sig.value;
+        const roleSpec = getRoleSpec(rawRole);
+        if (!roleSpec) continue;
+        const confidence = typeof sig.confidence === 'number' && Number.isFinite(sig.confidence)
+          ? Math.max(0, Math.min(1, sig.confidence))
+          : 0.85;
+        const layer = sig.layer === 'confirmed' ? 'confirmed' : 'provisional';
+        const cand = { role: roleSpec, confidence, layer };
+        if (nodeId.includes('::s')) {
+          upsertMove(moveBySentenceKey, nodeId, cand);
+        } else if (explicitSentIdx !== null && explicitSentIdx >= 0) {
+          upsertMove(moveBySentenceKey, `${nodeId}::s${explicitSentIdx}`, cand);
+        } else {
+          upsertMove(moveByBlockId, nodeId, cand);
+        }
+      } else if (kind === 'mark') {
+        if (val && val.present === false) continue;
+        const rawMark = val ? (val.mark ?? val.label ?? val.name) : sig.value;
+        const markSpec = getMarkSpec(rawMark);
+        if (!markSpec) continue;
+        if (nodeId.includes('::s')) {
+          addMark(marksBySentenceKey, nodeId, markSpec);
+        } else if (explicitSentIdx !== null && explicitSentIdx >= 0) {
+          addMark(marksBySentenceKey, `${nodeId}::s${explicitSentIdx}`, markSpec);
+        } else {
+          addMark(marksByBlockId, nodeId, markSpec);
+        }
+      }
+    }
+  }
+
+  /** @type {Map<string, { role: NonNullable<ReturnType<typeof getRoleSpec>>, confidence: number, layer: 'provisional' | 'confirmed' }>} */
+  const staticBySentence = new Map();
+  /** @type {Map<number, { role: NonNullable<ReturnType<typeof getRoleSpec>>, confidence: number, layer: 'provisional' | 'confirmed' }>} */
+  const staticByBlock = new Map();
+  if (Array.isArray(opts.staticMoves)) {
+    for (const entry of opts.staticMoves) {
+      if (!entry || typeof entry !== 'object') continue;
+      if ((entry.overlay ?? 'moves') !== 'moves') continue;
+      const roleSpec = getRoleSpec(entry.move);
+      if (!roleSpec) continue;
+      const confidence = typeof entry.confidence === 'number' && Number.isFinite(entry.confidence) ? entry.confidence : 0.85;
+      const layer = entry.layer === 'confirmed' ? 'confirmed' : 'provisional';
+      if (entry.level === 'sentence' && Number.isInteger(entry.sentence)) {
+        staticBySentence.set(`${entry.block}::s${entry.sentence}`, { role: roleSpec, confidence, layer });
+      } else if ((entry.level ?? 'paragraph') === 'paragraph' && Number.isInteger(entry.block)) {
+        staticByBlock.set(entry.block, { role: roleSpec, confidence, layer });
+      }
+    }
+  }
+
+  /**
+   * @type {Array<{
+   *   id: string,
+   *   nodeId: string,
+   *   blockIndex: number,
+   *   sentenceIndex: number,
+   *   from: number,
+   *   to: number,
+   *   text: string,
+   *   roleSpec: NonNullable<ReturnType<typeof getRoleSpec>>,
+   *   confidence: number,
+   *   isHighConfidence: boolean,
+   *   layer: 'provisional' | 'confirmed',
+   *   marks: Array<NonNullable<ReturnType<typeof getMarkSpec>>>,
+   * }>}
+   */
+  const overlays = [];
+  let blockIndex = 0;
+
+  doc.forEach((node, offset) => {
+    const idx = blockIndex;
+    blockIndex += 1;
+    if (node.type?.name !== 'paragraph') return;
+    const nodeId = typeof node.attrs?.id === 'string' && node.attrs.id.trim()
+      ? node.attrs.id.trim()
+      : `__block_${offset}`;
+    const { text, pos } = mapBlockCharPositions(node, offset);
+    if (!text.trim() || pos.length === 0) return;
+
+    const isActiveBlock = activeParagraphId !== null && nodeId === activeParagraphId;
+    const { completed } = splitCompletedSentences(text, { requireTrailingSpace: isActiveBlock });
+    const blockMarks = marksByBlockId.get(nodeId);
+
+    for (let sIdx = 0; sIdx < completed.length; sIdx += 1) {
+      const sent = completed[sIdx];
+      const sentKey = `${nodeId}::s${sIdx}`;
+      if (mutedSentenceKeys.has(sentKey)) continue;
+      if (sent.start < 0 || sent.end <= sent.start || sent.end > pos.length) continue;
+
+      const resolvedMove = moveBySentenceKey.get(sentKey)
+        ?? moveByBlockId.get(nodeId)
+        ?? staticBySentence.get(`${idx}::s${sIdx}`)
+        ?? staticByBlock.get(idx)
+        ?? null;
+      if (!resolvedMove) continue;
+
+      const sentMarksMap = new Map();
+      const explicitMarks = marksBySentenceKey.get(sentKey);
+      if (explicitMarks) {
+        for (const [k, v] of explicitMarks.entries()) sentMarksMap.set(k, v);
+      }
+      if (blockMarks && sIdx === 0) {
+        for (const [k, v] of blockMarks.entries()) {
+          if (!sentMarksMap.has(k)) sentMarksMap.set(k, v);
+        }
+      }
+
+      overlays.push({
+        id: sentKey,
+        nodeId,
+        blockIndex: idx,
+        sentenceIndex: sIdx,
+        from: pos[sent.start],
+        to: pos[sent.end - 1] + 1,
+        text: sent.text,
+        roleSpec: resolvedMove.role,
+        confidence: resolvedMove.confidence,
+        isHighConfidence: resolvedMove.confidence >= highTau,
+        layer: resolvedMove.layer,
+        marks: [...sentMarksMap.values()],
+      });
+    }
+  });
+
+  return overlays;
 }

@@ -1,18 +1,19 @@
 // @ts-check
 // DE-02: the thin demo page. One document at a time; no corpus loop.
-import { createEditor, createWritingModeController, showProposal } from '../src/index.js';
+import { createEditor, createWritingModeController, SENTENCE_STATES, showProposal } from '../src/index.js';
 import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMoveOverlaySelection,
   setMoveGranularity, setMoveOverlaySelection, toggleMoveOverlay, updateOverlayButton } from './overlay.js';
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
-import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
-  buildPairedObservations, computeVisibleDocViewport, createLiveAnalysisClient, filterLiveNonMoveSignals,
-  filterSuppressedRedundancy, formatPercent, makePairKey, renderPairedPanel, selectParagraphGuidingNote, viewportsEqual } from './live-analysis.js';
+import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSentenceOverlays,
+  buildLiveSupportFlags, buildPairedObservations, computeVisibleDocViewport, createLiveAnalysisClient,
+  filterLiveNonMoveSignals, filterSuppressedRedundancy, formatConfidenceTier, formatPercent, getLegendSpec,
+  makePairKey, renderPairedPanel, selectParagraphGuidingNote, stripSentenceSuffix, viewportsEqual } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
 import { mountDocumentIoBar, RECENT_FILES_SCHEMA_VERSION, validateExternalChange, validateRecentFiles } from '../src/document-io-bar.js';
 import { isBlockMove } from '../src/block-moves.js';
-import { legendCss, renderLegendPanel } from '../src/legend.js';
+import { legendCss } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
 import { blockEvidence, moveSequence, mountComparison, sectionMoveSequence, sectionTransitionStats,
   transitionStats, typicalSequenceFromStats } from '../src/comparison.js';
@@ -100,6 +101,7 @@ const ui = {
   settingsDrawer: /** @type {HTMLElement | null} */ (document.getElementById('drawer-settings')),
   exportDrawer: /** @type {HTMLElement | null} */ (document.getElementById('drawer-export')),
   themeToggleBtn: /** @type {HTMLButtonElement | null} */ (document.getElementById('theme-toggle-btn')),
+  marginRoles: /** @type {HTMLElement | null} */ (document.getElementById('margin-roles')),
   marginNotes: /** @type {HTMLElement | null} */ (document.getElementById('margin-notes')),
   paraNotePopover: /** @type {HTMLElement | null} */ (document.getElementById('para-note-popover')),
   warning: /** @type {HTMLElement | null} */ (document.getElementById('doc-warning')),
@@ -200,6 +202,194 @@ let writingMode = null;
 let lastInputKind = 'typing';
 /** @type {string | null} */
 let openParaNoteId = null;
+/** @type {Map<string, ReturnType<typeof buildLiveSentenceOverlays>[number]>} */
+let sentenceOverlayById = new Map();
+
+/**
+ * Compute the set of `${nodeId}::s${index}` keys currently muted under the active caret (D-216).
+ * @param {import('prosemirror-model').Node | null | undefined} doc
+ * @returns {Set<string>}
+ */
+function getMutedSentenceKeys(doc) {
+  /** @type {Set<string>} */
+  const muted = new Set();
+  if (!writingMode || !doc || typeof doc.forEach !== 'function') return muted;
+  doc.forEach((node, offset) => {
+    if (node.type?.name !== 'paragraph') return;
+    const nodeId = typeof node.attrs?.id === 'string' && node.attrs.id.trim()
+      ? node.attrs.id.trim()
+      : `__block_${offset}`;
+    for (const entry of writingMode.getSentenceStates(nodeId)) {
+      if (entry.state !== SENTENCE_STATES.SCORED) {
+        muted.add(`${nodeId}::s${entry.index}`);
+      }
+    }
+  });
+  return muted;
+}
+
+/**
+ * Open a calm, non-directive sentence detail popover on single-clicking any sentence highlight
+ * or left-margin role pill (D-218: zero selection required, never hidden behind Issues).
+ * @param {ReturnType<typeof buildLiveSentenceOverlays>[number]} entry
+ */
+function openSentenceDetailPopover(entry) {
+  const pop = ui.paraNotePopover;
+  if (!pop || !entry) return;
+  closeAllCalmPopovers(pop.id);
+  openParaNoteId = entry.id;
+
+  const head = document.createElement('div');
+  head.className = 'para-note-head';
+  const rolePill = document.createElement('span');
+  rolePill.className = `role-pill ${entry.isHighConfidence ? 'solid' : 'soft'}`;
+  rolePill.style.setProperty('--rc', entry.roleSpec.color);
+  rolePill.textContent = entry.roleSpec.short;
+  const tier = document.createElement('span');
+  tier.className = 'para-note-tier';
+  tier.textContent = formatConfidenceTier(entry.confidence);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'ib';
+  closeBtn.textContent = 'Close';
+  closeBtn.addEventListener('click', () => closeParagraphNotePopover());
+  head.append(rolePill, tier, closeBtn);
+
+  const summary = document.createElement('p');
+  summary.className = 'para-note-summary';
+  summary.textContent = entry.roleSpec.description;
+
+  /** @type {Node[]} */
+  const children = [head, summary];
+
+  if (entry.marks.length > 0) {
+    const markBox = document.createElement('div');
+    markBox.className = 'para-note-peer-box';
+    const markLabel = document.createElement('p');
+    markLabel.className = 'para-note-peer-label';
+    markLabel.textContent = 'Discourse marks';
+    const markList = document.createElement('div');
+    markList.className = 'mark-tags';
+    markList.style.justifyContent = 'flex-start';
+    for (const m of entry.marks) {
+      const tag = document.createElement('span');
+      tag.className = 'mark-tag';
+      tag.title = m.description;
+      tag.textContent = m.label;
+      markList.append(tag);
+    }
+    markBox.append(markLabel, markList);
+    children.push(markBox);
+  }
+
+  const textBox = document.createElement('div');
+  textBox.className = 'para-note-peer-box';
+  const textLabel = document.createElement('p');
+  textLabel.className = 'para-note-peer-label';
+  textLabel.textContent = 'Sentence';
+  const textBody = document.createElement('p');
+  textBody.className = 'para-note-peer-text';
+  textBody.textContent = entry.text;
+  textBox.append(textLabel, textBody);
+  children.push(textBox);
+
+  pop.replaceChildren(...children);
+  pop.hidden = false;
+}
+
+/**
+ * D-218: Render always-visible left-margin sentence rhetorical role pills (solid >= tau, soft outline
+ * for moderate) and discourse-mark micro-tags in `#margin-roles` aligned beside their sentences
+ * with deterministic non-overlapping vertical layout and 0 px horizontal text reflow.
+ * @param {typeof state.editor} editor
+ */
+function renderLeftMarginPills(editor) {
+  const rail = ui.marginRoles;
+  if (!rail) return;
+  if (
+    STATIC
+    || placementActive
+    || !editor
+    || !editor.parsed
+    || !overlayOn
+    || overlayName !== 'moves'
+    || granularity !== 'sentence'
+  ) {
+    rail.replaceChildren();
+    return;
+  }
+
+  const doc = editor.view.state.doc;
+  const overlays = buildLiveSentenceOverlays(liveSignals, doc, {
+    staticMoves: moves,
+    mutedSentenceKeys: getMutedSentenceKeys(doc),
+    activeParagraphId: writingMode?.getActiveParagraphId() ?? null,
+  });
+  sentenceOverlayById = new Map(overlays.map((e) => [e.id, e]));
+
+  if (overlays.length === 0) {
+    rail.replaceChildren();
+    return;
+  }
+
+  const railRect = typeof rail.getBoundingClientRect === 'function' ? rail.getBoundingClientRect() : null;
+  let lastBottom = 0;
+  /** @type {HTMLElement[]} */
+  const cards = [];
+
+  for (const entry of overlays) {
+    const card = document.createElement('div');
+    card.className = 'role-margin-card';
+    card.dataset.sentenceId = entry.id;
+    card.dataset.nodeId = entry.nodeId;
+
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `role-pill ${entry.isHighConfidence ? 'solid' : 'soft'}`;
+    pill.style.setProperty('--rc', entry.roleSpec.color);
+    pill.dataset.sentenceId = entry.id;
+    pill.dataset.roleKey = entry.roleSpec.key;
+    pill.title = `${entry.roleSpec.label} (${formatConfidenceTier(entry.confidence)})`;
+    pill.textContent = entry.roleSpec.short;
+    pill.addEventListener('click', () => {
+      if (openParaNoteId === entry.id) {
+        closeParagraphNotePopover();
+      } else {
+        openSentenceDetailPopover(entry);
+      }
+    });
+    card.append(pill);
+
+    if (entry.marks.length > 0) {
+      const tags = document.createElement('div');
+      tags.className = 'mark-tags';
+      for (const m of entry.marks) {
+        const tag = document.createElement('span');
+        tag.className = 'mark-tag';
+        tag.dataset.markKey = m.key;
+        tag.title = m.description;
+        tag.textContent = m.label;
+        tags.append(tag);
+      }
+      card.append(tags);
+    }
+
+    try {
+      const coords = editor.view.coordsAtPos(entry.from);
+      if (coords && railRect && Number.isFinite(coords.top)) {
+        const rawTop = Math.max(0, Math.round(coords.top - railRect.top));
+        const top = Math.max(rawTop, lastBottom);
+        card.style.top = `${top}px`;
+        const estHeight = entry.marks.length > 0 ? 46 : 28;
+        lastBottom = top + estHeight;
+      }
+    } catch { /* jsdom fallback */ }
+
+    cards.push(card);
+  }
+
+  rail.replaceChildren(...cards);
+}
 
 /**
  * Extract writing-mode block inputs `{ nodeId, text, sectionId, sectionHeading }` from a ProseMirror doc.
@@ -377,15 +567,23 @@ function renderParagraphGuidingNotes(editor) {
   const activeParaId = writingMode?.getActiveParagraphId() ?? null;
   /** @type {Map<string, string>} */
   const textById = new Map();
+  /** @type {Map<string, string>} */
+  const sectionTitleById = new Map();
   /** @type {Array<{ nodeId: string, pos: number, text: string }>} */
   const paragraphs = [];
+  let currentSectionTitle = '';
 
   doc.descendants((node, pos) => {
+    if (node.type?.name === 'heading') {
+      const hText = typeof node.textContent === 'string' ? node.textContent.trim() : '';
+      if (hText) currentSectionTitle = hText;
+    }
     if (node.isTextblock) {
       const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
       const text = typeof node.textContent === 'string' ? node.textContent.trim() : '';
       if (id && text) {
         textById.set(id, text);
+        if (currentSectionTitle) sectionTitleById.set(id, currentSectionTitle);
         if (node.type?.name === 'paragraph') {
           paragraphs.push({ nodeId: id, pos, text });
         }
@@ -408,6 +606,7 @@ function renderParagraphGuidingNotes(editor) {
       sourcesAttached,
       suppressedPairKeys,
       textById,
+      sectionTitleById,
     });
     if (!note) continue;
 
@@ -553,8 +752,8 @@ let genre = null;
 let loadToken = 0;
 /** RE-11: overlay on/off survives switching samples. */
 let overlayOn = true;
-/** RE-09: the selected granularity survives switching samples too. */
-let granularity = DEFAULT_GRANULARITY;
+/** RE-09 / D-218: default to sentence granularity in the Web shell (survives switching samples). */
+let granularity = 'sentence';
 /** RE-10: the selected overlay survives switching samples too. */
 let overlayName = DEFAULT_OVERLAY;
 
@@ -588,12 +787,87 @@ async function getJson(url) {
 }
 
 /**
- * DE-06: the legend panel is LG-07's renderLegendPanel output and the overlay colours are LG-02's
- * legendCss stylesheet, both read from the stored genre file (I3).
+ * D-218 / D-208: Render the clean 2-section plain-English Legend (`Rhetorical Roles` +
+ * `Discourse Marks`) from the shared `ux-core` specification (zero tables, zero internal IDs),
+ * while keeping LG-02 `legendCss` for genre-defined move hues.
  */
 function renderLegend() {
   ui.legendStyle.textContent = legendCss(genre);
-  ui.legendMount.replaceChildren(renderLegendPanel(genre, { document }));
+  const spec = getLegendSpec();
+  const frag = document.createDocumentFragment();
+
+  const rolesSec = document.createElement('section');
+  rolesSec.className = 'd208-legend-sec';
+  rolesSec.setAttribute('aria-label', spec.rolesTitle);
+  const rolesHeading = document.createElement('h3');
+  rolesHeading.textContent = spec.rolesTitle;
+  rolesSec.append(rolesHeading);
+
+  const confKey = document.createElement('div');
+  confKey.className = 'legend-conf-key';
+  for (const item of spec.confidenceKey) {
+    const wrap = document.createElement('span');
+    wrap.className = 'legend-conf-item';
+    const sample = document.createElement('span');
+    sample.className = `role-pill ${item.variant === 'soft' ? 'soft' : 'solid'}`;
+    sample.style.setProperty('--rc', item.sampleColor);
+    sample.textContent = item.sampleLabel;
+    const label = document.createElement('span');
+    label.textContent = item.text;
+    wrap.append(sample, label);
+    confKey.append(wrap);
+  }
+  rolesSec.append(confKey);
+
+  const rolesList = document.createElement('ul');
+  rolesList.className = 'legend-list';
+  for (const role of spec.roles) {
+    const li = document.createElement('li');
+    li.className = 'legend-row';
+    const badgeCell = document.createElement('span');
+    badgeCell.className = 'legend-badge-cell';
+    const pill = document.createElement('span');
+    pill.className = 'role-pill solid';
+    pill.style.setProperty('--rc', role.color);
+    pill.textContent = role.short;
+    badgeCell.append(pill);
+    const desc = document.createElement('span');
+    desc.className = 'legend-desc';
+    desc.textContent = role.description;
+    li.append(badgeCell, desc);
+    rolesList.append(li);
+  }
+  rolesSec.append(rolesList);
+  frag.append(rolesSec);
+
+  const marksSec = document.createElement('section');
+  marksSec.className = 'd208-legend-sec';
+  marksSec.setAttribute('aria-label', spec.marksTitle);
+  const marksHeading = document.createElement('h3');
+  marksHeading.textContent = spec.marksTitle;
+  marksSec.append(marksHeading);
+
+  const marksList = document.createElement('ul');
+  marksList.className = 'legend-list';
+  for (const mark of spec.marks) {
+    const li = document.createElement('li');
+    li.className = 'legend-row';
+    const badgeCell = document.createElement('span');
+    badgeCell.className = 'legend-badge-cell';
+    const tag = document.createElement('span');
+    tag.className = 'mark-tag';
+    tag.textContent = mark.label;
+    badgeCell.append(tag);
+    const desc = document.createElement('span');
+    desc.className = 'legend-desc';
+    desc.textContent = mark.description;
+    li.append(badgeCell, desc);
+    marksList.append(li);
+  }
+  marksSec.append(marksList);
+  frag.append(marksSec);
+
+  ui.legendMount.replaceChildren(frag);
 }
 
 function updateSourceButton() {
@@ -610,7 +884,10 @@ function syncOverlayToggleUi(on) {
   } else {
     updateOverlayButton(ui.overlay, on);
   }
-  if (state.editor) renderParagraphGuidingNotes(state.editor);
+  if (state.editor) {
+    renderLeftMarginPills(state.editor);
+    renderParagraphGuidingNotes(state.editor);
+  }
 }
 
 /** @param {boolean} on */
@@ -621,8 +898,23 @@ function overlayChanged(on) {
 
 /** @param {string} name */
 function granularityChanged(name) {
+  const prevGranularity = granularity;
   granularity = name;
   ui.granularity.value = name;
+  if (state.editor) {
+    renderLeftMarginPills(state.editor);
+    inspector?.update(state.editor.view);
+    if (
+      prevGranularity !== name
+      && liveAnalysisEnabled
+      && liveAnalysisClient
+      && !STATIC
+      && !placementActive
+      && state.editor.parsed
+    ) {
+      void liveAnalysisClient.analyzeNow(state.editor.view.state.doc);
+    }
+  }
   setStatus(`Showing ${name}-level labels (${overlaySummary()})`);
 }
 
@@ -630,6 +922,7 @@ function granularityChanged(name) {
 function overlaySelectionChanged(name) {
   overlayName = name;
   ui.overlaySelect.value = name;
+  if (state.editor) renderLeftMarginPills(state.editor);
   setStatus(`Showing ${overlaySummary()}`);
 }
 
@@ -1566,7 +1859,44 @@ function buildLiveMoveDecorations(doc) {
 }
 
 /**
- * LY-01 / RE-02 / RE-09 / RE-10 / RE-11 / RE-14: render normalized live signals as non-mutating
+ * D-218: Build non-mutating sentence-level inline decorations for all completed sentences
+ * across the visible paper (always visible in Overlays mode, zero selection required,
+ * muted only on the single active composing sentence under D-216).
+ * @param {import('prosemirror-model').Node} doc
+ * @returns {DecorationSet}
+ */
+function buildLiveSentenceDecorations(doc) {
+  if (placementActive) return DecorationSet.empty;
+  const overlays = buildLiveSentenceOverlays(liveSignals, doc, {
+    staticMoves: moves,
+    mutedSentenceKeys: getMutedSentenceKeys(doc),
+    activeParagraphId: writingMode?.getActiveParagraphId() ?? null,
+  });
+  sentenceOverlayById = new Map(overlays.map((e) => [e.id, e]));
+  if (overlays.length === 0) return DecorationSet.empty;
+  /** @type {Decoration[]} */
+  const decos = [];
+  for (const entry of overlays) {
+    const strength = entry.isHighConfidence ? 'strong' : 'weak';
+    decos.push(Decoration.inline(entry.from, entry.to, {
+      class: `signal sentence-signal signal-${entry.layer} signal-${strength} move move-${entry.roleSpec.cssSlug}`,
+      'data-signal-kind': entry.roleSpec.cssSlug,
+      'data-move': entry.roleSpec.cssSlug,
+      'data-signal-layer': entry.layer,
+      'data-signal-confidence': String(entry.confidence),
+      'data-signal-strength': strength,
+      'data-signal-overlay': 'moves',
+      'data-signal-level': 'sentence',
+      'data-sentence-id': entry.id,
+      'data-node-id': entry.nodeId,
+      style: `--signal-color: ${entry.roleSpec.color};`,
+    }));
+  }
+  return DecorationSet.create(doc, decos);
+}
+
+/**
+ * LY-01 / RE-02 / RE-09 / RE-10 / RE-11 / RE-14 / D-218: render normalized live signals as non-mutating
  * ProseMirror decorations (zero doc steps, I3/I8-clean), strictly obeying Overlay off,
  * Overlay selector, Granularity selector, and visible viewport scoping when layout is available.
  */
@@ -1645,6 +1975,9 @@ function liveAnalysisPlugin() {
         const overlay = selectedMoveOverlaySelection(editorState);
         const gran = selectedMoveGranularity(editorState);
         if (overlay === 'moves') {
+          if (gran === 'sentence') {
+            return buildLiveSentenceDecorations(editorState.doc);
+          }
           if (gran !== 'paragraph') return DecorationSet.empty;
           return liveAnalysisKey.getState(editorState) ?? DecorationSet.empty;
         }
@@ -1676,10 +2009,12 @@ function liveAnalysisPlugin() {
  * @returns {number}
  */
 function findNodePosById(doc, nodeId) {
+  const baseId = stripSentenceSuffix(nodeId);
   let found = -1;
   doc.descendants((node, pos) => {
     if (found >= 0) return false;
-    if (typeof node.attrs?.id === 'string' && node.attrs.id.trim() === nodeId) {
+    const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+    if (id && (id === nodeId || (baseId && id === baseId))) {
       found = pos;
       return false;
     }
@@ -1723,7 +2058,14 @@ function pairedHighlightPlugin() {
           if (!meta || !Array.isArray(meta.nodeIds) || meta.nodeIds.length === 0) {
             return { pairId: null, decos: DecorationSet.empty };
           }
-          const wanted = new Set(meta.nodeIds.filter((/** @type {unknown} */ id) => typeof id === 'string' && id.trim()));
+          const wanted = new Set();
+          for (const id of meta.nodeIds) {
+            if (typeof id === 'string' && id.trim()) {
+              wanted.add(id.trim());
+              const base = stripSentenceSuffix(id);
+              if (base) wanted.add(base);
+            }
+          }
           if (wanted.size === 0) return { pairId: null, decos: DecorationSet.empty };
           const pairId = typeof meta.pairId === 'string' && meta.pairId ? meta.pairId : 'active';
           /** @type {Decoration[]} */
@@ -2741,6 +3083,7 @@ function refreshVisibleLiveSignals() {
   renderDescriptiveSignalsPanel(descriptive, editor);
   const sourcesCount = sourcesAttached ? liveSignals.filter((s) => s.kind === 'source_coverage').length : 0;
   updateDrawerBadges(pairs.length, descriptive.length, sourcesCount);
+  renderLeftMarginPills(editor);
   renderParagraphGuidingNotes(editor);
 }
 
@@ -3209,9 +3552,15 @@ async function probeLiveAnalysis() {
         ui.exportContextBtn.hidden = false;
       }
       liveAnalysisClient = createLiveAnalysisClient({
-        fetchImpl: pageRequest,
+        fetchImpl: (url, init) => {
+          if (ui.root && !ui.root.isConnected) {
+            return Promise.reject(Object.assign(new Error('detached'), { name: 'AbortError' }));
+          }
+          return pageRequest(url, init);
+        },
         confirmPollIntervalMs: confirmPollIntervalMs(),
         confirmPollMaxAttempts: 8,
+        getGranularity: () => granularity,
         onSignals: (signals) => applyLiveSignals(signals),
         onError: (err) => setStatus(`Live analysis error: ${err.message}`, true),
       });
@@ -4300,7 +4649,10 @@ async function load(name) {
         return liveAnalysisClient.analyzeNow(editor.view.state.doc, { signal });
       },
       onStateChange: () => {
-        if (state.editor === editor) renderParagraphGuidingNotes(editor);
+        if (state.editor === editor) {
+          renderLeftMarginPills(editor);
+          renderParagraphGuidingNotes(editor);
+        }
       },
     });
     void writingMode.analyzeInitial({ blocks: extractWritingModeBlocks(editor.view.state.doc) });
@@ -5078,14 +5430,21 @@ let inspectorEl = null;
 /** @type {HTMLElement | null} */
 let methodTextsEl = null;
 
-/** IN-01/IN-06: the inspector panel, first in the legend column, and the anchored method texts after the legend. */
+/** IN-01/IN-06/D-218: mount legacy inspector & method texts inside Issues drawer (keeping Legend popover clean). */
 function inspectorMount() {
   if (!inspectorEl) {
     inspectorEl = document.createElement('div');
     inspectorEl.className = 'inspector-mount';
-    ui.aside.prepend(inspectorEl);
-    methodTextsEl = renderMethodTexts(document, genre);
-    ui.legendMount.after(methodTextsEl);
+    const issuesBody = ui.issuesDrawer?.querySelector('.drawer-body') ?? null;
+    if (issuesBody) {
+      issuesBody.append(inspectorEl);
+      methodTextsEl = renderMethodTexts(document, genre);
+      issuesBody.append(methodTextsEl);
+    } else {
+      ui.aside.prepend(inspectorEl);
+      methodTextsEl = renderMethodTexts(document, genre);
+      ui.legendMount.after(methodTextsEl);
+    }
   }
   return inspectorEl;
 }
@@ -5539,6 +5898,22 @@ async function init() {
     });
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
+    // D-218: single-clicking any highlighted sentence opens the calm detail popover (zero selection required).
+    ui.root.addEventListener('click', (event) => {
+      const target = /** @type {HTMLElement | null} */ (event.target);
+      const span = target?.closest?.('.sentence-signal[data-sentence-id]');
+      if (!span) return;
+      const sentId = span.getAttribute('data-sentence-id');
+      if (!sentId) return;
+      const entry = sentenceOverlayById.get(sentId);
+      if (entry) openSentenceDetailPopover(entry);
+    });
+    globalThis.window?.addEventListener?.('resize', () => {
+      if (state.editor) {
+        renderLeftMarginPills(state.editor);
+        renderParagraphGuidingNotes(state.editor);
+      }
+    }, { passive: true });
     await probeLiveAnalysis();
     await probeProposals();
     void probeSettingsPanel();

@@ -104,6 +104,8 @@ const checkSignalValues = (s) => {
 };
 
 /** @param {Signal[]} signals @returns {Map<string, Signal[]>} */
+const stripSentenceSuffix = (id) => (typeof id === 'string' ? id.trim().replace(/::s\d+$/, '') : '');
+
 const indexSignals = (signals) => {
   if (!Array.isArray(signals)) throw new Error('signals must be an array');
   /** @type {Map<string, Signal[]>} */
@@ -117,6 +119,12 @@ const indexSignals = (signals) => {
     let list = byNodeId.get(s.node_id);
     if (!list) { list = []; byNodeId.set(s.node_id, list); }
     list.push(s);
+    const baseId = stripSentenceSuffix(s.node_id);
+    if (baseId && baseId !== s.node_id) {
+      let baseList = byNodeId.get(baseId);
+      if (!baseList) { baseList = []; byNodeId.set(baseId, baseList); }
+      baseList.push(s);
+    }
   }
   return byNodeId;
 };
@@ -213,7 +221,7 @@ export function signalDecorations(doc, signals, opts = {}) {
     if (only !== undefined && overlay !== only) continue;
     const level = checkGranularity(s.level === undefined ? DEFAULT_GRANULARITY : s.level, 'signal level');
     if (onlyLevel !== undefined && level !== onlyLevel) continue;
-    const hit = byId.get(s.node_id);
+    const hit = byId.get(s.node_id) ?? byId.get(stripSentenceSuffix(s.node_id));
     if (!hit) continue;
     decos.push(makeDecoration(hit.pos, hit.size, s, weakBelow, overlay, level, fit, marker));
   }
