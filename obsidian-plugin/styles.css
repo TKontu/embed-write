@@ -1,0 +1,382 @@
+/* Semantic Text Workbench — Obsidian Plugin MVP (D-216 Milestone N2)
+ * Calm, embed-write-demo-grade styling using Obsidian CSS variables.
+ * Light & dark parity, zero external fonts/CDNs (I9), zero reflow on overlay toggle.
+ */
+
+:root {
+  --stw-surface: var(--background-primary, #ffffff);
+  --stw-surface-alt: var(--background-secondary, #f7f7f8);
+  --stw-border: var(--background-modifier-border, #e2e4e8);
+  --stw-ink: var(--text-normal, #1c1e21);
+  --stw-ink-muted: var(--text-muted, #5c6370);
+  --stw-accent: var(--interactive-accent, #3b6ea5);
+  --stw-danger: var(--text-error, #b83227);
+  --stw-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+
+  /* D-208 Paul Tol role palette */
+  --stw-role-background: #999933;
+  --stw-role-propose: #332288;
+  --stw-role-method: #0077bb;
+  --stw-role-finding: #117733;
+  --stw-role-mechanism: #44aa99;
+  --stw-role-compare: #ee7733;
+  --stw-role-define: #aa4499;
+  --stw-role-limitation: #882255;
+  --stw-role-other: #777777;
+}
+
+.theme-dark,
+[data-theme="dark"] {
+  --stw-surface: var(--background-primary, #17191d);
+  --stw-surface-alt: var(--background-secondary, #202329);
+  --stw-border: var(--background-modifier-border, #2f343d);
+  --stw-ink: var(--text-normal, #e6e8ec);
+  --stw-ink-muted: var(--text-muted, #9aa2b1);
+  --stw-accent: var(--interactive-accent, #6ea8e5);
+  --stw-danger: var(--text-error, #ef7b72);
+  --stw-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+/* Non-reflowing completed-sentence role tints (0px layout shift) */
+.stw-role-tint {
+  border-radius: 2px;
+  transition: background-color 140ms ease;
+}
+
+.stw-role-background { background-color: rgba(153, 153, 51, 0.13); }
+.stw-role-propose { background-color: rgba(51, 34, 136, 0.12); }
+.stw-role-method { background-color: rgba(0, 119, 187, 0.12); }
+.stw-role-finding { background-color: rgba(17, 119, 51, 0.13); }
+.stw-role-mechanism { background-color: rgba(68, 170, 153, 0.14); }
+.stw-role-compare { background-color: rgba(238, 119, 51, 0.14); }
+.stw-role-define { background-color: rgba(170, 68, 153, 0.12); }
+.stw-role-limitation { background-color: rgba(136, 34, 85, 0.13); }
+.stw-role-other { background-color: rgba(119, 119, 119, 0.10); }
+
+.theme-dark .stw-role-background,
+[data-theme="dark"] .stw-role-background { background-color: rgba(153, 153, 51, 0.20); }
+.theme-dark .stw-role-propose,
+[data-theme="dark"] .stw-role-propose { background-color: rgba(108, 92, 231, 0.22); }
+.theme-dark .stw-role-method,
+[data-theme="dark"] .stw-role-method { background-color: rgba(46, 160, 224, 0.20); }
+.theme-dark .stw-role-finding,
+[data-theme="dark"] .stw-role-finding { background-color: rgba(52, 184, 106, 0.20); }
+.theme-dark .stw-role-mechanism,
+[data-theme="dark"] .stw-role-mechanism { background-color: rgba(68, 170, 153, 0.22); }
+.theme-dark .stw-role-compare,
+[data-theme="dark"] .stw-role-compare { background-color: rgba(238, 119, 51, 0.22); }
+.theme-dark .stw-role-define,
+[data-theme="dark"] .stw-role-define { background-color: rgba(196, 106, 182, 0.22); }
+.theme-dark .stw-role-limitation,
+[data-theme="dark"] .stw-role-limitation { background-color: rgba(196, 86, 134, 0.22); }
+.theme-dark .stw-role-other,
+[data-theme="dark"] .stw-role-other { background-color: rgba(160, 168, 180, 0.16); }
+
+/* Quiet paragraph-level guiding note pill (<= 1 per completed paragraph) */
+.stw-para-note-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--stw-border);
+  border-radius: 999px;
+  background: var(--stw-surface-alt);
+  color: var(--stw-ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.stw-para-note-pill:hover,
+.stw-para-note-pill[aria-expanded="true"] {
+  border-color: var(--stw-accent);
+  color: var(--stw-ink);
+}
+
+.stw-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--stw-accent);
+  flex-shrink: 0;
+}
+
+/* Calm peer-context popover (D-213: never strikethrough version diffs) */
+.stw-para-note-popover {
+  position: absolute;
+  right: 12px;
+  z-index: 40;
+  width: min(380px, calc(100% - 24px));
+  padding: 14px 16px;
+  border: 1px solid var(--stw-border);
+  border-radius: 10px;
+  background: var(--stw-surface);
+  color: var(--stw-ink);
+  box-shadow: var(--stw-shadow);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.stw-para-note-popover[hidden] {
+  display: none;
+}
+
+.stw-popover-head,
+.stw-issue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.stw-popover-title,
+.stw-issue-title {
+  font-weight: 600;
+  color: var(--stw-ink);
+}
+
+.stw-popover-tier,
+.stw-issue-tier {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--stw-border);
+  color: var(--stw-ink-muted);
+  background: var(--stw-surface-alt);
+}
+
+.stw-popover-close {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--stw-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--stw-ink-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.stw-popover-summary,
+.stw-issue-summary {
+  margin: 0 0 10px;
+  color: var(--stw-ink-muted);
+  font-size: 12.5px;
+}
+
+/* D-213 Peer comparison cards (side-by-side / stacked, zero strikethrough deletions) */
+.stw-peer-comparison {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.stw-peer-card {
+  padding: 8px 10px;
+  border: 1px solid var(--stw-border);
+  border-radius: 6px;
+  background: var(--stw-surface-alt);
+}
+
+.stw-peer-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--stw-ink-muted);
+  margin-bottom: 4px;
+}
+
+.stw-peer-text {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--stw-ink);
+  line-height: 1.45;
+}
+
+.stw-popover-actions,
+.stw-issue-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.stw-btn-intentional {
+  padding: 4px 10px;
+  border: 1px solid var(--stw-border);
+  border-radius: 6px;
+  background: var(--stw-surface);
+  color: var(--stw-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.stw-btn-intentional:hover {
+  border-color: var(--stw-accent);
+}
+
+/* Right-sidebar WorkbenchSideView */
+.stw-side-view {
+  padding: 12px;
+  color: var(--stw-ink);
+  background: var(--stw-surface);
+  font-size: 13px;
+}
+
+.stw-side-header {
+  margin-bottom: 10px;
+}
+
+.stw-side-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--stw-ink);
+}
+
+.stw-side-status {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--stw-border);
+  border-radius: 6px;
+  background: var(--stw-surface-alt);
+  color: var(--stw-ink-muted);
+  font-size: 12px;
+}
+
+.stw-side-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--stw-border);
+  margin-bottom: 12px;
+  padding-bottom: 6px;
+}
+
+.stw-side-tab {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--stw-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.stw-side-tab.is-active {
+  background: var(--stw-surface-alt);
+  border-color: var(--stw-border);
+  color: var(--stw-ink);
+}
+
+.stw-empty-state {
+  margin: 8px 0;
+  color: var(--stw-ink-muted);
+  font-size: 12.5px;
+}
+
+.stw-issue-list,
+.stw-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stw-issue-card,
+.stw-source-card {
+  padding: 10px 12px;
+  border: 1px solid var(--stw-border);
+  border-radius: 8px;
+  background: var(--stw-surface);
+}
+
+/* D-208 Legend */
+.stw-legend-section {
+  margin-bottom: 16px;
+}
+
+.stw-legend-heading {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--stw-ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.stw-legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stw-legend-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.stw-legend-swatch {
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.stw-swatch-background { background: var(--stw-role-background); }
+.stw-swatch-propose { background: var(--stw-role-propose); }
+.stw-swatch-method { background: var(--stw-role-method); }
+.stw-swatch-finding { background: var(--stw-role-finding); }
+.stw-swatch-mechanism { background: var(--stw-role-mechanism); }
+.stw-swatch-compare { background: var(--stw-role-compare); }
+.stw-swatch-define { background: var(--stw-role-define); }
+.stw-swatch-limitation { background: var(--stw-role-limitation); }
+.stw-swatch-other { background: var(--stw-role-other); }
+
+.stw-legend-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stw-legend-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--stw-ink);
+}
+
+.stw-legend-desc {
+  font-size: 12px;
+  color: var(--stw-ink-muted);
+  line-height: 1.4;
+}
+
+.stw-mark-tag {
+  padding: 1px 6px;
+  border: 1px dashed var(--stw-border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--stw-ink);
+  white-space: nowrap;
+}
+
+/* Settings tab */
+.stw-settings-subtitle {
+  margin-top: 0;
+  color: var(--stw-ink-muted);
+}
+
+.stw-settings-error {
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--stw-danger);
+  border-radius: 6px;
+  color: var(--stw-danger);
+  font-size: 12.5px;
+}

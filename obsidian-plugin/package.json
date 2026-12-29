@@ -1,0 +1,21 @@
+{
+  "name": "semantic-text-workbench-obsidian",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native Obsidian plugin MVP for Semantic Text Workbench (D-216 Milestone N2)",
+  "type": "module",
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@codemirror/state": "^6.4.1",
+    "@codemirror/view": "^6.34.0",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.2",
+    "obsidian": "^1.7.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
