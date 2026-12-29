@@ -1716,19 +1716,147 @@ function sendError(res, status, message) {
   send(res, status, 'application/json; charset=utf-8', JSON.stringify({ error: message }));
 }
 
+const LOOPBACK_BIND_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+const BARE_HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
 /**
- * DNS-rebinding guard: Host must be a loopback name at the listening port, and a state-changing
- * request carrying Origin must come from one of those same origins. Absent Origin is allowed
- * (same-origin fetch PUTs and non-browser clients may omit it).
- * @param {import('node:http').IncomingMessage} req @param {number} port @returns {string | null}
+ * D-215: validate a single bare hostname for `--allow-lan-host`.
+ * Refuses empty strings, whitespace, schemes (`http://`/`https://`), paths (`/`),
+ * wildcards (`*`), ports (`:port`), and non-hostname characters.
+ * @param {unknown} rawHost
+ * @returns {string}
  */
-export function refusalReason(req, port) {
+export function validateLanHost(rawHost) {
+  if (typeof rawHost !== 'string' || rawHost.length === 0) {
+    throw Object.assign(
+      new Error('invalid --allow-lan-host: must be a non-empty bare hostname (D-215)'),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  if (/\s/.test(rawHost)) {
+    throw Object.assign(
+      new Error(`invalid --allow-lan-host (${rawHost}): whitespace is not allowed in a bare hostname (D-215)`),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  if (rawHost.includes('://')) {
+    throw Object.assign(
+      new Error(`invalid --allow-lan-host (${rawHost}): scheme is not allowed; pass a bare hostname (D-215)`),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  if (rawHost.includes('*')) {
+    throw Object.assign(
+      new Error(`invalid --allow-lan-host (${rawHost}): wildcards are not allowed; pass an exact bare hostname (D-215)`),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  if (rawHost.includes('/')) {
+    throw Object.assign(
+      new Error(`invalid --allow-lan-host (${rawHost}): path '/' is not allowed; pass a bare hostname (D-215)`),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  if (rawHost.includes(':')) {
+    throw Object.assign(
+      new Error(`invalid --allow-lan-host (${rawHost}): port ':' is not allowed; pass a bare hostname (D-215)`),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  const normalized = rawHost.toLowerCase();
+  if (normalized.length > 253 || !BARE_HOSTNAME_RE.test(normalized)) {
+    throw Object.assign(
+      new Error(`invalid --allow-lan-host (${rawHost}): must be a valid bare hostname (D-215)`),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  return normalized;
+}
+
+/**
+ * Normalize and validate an optional list of `--allow-lan-host` entries.
+ * @param {unknown} rawHosts
+ * @returns {string[]}
+ */
+function normalizeAllowLanHosts(rawHosts) {
+  if (rawHosts === undefined || rawHosts === null) return [];
+  if (!Array.isArray(rawHosts)) {
+    throw Object.assign(
+      new Error('invalid allowLanHosts: expected an array of bare hostnames (D-215)'),
+      { code: 'INVALID_LAN_HOST' },
+    );
+  }
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set();
+  for (const entry of rawHosts) {
+    const normalized = validateLanHost(entry);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return out;
+}
+
+/**
+ * Check whether a lowercased host[:port] value matches one of the configured exact LAN hostnames.
+ * @param {string} hostValue
+ * @param {readonly string[]} lanHosts
+ * @returns {boolean}
+ */
+function matchesLanHostValue(hostValue, lanHosts) {
+  if (!lanHosts.length || !hostValue) return false;
+  let name = hostValue;
+  const colonIdx = hostValue.indexOf(':');
+  if (colonIdx !== -1) {
+    name = hostValue.slice(0, colonIdx);
+    const portStr = hostValue.slice(colonIdx + 1);
+    if (!/^\d+$/.test(portStr)) return false;
+    const portNum = Number(portStr);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return false;
+  }
+  return lanHosts.includes(name);
+}
+
+/**
+ * Check whether a lowercased Origin matches `http://<host>[:<port>]` or `https://<host>[:<port>]`
+ * for one of the configured exact LAN hostnames.
+ * @param {string} originLower
+ * @param {readonly string[]} lanHosts
+ * @returns {boolean}
+ */
+function matchesLanOrigin(originLower, lanHosts) {
+  if (!lanHosts.length || !originLower) return false;
+  let rest = '';
+  if (originLower.startsWith('https://')) rest = originLower.slice('https://'.length);
+  else if (originLower.startsWith('http://')) rest = originLower.slice('http://'.length);
+  else return false;
+  if (rest.includes('/') || rest.includes('?') || rest.includes('#') || rest.includes('@')) return false;
+  return matchesLanHostValue(rest, lanHosts);
+}
+
+/**
+ * DNS-rebinding guard: Host must be a loopback name at the listening port (or, when explicitly
+ * opted in via D-215 `--allow-lan-host`, an exact configured LAN hostname with optional `:port`),
+ * and a state-changing request carrying Origin must come from one of those same origins.
+ * Absent Origin is allowed (same-origin fetch PUTs and non-browser clients may omit it).
+ * @param {import('node:http').IncomingMessage} req
+ * @param {number} port
+ * @param {readonly string[]} [allowLanHosts]
+ * @returns {string | null}
+ */
+export function refusalReason(req, port, allowLanHosts = []) {
   const allowed = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+  const lanHosts = allowLanHosts && allowLanHosts.length ? normalizeAllowLanHosts(allowLanHosts) : [];
   const host = (req.headers.host ?? '').toLowerCase();
-  if (!allowed.includes(host)) return 'forbidden host';
+  const hostAllowed = allowed.includes(host) || matchesLanHostValue(host, lanHosts);
+  if (!hostAllowed) return 'forbidden host';
   const origin = req.headers.origin;
   if (req.method !== 'GET' && req.method !== 'HEAD' && origin !== undefined) {
-    if (!allowed.some((h) => origin.toLowerCase() === `http://${h}`)) return 'forbidden origin';
+    const originLower = origin.toLowerCase();
+    const originAllowed = allowed.some((h) => originLower === `http://${h}`) || matchesLanOrigin(originLower, lanHosts);
+    if (!originAllowed) return 'forbidden origin';
   }
   return null;
 }
@@ -4229,7 +4357,32 @@ export async function startServer(opts = {}) {
   const sectionCorrectionsDir = resolve(opts.sectionCorrectionsDir ?? process.env.SECTION_CORRECTIONS_DIR ?? DEFAULT_SECTION_CORRECTIONS_DIR);
   const genreFallback = opts.genreFallback === undefined ? join(DEFAULT_DIR, 'genre.json') : opts.genreFallback;
   const port = opts.port ?? 0;
-  const host = opts.host ?? '127.0.0.1';
+  const allowLanHosts = normalizeAllowLanHosts(opts.allowLanHosts);
+  const rawUiHost = opts.uiHost !== undefined && opts.uiHost !== null
+    ? opts.uiHost
+    : (opts.host !== undefined && opts.host !== null ? opts.host : '127.0.0.1');
+  if (typeof rawUiHost !== 'string' || !rawUiHost.trim() || /\s/.test(rawUiHost.trim())) {
+    throw Object.assign(
+      new Error(`I9/D-215 violation: invalid --ui-host (${String(rawUiHost)})`),
+      { code: 'INVALID_UI_HOST' },
+    );
+  }
+  const host = rawUiHost.trim();
+  if (!LOOPBACK_BIND_HOSTS.has(host)) {
+    if (host === '0.0.0.0') {
+      if (allowLanHosts.length === 0) {
+        throw Object.assign(
+          new Error('I9/D-215 violation: --ui-host 0.0.0.0 requires at least one valid --allow-lan-host'),
+          { code: 'INVALID_UI_HOST' },
+        );
+      }
+    } else {
+      throw Object.assign(
+        new Error(`I9/D-215 violation: non-loopback --ui-host (${host}) refused; allowed: 127.0.0.1, localhost, ::1, or 0.0.0.0 with --allow-lan-host`),
+        { code: 'INVALID_UI_HOST' },
+      );
+    }
+  }
   const importMap = await buildImportMap();
   let listenPort = 0;
   let settingsWriteChain = Promise.resolve();
@@ -4275,7 +4428,7 @@ export async function startServer(opts = {}) {
     return next;
   };
   const server = createServer((req, res) => {
-    const refused = refusalReason(req, listenPort);
+    const refused = refusalReason(req, listenPort, allowLanHosts);
     if (refused) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
       res.end(`${refused}\n`);
@@ -4300,6 +4453,8 @@ export async function startServer(opts = {}) {
   return {
     server,
     url: `http://${host}:${actualPort}/`,
+    host,
+    allowLanHosts,
     port: actualPort,
     dir,
     report,
@@ -4334,6 +4489,30 @@ export { startServer as createDemoServer, startServer as startDemoServer };
 function argValue(flag) {
   const index = process.argv.indexOf(flag);
   return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+/**
+ * Collect all values for a repeatable CLI flag (e.g. `--allow-lan-host`).
+ * Returns `{ values, missingValue }` so missing values can be reported as CLI usage errors.
+ * @param {string} flag
+ * @returns {{ values: string[], missingValue: boolean }}
+ */
+function argValues(flag) {
+  /** @type {string[]} */
+  const values = [];
+  let missingValue = false;
+  for (let i = 2; i < process.argv.length; i += 1) {
+    if (process.argv[i] === flag) {
+      const next = process.argv[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        missingValue = true;
+      } else {
+        values.push(next);
+        i += 1;
+      }
+    }
+  }
+  return { values, missingValue };
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -4410,6 +4589,17 @@ if (isMain) {
     console.error('usage error: --proposal-exemplar-limit requires an integer 0..10');
     process.exit(2);
   }
+  if (process.argv.includes('--ui-host') && (argValue('--ui-host') === undefined || argValue('--ui-host')?.startsWith('--'))) {
+    console.error('usage error: --ui-host requires a bind host (127.0.0.1, localhost, ::1, or 0.0.0.0 with --allow-lan-host)');
+    process.exit(2);
+  }
+  const allowLanHostArg = argValues('--allow-lan-host');
+  if (allowLanHostArg.missingValue) {
+    console.error('usage error: --allow-lan-host requires a bare hostname (e.g. embed-write-v1.review.lan.tuomovendelin.fi)');
+    process.exit(2);
+  }
+  const uiHost = argValue('--ui-host');
+  const allowLanHosts = allowLanHostArg.values;
   const reportArg = argValue('--report');
   const labels = argValue('--labels');
   const sectionsArg = argValue('--sections');
@@ -4435,10 +4625,10 @@ if (isMain) {
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
   const run = await startServer(reportArg !== undefined
-    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, activeFlags, sourcesAttached, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port }
-    : { dir, labels, analysisUrl, activeFlags, sourcesAttached, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, port })
+    ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, analysisUrl, activeFlags, sourcesAttached, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, uiHost, allowLanHosts, port }
+    : { dir, labels, analysisUrl, activeFlags, sourcesAttached, settingsFile, suppressionStorePath, genresDir, genreStoreFile, recentFilesFile, editLogFile, candidateLabelsFile, enableProposals, proposalLlmUrl, proposalLlmModel, proposalAllowLan, proposalCandidates, proposalTimeoutMs, proposalExemplarsPath, proposalExemplarLimit, uiHost, allowLanHosts, port })
     .catch((err) => {
-      if (err?.code === 'INVALID_ANALYSIS_URL') {
+      if (err?.code === 'INVALID_ANALYSIS_URL' || err?.code === 'INVALID_UI_HOST' || err?.code === 'INVALID_LAN_HOST') {
         console.error(`usage error: ${err.message}`);
         process.exit(2);
       }

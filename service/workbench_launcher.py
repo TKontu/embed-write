@@ -69,6 +69,41 @@ _STAGE1_LIVE_FLAGS: dict[str, bool] = {
 }
 
 _DEMO_URL_RE = re.compile(r"Demo URL:\s*(http://[^\s]+)")
+_BARE_HOSTNAME_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
+)
+
+
+def validate_lan_host(raw_host: str) -> str:
+    """Validate a single ``--allow-lan-host`` entry as a bare lowercase hostname (D-215)."""
+    if not isinstance(raw_host, str) or not raw_host:
+        raise ValueError("invalid --allow-lan-host: must be a non-empty bare hostname (D-215)")
+    if any(ch.isspace() for ch in raw_host):
+        raise ValueError(
+            f"invalid --allow-lan-host {raw_host!r}: whitespace is not allowed in a bare hostname (D-215)"
+        )
+    if "://" in raw_host:
+        raise ValueError(
+            f"invalid --allow-lan-host {raw_host!r}: scheme is not allowed; pass a bare hostname (D-215)"
+        )
+    if "*" in raw_host:
+        raise ValueError(
+            f"invalid --allow-lan-host {raw_host!r}: wildcards are not allowed; pass an exact bare hostname (D-215)"
+        )
+    if "/" in raw_host:
+        raise ValueError(
+            f"invalid --allow-lan-host {raw_host!r}: path '/' is not allowed; pass a bare hostname (D-215)"
+        )
+    if ":" in raw_host:
+        raise ValueError(
+            f"invalid --allow-lan-host {raw_host!r}: port ':' is not allowed; pass a bare hostname (D-215)"
+        )
+    normalized = raw_host.lower()
+    if len(normalized) > 253 or not _BARE_HOSTNAME_RE.match(normalized):
+        raise ValueError(
+            f"invalid --allow-lan-host {raw_host!r}: must be a valid bare hostname (D-215)"
+        )
+    return normalized
 
 
 @dataclass(frozen=True)
@@ -77,6 +112,8 @@ class LauncherConfig:
 
     profile: str = "gpu"
     host: str = "127.0.0.1"
+    ui_host: str | None = None
+    allow_lan_hosts: tuple[str, ...] = ()
     analysis_port: int = 0
     ui_port: int = 0
     report: Path | None = None
@@ -123,6 +160,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--host",
         default="127.0.0.1",
         help="Loopback bind host (127.0.0.1 or localhost only; non-loopback refused per I9).",
+    )
+    parser.add_argument(
+        "--ui-host",
+        default=None,
+        help=(
+            "Bind host for editor/demo/server.js (default: inherit loopback --host; "
+            "0.0.0.0 allowed ONLY when --allow-lan-host is also set, per I9/D-215)."
+        ),
+    )
+    parser.add_argument(
+        "--allow-lan-host",
+        dest="allow_lan_hosts",
+        action="append",
+        default=[],
+        help=(
+            "Opt-in exact LAN hostname allowed in UI Host/Origin headers behind a reverse proxy "
+            "(repeatable; bare hostname only, no scheme/port/wildcard, per D-215)."
+        ),
     )
     parser.add_argument(
         "--analysis-port",
@@ -244,6 +299,8 @@ def config_from_args(argv: Sequence[str] | None = None) -> LauncherConfig:
     return LauncherConfig(
         profile=ns.profile,
         host=ns.host,
+        ui_host=ns.ui_host,
+        allow_lan_hosts=tuple(ns.allow_lan_hosts or ()),
         analysis_port=ns.analysis_port,
         ui_port=ns.ui_port,
         report=Path(ns.report) if ns.report is not None else None,
@@ -339,6 +396,26 @@ def validate_config(config: LauncherConfig, *, repo_root: Path = REPO_ROOT) -> L
         raise ValueError(
             f"I9 violation: non-loopback host {config.host!r} refused; allowed: {ALLOWED_LOOPBACK_HOSTS}"
         )
+
+    if isinstance(config.allow_lan_hosts, str):
+        raise ValueError("allow_lan_hosts must be a sequence of bare hostnames, not a single str (D-215)")
+    normalized_lan_hosts = tuple(validate_lan_host(entry) for entry in config.allow_lan_hosts)
+
+    if config.ui_host is not None:
+        if not isinstance(config.ui_host, str) or not config.ui_host.strip():
+            raise ValueError(f"I9/D-215 violation: invalid --ui-host {config.ui_host!r}")
+        ui_host = config.ui_host.strip()
+        if ui_host not in ALLOWED_LOOPBACK_HOSTS:
+            if ui_host == "0.0.0.0":
+                if not normalized_lan_hosts:
+                    raise ValueError(
+                        "I9/D-215 violation: --ui-host 0.0.0.0 requires at least one valid --allow-lan-host"
+                    )
+            else:
+                raise ValueError(
+                    f"I9/D-215 violation: non-loopback --ui-host {config.ui_host!r} refused; "
+                    f"allowed: {ALLOWED_LOOPBACK_HOSTS} or '0.0.0.0' with --allow-lan-host"
+                )
 
     for port_name, port_val in (("analysis_port", config.analysis_port), ("ui_port", config.ui_port)):
         if isinstance(port_val, bool) or not isinstance(port_val, int) or not (0 <= port_val <= 65535):
@@ -526,6 +603,10 @@ def build_ui_command(
         cmd.extend(["--dir", str(target_dir.resolve())])
     if config.sources_path is not None:
         cmd.append("--sources-attached")
+    if config.ui_host is not None:
+        cmd.extend(["--ui-host", config.ui_host.strip()])
+    for lan_host in config.allow_lan_hosts:
+        cmd.extend(["--allow-lan-host", validate_lan_host(lan_host)])
     return cmd
 
 
@@ -774,12 +855,18 @@ class WorkbenchLauncher:
                 else str((self._config.dir or (self._repo_root / "examples" / "demo")).resolve())
             )
             active_flags = active_signal_flags(self._config)
+            effective_ui_host = (
+                self._config.ui_host.strip() if self._config.ui_host is not None else host
+            )
+            normalized_lan_hosts = [validate_lan_host(h) for h in self._config.allow_lan_hosts]
             self._ready_info = {
                 "status": "ready",
                 "profile": self._config.profile,
                 "preset": self._config.preset,
                 "active_flags": list(active_flags),
                 "host": host,
+                "ui_host": effective_ui_host,
+                "allow_lan_hosts": normalized_lan_hosts,
                 "analysis_port": analysis_port,
                 "ui_port": ui_port,
                 "analysis_url": analysis_url,
