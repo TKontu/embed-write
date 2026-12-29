@@ -3135,3 +3135,13 @@ Mark-Dropped: states_a_limitation
   6. **Milestone N4 — Live `gpu.a2000:6GB` 60-WPM Typing Gate & `v1.0` Release Preview (`D-209`, `D-213`, `D-215`):**
      - Run live 60-WPM keystroke replay against `service.workbench_launcher --profile gpu --preset stage1-live --sources ...` on `gpu.a2000:6GB` (`< 5.3 GB` VRAM, warm `/v1/batch` `p95 < 100 ms`, `0` mid-sentence fetches or DOM flips, `<= 1` note pill/paragraph), add Obsidian vault install quickstart to `README.md`, and surface to loop-manager for live `embed-write-v1` `reviewserver` preview & operator `v1.0` sign-off.
 - **Overturn:** the operator only.
+
+## D-217 — Single shared UX core & versioned `stw.signal/v2` backend contract; all editor plugins must stay thin adapters (2026-12-29, operator ruling via loop-manager; under D-212, D-216)
+
+- **Operator's words:** "We need to ensure that while we tune the user experience we can easily maintain all these plugins appropriatery without singificant increase in churn. same backend, compatible, etc."
+- **Decided:**
+  1. **One backend, one versioned contract:** Web (`editor/demo/`), Obsidian (`obsidian-plugin/`), and future `v1.1` VS Code LaTeX (`vscode-plugin/`) must all talk to the **exact same** loopback `service/live_analysis_server.py` (`stw.signal/v2`: `/v1/batch`, `/v1/proposals/stream`, `/v1/suppressions`). No plugin-specific backend forks or parallel schemas.
+  2. **Single shared framework-free client core:** Keep all writing-mode & UX policy logic in **one shared module** (currently `editor/src/writing-mode.js` + shared palette/legend/taxonomy definitions, extractable to a single workspace package if needed): completed-sentence splitter & caret-muting state machine, debounced `/v1/batch` client + `I9` loopback guard, paragraph-level guiding-note aggregator & priority order, verbal confidence tiers (zero raw floats), `D-208` Legend definitions, and Paul Tol role colors.
+  3. **Thin editor adapters only (zero copy-paste logic):** Each plugin (`editor/demo/`, `obsidian-plugin/`, future `vscode-plugin/`) owns **only** editor-specific rendering/bindings (ProseMirror / CodeMirror 6 / VS Code Decorations + thin format offset-mapper for `.tex`) and imports the shared core directly at build time — so tuning thresholds, colors, legend copy, or paragraph-guidance rules is a **single-place edit** with zero cross-plugin drift.
+  4. **Parity check:** Keep a fast offline contract/build test verifying every active adapter compiles cleanly against the shared core and `stw.signal/v2`.
+- **Overturn:** the operator only.
