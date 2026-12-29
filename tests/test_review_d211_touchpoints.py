@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from service import review_d211_touchpoints as mod
 
@@ -17,6 +18,13 @@ REPO_DIR = Path(__file__).resolve().parents[1]
 M3_INPUT = REPO_DIR / 'experiments' / 'results' / 'D211-M3-touchpoint-15pair.json'
 M4_INPUT = REPO_DIR / 'experiments' / 'results' / 'D211-M4-touchpoint-20pair.json'
 REAL_SECTIONS = Path('/work/embed-write/output/public-ood-eval/sections.jsonl')
+
+SYNTHETIC_DIFF_TEMPLATE = (
+    '<!doctype html><html><head><meta charset="utf-8">'
+    '<title>diff-review fixture</title></head><body>\n'
+    '<script type="application/json" id="review-data">\n{}\n</script>\n'
+    '</body></html>\n'
+)
 
 DATA_SCRIPT_RE = re.compile(
     r'<script\s+type="application/json"\s+id="review-data">\s*(.*?)\s*</script>',
@@ -94,9 +102,15 @@ class TestReviewD211Touchpoints(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self._tmp.name)
         self.synthetic_sections = _write_synthetic_sections(self.tmp_path)
+        self.fixture_template = self.tmp_path / 'diff_review_fixture.html'
+        self.fixture_template.write_text(SYNTHETIC_DIFF_TEMPLATE, encoding='utf-8')
+        self.fixture_template_sha = mod.sha256_bytes(self.fixture_template.read_bytes())
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def _patch_fixture_template_sha(self) -> mock._patch:
+        return mock.patch.object(mod, 'DIFF_TEMPLATE_SHA', self.fixture_template_sha)
 
     def test_build_m3_refuses_per_d213(self) -> None:
         with self.assertRaises(mod.Refusal) as ctx:
@@ -123,33 +137,68 @@ class TestReviewD211Touchpoints(unittest.TestCase):
             self.assertIn('D-213', err.getvalue(), f'expected D-213 refusal in stderr for {argv}')
 
     def test_template_sha_verification_matches_and_refuses_tampered(self) -> None:
-        self.assertTrue(mod.DIFF_TEMPLATE.is_file())
-        self.assertEqual(mod.sha256_bytes(mod.DIFF_TEMPLATE.read_bytes()), mod.DIFF_TEMPLATE_SHA)
-
         tampered = self.tmp_path / 'tampered.html'
         tampered.write_text(
-            mod.DIFF_TEMPLATE.read_text(encoding='utf-8') + '\n<!-- tampered -->\n',
+            SYNTHETIC_DIFF_TEMPLATE + '\n<!-- tampered -->\n',
             encoding='utf-8',
         )
-        with self.assertRaises(mod.Refusal):
-            mod.build_m4(
-                M4_INPUT,
-                self.tmp_path / 'm4_out',
-                sections_path=self.synthetic_sections,
-                template_path=tampered,
-            )
-        with self.assertRaises(mod.Refusal):
-            mod.build_m4(
-                M4_INPUT,
-                self.tmp_path / 'm4_missing',
-                template_path=self.tmp_path / 'nope.html',
-            )
+        with self._patch_fixture_template_sha():
+            raw, digest = mod._load_pinned_template(self.fixture_template)
+            self.assertEqual(raw, self.fixture_template.read_bytes())
+            self.assertEqual(digest, self.fixture_template_sha)
+
+            with self.assertRaises(mod.Refusal) as ctx_tampered:
+                mod.build_m4(
+                    M4_INPUT,
+                    self.tmp_path / 'm4_out',
+                    sections_path=self.synthetic_sections,
+                    template_path=tampered,
+                )
+            self.assertIn('SHA-256 mismatch', str(ctx_tampered.exception))
+
+            with self.assertRaises(mod.Refusal) as ctx_missing:
+                mod.build_m4(
+                    M4_INPUT,
+                    self.tmp_path / 'm4_missing',
+                    template_path=self.tmp_path / 'nope.html',
+                )
+            self.assertIn('not found', str(ctx_missing.exception))
+
+        # Production default path stays fail-closed when host template is absent.
+        with mock.patch.object(mod, 'DIFF_TEMPLATE', self.tmp_path / 'absent_default.html'):
+            with self.assertRaises(mod.Refusal) as ctx_default:
+                mod.build_m4(
+                    M4_INPUT,
+                    self.tmp_path / 'm4_default_missing',
+                    sections_path=self.synthetic_sections,
+                )
+            self.assertIn('not found', str(ctx_default.exception))
+
+    @unittest.skipUnless(
+        mod.DIFF_TEMPLATE.is_file(),
+        'host-local /work/reviewserver diff-review template absent',
+    )
+    def test_host_pinned_template_sha_matches_when_present(self) -> None:
+        self.assertEqual(mod.sha256_bytes(mod.DIFF_TEMPLATE.read_bytes()), mod.DIFF_TEMPLATE_SHA)
 
     def test_build_m4_word_level_original_to_candidate_diffs_no_x_to_y_strikethrough(self) -> None:
         out_1 = self.tmp_path / 'm4_out_1'
         out_2 = self.tmp_path / 'm4_out_2'
-        summary_1 = mod.build_m4(M4_INPUT, out_1, sections_path=self.synthetic_sections, seed=21104)
-        summary_2 = mod.build_m4(M4_INPUT, out_2, sections_path=self.synthetic_sections, seed=21104)
+        with self._patch_fixture_template_sha():
+            summary_1 = mod.build_m4(
+                M4_INPUT,
+                out_1,
+                sections_path=self.synthetic_sections,
+                seed=21104,
+                template_path=self.fixture_template,
+            )
+            summary_2 = mod.build_m4(
+                M4_INPUT,
+                out_2,
+                sections_path=self.synthetic_sections,
+                seed=21104,
+                template_path=self.fixture_template,
+            )
 
         self.assertEqual(summary_1['pair_count'], 20)
         self.assertEqual(summary_1['page_sha256'], summary_2['page_sha256'])
@@ -243,13 +292,15 @@ class TestReviewD211Touchpoints(unittest.TestCase):
     def test_key_out_separation_keeps_key_outside_public_dir(self) -> None:
         pub_dir = self.tmp_path / 'public_m4'
         key_path = self.tmp_path / 'private_keys' / 'm4_key.json'
-        mod.build_m4(
-            M4_INPUT,
-            pub_dir,
-            sections_path=self.synthetic_sections,
-            seed=21104,
-            key_out=key_path,
-        )
+        with self._patch_fixture_template_sha():
+            mod.build_m4(
+                M4_INPUT,
+                pub_dir,
+                sections_path=self.synthetic_sections,
+                seed=21104,
+                template_path=self.fixture_template,
+                key_out=key_path,
+            )
         self.assertTrue((pub_dir / 'index.html').is_file())
         self.assertFalse((pub_dir / 'm4_key.json').exists())
         self.assertTrue(key_path.is_file())
@@ -260,19 +311,28 @@ class TestReviewD211Touchpoints(unittest.TestCase):
             json.dumps({'doc': 'x', 'section': 'sec-1', 'use': 'test_half', 'paragraphs': []}) + '\n',
             encoding='utf-8',
         )
-        with self.assertRaises(mod.Refusal):
-            mod.build_m4(M4_INPUT, self.tmp_path / 'out', sections_path=bad_sections)
+        with self._patch_fixture_template_sha():
+            with self.assertRaises(mod.Refusal) as ctx:
+                mod.build_m4(
+                    M4_INPUT,
+                    self.tmp_path / 'out',
+                    sections_path=bad_sections,
+                    template_path=self.fixture_template,
+                )
+        self.assertIn('test_half', str(ctx.exception))
 
     def test_read_answers_m4_unblinding_and_counts_only(self) -> None:
         m4_dir = self.tmp_path / 'm4'
         key_path = self.tmp_path / 'keys' / 'm4_key.json'
-        mod.build_m4(
-            M4_INPUT,
-            m4_dir,
-            sections_path=self.synthetic_sections,
-            seed=21104,
-            key_out=key_path,
-        )
+        with self._patch_fixture_template_sha():
+            mod.build_m4(
+                M4_INPUT,
+                m4_dir,
+                sections_path=self.synthetic_sections,
+                seed=21104,
+                template_path=self.fixture_template,
+                key_out=key_path,
+            )
 
         secret_note = 'PRIVATE_NOTE_MUST_NOT_APPEAR_IN_OUTPUT'
         m4_key = json.loads(key_path.read_text(encoding='utf-8'))
@@ -332,37 +392,40 @@ class TestReviewD211Touchpoints(unittest.TestCase):
         m4_dir = self.tmp_path / 'cli_m4'
         key_out = self.tmp_path / 'cli_keys' / 'm4_key.json'
 
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = mod.main([
-                'build-m4',
-                '--input', str(M4_INPUT),
-                '--sections', str(self.synthetic_sections),
-                '--out', str(m4_dir),
-                '--key-out', str(key_out),
-                '--seed', '21104',
-            ])
-        self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(buf.getvalue())['pair_count'], 20)
-        self.assertFalse((m4_dir / 'm4_key.json').exists())
-        self.assertTrue(key_out.is_file())
+        with self._patch_fixture_template_sha():
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = mod.main([
+                    'build-m4',
+                    '--input', str(M4_INPUT),
+                    '--sections', str(self.synthetic_sections),
+                    '--out', str(m4_dir),
+                    '--key-out', str(key_out),
+                    '--seed', '21104',
+                    '--template', str(self.fixture_template),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())['pair_count'], 20)
+            self.assertFalse((m4_dir / 'm4_key.json').exists())
+            self.assertTrue(key_out.is_file())
 
-        m4_flag_dir = self.tmp_path / 'cli_m4_flag'
-        key_out_2 = self.tmp_path / 'cli_keys' / 'm4_key_2.json'
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = mod.main([
-                '--m4',
-                '--input', str(M4_INPUT),
-                '--sections', str(self.synthetic_sections),
-                '--out', str(m4_flag_dir),
-                '--key-out', str(key_out_2),
-                '--seed', '21104',
-            ])
-        self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(buf.getvalue())['pair_count'], 20)
-        self.assertFalse((m4_flag_dir / 'm4_key.json').exists())
-        self.assertTrue(key_out_2.is_file())
+            m4_flag_dir = self.tmp_path / 'cli_m4_flag'
+            key_out_2 = self.tmp_path / 'cli_keys' / 'm4_key_2.json'
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = mod.main([
+                    '--m4',
+                    '--input', str(M4_INPUT),
+                    '--sections', str(self.synthetic_sections),
+                    '--out', str(m4_flag_dir),
+                    '--key-out', str(key_out_2),
+                    '--seed', '21104',
+                    '--template', str(self.fixture_template),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())['pair_count'], 20)
+            self.assertFalse((m4_flag_dir / 'm4_key.json').exists())
+            self.assertTrue(key_out_2.is_file())
 
         ans_path = self.tmp_path / 'empty_answers.json'
         ans_path.write_text('{}', encoding='utf-8')
@@ -395,7 +458,10 @@ class TestReviewD211Touchpoints(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
-    @unittest.skipUnless(REAL_SECTIONS.is_file(), 'gitignored public-ood-eval/sections.jsonl absent')
+    @unittest.skipUnless(
+        REAL_SECTIONS.is_file() and mod.DIFF_TEMPLATE.is_file(),
+        'gitignored public-ood-eval/sections.jsonl or host diff-review template absent',
+    )
     def test_real_sections_full_context_match(self) -> None:
         m4_summary = mod.build_m4(
             M4_INPUT,
