@@ -1,71 +1,15 @@
-// Invariant I9: Strict loopback-only client for local Semantic Text Workbench analysis server.
-// ONLY http://127.0.0.1:<port>, http://localhost:<port>, or http://[::1]:<port> is permitted.
+// Invariant I9 / D-217: Thin Obsidian/fetch loopback transport adapter over the shared UX core.
+// Loopback guard (assertLoopbackUrl, DEFAULT_BACKEND_URL, LoopbackGuardError) lives in editor/src/ux-core.js.
 
+import {
+  assertLoopbackUrl,
+  DEFAULT_BACKEND_URL,
+  LoopbackGuardError,
+} from '../../editor/src/ux-core.js';
 import type { BatchRequestItem } from './writing-mode';
 import type { BatchResponse } from './signals';
 
-export const DEFAULT_BACKEND_URL = 'http://127.0.0.1:8765';
-
-const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-
-export class LoopbackGuardError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'LoopbackGuardError';
-  }
-}
-
-/**
- * Validate and normalize a backend URL under Invariant I9.
- * Permits ONLY `http://127.0.0.1:<port>`, `http://localhost:<port>`, or `http://[::1]:<port>`.
- * Rejects external hosts, LAN IPs, non-http protocols, credentials, and missing/invalid ports.
- */
-export function assertLoopbackUrl(rawUrl: string): string {
-  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  if (!trimmed) {
-    throw new LoopbackGuardError('Backend URL is required (use http://127.0.0.1:<port>).');
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new LoopbackGuardError(
-      'Invalid backend URL. Only local loopback URLs (http://127.0.0.1:<port>, http://localhost:<port>, or http://[::1]:<port>) are permitted.',
-    );
-  }
-
-  if (parsed.protocol !== 'http:') {
-    throw new LoopbackGuardError(
-      `Unsupported protocol "${parsed.protocol}". Only http:// loopback URLs are permitted (I9).`,
-    );
-  }
-
-  if (parsed.username || parsed.password) {
-    throw new LoopbackGuardError('Credentials in backend URL are not permitted (I9).');
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (!ALLOWED_LOOPBACK_HOSTS.has(host)) {
-    throw new LoopbackGuardError(
-      `Refused non-loopback host "${parsed.hostname}". Only 127.0.0.1, localhost, or [::1] is permitted (I9).`,
-    );
-  }
-
-  if (!parsed.port || !/^\d+$/.test(parsed.port)) {
-    throw new LoopbackGuardError(
-      'Explicit port is required (for example http://127.0.0.1:8765).',
-    );
-  }
-
-  const portNum = Number(parsed.port);
-  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-    throw new LoopbackGuardError(`Invalid port "${parsed.port}".`);
-  }
-
-  const formattedHost = host === '::1' || host === '[::1]' ? '[::1]' : host;
-  return `http://${formattedHost}:${portNum}`;
-}
+export { assertLoopbackUrl, DEFAULT_BACKEND_URL, LoopbackGuardError };
 
 export interface HttpTransportRequest {
   url: string;

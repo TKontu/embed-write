@@ -25,10 +25,11 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian3 = require("obsidian");
 
-// src/client.ts
+// ../editor/src/ux-core.js
 var DEFAULT_BACKEND_URL = "http://127.0.0.1:8765";
 var ALLOWED_LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 var LoopbackGuardError = class extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = "LoopbackGuardError";
@@ -73,6 +74,371 @@ function assertLoopbackUrl(rawUrl) {
   const formattedHost = host === "::1" || host === "[::1]" ? "[::1]" : host;
   return `http://${formattedHost}:${portNum}`;
 }
+var ROLE_SPECS = Object.freeze([
+  Object.freeze({
+    key: "provide_background_or_context",
+    short: "Background",
+    label: "Provide background",
+    description: "Gives prior context, literature framing, or domain background.",
+    color: "#999933",
+    cssSlug: "background"
+  }),
+  Object.freeze({
+    key: "propose_or_recommend",
+    short: "Propose",
+    label: "Propose / recommend",
+    description: "Introduces a proposed approach, framework, or design.",
+    color: "#332288",
+    cssSlug: "propose"
+  }),
+  Object.freeze({
+    key: "describe_method_or_procedure",
+    short: "Method",
+    label: "Describe method",
+    description: "Describes an experimental setup, algorithm, or procedure.",
+    color: "#0077BB",
+    cssSlug: "method"
+  }),
+  Object.freeze({
+    key: "report_finding_or_observation",
+    short: "Finding",
+    label: "Report finding",
+    description: "Reports an empirical observation or measured outcome.",
+    color: "#117733",
+    cssSlug: "finding"
+  }),
+  Object.freeze({
+    key: "explain_mechanism_or_cause",
+    short: "Mechanism",
+    label: "Explain mechanism",
+    description: "Explains why a behavior or outcome occurs.",
+    color: "#44AA99",
+    cssSlug: "mechanism"
+  }),
+  Object.freeze({
+    key: "compare_or_contrast",
+    short: "Compare",
+    label: "Compare / contrast",
+    description: "Contrasts or compares two methods, settings, or outcomes.",
+    color: "#EE7733",
+    cssSlug: "compare"
+  }),
+  Object.freeze({
+    key: "define_or_classify",
+    short: "Define",
+    label: "Define / classify",
+    description: "Defines a term, category, or formal notion.",
+    color: "#AA4499",
+    cssSlug: "define"
+  }),
+  Object.freeze({
+    key: "state_limitation_or_caveat",
+    short: "Limitation",
+    label: "State limitation / caveat",
+    description: "States a boundary, constraint, or caveat of a method or result.",
+    color: "#882255",
+    cssSlug: "limitation"
+  }),
+  Object.freeze({
+    key: "other",
+    short: "Other",
+    label: "Other",
+    description: "Passage outside the eight named rhetorical roles.",
+    color: "#777777",
+    cssSlug: "other"
+  })
+]);
+var MARK_SPECS = Object.freeze([
+  Object.freeze({ key: "hedged", label: "hedged", description: "Uses cautious or qualified phrasing." }),
+  Object.freeze({ key: "cites_source", label: "cites source", description: "References external literature or cited work." }),
+  Object.freeze({ key: "quantified", label: "quantified", description: "Includes explicit numbers, counts, or magnitudes." }),
+  Object.freeze({ key: "evaluative", label: "evaluative", description: "Expresses a descriptive assessment of behavior or trade-offs." }),
+  Object.freeze({ key: "comparative_or_contrastive", label: "comparative", description: "Marks a comparison or contrast between alternatives." }),
+  Object.freeze({ key: "causal_or_explanatory", label: "causal", description: "Expresses a cause, effect, or explanatory link." }),
+  Object.freeze({ key: "signposting_or_metadiscourse", label: "signposting", description: "Guides the reader through structure or argument flow." }),
+  Object.freeze({ key: "states_own_conclusion", label: "own conclusion", description: "States a claim or takeaway attributed to this text." })
+]);
+var ROLE_ALIAS_MAP = (() => {
+  const map = {};
+  for (const spec of ROLE_SPECS) {
+    map[spec.key] = spec;
+    map[spec.cssSlug] = spec;
+    map[spec.short.toLowerCase()] = spec;
+  }
+  const bySlug = (slug) => ROLE_SPECS.find((r) => r.cssSlug === slug) ?? ROLE_SPECS[ROLE_SPECS.length - 1];
+  map.context = bySlug("background");
+  map.gap = bySlug("limitation");
+  map.implication = bySlug("propose");
+  return map;
+})();
+var MARK_ALIAS_MAP = (() => {
+  const map = {};
+  for (const spec of MARK_SPECS) {
+    map[spec.key] = spec;
+    map[spec.label.toLowerCase()] = spec;
+  }
+  return map;
+})();
+function getRoleSpec(rawRole) {
+  if (typeof rawRole !== "string") return null;
+  const key = rawRole.trim().toLowerCase();
+  if (!key) return null;
+  return ROLE_ALIAS_MAP[key] ?? null;
+}
+function formatConfidenceTier(value) {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : 0;
+  if (n >= 0.8) return "High";
+  if (n >= 0.55) return "Moderate";
+  return "Low";
+}
+function formatPercent(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+}
+var GUIDING_NOTE_PRIORITY = Object.freeze([
+  "cross_section_consistency",
+  "source_coverage",
+  "section_pacing",
+  "redundancy",
+  "contextual_density"
+]);
+function makePairKey(first, second) {
+  if (typeof first !== "string" || typeof second !== "string") return "";
+  const a = first.trim();
+  const b = second.trim();
+  if (!a || !b || a === b) return "";
+  return a <= b ? `${a}\0${b}` : `${b}\0${a}`;
+}
+function flattenBatchSignals(response) {
+  if (!response || !Array.isArray(response.results)) return [];
+  const out = [];
+  for (const entry of response.results) {
+    if (!entry || typeof entry !== "object") continue;
+    const inner = entry.result && typeof entry.result === "object" ? entry.result : entry;
+    const fallbackId = typeof inner.node_id === "string" ? inner.node_id : typeof entry.id === "string" ? entry.id : "";
+    const sigs = Array.isArray(inner.signals) ? inner.signals : [];
+    for (const sig of sigs) {
+      if (!sig || typeof sig !== "object") continue;
+      out.push({
+        ...sig,
+        node_id: typeof sig.node_id === "string" && sig.node_id ? sig.node_id : fallbackId
+      });
+    }
+  }
+  return out;
+}
+function extractParagraphRole(nodeId, signals) {
+  if (!nodeId || !Array.isArray(signals)) return null;
+  for (const sig of signals) {
+    if (!sig || sig.node_id !== nodeId || sig.kind !== "move") continue;
+    const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? (
+      /** @type {Record<string, unknown>} */
+      sig.value
+    ) : null;
+    const rawRole = val ? val.role ?? val.move ?? val.label : sig.value;
+    const resolved = getRoleSpec(rawRole);
+    if (resolved) return resolved;
+  }
+  return null;
+}
+function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressedPairKeys) {
+  const kind = (
+    /** @type {ParagraphGuidingNote['kind']} */
+    sig.kind
+  );
+  const priority = GUIDING_NOTE_PRIORITY.indexOf(kind);
+  if (priority < 0) return null;
+  if (kind === "source_coverage" && !sourcesAttached) return null;
+  const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? (
+    /** @type {Record<string, any>} */
+    sig.value
+  ) : {};
+  const ev = val.evidence && typeof val.evidence === "object" && !Array.isArray(val.evidence) ? (
+    /** @type {Record<string, any>} */
+    val.evidence
+  ) : {};
+  const pairObj = val.pair && typeof val.pair === "object" && !Array.isArray(val.pair) ? (
+    /** @type {Record<string, any>} */
+    val.pair
+  ) : null;
+  const anchorA = pairObj?.anchor_a && typeof pairObj.anchor_a === "object" && !Array.isArray(pairObj.anchor_a) ? (
+    /** @type {Record<string, any>} */
+    pairObj.anchor_a
+  ) : null;
+  const anchorB = pairObj?.anchor_b && typeof pairObj.anchor_b === "object" && !Array.isArray(pairObj.anchor_b) ? (
+    /** @type {Record<string, any>} */
+    pairObj.anchor_b
+  ) : null;
+  const anchorAId = typeof anchorA?.node_id === "string" ? anchorA.node_id.trim() : "";
+  const anchorBId = typeof anchorB?.node_id === "string" ? anchorB.node_id.trim() : "";
+  const selfAnchor = anchorAId === nodeId ? anchorA : anchorBId === nodeId ? anchorB : anchorA;
+  const peerAnchor = anchorBId && anchorBId !== nodeId ? anchorB : anchorAId && anchorAId !== nodeId ? anchorA : anchorB;
+  const anchorPeerId = typeof peerAnchor?.node_id === "string" ? peerAnchor.node_id.trim() : "";
+  const anchorSelfText = typeof selfAnchor?.sentence_text === "string" && selfAnchor.sentence_text.trim() ? selfAnchor.sentence_text.trim() : typeof selfAnchor?.context_text === "string" && selfAnchor.context_text.trim() ? selfAnchor.context_text.trim() : "";
+  const anchorPeerText = typeof peerAnchor?.sentence_text === "string" && peerAnchor.sentence_text.trim() ? peerAnchor.sentence_text.trim() : typeof peerAnchor?.context_text === "string" && peerAnchor.context_text.trim() ? peerAnchor.context_text.trim() : "";
+  const peerId = typeof val.peer_node_id === "string" && val.peer_node_id.trim() ? val.peer_node_id.trim() : typeof val.other_node_id === "string" && val.other_node_id.trim() ? val.other_node_id.trim() : typeof ev.peer_node_id === "string" && ev.peer_node_id.trim() ? ev.peer_node_id.trim() : anchorPeerId;
+  const bestMatchId = typeof val.best_match_unit_id === "string" && val.best_match_unit_id.trim() ? val.best_match_unit_id.trim() : typeof ev.best_match_unit_id === "string" && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : "";
+  const appliesToNode = sig.node_id === nodeId || kind === "source_coverage" && bestMatchId === nodeId || (kind === "cross_section_consistency" || kind === "redundancy") && (anchorAId === nodeId || anchorBId === nodeId);
+  if (!appliesToNode) return null;
+  const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? "").trim();
+  const first = kind === "source_coverage" ? `source_coverage:${factId || nodeId}` : nodeId;
+  const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? "note"}`;
+  const pairKey = makePairKey(first, second);
+  if (pairKey && suppressedPairKeys.has(pairKey)) return null;
+  const tier = formatConfidenceTier(sig.confidence);
+  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(nodeId) || "").trim();
+  if (kind === "cross_section_consistency") {
+    const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? textById.get(peerId) ?? "" : "")).trim();
+    return {
+      priority,
+      kind,
+      nodeId,
+      pillLabel: "Cross-section note",
+      title: "Cross-section consistency",
+      tier,
+      summary: "Related statement appears in another section with differing details.",
+      currentText,
+      peerLabel: "Other section passage",
+      peerText: peerText || "Related passage in another section.",
+      suppressionPair: { first, second }
+    };
+  }
+  if (kind === "source_coverage") {
+    const factText = String(val.fact_text ?? ev.fact_text ?? "").trim();
+    const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
+    return {
+      priority,
+      kind,
+      nodeId,
+      pillLabel: "Source note",
+      title: "Source coverage",
+      tier,
+      summary: simPct ? `Attached source item relates to this passage (${simPct} overlap).` : "Attached source item relates to this passage.",
+      currentText,
+      peerLabel: "Source item",
+      peerText: factText || "Attached source material.",
+      suppressionPair: { first, second }
+    };
+  }
+  if (kind === "section_pacing") {
+    const observed = typeof val.observed === "number" && Number.isFinite(val.observed) ? Math.round(val.observed) : null;
+    const low = typeof val.low_bound === "number" && Number.isFinite(val.low_bound) ? Math.round(val.low_bound) : null;
+    const high = typeof val.high_bound === "number" && Number.isFinite(val.high_bound) ? Math.round(val.high_bound) : null;
+    const summary = observed !== null && low !== null && high !== null ? `Section length is ${observed} words compared to the typical ${low}\u2013${high} range.` : "Section length differs from the typical range for this section type.";
+    return {
+      priority,
+      kind,
+      nodeId,
+      pillLabel: "Section pacing",
+      title: "Section pacing",
+      tier,
+      summary,
+      currentText,
+      peerLabel: "Reference envelope",
+      peerText: low !== null && high !== null ? `Typical range: ${low}\u2013${high} words.` : "Based on reference section pacing.",
+      suppressionPair: { first, second }
+    };
+  }
+  if (kind === "redundancy") {
+    const simPct = formatPercent(val.similarity ?? ev.similarity);
+    const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? textById.get(peerId) ?? "" : "")).trim();
+    return {
+      priority,
+      kind,
+      nodeId,
+      pillLabel: "Repeated passage",
+      title: "Repeated passage",
+      tier,
+      summary: simPct ? `Similar wording appears in another passage (${simPct} similarity).` : "Similar wording appears in another passage.",
+      currentText,
+      peerLabel: "Matching passage",
+      peerText: peerText || "Related passage elsewhere in this document.",
+      suppressionPair: { first, second }
+    };
+  }
+  return {
+    priority,
+    kind: "contextual_density",
+    nodeId,
+    pillLabel: "Passage density",
+    title: "Contextual density",
+    tier,
+    summary: "Passage has lower concrete-detail density than surrounding paragraphs.",
+    currentText,
+    peerLabel: "Context",
+    peerText: "Descriptive observation for this paragraph.",
+    suppressionPair: { first, second }
+  };
+}
+function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
+  if (!nodeId || !Array.isArray(signals) || signals.length === 0) return null;
+  const sourcesAttached = opts.sourcesAttached === true;
+  const suppressed = opts.suppressedPairKeys ?? /* @__PURE__ */ new Set();
+  const textById = opts.textById ?? /* @__PURE__ */ new Map();
+  const candidates = [];
+  for (const sig of signals) {
+    if (!sig || typeof sig !== "object") continue;
+    const note = buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressed);
+    if (note) candidates.push(note);
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.priority - b.priority);
+  return candidates[0];
+}
+function extractAllIssues(signals, opts = {}) {
+  if (!Array.isArray(signals) || signals.length === 0) return [];
+  const sourcesAttached = opts.sourcesAttached === true;
+  const suppressed = opts.suppressedPairKeys ?? /* @__PURE__ */ new Set();
+  const textById = opts.textById ?? /* @__PURE__ */ new Map();
+  const seenKeys = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const sig of signals) {
+    if (!sig || typeof sig !== "object") continue;
+    const targetId = sig.node_id;
+    const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed);
+    if (!note) continue;
+    const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    items.push(note);
+  }
+  items.sort((a, b) => a.priority - b.priority);
+  return items;
+}
+function extractSourceItems(signals, sourcesAttached) {
+  if (!sourcesAttached || !Array.isArray(signals)) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const sig of signals) {
+    if (!sig || sig.kind !== "source_coverage") continue;
+    const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? (
+      /** @type {Record<string, any>} */
+      sig.value
+    ) : {};
+    const ev = val.evidence && typeof val.evidence === "object" && !Array.isArray(val.evidence) ? (
+      /** @type {Record<string, any>} */
+      val.evidence
+    ) : {};
+    const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? `src-${out.length + 1}`).trim();
+    if (seen.has(factId)) continue;
+    seen.add(factId);
+    const factText = String(val.fact_text ?? ev.fact_text ?? "Attached source item.").trim();
+    const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
+    const tier = formatConfidenceTier(sig.confidence);
+    out.push({
+      id: factId,
+      factId,
+      factText,
+      nodeId: String(val.best_match_unit_id ?? ev.best_match_unit_id ?? sig.node_id ?? ""),
+      tier,
+      overlapLabel: simPct ? `${simPct} overlap` : tier,
+      summary: simPct ? `Source statement shows ${simPct} topical overlap with the draft.` : "Source statement relates to the current draft."
+    });
+  }
+  return out;
+}
+
+// src/client.ts
 function createObsidianTransport(requestUrlFn) {
   return async (req) => {
     if (req.signal?.aborted) {
@@ -172,7 +538,7 @@ var LoopbackAnalysisClient = class {
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
 
-// src/writing-mode.ts
+// ../editor/src/writing-mode.js
 var SENTENCE_STATES = Object.freeze({
   COMPOSING: "COMPOSING",
   EDITING_MUTED: "EDITING_MUTED",
@@ -254,9 +620,21 @@ function endsWithCompletedSentenceBoundary(text, offset) {
   const before = text.slice(0, clamped);
   const m = /([.?!])(["')\]]*)(\s+)$/.exec(before);
   if (!m) return false;
-  return !isIgnoredPeriod(before, m.index, m[1]);
+  const punctIndex = m.index;
+  const punctChar = m[1];
+  return !isIgnoredPeriod(before, punctIndex, punctChar);
 }
-function createWritingModeController(opts) {
+function endsWithTerminalPunctuation(text) {
+  if (typeof text !== "string") return false;
+  const trimmed = text.trimEnd();
+  if (!trimmed) return false;
+  const m = /([.?!])(["')\]]*)$/.exec(trimmed);
+  if (!m) return false;
+  return !isIgnoredPeriod(trimmed, m.index, m[1]);
+}
+function createWritingModeController(opts = {}) {
+  const endpoint = opts.endpoint ?? "http://127.0.0.1:8765/v1/batch";
+  const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const customDispatch = opts.dispatchBatch;
   const timings = { ...DEFAULT_TIMINGS, ...opts.timings ?? {} };
   const onBatchResult = opts.onBatchResult;
@@ -297,12 +675,6 @@ function createWritingModeController(opts) {
       activeAbort = null;
     }
   }
-  function findSentenceAtOffset(entries, offset) {
-    for (const e of entries) {
-      if (offset >= e.start && offset <= e.end) return e;
-    }
-    return entries.length > 0 ? entries[entries.length - 1] : null;
-  }
   function syncBlockStates(blocks, caret, markCaretDirty) {
     latestBlocks = blocks.map((b) => ({
       nodeId: String(b.nodeId ?? ""),
@@ -323,7 +695,7 @@ function createWritingModeController(opts) {
       const entries = [];
       let idx = 0;
       for (const s of split.completed) {
-        const caretInside = isCaretBlock && caret !== null && caret.offset >= s.start && caret.offset <= s.end;
+        const caretInside = isCaretBlock && caret.offset >= s.start && caret.offset <= s.end;
         const wasScored = scoredSet.has(s.text);
         const prevAtIdx = prevStates[idx];
         let state = SENTENCE_STATES.SCORED;
@@ -361,7 +733,7 @@ function createWritingModeController(opts) {
         });
       }
       sentenceStatesByNode.set(block.nodeId, entries);
-      if (isCaretBlock && markCaretDirty && caret !== null) {
+      if (isCaretBlock && markCaretDirty) {
         const activeEntry = findSentenceAtOffset(entries, caret.offset);
         if (activeEntry && activeEntry.state !== SENTENCE_STATES.SCORED) {
           lastDirtySentence = {
@@ -379,6 +751,12 @@ function createWritingModeController(opts) {
     }
     onStateChange?.({ activeParagraphId });
   }
+  function findSentenceAtOffset(entries, offset) {
+    for (const e of entries) {
+      if (offset >= e.start && offset <= e.end) return e;
+    }
+    return entries.length > 0 ? entries[entries.length - 1] : null;
+  }
   function recordScoredResponse(response, sealedBlocks) {
     for (const b of sealedBlocks) {
       const split = splitCompletedSentences(b.text);
@@ -389,13 +767,17 @@ function createWritingModeController(opts) {
       scoredTextsByNode.set(b.nodeId, set);
     }
     if (response && typeof response === "object") {
-      const obj = response;
-      const results = Array.isArray(response) ? response : Array.isArray(obj.results) ? obj.results : [];
+      const results = Array.isArray(response) ? response : Array.isArray(
+        /** @type {any} */
+        response.results
+      ) ? (
+        /** @type {any} */
+        response.results
+      ) : [];
       for (const entry of results) {
         if (!entry || typeof entry !== "object") continue;
-        const rec = entry;
-        const inner = rec.result && typeof rec.result === "object" ? rec.result : rec;
-        const nodeId = typeof inner.node_id === "string" ? inner.node_id : typeof rec.id === "string" ? rec.id : "";
+        const inner = entry.result && typeof entry.result === "object" ? entry.result : entry;
+        const nodeId = typeof inner.node_id === "string" ? inner.node_id : typeof entry.id === "string" ? entry.id : "";
         if (nodeId && Array.isArray(inner.signals)) {
           cachedOverlayByNode.set(nodeId, inner.signals);
         }
@@ -426,17 +808,27 @@ function createWritingModeController(opts) {
     const items = nonEmpty.map((b) => ({
       node_id: b.nodeId,
       text: b.text,
-      level: "paragraph",
+      level: (
+        /** @type {const} */
+        "paragraph"
+      ),
       section_id: b.sectionId ?? "doc",
       section_heading: b.sectionHeading ?? ""
     }));
     try {
-      const response = await customDispatch({
-        items,
-        reqSeq: mySeq,
-        trigger,
-        signal: controller.signal
-      });
+      let response;
+      if (customDispatch) {
+        response = await customDispatch({ items, reqSeq: mySeq, trigger, signal: controller.signal });
+      } else {
+        const res = await fetchImpl(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ req_seq: mySeq, items }),
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error(`writing-mode batch failed (HTTP ${res.status})`);
+        response = await res.json();
+      }
       if (disposed || mySeq !== reqSeq || controller.signal.aborted) return null;
       activeAbort = null;
       lastDirtySentence = null;
@@ -444,8 +836,8 @@ function createWritingModeController(opts) {
       onBatchResult?.(response, { reqSeq: mySeq, trigger, items: items.length });
       return response;
     } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      if (disposed || mySeq !== reqSeq || controller.signal.aborted || isAbort) {
+      if (disposed || mySeq !== reqSeq || controller.signal.aborted || err && /** @type {any} */
+      err.name === "AbortError") {
         return null;
       }
       onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -466,35 +858,53 @@ function createWritingModeController(opts) {
     }, delayMs);
     dispatchTimer?.unref?.();
   }
-  function teardown() {
-    disposed = true;
-    clearDispatchTimer();
-    clearCursorExitTimer();
-    abortInFlight();
-  }
   return {
+    /**
+     * Initial document load: seals all existing completed blocks and dispatches once.
+     * @param {{ blocks: BlockInput[] }} params
+     */
     async analyzeInitial({ blocks }) {
       if (disposed) return null;
       syncBlockStates(blocks, null, false);
       return dispatchSealed(latestBlocks, WRITING_MODE_TRIGGERS.INITIAL);
     },
+    /**
+     * Handle typing, paste, or undo input.
+     * Never dispatches mid-sentence during normal typing.
+     * @param {{ blocks: BlockInput[], caret?: CaretInput | null, kind?: 'typing' | 'paste' | 'undo' }} params
+     */
     onInput({ blocks, caret = null, kind = "typing" }) {
       if (disposed) return;
       clearCursorExitTimer();
+      const prevCaretNodeId = activeCaret?.nodeId ?? null;
+      const prevBlockCount = latestBlocks.length;
       syncBlockStates(blocks, caret, kind === "typing");
       if (kind === "paste" || kind === "undo") {
         scheduleSealed(latestBlocks, WRITING_MODE_TRIGGERS.PASTE_UNDO, timings.pasteUndoMs);
         return;
       }
       if (caret) {
-        const block = latestBlocks.find((b) => b.nodeId === caret.nodeId);
+        const caretIdx = latestBlocks.findIndex((b) => b.nodeId === caret.nodeId);
+        const block = caretIdx >= 0 ? latestBlocks[caretIdx] : null;
         if (block && endsWithCompletedSentenceBoundary(block.text, caret.offset)) {
           scheduleSealed(latestBlocks, WRITING_MODE_TRIGGERS.PUNCTUATION_SPACE, timings.punctuationSpaceMs);
-        } else {
-          clearDispatchTimer();
+          return;
         }
+        if (caret.offset === 0 && caretIdx > 0 && (latestBlocks.length > prevBlockCount || prevCaretNodeId !== null && prevCaretNodeId !== caret.nodeId)) {
+          const prevBlock = latestBlocks[caretIdx - 1];
+          if (prevBlock && endsWithTerminalPunctuation(prevBlock.text)) {
+            scheduleSealed(latestBlocks, WRITING_MODE_TRIGGERS.PUNCTUATION_SPACE, timings.punctuationSpaceMs);
+            return;
+          }
+        }
+        clearDispatchTimer();
       }
     },
+    /**
+     * Handle caret movement. If the caret exits an edited sentence with >= 3 words,
+     * schedules a sealed batch after `cursorExitDwellMs` (400 ms).
+     * @param {{ blocks?: BlockInput[], caret: CaretInput | null }} params
+     */
     onCursorMove({ blocks, caret }) {
       if (disposed) return;
       const nextBlocks = blocks ?? latestBlocks;
@@ -524,350 +934,57 @@ function createWritingModeController(opts) {
       }, timings.cursorExitDwellMs);
       cursorExitTimer?.unref?.();
     },
+    /**
+     * Immediate (0 ms) sealed dispatch on explicit Save.
+     * @param {{ blocks?: BlockInput[] }} [params]
+     */
     onSave(params = {}) {
       if (disposed) return Promise.resolve(null);
       const nextBlocks = params.blocks ?? latestBlocks;
       syncBlockStates(nextBlocks, activeCaret, false);
       return dispatchSealed(latestBlocks, WRITING_MODE_TRIGGERS.SAVE_BLUR);
     },
+    /**
+     * Immediate (0 ms) sealed dispatch on editor blur (clears active paragraph so pills can appear).
+     * @param {{ blocks?: BlockInput[] }} [params]
+     */
     onBlur(params = {}) {
       if (disposed) return Promise.resolve(null);
       const nextBlocks = params.blocks ?? latestBlocks;
       syncBlockStates(nextBlocks, null, false);
       return dispatchSealed(latestBlocks, WRITING_MODE_TRIGGERS.SAVE_BLUR);
     },
+    /** @returns {string | null} */
     getActiveParagraphId() {
       return activeParagraphId;
     },
+    /** @param {string} nodeId @returns {SentenceStateEntry[]} */
     getSentenceStates(nodeId) {
       return (sentenceStatesByNode.get(nodeId) ?? []).map((e) => ({ ...e }));
     },
+    /** @param {string} nodeId @returns {unknown} */
     getCachedOverlay(nodeId) {
       return cachedOverlayByNode.get(nodeId) ?? null;
     },
+    /** @returns {number} */
     getReqSeq() {
       return reqSeq;
     },
-    dispose: teardown,
-    destroy: teardown
-  };
-}
-
-// src/signals.ts
-var ROLE_SPECS = Object.freeze([
-  {
-    key: "provide_background_or_context",
-    short: "Background",
-    label: "Provide background",
-    description: "Gives prior context, literature framing, or domain background.",
-    color: "#999933",
-    cssSlug: "background"
-  },
-  {
-    key: "propose_or_recommend",
-    short: "Propose",
-    label: "Propose / recommend",
-    description: "Introduces a proposed approach, framework, or design.",
-    color: "#332288",
-    cssSlug: "propose"
-  },
-  {
-    key: "describe_method_or_procedure",
-    short: "Method",
-    label: "Describe method",
-    description: "Describes an experimental setup, algorithm, or procedure.",
-    color: "#0077BB",
-    cssSlug: "method"
-  },
-  {
-    key: "report_finding_or_observation",
-    short: "Finding",
-    label: "Report finding",
-    description: "Reports an empirical observation or measured outcome.",
-    color: "#117733",
-    cssSlug: "finding"
-  },
-  {
-    key: "explain_mechanism_or_cause",
-    short: "Mechanism",
-    label: "Explain mechanism",
-    description: "Explains why a behavior or outcome occurs.",
-    color: "#44AA99",
-    cssSlug: "mechanism"
-  },
-  {
-    key: "compare_or_contrast",
-    short: "Compare",
-    label: "Compare / contrast",
-    description: "Contrasts or compares two methods, settings, or outcomes.",
-    color: "#EE7733",
-    cssSlug: "compare"
-  },
-  {
-    key: "define_or_classify",
-    short: "Define",
-    label: "Define / classify",
-    description: "Defines a term, category, or formal notion.",
-    color: "#AA4499",
-    cssSlug: "define"
-  },
-  {
-    key: "state_limitation_or_caveat",
-    short: "Limitation",
-    label: "State limitation / caveat",
-    description: "States a boundary, constraint, or caveat of a method or result.",
-    color: "#882255",
-    cssSlug: "limitation"
-  },
-  {
-    key: "other",
-    short: "Other",
-    label: "Other",
-    description: "Passage outside the eight named rhetorical roles.",
-    color: "#777777",
-    cssSlug: "other"
-  }
-]);
-var MARK_SPECS = Object.freeze([
-  { key: "hedged", label: "hedged", description: "Uses cautious or qualified phrasing." },
-  { key: "cites_source", label: "cites source", description: "References external literature or cited work." },
-  { key: "quantified", label: "quantified", description: "Includes explicit numbers, counts, or magnitudes." },
-  { key: "evaluative", label: "evaluative", description: "Expresses a descriptive assessment of behavior or trade-offs." },
-  { key: "comparative_or_contrastive", label: "comparative", description: "Marks a comparison or contrast between alternatives." },
-  { key: "causal_or_explanatory", label: "causal", description: "Expresses a cause, effect, or explanatory link." },
-  { key: "signposting_or_metadiscourse", label: "signposting", description: "Guides the reader through structure or argument flow." },
-  { key: "states_own_conclusion", label: "own conclusion", description: "States a claim or takeaway attributed to this text." }
-]);
-var ROLE_ALIAS_MAP = (() => {
-  const map = {};
-  for (const spec of ROLE_SPECS) {
-    map[spec.key] = spec;
-    map[spec.cssSlug] = spec;
-    map[spec.short.toLowerCase()] = spec;
-  }
-  const bySlug = (slug) => ROLE_SPECS.find((r) => r.cssSlug === slug) ?? ROLE_SPECS[ROLE_SPECS.length - 1];
-  map["context"] = bySlug("background");
-  map["gap"] = bySlug("limitation");
-  map["implication"] = bySlug("propose");
-  return map;
-})();
-function resolveRoleSpec(rawRole) {
-  if (typeof rawRole !== "string") return null;
-  const key = rawRole.trim().toLowerCase();
-  if (!key) return null;
-  return ROLE_ALIAS_MAP[key] ?? null;
-}
-var GUIDING_NOTE_PRIORITY = Object.freeze([
-  "cross_section_consistency",
-  "source_coverage",
-  "section_pacing",
-  "redundancy",
-  "contextual_density"
-]);
-function formatConfidenceTier(value) {
-  const n = typeof value === "number" && Number.isFinite(value) ? value : 0;
-  if (n >= 0.8) return "High";
-  if (n >= 0.55) return "Moderate";
-  return "Low";
-}
-function formatPercent(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "";
-  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
-}
-function makePairKey(first, second) {
-  const a = String(first ?? "").trim();
-  const b = String(second ?? "").trim();
-  if (!a && !b) return "";
-  return a <= b ? `${a}||${b}` : `${b}||${a}`;
-}
-function flattenBatchSignals(response) {
-  if (!response || !Array.isArray(response.results)) return [];
-  const out = [];
-  for (const entry of response.results) {
-    if (!entry || typeof entry !== "object") continue;
-    const inner = entry.result && typeof entry.result === "object" ? entry.result : entry;
-    const fallbackId = typeof inner.node_id === "string" ? inner.node_id : typeof entry.id === "string" ? entry.id : "";
-    const sigs = Array.isArray(inner.signals) ? inner.signals : [];
-    for (const sig of sigs) {
-      if (!sig || typeof sig !== "object") continue;
-      out.push({
-        ...sig,
-        node_id: typeof sig.node_id === "string" && sig.node_id ? sig.node_id : fallbackId
-      });
+    /** Clear all timers and abort any in-flight request. */
+    dispose() {
+      disposed = true;
+      clearDispatchTimer();
+      clearCursorExitTimer();
+      abortInFlight();
+    },
+    /** Alias for dispose(). */
+    destroy() {
+      disposed = true;
+      clearDispatchTimer();
+      clearCursorExitTimer();
+      abortInFlight();
     }
-  }
-  return out;
-}
-function extractParagraphRole(nodeId, signals) {
-  for (const sig of signals) {
-    if (!sig || sig.node_id !== nodeId || sig.kind !== "move") continue;
-    const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? sig.value : null;
-    const rawRole = val ? val.role ?? val.move ?? val.label : sig.value;
-    const resolved = resolveRoleSpec(rawRole);
-    if (resolved) return resolved;
-  }
-  return null;
-}
-function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressedPairKeys) {
-  const kind = sig.kind;
-  const priority = GUIDING_NOTE_PRIORITY.indexOf(kind);
-  if (priority < 0) return null;
-  if (kind === "source_coverage" && !sourcesAttached) return null;
-  const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? sig.value : {};
-  const ev = val.evidence && typeof val.evidence === "object" && !Array.isArray(val.evidence) ? val.evidence : {};
-  const peerId = typeof val.peer_node_id === "string" && val.peer_node_id.trim() ? val.peer_node_id.trim() : typeof val.other_node_id === "string" && val.other_node_id.trim() ? val.other_node_id.trim() : typeof ev.peer_node_id === "string" && ev.peer_node_id.trim() ? ev.peer_node_id.trim() : "";
-  const bestMatchId = typeof val.best_match_unit_id === "string" && val.best_match_unit_id.trim() ? val.best_match_unit_id.trim() : typeof ev.best_match_unit_id === "string" && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : "";
-  const appliesToNode = sig.node_id === nodeId || kind === "source_coverage" && bestMatchId === nodeId;
-  if (!appliesToNode) return null;
-  const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? "").trim();
-  const first = kind === "source_coverage" ? `source_coverage:${factId || nodeId}` : nodeId;
-  const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? "note"}`;
-  const pairKey = makePairKey(first, second);
-  if (pairKey && suppressedPairKeys.has(pairKey)) return null;
-  const tier = formatConfidenceTier(sig.confidence);
-  const currentText = String(val.text_a ?? ev.text_a ?? textById.get(nodeId) ?? "").trim();
-  if (kind === "cross_section_consistency") {
-    const peerText = String(val.text_b ?? ev.text_b ?? (peerId ? textById.get(peerId) ?? "" : "")).trim();
-    return {
-      priority,
-      kind,
-      nodeId,
-      pillLabel: "Cross-section note",
-      title: "Cross-section consistency",
-      tier,
-      summary: "Related statement appears in another section with differing details.",
-      currentText,
-      peerLabel: "Other section passage",
-      peerText: peerText || "Related passage in another section.",
-      suppressionPair: { first, second }
-    };
-  }
-  if (kind === "source_coverage") {
-    const factText = String(val.fact_text ?? ev.fact_text ?? "").trim();
-    const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
-    return {
-      priority,
-      kind,
-      nodeId,
-      pillLabel: "Source note",
-      title: "Source coverage",
-      tier,
-      summary: simPct ? `Attached source item relates to this passage (${simPct} overlap).` : "Attached source item relates to this passage.",
-      currentText,
-      peerLabel: "Source item",
-      peerText: factText || "Attached source material.",
-      suppressionPair: { first, second }
-    };
-  }
-  if (kind === "section_pacing") {
-    const observed = typeof val.observed === "number" && Number.isFinite(val.observed) ? Math.round(val.observed) : null;
-    const low = typeof val.low_bound === "number" && Number.isFinite(val.low_bound) ? Math.round(val.low_bound) : null;
-    const high = typeof val.high_bound === "number" && Number.isFinite(val.high_bound) ? Math.round(val.high_bound) : null;
-    const summary = observed !== null && low !== null && high !== null ? `Section length is ${observed} words compared to the typical ${low}\u2013${high} range.` : "Section length differs from the typical range for this section type.";
-    return {
-      priority,
-      kind,
-      nodeId,
-      pillLabel: "Section pacing",
-      title: "Section pacing",
-      tier,
-      summary,
-      currentText,
-      peerLabel: "Reference envelope",
-      peerText: low !== null && high !== null ? `Typical range: ${low}\u2013${high} words.` : "Based on reference section pacing.",
-      suppressionPair: { first, second }
-    };
-  }
-  if (kind === "redundancy") {
-    const simPct = formatPercent(val.similarity ?? ev.similarity);
-    const peerText = String(val.text_b ?? ev.text_b ?? (peerId ? textById.get(peerId) ?? "" : "")).trim();
-    return {
-      priority,
-      kind,
-      nodeId,
-      pillLabel: "Repeated passage",
-      title: "Repeated passage",
-      tier,
-      summary: simPct ? `Similar wording appears in another passage (${simPct} similarity).` : "Similar wording appears in another passage.",
-      currentText,
-      peerLabel: "Matching passage",
-      peerText: peerText || "Related passage elsewhere in this document.",
-      suppressionPair: { first, second }
-    };
-  }
-  return {
-    priority,
-    kind: "contextual_density",
-    nodeId,
-    pillLabel: "Passage density",
-    title: "Contextual density",
-    tier,
-    summary: "Passage has lower concrete-detail density than surrounding paragraphs.",
-    currentText,
-    peerLabel: "Context",
-    peerText: "Descriptive observation for this paragraph.",
-    suppressionPair: { first, second }
   };
-}
-function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
-  if (!nodeId || !Array.isArray(signals) || signals.length === 0) return null;
-  const sourcesAttached = opts.sourcesAttached === true;
-  const suppressed = opts.suppressedPairKeys ?? /* @__PURE__ */ new Set();
-  const textById = opts.textById ?? /* @__PURE__ */ new Map();
-  const candidates = [];
-  for (const sig of signals) {
-    if (!sig || typeof sig !== "object") continue;
-    const note = buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressed);
-    if (note) candidates.push(note);
-  }
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => a.priority - b.priority);
-  return candidates[0];
-}
-function extractAllIssues(signals, opts = {}) {
-  const sourcesAttached = opts.sourcesAttached === true;
-  const suppressed = opts.suppressedPairKeys ?? /* @__PURE__ */ new Set();
-  const textById = opts.textById ?? /* @__PURE__ */ new Map();
-  const seenKeys = /* @__PURE__ */ new Set();
-  const items = [];
-  for (const sig of signals) {
-    if (!sig || typeof sig !== "object") continue;
-    const targetId = sig.node_id;
-    const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed);
-    if (!note) continue;
-    const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    items.push(note);
-  }
-  items.sort((a, b) => a.priority - b.priority);
-  return items;
-}
-function extractSourceItems(signals, sourcesAttached) {
-  if (!sourcesAttached) return [];
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const sig of signals) {
-    if (!sig || sig.kind !== "source_coverage") continue;
-    const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? sig.value : {};
-    const ev = val.evidence && typeof val.evidence === "object" && !Array.isArray(val.evidence) ? val.evidence : {};
-    const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? `src-${out.length + 1}`).trim();
-    if (seen.has(factId)) continue;
-    seen.add(factId);
-    const factText = String(val.fact_text ?? ev.fact_text ?? "Attached source item.").trim();
-    const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
-    const tier = formatConfidenceTier(sig.confidence);
-    out.push({
-      id: factId,
-      factId,
-      factText,
-      nodeId: String(val.best_match_unit_id ?? ev.best_match_unit_id ?? sig.node_id ?? ""),
-      tier,
-      overlapLabel: simPct ? `${simPct} overlap` : tier,
-      summary: simPct ? `Source statement shows ${simPct} topical overlap with the draft.` : "Source statement relates to the current draft."
-    });
-  }
-  return out;
 }
 
 // src/cm6-extension.ts
