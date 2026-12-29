@@ -24,6 +24,7 @@ import {
   ROLE_SPECS,
   sanitizeObjectiveText,
   selectParagraphGuidingNote,
+  stripSentenceSuffix,
 } from '../src/ux-core.js';
 import { splitCompletedSentences } from '../src/writing-mode.js';
 
@@ -44,6 +45,7 @@ export {
   MARK_SPECS,
   ROLE_SPECS,
   selectParagraphGuidingNote,
+  stripSentenceSuffix,
 };
 
 const VALID_LAYERS = new Set(['provisional', 'confirmed']);
@@ -77,12 +79,18 @@ export async function computeNodeHash(text) {
  * Walk ProseMirror block nodes with non-empty `id` attrs, track current heading `section_id`
  * (or `'doc'` fallback) and `section_heading` (or `''` before any heading), skip whitespace-only
  * blocks, and return batch items with content hashes.
+ * When `opts.granularity === 'sentence'`, splits each non-heading textblock into completed
+ * sentences via `splitCompletedSentences` (matching `buildLiveSentenceOverlays`) and emits one
+ * `level: 'sentence'` item per non-empty sentence with `node_id: "${blockId}::s${sIdx}"`.
+ * Headings remain `level: 'paragraph'` with `node_id: id`.
  * @param {import('prosemirror-model').Node} doc
- * @returns {Promise<Array<{ node_id: string, text: string, content_hash: string, level: 'paragraph', section_id: string, section_heading: string }>>}
+ * @param {{ granularity?: string }} [opts]
+ * @returns {Promise<Array<{ node_id: string, text: string, content_hash: string, level: 'paragraph' | 'sentence', section_id: string, section_heading: string }>>}
  */
-export async function extractBatchItems(doc) {
+export async function extractBatchItems(doc, opts = {}) {
   if (!doc || typeof doc.descendants !== 'function') return [];
-  /** @type {Array<{ node_id: string, text: string, section_id: string, section_heading: string }>} */
+  const sentenceMode = opts?.granularity === 'sentence';
+  /** @type {Array<{ node_id: string, text: string, level: 'paragraph' | 'sentence', section_id: string, section_heading: string }>} */
   const raw = [];
   /** @type {Set<string>} */
   const seen = new Set();
@@ -91,7 +99,8 @@ export async function extractBatchItems(doc) {
 
   doc.descendants((node) => {
     const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
-    if (node.type?.name === 'heading') {
+    const isHeading = node.type?.name === 'heading';
+    if (isHeading) {
       if (id) currentSectionId = id;
       currentSectionHeading = typeof node.textContent === 'string' ? node.textContent.trim() : '';
     }
@@ -100,12 +109,31 @@ export async function extractBatchItems(doc) {
         const text = typeof node.textContent === 'string' ? node.textContent : '';
         if (text.trim().length > 0) {
           seen.add(id);
-          raw.push({
-            node_id: id,
-            text,
-            section_id: currentSectionId,
-            section_heading: currentSectionHeading,
-          });
+          if (sentenceMode && !isHeading) {
+            const { completed, incomplete } = splitCompletedSentences(text);
+            const sentences = completed.length > 0
+              ? completed
+              : (incomplete && incomplete.text && incomplete.text.trim() ? [incomplete] : []);
+            for (let sIdx = 0; sIdx < sentences.length; sIdx += 1) {
+              const sent = sentences[sIdx];
+              if (!sent || !sent.text || !sent.text.trim()) continue;
+              raw.push({
+                node_id: `${id}::s${sIdx}`,
+                text: sent.text,
+                level: 'sentence',
+                section_id: currentSectionId,
+                section_heading: currentSectionHeading,
+              });
+            }
+          } else {
+            raw.push({
+              node_id: id,
+              text,
+              level: 'paragraph',
+              section_id: currentSectionId,
+              section_heading: currentSectionHeading,
+            });
+          }
         }
       }
       return false;
@@ -113,19 +141,15 @@ export async function extractBatchItems(doc) {
     return true;
   });
 
-  const out = [];
-  for (const item of raw) {
-    const content_hash = await computeNodeHash(item.text);
-    out.push({
-      node_id: item.node_id,
-      text: item.text,
-      content_hash,
-      level: /** @type {const} */ ('paragraph'),
-      section_id: item.section_id,
-      section_heading: item.section_heading,
-    });
-  }
-  return out;
+  const hashes = await Promise.all(raw.map((item) => computeNodeHash(item.text)));
+  return raw.map((item, idx) => ({
+    node_id: item.node_id,
+    text: item.text,
+    content_hash: hashes[idx],
+    level: item.level,
+    section_id: item.section_id,
+    section_heading: item.section_heading,
+  }));
 }
 
 /**
@@ -252,6 +276,7 @@ export function normalizeAnalysisSignals(batchResponse) {
  *   endpoint?: string,
  *   confirmPollIntervalMs?: number,
  *   confirmPollMaxAttempts?: number,
+ *   getGranularity?: () => string,
  * }} [opts]
  */
 export function createLiveAnalysisClient(opts = {}) {
@@ -260,6 +285,7 @@ export function createLiveAnalysisClient(opts = {}) {
   const onError = opts.onError;
   const debounceMs = typeof opts.debounceMs === 'number' && opts.debounceMs >= 0 ? opts.debounceMs : 150;
   const endpoint = opts.endpoint ?? '/api/analysis/batch';
+  const getGranularity = typeof opts.getGranularity === 'function' ? opts.getGranularity : () => 'paragraph';
   const confirmPollIntervalMs = typeof opts.confirmPollIntervalMs === 'number'
     && Number.isFinite(opts.confirmPollIntervalMs)
     && opts.confirmPollIntervalMs > 0
@@ -379,7 +405,7 @@ export function createLiveAnalysisClient(opts = {}) {
     const signal = analyzeOpts?.signal;
     if (signal?.aborted) return null;
     try {
-      const items = await extractBatchItems(doc);
+      const items = await extractBatchItems(doc, { granularity: getGranularity() });
       if (mySeq !== seq || signal?.aborted) return null;
       /** @type {Set<string>} */
       const currentSectionIds = new Set();
@@ -642,7 +668,7 @@ function normalizeSpan(raw, maxLen) {
  * @param {{ contextText?: unknown, sentenceText?: unknown, sectionHeading?: unknown, highlightSpan?: unknown, mentionSpan?: unknown }} [anchor]
  */
 function resolveSegment(nodeId, payloadText, payloadSection, blocks, headings, anchor = {}) {
-  const docBlock = blocks.get(nodeId);
+  const docBlock = blocks.get(nodeId) ?? blocks.get(stripSentenceSuffix(nodeId));
   const sentenceFromAnchor = typeof anchor.sentenceText === 'string' ? anchor.sentenceText.trim() : '';
   const textFromPayload = typeof payloadText === 'string' ? payloadText.trim() : '';
   const contextFromAnchor = typeof anchor.contextText === 'string' ? anchor.contextText.trim() : '';
@@ -763,8 +789,8 @@ export function buildPairedObservations(signals, doc = null) {
       rightSeg = resolveSegment(rawOther, val.other_text, val.section_b, blocks, headings);
     }
 
-    const leftOrder = blocks.get(leftId)?.order ?? Number.POSITIVE_INFINITY;
-    const rightOrder = blocks.get(rightId)?.order ?? Number.POSITIVE_INFINITY;
+    const leftOrder = blocks.get(leftId)?.order ?? blocks.get(stripSentenceSuffix(leftId))?.order ?? Number.POSITIVE_INFINITY;
+    const rightOrder = blocks.get(rightId)?.order ?? blocks.get(stripSentenceSuffix(rightId))?.order ?? Number.POSITIVE_INFINITY;
     const swap = rightOrder < leftOrder || (rightOrder === leftOrder && rightId < leftId);
     const segmentA = swap ? rightSeg : leftSeg;
     const segmentB = swap ? leftSeg : rightSeg;
@@ -1166,7 +1192,7 @@ export function buildDescriptiveObservations(signals, doc = null) {
       blocks,
       headings,
     );
-    const order = blocks.get(nodeId)?.order ?? Number.POSITIVE_INFINITY;
+    const order = blocks.get(nodeId)?.order ?? blocks.get(stripSentenceSuffix(nodeId))?.order ?? Number.POSITIVE_INFINITY;
     const id = hasMarkAxis
       ? `${nodeId}:${kind}:${markName}`
       : (hasMetricAxis
@@ -1353,7 +1379,7 @@ export function buildLiveBlockMoves(signals, doc) {
 
     const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
     if (!nodeId) continue;
-    const block = blockById.get(nodeId);
+    const block = blockById.get(nodeId) ?? blockById.get(stripSentenceSuffix(nodeId));
     if (block === undefined) continue;
 
     if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
@@ -1497,7 +1523,7 @@ export function buildLiveSupportFlags(signals, doc) {
 
     const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
     if (!nodeId) continue;
-    const block = blockById.get(nodeId);
+    const block = blockById.get(nodeId) ?? blockById.get(stripSentenceSuffix(nodeId));
     if (block === undefined) continue;
 
     if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {
@@ -1534,7 +1560,8 @@ export function buildLiveSupportFlags(signals, doc) {
       /** @type {number | undefined} */
       let candBlock;
       if (typeof c.node_id === 'string' && c.node_id.trim()) {
-        candBlock = blockById.get(c.node_id.trim());
+        const cid = c.node_id.trim();
+        candBlock = blockById.get(cid) ?? blockById.get(stripSentenceSuffix(cid));
       } else if (Number.isInteger(c.block) && /** @type {number} */ (c.block) >= 0 && /** @type {number} */ (c.block) < blockCount) {
         candBlock = /** @type {number} */ (c.block);
       }
@@ -1614,7 +1641,7 @@ export function buildLiveRegisterFlags(signals, doc) {
 
     const nodeId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
     if (!nodeId) continue;
-    const block = blockById.get(nodeId);
+    const block = blockById.get(nodeId) ?? blockById.get(stripSentenceSuffix(nodeId));
     if (block === undefined) continue;
 
     if (typeof sig.confidence !== 'number' || !Number.isFinite(sig.confidence) || sig.confidence < 0 || sig.confidence > 1) {

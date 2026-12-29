@@ -7,7 +7,7 @@ import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEA
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSentenceOverlays,
   buildLiveSupportFlags, buildPairedObservations, computeVisibleDocViewport, createLiveAnalysisClient,
   filterLiveNonMoveSignals, filterSuppressedRedundancy, formatConfidenceTier, formatPercent, getLegendSpec,
-  makePairKey, renderPairedPanel, selectParagraphGuidingNote, viewportsEqual } from './live-analysis.js';
+  makePairKey, renderPairedPanel, selectParagraphGuidingNote, stripSentenceSuffix, viewportsEqual } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
@@ -202,8 +202,6 @@ let writingMode = null;
 let lastInputKind = 'typing';
 /** @type {string | null} */
 let openParaNoteId = null;
-/** @type {ReturnType<typeof buildLiveSentenceOverlays>} */
-let currentSentenceOverlays = [];
 /** @type {Map<string, ReturnType<typeof buildLiveSentenceOverlays>[number]>} */
 let sentenceOverlayById = new Map();
 
@@ -308,7 +306,15 @@ function openSentenceDetailPopover(entry) {
 function renderLeftMarginPills(editor) {
   const rail = ui.marginRoles;
   if (!rail) return;
-  if (STATIC || placementActive || !editor || !editor.parsed || !overlayOn || overlayName !== 'moves') {
+  if (
+    STATIC
+    || placementActive
+    || !editor
+    || !editor.parsed
+    || !overlayOn
+    || overlayName !== 'moves'
+    || granularity !== 'sentence'
+  ) {
     rail.replaceChildren();
     return;
   }
@@ -319,7 +325,6 @@ function renderLeftMarginPills(editor) {
     mutedSentenceKeys: getMutedSentenceKeys(doc),
     activeParagraphId: writingMode?.getActiveParagraphId() ?? null,
   });
-  currentSentenceOverlays = overlays;
   sentenceOverlayById = new Map(overlays.map((e) => [e.id, e]));
 
   if (overlays.length === 0) {
@@ -893,11 +898,22 @@ function overlayChanged(on) {
 
 /** @param {string} name */
 function granularityChanged(name) {
+  const prevGranularity = granularity;
   granularity = name;
   ui.granularity.value = name;
   if (state.editor) {
     renderLeftMarginPills(state.editor);
     inspector?.update(state.editor.view);
+    if (
+      prevGranularity !== name
+      && liveAnalysisEnabled
+      && liveAnalysisClient
+      && !STATIC
+      && !placementActive
+      && state.editor.parsed
+    ) {
+      void liveAnalysisClient.analyzeNow(state.editor.view.state.doc);
+    }
   }
   setStatus(`Showing ${name}-level labels (${overlaySummary()})`);
 }
@@ -1856,7 +1872,6 @@ function buildLiveSentenceDecorations(doc) {
     mutedSentenceKeys: getMutedSentenceKeys(doc),
     activeParagraphId: writingMode?.getActiveParagraphId() ?? null,
   });
-  currentSentenceOverlays = overlays;
   sentenceOverlayById = new Map(overlays.map((e) => [e.id, e]));
   if (overlays.length === 0) return DecorationSet.empty;
   /** @type {Decoration[]} */
@@ -1994,10 +2009,12 @@ function liveAnalysisPlugin() {
  * @returns {number}
  */
 function findNodePosById(doc, nodeId) {
+  const baseId = stripSentenceSuffix(nodeId);
   let found = -1;
   doc.descendants((node, pos) => {
     if (found >= 0) return false;
-    if (typeof node.attrs?.id === 'string' && node.attrs.id.trim() === nodeId) {
+    const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+    if (id && (id === nodeId || (baseId && id === baseId))) {
       found = pos;
       return false;
     }
@@ -2041,7 +2058,14 @@ function pairedHighlightPlugin() {
           if (!meta || !Array.isArray(meta.nodeIds) || meta.nodeIds.length === 0) {
             return { pairId: null, decos: DecorationSet.empty };
           }
-          const wanted = new Set(meta.nodeIds.filter((/** @type {unknown} */ id) => typeof id === 'string' && id.trim()));
+          const wanted = new Set();
+          for (const id of meta.nodeIds) {
+            if (typeof id === 'string' && id.trim()) {
+              wanted.add(id.trim());
+              const base = stripSentenceSuffix(id);
+              if (base) wanted.add(base);
+            }
+          }
           if (wanted.size === 0) return { pairId: null, decos: DecorationSet.empty };
           const pairId = typeof meta.pairId === 'string' && meta.pairId ? meta.pairId : 'active';
           /** @type {Decoration[]} */
@@ -3528,9 +3552,15 @@ async function probeLiveAnalysis() {
         ui.exportContextBtn.hidden = false;
       }
       liveAnalysisClient = createLiveAnalysisClient({
-        fetchImpl: pageRequest,
+        fetchImpl: (url, init) => {
+          if (ui.root && !ui.root.isConnected) {
+            return Promise.reject(Object.assign(new Error('detached'), { name: 'AbortError' }));
+          }
+          return pageRequest(url, init);
+        },
         confirmPollIntervalMs: confirmPollIntervalMs(),
         confirmPollMaxAttempts: 8,
+        getGranularity: () => granularity,
         onSignals: (signals) => applyLiveSignals(signals),
         onError: (err) => setStatus(`Live analysis error: ${err.message}`, true),
       });

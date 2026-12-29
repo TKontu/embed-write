@@ -320,12 +320,14 @@ const s2 = paragraphs[1];
 assert.ok(s1.text.includes('Alpha sentence stays unchanged.'));
 assert.ok(s2.text.includes('Beta sentence gets edited.'));
 
+const moveSigFor = (byNode, id) => (byNode?.[id] ?? byNode?.[id + '::s0'])?.find((s) => s.kind === 'move');
+
 // Wait for initial slow section review to confirm both S1 and S2 via confirmation polling.
 let initialConfirmed = false;
 for (let i = 0; i < 120; i += 1) {
   const latest = batchResponses.at(-1)?.signalsByNode;
-  const s1Sig = latest?.[s1.id]?.find((s) => s.kind === 'move');
-  const s2Sig = latest?.[s2.id]?.find((s) => s.kind === 'move');
+  const s1Sig = moveSigFor(latest, s1.id);
+  const s2Sig = moveSigFor(latest, s2.id);
   if (s1Sig?.layer === 'confirmed' && s2Sig?.layer === 'confirmed') {
     initialConfirmed = true;
     break;
@@ -365,8 +367,8 @@ let sawS2ConfirmedAfterEdit = false;
 for (let i = 0; i < 160; i += 1) {
   const postResponses = batchResponses.filter((r) => r.phase === 'post-edit');
   for (const r of postResponses) {
-    const s1Sig = r.signalsByNode[s1.id]?.find((s) => s.kind === 'move');
-    const s2Sig = r.signalsByNode[s2.id]?.find((s) => s.kind === 'move');
+    const s1Sig = moveSigFor(r.signalsByNode, s1.id);
+    const s2Sig = (r.signalsByNode?.[s2.id + '::s1'] ?? r.signalsByNode?.[s2.id] ?? r.signalsByNode?.[s2.id + '::s0'])?.find((s) => s.kind === 'move');
     assert.equal(
       s1Sig?.layer,
       'confirmed',

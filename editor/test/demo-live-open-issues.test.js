@@ -118,30 +118,36 @@ test('live mode: support (candidates: []) and register signals populate .issues-
   const { demoState } = await bootDemo('ov03-live-basic', {
     analysisStatus: { enabled: true, url: 'http://127.0.0.1:9999' },
     onBatch: (items) => {
-      const results = items.map((item, idx) => {
+      /** @type {Map<string, number>} */
+      const blockIdxByBase = new Map();
+      const firstBlockId = String(items[0]?.node_id ?? '').replace(/::s\d+$/, '');
+      const results = items.map((item) => {
+        const baseId = String(item.node_id ?? '').replace(/::s\d+$/, '');
+        if (!blockIdxByBase.has(baseId)) blockIdxByBase.set(baseId, blockIdxByBase.size);
+        const bIdx = blockIdxByBase.get(baseId);
         const signals = [];
-        if (idx === 0) {
+        if (bIdx === 0) {
           signals.push({ node_id: item.node_id, kind: 'move', level: 'paragraph', value: 'context', confidence: 0.9, method_ref: 'fast/move', layer: 'provisional' });
         }
-        if (idx === 1) {
+        if (bIdx === 1) {
           signals.push({ node_id: item.node_id, kind: 'move', level: 'paragraph', value: 'gap', confidence: 0.85, method_ref: 'fast/move', layer: 'provisional' });
           // Unsupported claim (candidates: [])
           signals.push({ node_id: item.node_id, kind: 'support', level: 'paragraph', value: { candidates: [] }, confidence: 0.72, method_ref: 'sup/v1', layer: 'provisional' });
         }
-        if (idx === 2) {
+        if (bIdx === 2) {
           signals.push({ node_id: item.node_id, kind: 'move', level: 'paragraph', value: 'method', confidence: 0.88, method_ref: 'fast/move', layer: 'confirmed' });
           // Supported claim (candidates non-empty -> must NOT appear as unsupported-claim)
           signals.push({
             node_id: item.node_id,
             kind: 'support',
             level: 'paragraph',
-            value: { candidates: [{ node_id: items[0].node_id, similarity: 0.81 }] },
+            value: { candidates: [{ node_id: firstBlockId, similarity: 0.81 }] },
             confidence: 0.81,
             method_ref: 'sup/v1',
             layer: 'confirmed',
           });
         }
-        if (idx === 3) {
+        if (bIdx === 3) {
           signals.push({ node_id: item.node_id, kind: 'move', level: 'paragraph', value: 'finding', confidence: 0.91, method_ref: 'fast/move', layer: 'confirmed' });
           signals.push({ node_id: item.node_id, kind: 'register', level: 'paragraph', value: { feature: 'passive voice' }, confidence: 0.77, method_ref: 'reg/v1', layer: 'provisional' });
         }

@@ -457,23 +457,43 @@ export function flattenBatchSignals(response) {
 }
 
 /**
+ * Strip a trailing sentence index suffix (`::s0`, `::s1`, ...) from a signal `node_id`
+ * so paragraph-level consumers cleanly map sentence-level signals back to their parent block ID.
+ * @param {unknown} nodeId
+ * @returns {string}
+ */
+export function stripSentenceSuffix(nodeId) {
+  if (typeof nodeId !== 'string') return '';
+  return nodeId.trim().replace(/::s\d+$/, '');
+}
+
+/**
  * Extract the D-208 rhetorical role for `nodeId` from `signals`.
  * @param {string} nodeId
  * @param {readonly StwSignal[]} signals
  * @returns {RoleSpec | null}
  */
 export function extractParagraphRole(nodeId, signals) {
-  if (!nodeId || !Array.isArray(signals)) return null;
+  const baseNodeId = stripSentenceSuffix(nodeId);
+  if (!baseNodeId || !Array.isArray(signals)) return null;
+  /** @type {RoleSpec | null} */
+  let sentenceFallback = null;
   for (const sig of signals) {
-    if (!sig || sig.node_id !== nodeId || sig.kind !== 'move') continue;
+    if (!sig || sig.kind !== 'move') continue;
+    const rawId = typeof sig.node_id === 'string' ? sig.node_id.trim() : '';
+    const isExact = rawId === nodeId;
+    const isChild = !isExact && stripSentenceSuffix(rawId) === baseNodeId;
+    if (!isExact && !isChild) continue;
     const val = sig.value && typeof sig.value === 'object' && !Array.isArray(sig.value)
       ? /** @type {Record<string, unknown>} */ (sig.value)
       : null;
     const rawRole = val ? (val.role ?? val.move ?? val.label) : sig.value;
     const resolved = getRoleSpec(rawRole);
-    if (resolved) return resolved;
+    if (!resolved) continue;
+    if (isExact) return resolved;
+    if (!sentenceFallback) sentenceFallback = resolved;
   }
-  return null;
+  return sentenceFallback;
 }
 
 /**
@@ -524,13 +544,17 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     ? /** @type {Record<string, any>} */ (pairObj.anchor_b)
     : null;
 
-  const anchorAId = typeof anchorA?.node_id === 'string' ? anchorA.node_id.trim() : '';
-  const anchorBId = typeof anchorB?.node_id === 'string' ? anchorB.node_id.trim() : '';
-  const selfAnchor = anchorAId === nodeId ? anchorA : (anchorBId === nodeId ? anchorB : anchorA);
-  const peerAnchor = anchorBId && anchorBId !== nodeId
+  const baseNodeId = stripSentenceSuffix(nodeId);
+  if (!baseNodeId) return null;
+  const sigBaseId = stripSentenceSuffix(sig.node_id);
+
+  const anchorAId = stripSentenceSuffix(anchorA?.node_id);
+  const anchorBId = stripSentenceSuffix(anchorB?.node_id);
+  const selfAnchor = anchorAId === baseNodeId ? anchorA : (anchorBId === baseNodeId ? anchorB : anchorA);
+  const peerAnchor = anchorBId && anchorBId !== baseNodeId
     ? anchorB
-    : (anchorAId && anchorAId !== nodeId ? anchorA : anchorB);
-  const anchorPeerId = typeof peerAnchor?.node_id === 'string' ? peerAnchor.node_id.trim() : '';
+    : (anchorAId && anchorAId !== baseNodeId ? anchorA : anchorB);
+  const anchorPeerId = stripSentenceSuffix(peerAnchor?.node_id);
   const anchorSelfText = (
     typeof selfAnchor?.sentence_text === 'string' && selfAnchor.sentence_text.trim()
       ? selfAnchor.sentence_text.trim()
@@ -546,30 +570,32 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
         : '')
   );
 
-  const peerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
+  const rawPeerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
     ? val.peer_node_id.trim()
     : (typeof val.other_node_id === 'string' && val.other_node_id.trim()
       ? val.other_node_id.trim()
       : (typeof ev.peer_node_id === 'string' && ev.peer_node_id.trim()
         ? ev.peer_node_id.trim()
         : anchorPeerId));
-  const bestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
+  const peerId = stripSentenceSuffix(rawPeerId);
+  const rawBestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
     ? val.best_match_unit_id.trim()
     : (typeof ev.best_match_unit_id === 'string' && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : '');
+  const bestMatchId = stripSentenceSuffix(rawBestMatchId);
 
-  const appliesToNode = sig.node_id === nodeId
-    || (kind === 'source_coverage' && bestMatchId === nodeId)
-    || ((kind === 'cross_section_consistency' || kind === 'redundancy') && (anchorAId === nodeId || anchorBId === nodeId));
+  const appliesToNode = sigBaseId === baseNodeId
+    || (kind === 'source_coverage' && bestMatchId === baseNodeId)
+    || ((kind === 'cross_section_consistency' || kind === 'redundancy') && (anchorAId === baseNodeId || anchorBId === baseNodeId));
   if (!appliesToNode) return null;
 
   const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? '').trim();
-  const first = kind === 'source_coverage' ? `source_coverage:${factId || nodeId}` : nodeId;
+  const first = kind === 'source_coverage' ? `source_coverage:${factId || baseNodeId}` : baseNodeId;
   const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? 'note'}`;
   const pairKey = makePairKey(first, second);
   if (pairKey && suppressedPairKeys.has(pairKey)) return null;
 
   const tier = formatConfidenceTier(sig.confidence);
-  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(nodeId) || '').trim();
+  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(baseNodeId) || textById.get(nodeId) || '').trim();
 
   if (kind === 'cross_section_consistency') {
     const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? (textById.get(peerId) ?? '') : '')).trim();
@@ -760,7 +786,7 @@ export function extractAllIssues(signals, opts = {}) {
 
   for (const sig of signals) {
     if (!sig || typeof sig !== 'object') continue;
-    const targetId = sig.node_id;
+    const targetId = stripSentenceSuffix(sig.node_id);
     const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed, sectionTitleById);
     if (!note) continue;
     const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;

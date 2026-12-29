@@ -114,8 +114,8 @@ def classify_fn(nodes, embeddings):
     with slow_lock:
         ordered_nodes.clear()
         for n in nodes:
-            node_by_text[n.text] = n.node_id
-            ordered_nodes.append((n.node_id, n.text))
+            node_by_text[n.text] = (n.node_id, n.level)
+            ordered_nodes.append((n.node_id, n.text, n.level))
     out = []
     for n in nodes:
         out.append(Signal(
@@ -174,13 +174,14 @@ def slow_review_fn(section_text, context):
     time.sleep(${Number(slowDelaySec)})
     with slow_lock:
         slow_calls.append({"len": len(section_text), "heading": context.get("section_heading", "")})
-        direct_nid = node_by_text.get(section_text)
+        direct_entry = node_by_text.get(section_text)
         snapshot = list(ordered_nodes)
     out = []
-    if direct_nid is not None:
+    if direct_entry is not None:
+        direct_nid, direct_lvl = direct_entry
         out.append(Signal(
             node_id=direct_nid,
-            level="paragraph",
+            level=direct_lvl,
             kind="move",
             value="method",
             confidence=0.93,
@@ -189,10 +190,10 @@ def slow_review_fn(section_text, context):
             computed_at="2026-12-27T16:00:01Z",
         ))
     else:
-        for nid, _txt in snapshot:
+        for nid, _txt, lvl in snapshot:
             out.append(Signal(
                 node_id=nid,
-                level="paragraph",
+                level=lvl,
                 kind="move",
                 value="method",
                 confidence=0.93,
@@ -201,10 +202,10 @@ def slow_review_fn(section_text, context):
                 computed_at="2026-12-27T16:00:01Z",
             ))
         if len(snapshot) >= 2:
-            (a_id, a_txt), (b_id, b_txt) = snapshot[0], snapshot[1]
+            (a_id, a_txt, a_lvl), (b_id, b_txt, b_lvl) = snapshot[0], snapshot[1]
             out.append(Signal(
                 node_id=a_id,
-                level="paragraph",
+                level=a_lvl,
                 kind="redundancy",
                 value={
                     "other_node_id": b_id,
@@ -591,7 +592,7 @@ assert.ok(slowCallsBefore >= 1, 'slow path must have run at least once');
 
 // Re-send identical batch directly through /api/analysis/batch using extractBatchItems
 const { extractBatchItems } = await import('./demo/live-analysis.js');
-const sampleItems = await extractBatchItems(view.state.doc);
+const sampleItems = await extractBatchItems(view.state.doc, { granularity: 'sentence' });
 const res2 = await origFetch(new URL('/api/analysis/batch', baseUrl), {
   method: 'POST',
   headers: { 'content-type': 'application/json' },

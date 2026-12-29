@@ -20,6 +20,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cdp, findChrome, launchChrome, removeDir, sleep, stopChrome } from '../demo/cdp.js';
 import { startDemoServer } from '../demo/server.js';
+import { computeNodeHash, extractBatchItems, selectParagraphGuidingNote } from '../demo/live-analysis.js';
+import { extractAllIssues } from '../src/ux-core.js';
 
 const DATA_DIR = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
 const SCREENSHOT_DIR = '/work/embed-write/output/d218-checks';
@@ -28,10 +30,13 @@ const FORBIDDEN_COPY_RE = /\b(?:Unlabeled passage|synthetic samples|fillers?|cut
 const INTERNAL_ID_RE = /\b(?:D-\d{3}|I[1-9]|G-0[1-9]|RD-0\d|LG-0\d)\b/;
 
 /**
- * Start a loopback mock analysis server emitting sentence-level moves, discourse marks,
- * and concrete paragraph-level findings (cross_section_consistency + redundancy).
+ * Start a loopback mock analysis server that scores each submitted `/v1/batch` item 1-to-1
+ * by its exact `id` / `node_id` (matching real `service/live_analysis_server.py` — NEVER
+ * fabricating `::s0`/`::s1` from paragraph-level requests).
  */
 function startMockD218Server() {
+  /** @type {Array<Array<Record<string, any>>>} */
+  const receivedBatches = [];
   const server = http.createServer((req, res) => {
     const url = req.url ?? '/';
     if (req.method === 'GET' && (url === '/v1/health' || url === '/v1/status')) {
@@ -50,21 +55,25 @@ function startMockD218Server() {
       req.on('end', () => {
         const parsed = JSON.parse(raw || '{}');
         const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : []);
-        const paraItems = items.filter((it) => !/^#/.test(String(it.text ?? '').trim()) && String(it.text ?? '').includes('.'));
-        const p1 = paraItems[0]?.node_id ?? items[0]?.node_id ?? 'p1';
-        const p2 = paraItems[1]?.node_id ?? items[1]?.node_id ?? 'p2';
-        const p3 = paraItems[2]?.node_id ?? items[2]?.node_id ?? 'p3';
+        receivedBatches.push(items);
+
+        const s12 = items.find((it) => String(it.text ?? '').includes('We evaluated 12 trials'));
+        const s18 = items.find((it) => String(it.text ?? '').includes('Across 18 trials'));
+        const s12Id = s12?.id ?? s12?.node_id ?? 'p1::s0';
+        const s18Id = s18?.id ?? s18?.node_id ?? 'p2::s0';
 
         const results = items.map((item, idx) => {
           const id = item.id ?? item.node_id ?? `b${idx}`;
+          const level = typeof item.level === 'string' && item.level ? item.level : 'paragraph';
+          const text = String(item.text ?? '');
           /** @type {any[]} */
           const signals = [];
 
-          if (id === p1) {
+          if (text.includes('We evaluated 12 trials')) {
             signals.push(
               {
-                node_id: `${id}::s0`,
-                level: 'sentence',
+                node_id: id,
+                level,
                 kind: 'move',
                 value: 'describe_method_or_procedure',
                 confidence: 0.91,
@@ -72,8 +81,8 @@ function startMockD218Server() {
                 layer: 'provisional',
               },
               {
-                node_id: `${id}::s0`,
-                level: 'sentence',
+                node_id: id,
+                level,
                 kind: 'mark',
                 value: { mark: 'quantified', present: true, prob: 0.92 },
                 confidence: 0.92,
@@ -81,44 +90,26 @@ function startMockD218Server() {
                 layer: 'provisional',
               },
               {
-                node_id: `${id}::s1`,
-                level: 'sentence',
-                kind: 'move',
-                value: 'provide_background_or_context',
-                confidence: 0.64,
-                method_ref: 'mock/modernbert@v2',
-                layer: 'provisional',
-              },
-              {
-                node_id: `${id}::s1`,
-                level: 'sentence',
-                kind: 'mark',
-                value: { mark: 'cites_source', present: true, prob: 0.88 },
-                confidence: 0.88,
-                method_ref: 'mock/modernbert-marks@v2',
-                layer: 'provisional',
-              },
-              {
                 node_id: id,
-                level: 'paragraph',
+                level,
                 kind: 'cross_section_consistency',
                 subkind: 'quantity_conflict',
                 value: {
                   observation: 'quantity_conflict',
                   pair: {
                     anchor_a: {
-                      node_id: p1,
+                      node_id: s12Id,
                       section_id: 'sec-methods',
                       section_heading: 'Methods',
                       sentence_text: 'We evaluated 12 trials under controlled ambient conditions.',
-                      context_text: item.text,
+                      context_text: text,
                     },
                     anchor_b: {
-                      node_id: p2,
+                      node_id: s18Id,
                       section_id: 'sec-results',
                       section_heading: 'Results',
                       sentence_text: 'Across 18 trials, throughput remained steady.',
-                      context_text: paraItems[1]?.text ?? 'Across 18 trials, throughput remained steady.',
+                      context_text: String(s18?.text ?? 'Across 18 trials, throughput remained steady.'),
                     },
                   },
                 },
@@ -127,11 +118,32 @@ function startMockD218Server() {
                 layer: 'confirmed',
               },
             );
-          } else if (id === p2) {
+          } else if (text.includes('Prior work by Smith')) {
             signals.push(
               {
-                node_id: `${id}::s0`,
-                level: 'sentence',
+                node_id: id,
+                level,
+                kind: 'move',
+                value: 'provide_background_or_context',
+                confidence: 0.64,
+                method_ref: 'mock/modernbert@v2',
+                layer: 'provisional',
+              },
+              {
+                node_id: id,
+                level,
+                kind: 'mark',
+                value: { mark: 'cites_source', present: true, prob: 0.88 },
+                confidence: 0.88,
+                method_ref: 'mock/modernbert-marks@v2',
+                layer: 'provisional',
+              },
+            );
+          } else if (text.includes('Across 18 trials')) {
+            signals.push(
+              {
+                node_id: id,
+                level,
                 kind: 'move',
                 value: 'report_finding_or_observation',
                 confidence: 0.89,
@@ -139,17 +151,20 @@ function startMockD218Server() {
                 layer: 'confirmed',
               },
               {
-                node_id: `${id}::s0`,
-                level: 'sentence',
+                node_id: id,
+                level,
                 kind: 'mark',
                 value: { mark: 'hedged', present: true, prob: 0.84 },
                 confidence: 0.84,
                 method_ref: 'mock/modernbert-marks@v2',
                 layer: 'confirmed',
               },
+            );
+          } else if (text.includes('Variance increased slightly')) {
+            signals.push(
               {
-                node_id: `${id}::s1`,
-                level: 'sentence',
+                node_id: id,
+                level,
                 kind: 'move',
                 value: 'state_limitation_or_caveat',
                 confidence: 0.83,
@@ -157,11 +172,11 @@ function startMockD218Server() {
                 layer: 'confirmed',
               },
             );
-          } else if (id === p3) {
+          } else if (text.includes('Because cache warmth stabilizes latency')) {
             signals.push(
               {
                 node_id: id,
-                level: 'sentence',
+                level,
                 kind: 'move',
                 value: 'explain_mechanism_or_cause',
                 confidence: 0.86,
@@ -170,7 +185,7 @@ function startMockD218Server() {
               },
               {
                 node_id: id,
-                level: 'sentence',
+                level,
                 kind: 'mark',
                 value: { mark: 'causal_or_explanatory', present: true, prob: 0.87 },
                 confidence: 0.87,
@@ -179,15 +194,15 @@ function startMockD218Server() {
               },
               {
                 node_id: id,
-                level: 'paragraph',
+                level,
                 kind: 'redundancy',
                 subkind: 'repeated_passage',
                 value: {
                   observation: 'repeated_passage',
-                  peer_node_id: p2,
+                  peer_node_id: s18Id,
                   similarity: 0.902,
-                  text_a: item.text,
-                  text_b: paraItems[1]?.text ?? '',
+                  text_a: text,
+                  text_b: String(s18?.text ?? ''),
                 },
                 confidence: 0.902,
                 method_ref: 'mock/redundancy@v2',
@@ -213,11 +228,121 @@ function startMockD218Server() {
       const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
       resolve({
         url: `http://127.0.0.1:${addr.port}`,
+        receivedBatches,
         close: () => new Promise((r) => server.close(() => r(undefined))),
       });
     });
   });
 }
+
+test('extractBatchItems emits sentence-level <blockId>::s<idx> items in sentence granularity and defaults to paragraph', async () => {
+  const doc = {
+    descendants(fn) {
+      const blocks = [
+        { type: { name: 'heading' }, attrs: { id: 'h1' }, isTextblock: true, textContent: 'Methods' },
+        {
+          type: { name: 'paragraph' },
+          attrs: { id: 'p1' },
+          isTextblock: true,
+          textContent: 'We evaluated 12 trials under controlled ambient conditions. Prior work by Smith et al. established the baseline protocol.',
+        },
+        { type: { name: 'heading' }, attrs: { id: 'h2' }, isTextblock: true, textContent: 'Results' },
+        {
+          type: { name: 'paragraph' },
+          attrs: { id: 'p2' },
+          isTextblock: true,
+          textContent: 'Across 18 trials, throughput remained steady. Variance increased slightly under cold starts.',
+        },
+      ];
+      let pos = 0;
+      for (const b of blocks) {
+        fn(b, pos);
+        pos += 1;
+      }
+    },
+  };
+
+  // Default granularity remains paragraph (backward-compatible)
+  const paraItems = await extractBatchItems(/** @type {any} */ (doc));
+  assert.deepEqual(
+    paraItems.map(({ node_id, level, section_id, section_heading }) => ({ node_id, level, section_id, section_heading })),
+    [
+      { node_id: 'h1', level: 'paragraph', section_id: 'h1', section_heading: 'Methods' },
+      { node_id: 'p1', level: 'paragraph', section_id: 'h1', section_heading: 'Methods' },
+      { node_id: 'h2', level: 'paragraph', section_id: 'h2', section_heading: 'Results' },
+      { node_id: 'p2', level: 'paragraph', section_id: 'h2', section_heading: 'Results' },
+    ],
+  );
+
+  // Sentence granularity splits non-heading textblocks into <blockId>::s<idx> with level: 'sentence'
+  const sentItems = await extractBatchItems(/** @type {any} */ (doc), { granularity: 'sentence' });
+  assert.deepEqual(
+    sentItems.map(({ node_id, level, section_id, section_heading, text }) => ({ node_id, level, section_id, section_heading, text })),
+    [
+      { node_id: 'h1', level: 'paragraph', section_id: 'h1', section_heading: 'Methods', text: 'Methods' },
+      {
+        node_id: 'p1::s0',
+        level: 'sentence',
+        section_id: 'h1',
+        section_heading: 'Methods',
+        text: 'We evaluated 12 trials under controlled ambient conditions.',
+      },
+      {
+        node_id: 'p1::s1',
+        level: 'sentence',
+        section_id: 'h1',
+        section_heading: 'Methods',
+        text: 'Prior work by Smith et al. established the baseline protocol.',
+      },
+      { node_id: 'h2', level: 'paragraph', section_id: 'h2', section_heading: 'Results', text: 'Results' },
+      {
+        node_id: 'p2::s0',
+        level: 'sentence',
+        section_id: 'h2',
+        section_heading: 'Results',
+        text: 'Across 18 trials, throughput remained steady.',
+      },
+      {
+        node_id: 'p2::s1',
+        level: 'sentence',
+        section_id: 'h2',
+        section_heading: 'Results',
+        text: 'Variance increased slightly under cold starts.',
+      },
+    ],
+  );
+  assert.equal(sentItems[1].content_hash, await computeNodeHash(sentItems[1].text));
+  assert.notEqual(sentItems[1].content_hash, sentItems[2].content_hash);
+
+  // Paragraph-level consumers cleanly map <blockId>::s<idx> signal node_ids back to <blockId>
+  const sentenceSignals = [
+    {
+      node_id: 'p1::s0',
+      level: 'sentence',
+      kind: 'cross_section_consistency',
+      subkind: 'quantity_conflict',
+      value: {
+        observation: 'quantity_conflict',
+        pair: {
+          anchor_a: { node_id: 'p1::s0', section_heading: 'Methods', sentence_text: 'We evaluated 12 trials.' },
+          anchor_b: { node_id: 'p2::s0', section_heading: 'Results', sentence_text: 'Across 18 trials.' },
+        },
+      },
+      confidence: 0.91,
+      method_ref: 'mock/consistency@v2',
+      layer: 'confirmed',
+    },
+  ];
+  const noteP1 = selectParagraphGuidingNote('p1', /** @type {any} */ (sentenceSignals));
+  assert.ok(noteP1, 'selectParagraphGuidingNote must map p1::s0 back to p1');
+  assert.equal(noteP1.pillLabel, 'Conflict vs Results');
+  const noteP2 = selectParagraphGuidingNote('p2', /** @type {any} */ (sentenceSignals));
+  assert.ok(noteP2, 'selectParagraphGuidingNote must map anchor_b p2::s0 back to p2');
+  assert.equal(noteP2.pillLabel, 'Conflict vs Methods');
+  const allIssues = extractAllIssues(/** @type {any} */ (sentenceSignals));
+  assert.equal(allIssues.length, 1);
+  assert.equal(allIssues[0].nodeId, 'p1');
+});
 
 test('D-218 Chromium verification (1440x900 light & dark): sentence overlays, margin pills, Inter font, clean D-208 Legend & concrete notes', async (t) => {
   const chromeBin = findChrome();
@@ -461,6 +586,47 @@ test('D-218 Chromium verification (1440x900 light & dark): sentence overlays, ma
       // 7. Global I8 / D-197 / zero raw floats
       assert.ok(!RAW_FLOAT_RE.test(audit.visibleText), `[${theme}] raw float found in visible text`);
       assert.ok(!FORBIDDEN_COPY_RE.test(audit.visibleText), `[${theme}] forbidden copy in visible text`);
+
+      // 8. Verify client actually sent sentence-level items (<blockId>::s<idx>, level: 'sentence') to /v1/batch
+      assert.ok(mockAnalysis.receivedBatches.length >= 1, `[${theme}] expected at least one /v1/batch request`);
+      const latestSentenceBatch = mockAnalysis.receivedBatches[mockAnalysis.receivedBatches.length - 1];
+      const sentBatchItems = latestSentenceBatch.filter((it) => it.level === 'sentence');
+      assert.ok(
+        sentBatchItems.length >= 5,
+        `[${theme}] expected >= 5 sentence-level items sent to /v1/batch, got ${sentBatchItems.length}`,
+      );
+      for (const it of sentBatchItems) {
+        const itemId = String(it.id ?? it.node_id ?? '');
+        assert.match(itemId, /::s\d+$/, `[${theme}] sentence batch item id must match <blockId>::s<idx>: ${itemId}`);
+      }
+      assert.equal(
+        new Set(sentBatchItems.map((it) => String(it.text ?? '').trim())).size,
+        sentBatchItems.length,
+        `[${theme}] sentence batch items must carry distinct sentence texts`,
+      );
+
+      // 9. Switching #granularity-select to paragraph clears #margin-roles (Fix 2) and re-queries at paragraph level
+      const batchCountBeforeSwitch = mockAnalysis.receivedBatches.length;
+      const paraRailCount = await cdp.eval(`(() => {
+        const sel = document.getElementById('granularity-select');
+        sel.value = 'paragraph';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        return document.querySelectorAll('#margin-roles .role-pill').length;
+      })()`);
+      assert.equal(paraRailCount, 0, `[${theme}] #margin-roles must clear when granularity !== 'sentence'`);
+      for (let i = 0; i < 40; i += 1) {
+        if (mockAnalysis.receivedBatches.length > batchCountBeforeSwitch) break;
+        await sleep(50);
+      }
+      assert.ok(
+        mockAnalysis.receivedBatches.length > batchCountBeforeSwitch,
+        `[${theme}] switching granularity must trigger a live re-analysis batch`,
+      );
+      const paraBatch = mockAnalysis.receivedBatches[mockAnalysis.receivedBatches.length - 1];
+      assert.ok(
+        paraBatch.every((it) => it.level === 'paragraph'),
+        `[${theme}] paragraph granularity batch must send level === 'paragraph' items`,
+      );
     }
 
     assert.deepEqual(consoleErrors, [], `console errors: ${consoleErrors.join('; ')}`);

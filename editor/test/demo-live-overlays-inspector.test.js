@@ -502,25 +502,38 @@ test('live support (IN-03) and register (IN-04) signals populate inspector on li
           ],
         };
       }
+      /** @type {any[]} */
+      const distinctBlocks = [];
+      /** @type {Set<string>} */
+      const seenBases = new Set();
+      for (const it of items) {
+        const base = String(it.node_id ?? '').replace(/::s\d+$/, '');
+        if (!seenBases.has(base)) {
+          seenBases.add(base);
+          distinctBlocks.push(it);
+        }
+      }
+      const b1 = distinctBlocks[1] ?? items[1];
+      const b2 = distinctBlocks[2] ?? items[2];
       return {
         results: [
           {
-            id: items[1].node_id,
+            id: b1.node_id,
             result: {
-              node_id: items[1].node_id,
+              node_id: b1.node_id,
               signals: [
-                { node_id: items[1].node_id, level: 'paragraph', kind: 'move', value: 'finding', confidence: 0.90, method_ref: 'slow/move', layer: 'confirmed' },
+                { node_id: b1.node_id, level: 'paragraph', kind: 'move', value: 'finding', confidence: 0.90, method_ref: 'slow/move', layer: 'confirmed' },
                 {
-                  node_id: items[1].node_id,
+                  node_id: b1.node_id,
                   level: 'paragraph',
                   kind: 'support',
-                  value: { candidates: [{ node_id: items[2].node_id, similarity: 0.87 }] },
+                  value: { candidates: [{ node_id: b2.node_id, similarity: 0.87 }] },
                   confidence: 0.87,
                   method_ref: 'sup/v1',
                   layer: 'confirmed',
                 },
                 {
-                  node_id: items[1].node_id,
+                  node_id: b1.node_id,
                   level: 'paragraph',
                   kind: 'register',
                   value: { feature: 'conversational hedge', note: 'informal adverb', distance: 0.44 },
@@ -532,13 +545,13 @@ test('live support (IN-03) and register (IN-04) signals populate inspector on li
             },
           },
           {
-            id: items[2].node_id,
+            id: b2.node_id,
             result: {
-              node_id: items[2].node_id,
+              node_id: b2.node_id,
               signals: [
-                { node_id: items[2].node_id, level: 'paragraph', kind: 'move', value: 'method', confidence: 0.81, method_ref: 'fast/move', layer: 'provisional' },
+                { node_id: b2.node_id, level: 'paragraph', kind: 'move', value: 'method', confidence: 0.81, method_ref: 'fast/move', layer: 'provisional' },
                 {
-                  node_id: items[2].node_id,
+                  node_id: b2.node_id,
                   level: 'paragraph',
                   kind: 'support',
                   value: { candidates: [] },

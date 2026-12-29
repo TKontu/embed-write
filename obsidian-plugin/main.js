@@ -264,19 +264,31 @@ function flattenBatchSignals(response) {
   }
   return out;
 }
+function stripSentenceSuffix(nodeId) {
+  if (typeof nodeId !== "string") return "";
+  return nodeId.trim().replace(/::s\d+$/, "");
+}
 function extractParagraphRole(nodeId, signals) {
-  if (!nodeId || !Array.isArray(signals)) return null;
+  const baseNodeId = stripSentenceSuffix(nodeId);
+  if (!baseNodeId || !Array.isArray(signals)) return null;
+  let sentenceFallback = null;
   for (const sig of signals) {
-    if (!sig || sig.node_id !== nodeId || sig.kind !== "move") continue;
+    if (!sig || sig.kind !== "move") continue;
+    const rawId = typeof sig.node_id === "string" ? sig.node_id.trim() : "";
+    const isExact = rawId === nodeId;
+    const isChild = !isExact && stripSentenceSuffix(rawId) === baseNodeId;
+    if (!isExact && !isChild) continue;
     const val = sig.value && typeof sig.value === "object" && !Array.isArray(sig.value) ? (
       /** @type {Record<string, unknown>} */
       sig.value
     ) : null;
     const rawRole = val ? val.role ?? val.move ?? val.label : sig.value;
     const resolved = getRoleSpec(rawRole);
-    if (resolved) return resolved;
+    if (!resolved) continue;
+    if (isExact) return resolved;
+    if (!sentenceFallback) sentenceFallback = resolved;
   }
-  return null;
+  return sentenceFallback;
 }
 function formatConciseTag(raw, maxLen = 20) {
   const clean = sanitizeObjectiveText(raw);
@@ -313,24 +325,29 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     /** @type {Record<string, any>} */
     pairObj.anchor_b
   ) : null;
-  const anchorAId = typeof anchorA?.node_id === "string" ? anchorA.node_id.trim() : "";
-  const anchorBId = typeof anchorB?.node_id === "string" ? anchorB.node_id.trim() : "";
-  const selfAnchor = anchorAId === nodeId ? anchorA : anchorBId === nodeId ? anchorB : anchorA;
-  const peerAnchor = anchorBId && anchorBId !== nodeId ? anchorB : anchorAId && anchorAId !== nodeId ? anchorA : anchorB;
-  const anchorPeerId = typeof peerAnchor?.node_id === "string" ? peerAnchor.node_id.trim() : "";
+  const baseNodeId = stripSentenceSuffix(nodeId);
+  if (!baseNodeId) return null;
+  const sigBaseId = stripSentenceSuffix(sig.node_id);
+  const anchorAId = stripSentenceSuffix(anchorA?.node_id);
+  const anchorBId = stripSentenceSuffix(anchorB?.node_id);
+  const selfAnchor = anchorAId === baseNodeId ? anchorA : anchorBId === baseNodeId ? anchorB : anchorA;
+  const peerAnchor = anchorBId && anchorBId !== baseNodeId ? anchorB : anchorAId && anchorAId !== baseNodeId ? anchorA : anchorB;
+  const anchorPeerId = stripSentenceSuffix(peerAnchor?.node_id);
   const anchorSelfText = typeof selfAnchor?.sentence_text === "string" && selfAnchor.sentence_text.trim() ? selfAnchor.sentence_text.trim() : typeof selfAnchor?.context_text === "string" && selfAnchor.context_text.trim() ? selfAnchor.context_text.trim() : "";
   const anchorPeerText = typeof peerAnchor?.sentence_text === "string" && peerAnchor.sentence_text.trim() ? peerAnchor.sentence_text.trim() : typeof peerAnchor?.context_text === "string" && peerAnchor.context_text.trim() ? peerAnchor.context_text.trim() : "";
-  const peerId = typeof val.peer_node_id === "string" && val.peer_node_id.trim() ? val.peer_node_id.trim() : typeof val.other_node_id === "string" && val.other_node_id.trim() ? val.other_node_id.trim() : typeof ev.peer_node_id === "string" && ev.peer_node_id.trim() ? ev.peer_node_id.trim() : anchorPeerId;
-  const bestMatchId = typeof val.best_match_unit_id === "string" && val.best_match_unit_id.trim() ? val.best_match_unit_id.trim() : typeof ev.best_match_unit_id === "string" && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : "";
-  const appliesToNode = sig.node_id === nodeId || kind === "source_coverage" && bestMatchId === nodeId || (kind === "cross_section_consistency" || kind === "redundancy") && (anchorAId === nodeId || anchorBId === nodeId);
+  const rawPeerId = typeof val.peer_node_id === "string" && val.peer_node_id.trim() ? val.peer_node_id.trim() : typeof val.other_node_id === "string" && val.other_node_id.trim() ? val.other_node_id.trim() : typeof ev.peer_node_id === "string" && ev.peer_node_id.trim() ? ev.peer_node_id.trim() : anchorPeerId;
+  const peerId = stripSentenceSuffix(rawPeerId);
+  const rawBestMatchId = typeof val.best_match_unit_id === "string" && val.best_match_unit_id.trim() ? val.best_match_unit_id.trim() : typeof ev.best_match_unit_id === "string" && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : "";
+  const bestMatchId = stripSentenceSuffix(rawBestMatchId);
+  const appliesToNode = sigBaseId === baseNodeId || kind === "source_coverage" && bestMatchId === baseNodeId || (kind === "cross_section_consistency" || kind === "redundancy") && (anchorAId === baseNodeId || anchorBId === baseNodeId);
   if (!appliesToNode) return null;
   const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? "").trim();
-  const first = kind === "source_coverage" ? `source_coverage:${factId || nodeId}` : nodeId;
+  const first = kind === "source_coverage" ? `source_coverage:${factId || baseNodeId}` : baseNodeId;
   const second = peerId || bestMatchId || `${kind}:${sig.subkind ?? "note"}`;
   const pairKey = makePairKey(first, second);
   if (pairKey && suppressedPairKeys.has(pairKey)) return null;
   const tier = formatConfidenceTier(sig.confidence);
-  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(nodeId) || "").trim();
+  const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(baseNodeId) || textById.get(nodeId) || "").trim();
   if (kind === "cross_section_consistency") {
     const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? textById.get(peerId) ?? "" : "")).trim();
     const rawPeerSection = peerAnchor?.section_heading ?? val.peer_section_heading ?? val.section_b_heading ?? ev.peer_section_heading ?? (peerId ? sectionTitleById?.get(peerId) : "");
@@ -471,7 +488,7 @@ function extractAllIssues(signals, opts = {}) {
   const items = [];
   for (const sig of signals) {
     if (!sig || typeof sig !== "object") continue;
-    const targetId = sig.node_id;
+    const targetId = stripSentenceSuffix(sig.node_id);
     const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed, sectionTitleById);
     if (!note) continue;
     const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
