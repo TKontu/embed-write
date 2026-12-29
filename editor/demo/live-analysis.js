@@ -257,14 +257,17 @@ export function createLiveAnalysisClient(opts = {}) {
   /**
    * @param {string} body
    * @param {number} mySeq
+   * @param {AbortSignal} [signal]
    */
-  async function postBatch(body, mySeq) {
+  async function postBatch(body, mySeq, signal) {
+    if (signal?.aborted) return null;
     const res = await fetchImpl(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body,
+      ...(signal ? { signal } : {}),
     });
-    if (mySeq !== seq) return null;
+    if (mySeq !== seq || signal?.aborted) return null;
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
       try {
@@ -274,9 +277,9 @@ export function createLiveAnalysisClient(opts = {}) {
       throw new Error(`live analysis failed (${detail})`);
     }
     const payload = await res.json();
-    if (mySeq !== seq) return null;
+    if (mySeq !== seq || signal?.aborted) return null;
     const signals = normalizeAnalysisSignals(payload);
-    if (mySeq !== seq) return null;
+    if (mySeq !== seq || signal?.aborted) return null;
     return signals;
   }
 
@@ -286,13 +289,14 @@ export function createLiveAnalysisClient(opts = {}) {
    * @param {string} body
    * @param {number} itemCount
    * @param {number} attempt
+   * @param {AbortSignal} [signal]
    */
-  function scheduleConfirmPoll(mySeq, body, itemCount, attempt) {
+  function scheduleConfirmPoll(mySeq, body, itemCount, attempt, signal) {
     clearConfirmTimer();
-    if (mySeq !== seq || confirmPollIntervalMs <= 0 || attempt > confirmPollMaxAttempts) return;
+    if (mySeq !== seq || signal?.aborted || confirmPollIntervalMs <= 0 || attempt > confirmPollMaxAttempts) return;
     confirmTimer = setTimeout(() => {
       confirmTimer = null;
-      void runConfirmPoll(mySeq, body, itemCount, attempt);
+      void runConfirmPoll(mySeq, body, itemCount, attempt, signal);
     }, confirmPollIntervalMs);
     /** @type {any} */ (confirmTimer)?.unref?.();
   }
@@ -303,18 +307,20 @@ export function createLiveAnalysisClient(opts = {}) {
    * @param {string} body
    * @param {number} itemCount
    * @param {number} attempt
+   * @param {AbortSignal} [signal]
    */
-  async function runConfirmPoll(mySeq, body, itemCount, attempt) {
-    if (mySeq !== seq) return;
+  async function runConfirmPoll(mySeq, body, itemCount, attempt, signal) {
+    if (mySeq !== seq || signal?.aborted) return;
     try {
-      const signals = await postBatch(body, mySeq);
-      if (signals === null || mySeq !== seq) return;
+      const signals = await postBatch(body, mySeq, signal);
+      if (signals === null || mySeq !== seq || signal?.aborted) return;
       onSignals?.(signals, { items: itemCount });
-      if (mySeq !== seq) return;
+      if (mySeq !== seq || signal?.aborted) return;
       if (attempt < confirmPollMaxAttempts && signals.some((s) => s.layer === 'provisional')) {
-        scheduleConfirmPoll(mySeq, body, itemCount, attempt + 1);
+        scheduleConfirmPoll(mySeq, body, itemCount, attempt + 1, signal);
       }
     } catch (err) {
+      if (signal?.aborted || (err && /** @type {any} */ (err).name === 'AbortError')) return;
       if (mySeq === seq) {
         onError?.(err instanceof Error ? err : new Error(String(err)));
       }
@@ -323,16 +329,19 @@ export function createLiveAnalysisClient(opts = {}) {
 
   /**
    * Immediately analyze `doc` (cancels pending debounce/poll timers and supersedes earlier in-flight requests).
-   * Never throws; errors route to `onError`.
+   * Never throws; errors route to `onError` (intentional AbortError / aborted signal is ignored cleanly).
    * @param {import('prosemirror-model').Node} doc
+   * @param {{ signal?: AbortSignal }} [analyzeOpts]
    */
-  async function analyzeNow(doc) {
+  async function analyzeNow(doc, analyzeOpts = {}) {
     clearTimer();
     clearConfirmTimer();
     const mySeq = ++seq;
+    const signal = analyzeOpts?.signal;
+    if (signal?.aborted) return null;
     try {
       const items = await extractBatchItems(doc);
-      if (mySeq !== seq) return null;
+      if (mySeq !== seq || signal?.aborted) return null;
       /** @type {Set<string>} */
       const currentSectionIds = new Set();
       for (const item of items) {
@@ -346,8 +355,8 @@ export function createLiveAnalysisClient(opts = {}) {
       }
       if (items.length === 0) {
         const emptyDeleteBody = JSON.stringify({ items: [], deleted_sections: deletedSections });
-        const signals = await postBatch(emptyDeleteBody, mySeq);
-        if (signals === null || mySeq !== seq) return null;
+        const signals = await postBatch(emptyDeleteBody, mySeq, signal);
+        if (signals === null || mySeq !== seq || signal?.aborted) return null;
         knownSectionIds = new Set();
         onSignals?.([], { items: 0 });
         return [];
@@ -356,20 +365,24 @@ export function createLiveAnalysisClient(opts = {}) {
       const initialBody = deletedSections.length > 0
         ? JSON.stringify({ items, deleted_sections: deletedSections })
         : pollBody;
-      const signals = await postBatch(initialBody, mySeq);
-      if (signals === null || mySeq !== seq) return null;
+      const signals = await postBatch(initialBody, mySeq, signal);
+      if (signals === null || mySeq !== seq || signal?.aborted) return null;
       knownSectionIds = currentSectionIds;
       onSignals?.(signals, { items: items.length });
       if (
         mySeq === seq
+        && !signal?.aborted
         && confirmPollIntervalMs > 0
         && confirmPollMaxAttempts > 0
         && signals.some((s) => s.layer === 'provisional')
       ) {
-        scheduleConfirmPoll(mySeq, pollBody, items.length, 1);
+        scheduleConfirmPoll(mySeq, pollBody, items.length, 1, signal);
       }
       return signals;
     } catch (err) {
+      if (signal?.aborted || (err && /** @type {any} */ (err).name === 'AbortError')) {
+        return null;
+      }
       if (mySeq === seq) {
         onError?.(err instanceof Error ? err : new Error(String(err)));
       }
@@ -2174,18 +2187,43 @@ export function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
     const ev = val.evidence && typeof val.evidence === 'object' && !Array.isArray(val.evidence)
       ? /** @type {Record<string, any>} */ (val.evidence)
       : {};
+    const pairObj = val.pair && typeof val.pair === 'object' && !Array.isArray(val.pair)
+      ? /** @type {Record<string, any>} */ (val.pair)
+      : null;
+    const anchorA = pairObj?.anchor_a && typeof pairObj.anchor_a === 'object' && !Array.isArray(pairObj.anchor_a)
+      ? /** @type {Record<string, any>} */ (pairObj.anchor_a)
+      : null;
+    const anchorB = pairObj?.anchor_b && typeof pairObj.anchor_b === 'object' && !Array.isArray(pairObj.anchor_b)
+      ? /** @type {Record<string, any>} */ (pairObj.anchor_b)
+      : null;
+    const anchorAId = typeof anchorA?.node_id === 'string' ? anchorA.node_id.trim() : '';
+    const anchorBId = typeof anchorB?.node_id === 'string' ? anchorB.node_id.trim() : '';
+    const peerAnchor = anchorBId && anchorBId !== nodeId
+      ? anchorB
+      : (anchorAId && anchorAId !== nodeId ? anchorA : anchorB);
+    const anchorPeerId = typeof peerAnchor?.node_id === 'string' ? peerAnchor.node_id.trim() : '';
+    const anchorPeerText = (
+      typeof peerAnchor?.sentence_text === 'string' && peerAnchor.sentence_text.trim()
+        ? peerAnchor.sentence_text.trim()
+        : (typeof peerAnchor?.context_text === 'string' && peerAnchor.context_text.trim()
+          ? peerAnchor.context_text.trim()
+          : '')
+    );
 
     const peerId = typeof val.peer_node_id === 'string' && val.peer_node_id.trim()
       ? val.peer_node_id.trim()
       : (typeof val.other_node_id === 'string' && val.other_node_id.trim()
         ? val.other_node_id.trim()
-        : (typeof ev.peer_node_id === 'string' && ev.peer_node_id.trim() ? ev.peer_node_id.trim() : ''));
+        : (typeof ev.peer_node_id === 'string' && ev.peer_node_id.trim()
+          ? ev.peer_node_id.trim()
+          : anchorPeerId));
     const bestMatchId = typeof val.best_match_unit_id === 'string' && val.best_match_unit_id.trim()
       ? val.best_match_unit_id.trim()
       : (typeof ev.best_match_unit_id === 'string' && ev.best_match_unit_id.trim() ? ev.best_match_unit_id.trim() : '');
 
     const appliesToNode = sig.node_id === nodeId
-      || (kind === 'source_coverage' && bestMatchId === nodeId);
+      || (kind === 'source_coverage' && bestMatchId === nodeId)
+      || ((kind === 'cross_section_consistency' || kind === 'redundancy') && (anchorAId === nodeId || anchorBId === nodeId));
     if (!appliesToNode) continue;
 
     const factId = String(val.fact_id ?? ev.fact_id ?? sig.node_id ?? '').trim();
@@ -2196,7 +2234,7 @@ export function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
 
     const tier = formatConfidenceTier(sig.confidence);
     if (kind === 'cross_section_consistency') {
-      const peerText = String(val.text_b ?? ev.text_b ?? (peerId ? (textById.get(peerId) ?? '') : '')).trim();
+      const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? (textById.get(peerId) ?? '') : '')).trim();
       candidates.push({
         priority,
         kind,
@@ -2244,7 +2282,7 @@ export function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
       });
     } else if (kind === 'redundancy') {
       const simPct = formatPercent(val.similarity ?? ev.similarity);
-      const peerText = String(val.text_b ?? ev.text_b ?? (peerId ? (textById.get(peerId) ?? '') : '')).trim();
+      const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? (textById.get(peerId) ?? '') : '')).trim();
       candidates.push({
         priority,
         kind,

@@ -10,6 +10,8 @@ import {
   createWritingModeController,
   splitCompletedSentences,
 } from '../src/index.js';
+import { endsWithTerminalPunctuation } from '../src/writing-mode.js';
+import { createLiveAnalysisClient, selectParagraphGuidingNote } from '../demo/live-analysis.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -313,4 +315,210 @@ test('writing-mode controller: monotonic req_seq, AbortController cancels stale 
   } finally {
     ctrl.dispose();
   }
+});
+
+// ---------------------------------------------------------------------------
+// 3. R313/A954 PR #2045 follow-ups: AbortSignal forwarding, Enter-split, nested pair.anchor_b
+// ---------------------------------------------------------------------------
+
+test('PR #2045 Minor 1: dispatchBatch forwards AbortSignal through liveAnalysisClient.analyzeNow to fetchImpl', async () => {
+  const abortedUrls = [];
+  const appliedBatches = [];
+  const errors = [];
+  /** @type {Array<{ signal: AbortSignal | undefined, resolve: (v: Response) => void }>} */
+  const pendingFetches = [];
+
+  const mockDoc = {
+    descendants(fn) {
+      fn({ isTextblock: true, type: { name: 'paragraph' }, attrs: { id: 'p1' }, textContent: 'Completed sentence one.' });
+    },
+  };
+
+  const client = createLiveAnalysisClient({
+    endpoint: '/api/analysis/batch',
+    fetchImpl: (url, init) => new Promise((resolve, reject) => {
+      const sig = init?.signal;
+      if (sig) {
+        sig.addEventListener('abort', () => {
+          abortedUrls.push(String(url));
+          const err = new Error('The operation was aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      }
+      pendingFetches.push({ signal: sig, resolve });
+    }),
+    onSignals: (signals) => { appliedBatches.push(signals); },
+    onError: (err) => { errors.push(err); },
+  });
+
+  const ctrl = createWritingModeController({
+    timings: { punctuationSpaceMs: 20, cursorExitDwellMs: 20, pasteUndoMs: 20, saveBlurMs: 0, cursorExitMinWords: 3 },
+    dispatchBatch: async ({ signal }) => client.analyzeNow(/** @type {any} */ (mockDoc), { signal }),
+    onError: (err) => { errors.push(err); },
+  });
+
+  try {
+    const p1 = ctrl.onSave({ blocks: [{ nodeId: 'p1', text: 'First version.' }] });
+    // Wait a tick for async computeNodeHash inside extractBatchItems to reach fetchImpl
+    for (let i = 0; i < 40 && pendingFetches.length < 1; i += 1) await wait(5);
+    assert.equal(pendingFetches.length, 1);
+    assert.ok(pendingFetches[0].signal instanceof AbortSignal, 'fetchImpl must receive AbortSignal');
+
+    // Second save supersedes first -> first fetchImpl AbortSignal MUST abort with 0 errors
+    const p2 = ctrl.onSave({ blocks: [{ nodeId: 'p1', text: 'Second version.' }] });
+    for (let i = 0; i < 40 && pendingFetches.length < 2; i += 1) await wait(5);
+    assert.equal(pendingFetches.length, 2);
+    assert.equal(pendingFetches[0].signal.aborted, true, 'superseded fetch signal must be aborted');
+    assert.deepEqual(abortedUrls, ['/api/analysis/batch']);
+
+    pendingFetches[1].resolve(new Response(JSON.stringify({
+      results: [{
+        id: 'p1',
+        signals: [{
+          node_id: 'p1',
+          level: 'paragraph',
+          kind: 'move',
+          value: { role: 'finding' },
+          confidence: 0.9,
+          method_ref: 'test/move@v1',
+          layer: 'confirmed',
+        }],
+      }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+
+    await Promise.all([p1, p2]);
+    assert.deepEqual(errors, [], 'intentional AbortError must not trigger onError');
+    assert.equal(appliedBatches.length, 1, 'only the latest non-aborted batch must apply');
+  } finally {
+    ctrl.dispose();
+    client.cancel();
+  }
+});
+
+test('PR #2045 Nit 3: ProseMirror Enter-split after terminal punctuation triggers sealed punctuation_space dispatch', async () => {
+  assert.equal(endsWithTerminalPunctuation('Hello world.'), true);
+  assert.equal(endsWithTerminalPunctuation('Is this done?'), true);
+  assert.equal(endsWithTerminalPunctuation('She said "done."'), true);
+  assert.equal(endsWithTerminalPunctuation('See Fig.'), false);
+  assert.equal(endsWithTerminalPunctuation('Smith et al.'), false);
+  assert.equal(endsWithTerminalPunctuation('Incomplete clause'), false);
+
+  const dispatches = [];
+  const ctrl = createWritingModeController({
+    timings: { punctuationSpaceMs: 25, cursorExitDwellMs: 40, pasteUndoMs: 25, saveBlurMs: 0, cursorExitMinWords: 3 },
+    dispatchBatch: async (payload) => {
+      dispatches.push(payload);
+      return { results: [] };
+    },
+  });
+
+  try {
+    // User types "Hello world." (no trailing space) -> 0 dispatches
+    ctrl.onInput({
+      blocks: [{ nodeId: 'p1', text: 'Hello world.' }],
+      caret: { nodeId: 'p1', offset: 12 },
+      kind: 'typing',
+    });
+    await wait(50);
+    assert.equal(dispatches.length, 0, 'period without trailing space must not dispatch yet');
+
+    // User presses Enter -> ProseMirror splits into p1 ("Hello world.") and new empty p2 ("") with caret at offset 0
+    ctrl.onInput({
+      blocks: [
+        { nodeId: 'p1', text: 'Hello world.' },
+        { nodeId: '__block_14', text: '' },
+      ],
+      caret: { nodeId: '__block_14', offset: 0 },
+      kind: 'typing',
+    });
+    await wait(10);
+    assert.equal(dispatches.length, 0, 'must respect punctuationSpaceMs debounce');
+    await wait(35);
+    assert.equal(dispatches.length, 1, 'Enter-split after terminal punctuation must trigger sealed dispatch');
+    assert.equal(dispatches[0].trigger, WRITING_MODE_TRIGGERS.PUNCTUATION_SPACE);
+    assert.equal(dispatches[0].items.length, 1);
+    assert.equal(dispatches[0].items[0].node_id, 'p1');
+
+    // Enter-split after an academic abbreviation ("See Fig.") must NOT trigger punctuation_space
+    ctrl.onInput({
+      blocks: [
+        { nodeId: 'p1', text: 'Hello world.' },
+        { nodeId: 'p2', text: 'See Fig.' },
+      ],
+      caret: { nodeId: 'p2', offset: 8 },
+      kind: 'typing',
+    });
+    ctrl.onInput({
+      blocks: [
+        { nodeId: 'p1', text: 'Hello world.' },
+        { nodeId: 'p2', text: 'See Fig.' },
+        { nodeId: '__block_24', text: '' },
+      ],
+      caret: { nodeId: '__block_24', offset: 0 },
+      kind: 'typing',
+    });
+    await wait(50);
+    assert.equal(dispatches.length, 1, 'Enter-split after abbreviation must NOT trigger sealed dispatch');
+  } finally {
+    ctrl.dispose();
+  }
+});
+
+test('PR #2045 Minor 2: selectParagraphGuidingNote extracts nested val.pair.anchor_b for cross_section_consistency and redundancy', () => {
+  const consistencySignal = {
+    node_id: 'p1',
+    level: 'paragraph',
+    kind: 'cross_section_consistency',
+    subkind: 'quantity_conflict',
+    confidence: 0.89,
+    method_ref: 'd192/consistency@v2',
+    layer: /** @type {const} */ ('confirmed'),
+    value: {
+      observation: 'quantity_conflict',
+      pair: {
+        anchor_a: {
+          node_id: 'p1',
+          sentence_text: 'We measured 12 samples in the control group.',
+          context_text: 'We measured 12 samples in the control group.',
+        },
+        anchor_b: {
+          node_id: 'p4',
+          sentence_text: 'Results report 18 samples in the control group.',
+          context_text: 'In Discussion, Results report 18 samples in the control group.',
+        },
+      },
+    },
+  };
+
+  const noteA = selectParagraphGuidingNote('p1', [consistencySignal]);
+  assert.ok(noteA);
+  assert.equal(noteA.kind, 'cross_section_consistency');
+  assert.equal(noteA.peerText, 'Results report 18 samples in the control group.');
+  assert.deepEqual(noteA.suppressionPair, { first: 'p1', second: 'p4' });
+
+  // Also test redundancy with nested anchor_b.context_text fallback when sentence_text is absent
+  const redundancySignal = {
+    node_id: 'p2',
+    level: 'paragraph',
+    kind: 'redundancy',
+    subkind: 'repeated_passage',
+    confidence: 0.91,
+    method_ref: 'd192/redundancy@v2',
+    layer: /** @type {const} */ ('confirmed'),
+    value: {
+      observation: 'repeated_passage',
+      similarity: 0.91,
+      pair: {
+        anchor_a: { node_id: 'p2', context_text: 'Calibrated probes logged steady output.' },
+        anchor_b: { node_id: 'p5', context_text: 'Calibrated probes recorded steady output across runs.' },
+      },
+    },
+  };
+
+  const noteRed = selectParagraphGuidingNote('p2', [redundancySignal]);
+  assert.ok(noteRed);
+  assert.equal(noteRed.kind, 'redundancy');
+  assert.equal(noteRed.peerText, 'Calibrated probes recorded steady output across runs.');
+  assert.deepEqual(noteRed.suppressionPair, { first: 'p2', second: 'p5' });
 });
