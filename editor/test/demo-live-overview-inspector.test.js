@@ -293,6 +293,11 @@ test('live move signals populate OV-01 minimap (collapsed by default per OV-04),
     assert.equal(document.querySelector('.issues button[data-block="2"]'), null, 'D-216 suppresses Unlabeled passage spam');
     assert.equal(editor.getMarkdown(), beforeMd, 'overview rendering must not mutate document');
 
+    // Switch to paragraph granularity so block-level inspector renders on hover
+    const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+    granSelect.value = 'paragraph';
+    granSelect.dispatchEvent(new win.Event('change', { bubbles: true }));
+
     // IN-01: hover block 0 (provisional context) and block 1 (confirmed method)
     const block0Dom = /** @type {HTMLElement} */ (editor.view.nodeDOM(blockStartPos(editor.view.state.doc, 0)));
     const block1Dom = /** @type {HTMLElement} */ (editor.view.nodeDOM(blockStartPos(editor.view.state.doc, 1)));
@@ -387,6 +392,11 @@ test('IN-05 / DS-02: expert correction on live-marked block updates overview & i
     const minimapMount = document.getElementById('minimap');
     minimapMount.querySelector('.minimap-toggle').click();
     assert.equal(minimapMount.dataset.expanded, 'true');
+
+    // Switch to paragraph granularity so block-level Correct label control renders
+    const granSelect2 = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+    granSelect2.value = 'paragraph';
+    granSelect2.dispatchEvent(new window.Event('change', { bubbles: true }));
 
     // Select block 1 so the inspector shows the "Correct label" control
     const pos1 = blockStartPos(editor.view.state.doc, 1);

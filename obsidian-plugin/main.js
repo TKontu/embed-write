@@ -158,6 +158,31 @@ var MARK_SPECS = Object.freeze([
   Object.freeze({ key: "signposting_or_metadiscourse", label: "signposting", description: "Guides the reader through structure or argument flow." }),
   Object.freeze({ key: "states_own_conclusion", label: "own conclusion", description: "States a claim or takeaway attributed to this text." })
 ]);
+var LEGEND_CONFIDENCE_KEY = Object.freeze([
+  Object.freeze({
+    variant: "solid",
+    sampleLabel: "Method",
+    sampleColor: "#0077BB",
+    text: "Solid pill: high confidence at or above tau"
+  }),
+  Object.freeze({
+    variant: "soft",
+    sampleLabel: "Method",
+    sampleColor: "#0077BB",
+    text: "Outlined pill: moderate confidence"
+  })
+]);
+var LEGEND_SPEC = Object.freeze({
+  title: "Legend",
+  rolesTitle: "Rhetorical Roles",
+  marksTitle: "Discourse Marks",
+  confidenceKey: LEGEND_CONFIDENCE_KEY,
+  roles: ROLE_SPECS,
+  marks: MARK_SPECS
+});
+function getLegendSpec() {
+  return LEGEND_SPEC;
+}
 var ROLE_ALIAS_MAP = (() => {
   const map = {};
   for (const spec of ROLE_SPECS) {
@@ -184,6 +209,18 @@ function getRoleSpec(rawRole) {
   const key = rawRole.trim().toLowerCase();
   if (!key) return null;
   return ROLE_ALIAS_MAP[key] ?? null;
+}
+var FORBIDDEN_I8_RE = /quality|score|coherence|correct/i;
+var FORBIDDEN_D197_RE = /(?<![A-Za-z])(?:qualities|coherent|fillers?|fluffy?|cuttable|trims?|trimmed|trimming|keeps?|keeping|cuts?|cutting|deletes?|deleted|deleting|removes?|removed|removing|rewrites?|rewritten|rewriting|throat[_ -]clearing|empty[_ -]metadiscourse|bloat(?:ed)?|verbose|verbosity|wordy|shortens?|shortened|shortening|condenses?|condensed|condensing|eliminates?|eliminated|eliminating|must[_ -]fix|should[_ -](?:cut|trim|delete|remove|rewrite|shorten))(?![A-Za-z])/i;
+var RAW_FLOAT_RE = /\b0\.\d{3,}/;
+function sanitizeObjectiveText(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || FORBIDDEN_I8_RE.test(trimmed) || FORBIDDEN_D197_RE.test(trimmed)) return "";
+  return trimmed;
+}
+function hasRawFloat(text) {
+  return typeof text === "string" && RAW_FLOAT_RE.test(text);
 }
 function formatConfidenceTier(value) {
   const n = typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -241,7 +278,14 @@ function extractParagraphRole(nodeId, signals) {
   }
   return null;
 }
-function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressedPairKeys) {
+function formatConciseTag(raw, maxLen = 20) {
+  const clean = sanitizeObjectiveText(raw);
+  if (!clean || hasRawFloat(clean)) return "";
+  const collapsed = clean.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= maxLen) return collapsed;
+  return `${collapsed.slice(0, Math.max(1, maxLen - 1)).trimEnd()}\u2026`;
+}
+function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressedPairKeys, sectionTitleById) {
   const kind = (
     /** @type {ParagraphGuidingNote['kind']} */
     sig.kind
@@ -289,16 +333,19 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
   const currentText = String(anchorSelfText || val.text_a || ev.text_a || textById.get(nodeId) || "").trim();
   if (kind === "cross_section_consistency") {
     const peerText = String(anchorPeerText || val.text_b || ev.text_b || (peerId ? textById.get(peerId) ?? "" : "")).trim();
+    const rawPeerSection = peerAnchor?.section_heading ?? val.peer_section_heading ?? val.section_b_heading ?? ev.peer_section_heading ?? (peerId ? sectionTitleById?.get(peerId) : "");
+    const peerSection = formatConciseTag(rawPeerSection, 18);
+    const pillLabel = peerSection ? `Conflict vs ${peerSection}` : "Cross-section conflict";
     return {
       priority,
       kind,
       nodeId,
-      pillLabel: "Cross-section note",
-      title: "Cross-section consistency",
+      pillLabel,
+      title: peerSection ? `Consistency vs ${peerSection}` : "Cross-section consistency",
       tier,
-      summary: "Related statement appears in another section with differing details.",
+      summary: peerSection ? `Related statement appears in ${peerSection} with differing details.` : "Related statement appears in another section with differing details.",
       currentText,
-      peerLabel: "Other section passage",
+      peerLabel: peerSection ? `${peerSection} passage` : "Other section passage",
       peerText: peerText || "Related passage in another section.",
       suppressionPair: { first, second }
     };
@@ -306,11 +353,13 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
   if (kind === "source_coverage") {
     const factText = String(val.fact_text ?? ev.fact_text ?? "").trim();
     const simPct = formatPercent(val.best_similarity ?? ev.best_similarity);
+    const topicTag = formatConciseTag(val.topic ?? val.source_title ?? ev.topic ?? ev.source_title, 18);
+    const pillLabel = topicTag ? `Source: ${topicTag}` : "Unaddressed source";
     return {
       priority,
       kind,
       nodeId,
-      pillLabel: "Source note",
+      pillLabel,
       title: "Source coverage",
       tier,
       summary: simPct ? `Attached source item relates to this passage (${simPct} overlap).` : "Attached source item relates to this passage.",
@@ -324,12 +373,24 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     const observed = typeof val.observed === "number" && Number.isFinite(val.observed) ? Math.round(val.observed) : null;
     const low = typeof val.low_bound === "number" && Number.isFinite(val.low_bound) ? Math.round(val.low_bound) : null;
     const high = typeof val.high_bound === "number" && Number.isFinite(val.high_bound) ? Math.round(val.high_bound) : null;
-    const summary = observed !== null && low !== null && high !== null ? `Section length is ${observed} words compared to the typical ${low}\u2013${high} range.` : "Section length differs from the typical range for this section type.";
+    const rawMissingMove = val.missing_move ?? val.missing_role ?? ev.missing_move ?? ev.missing_role;
+    const missingSpec = getRoleSpec(rawMissingMove);
+    const missingTag = missingSpec ? missingSpec.short : formatConciseTag(rawMissingMove, 16);
+    const dir = typeof val.direction === "string" ? val.direction.trim().toLowerCase() : "";
+    let pillLabel = "Section pacing";
+    if (missingTag) {
+      pillLabel = `Missing: ${missingTag}`;
+    } else if (dir === "below_envelope" || observed !== null && low !== null && observed < low) {
+      pillLabel = "Short section";
+    } else if (dir === "above_envelope" || observed !== null && high !== null && observed > high) {
+      pillLabel = "Long section";
+    }
+    const summary = missingTag ? `Expected section move (${missingTag}) does not appear in this section.` : observed !== null && low !== null && high !== null ? `Section length is ${observed} words compared to the typical ${low}\u2013${high} range.` : "Section length differs from the typical range for this section type.";
     return {
       priority,
       kind,
       nodeId,
-      pillLabel: "Section pacing",
+      pillLabel,
       title: "Section pacing",
       tier,
       summary,
@@ -360,7 +421,7 @@ function buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppr
     priority,
     kind: "contextual_density",
     nodeId,
-    pillLabel: "Passage density",
+    pillLabel: "Sparse detail",
     title: "Contextual density",
     tier,
     summary: "Passage has lower concrete-detail density than surrounding paragraphs.",
@@ -375,27 +436,43 @@ function selectParagraphGuidingNote(nodeId, signals, opts = {}) {
   const sourcesAttached = opts.sourcesAttached === true;
   const suppressed = opts.suppressedPairKeys ?? /* @__PURE__ */ new Set();
   const textById = opts.textById ?? /* @__PURE__ */ new Map();
+  const sectionTitleById = opts.sectionTitleById;
   const candidates = [];
+  const seenKeys = /* @__PURE__ */ new Set();
   for (const sig of signals) {
     if (!sig || typeof sig !== "object") continue;
-    const note = buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressed);
-    if (note) candidates.push(note);
+    const note = buildGuidingNoteCandidate(sig, nodeId, textById, sourcesAttached, suppressed, sectionTitleById);
+    if (!note) continue;
+    const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    candidates.push(note);
   }
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => a.priority - b.priority);
-  return candidates[0];
+  const top = candidates[0];
+  const additionalCount = candidates.length - 1;
+  if (additionalCount > 0) {
+    return {
+      ...top,
+      pillLabel: `${top.pillLabel} (+${additionalCount})`,
+      additionalCount
+    };
+  }
+  return top;
 }
 function extractAllIssues(signals, opts = {}) {
   if (!Array.isArray(signals) || signals.length === 0) return [];
   const sourcesAttached = opts.sourcesAttached === true;
   const suppressed = opts.suppressedPairKeys ?? /* @__PURE__ */ new Set();
   const textById = opts.textById ?? /* @__PURE__ */ new Map();
+  const sectionTitleById = opts.sectionTitleById;
   const seenKeys = /* @__PURE__ */ new Set();
   const items = [];
   for (const sig of signals) {
     if (!sig || typeof sig !== "object") continue;
     const targetId = sig.node_id;
-    const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed);
+    const note = buildGuidingNoteCandidate(sig, targetId, textById, sourcesAttached, suppressed, sectionTitleById);
     if (!note) continue;
     const key = `${note.kind}:${makePairKey(note.suppressionPair.first, note.suppressionPair.second)}`;
     if (seenKeys.has(key)) continue;
@@ -1891,15 +1968,25 @@ var WorkbenchSidePanelRenderer = class {
     container.append(list);
   }
   renderLegend(container) {
+    const spec = getLegendSpec();
     const rolesSection = document.createElement("section");
     rolesSection.className = "stw-legend-section";
     const rolesTitle = document.createElement("h4");
     rolesTitle.className = "stw-legend-heading";
-    rolesTitle.textContent = "Rhetorical roles";
+    rolesTitle.textContent = spec.rolesTitle;
     rolesSection.append(rolesTitle);
+    const confKey = document.createElement("div");
+    confKey.className = "stw-legend-conf-key";
+    for (const item of spec.confidenceKey) {
+      const span = document.createElement("span");
+      span.className = "stw-legend-conf-item";
+      span.textContent = item.text;
+      confKey.append(span);
+    }
+    rolesSection.append(confKey);
     const roleList = document.createElement("ul");
     roleList.className = "stw-legend-list";
-    for (const role of ROLE_SPECS) {
+    for (const role of spec.roles) {
       const li = document.createElement("li");
       li.className = "stw-legend-item";
       li.dataset.role = role.cssSlug;
@@ -1923,11 +2010,11 @@ var WorkbenchSidePanelRenderer = class {
     marksSection.className = "stw-legend-section";
     const marksTitle = document.createElement("h4");
     marksTitle.className = "stw-legend-heading";
-    marksTitle.textContent = "Discourse marks";
+    marksTitle.textContent = spec.marksTitle;
     marksSection.append(marksTitle);
     const markList = document.createElement("ul");
     markList.className = "stw-legend-list";
-    for (const mark of MARK_SPECS) {
+    for (const mark of spec.marks) {
       const li = document.createElement("li");
       li.className = "stw-legend-item";
       const pill = document.createElement("span");

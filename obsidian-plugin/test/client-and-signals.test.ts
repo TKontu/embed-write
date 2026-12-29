@@ -119,17 +119,25 @@ describe('D-216 Paragraph Guiding Notes, Priority Order, D-197/I8 & D-213', () =
   ];
 
   it('follows strict D-216 priority order and suppresses source_coverage when sourcesAttached is false', () => {
-    // 1. cross_section_consistency wins first
-    const n1 = selectParagraphGuidingNote('p1', sampleSignals, { sourcesAttached: true });
+    // 1. cross_section_consistency wins first with concrete pillLabel (D-218)
+    const n1 = selectParagraphGuidingNote('p1', sampleSignals, {
+      sourcesAttached: true,
+      sectionTitleById: new Map([['p4', 'Conclusion']]),
+    });
     expect(n1?.kind).toBe('cross_section_consistency');
+    expect(n1?.pillLabel).toContain('Conflict vs Conclusion');
+    expect(n1?.pillLabel).not.toContain('Cross-section note');
 
     // 2. Without cross_section_consistency: source_coverage wins ONLY when sourcesAttached=true
     const withoutConsistency = sampleSignals.filter((s) => s.kind !== 'cross_section_consistency');
     const n2SourcesOn = selectParagraphGuidingNote('p1', withoutConsistency, { sourcesAttached: true });
     expect(n2SourcesOn?.kind).toBe('source_coverage');
+    expect(n2SourcesOn?.pillLabel).toContain('Unaddressed source');
+    expect(n2SourcesOn?.pillLabel).not.toContain('Source note');
 
     const n2SourcesOff = selectParagraphGuidingNote('p1', withoutConsistency, { sourcesAttached: false });
     expect(n2SourcesOff?.kind).toBe('section_pacing');
+    expect(n2SourcesOff?.pillLabel).toContain('Long section');
     expect(extractSourceItems(sampleSignals, false)).toEqual([]);
     expect(extractSourceItems(sampleSignals, true)).toHaveLength(1);
 

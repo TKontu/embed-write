@@ -50,8 +50,28 @@ export interface MarkSpec {
   description: string;
 }
 
+export interface LegendConfidenceKeyItem {
+  variant: 'solid' | 'soft';
+  sampleLabel: string;
+  sampleColor: string;
+  text: string;
+}
+
+export interface LegendSpec {
+  title: string;
+  rolesTitle: string;
+  marksTitle: string;
+  confidenceKey: readonly LegendConfidenceKeyItem[];
+  roles: readonly RoleSpec[];
+  marks: readonly MarkSpec[];
+}
+
 export declare const ROLE_SPECS: readonly RoleSpec[];
 export declare const MARK_SPECS: readonly MarkSpec[];
+export declare const DEFAULT_ROLE_HIGH_CONFIDENCE: number;
+export declare const LEGEND_CONFIDENCE_KEY: readonly LegendConfidenceKeyItem[];
+export declare const LEGEND_SPEC: LegendSpec;
+export declare function getLegendSpec(): LegendSpec;
 
 export declare function getRoleSpec(rawRole: unknown): RoleSpec | null;
 export declare const resolveRoleSpec: typeof getRoleSpec;
@@ -92,6 +112,7 @@ export interface ParagraphGuidingNote {
   peerLabel: string;
   peerText: string;
   suppressionPair: { first: string; second: string };
+  additionalCount?: number;
 }
 
 export interface SourceCoverageEntry {
@@ -117,6 +138,7 @@ export declare function selectParagraphGuidingNote(
     sourcesAttached?: boolean;
     suppressedPairKeys?: ReadonlySet<string>;
     textById?: ReadonlyMap<string, string>;
+    sectionTitleById?: ReadonlyMap<string, string>;
   },
 ): ParagraphGuidingNote | null;
 
@@ -126,6 +148,7 @@ export declare function extractAllIssues(
     sourcesAttached?: boolean;
     suppressedPairKeys?: ReadonlySet<string>;
     textById?: ReadonlyMap<string, string>;
+    sectionTitleById?: ReadonlyMap<string, string>;
   },
 ): ParagraphGuidingNote[];
 

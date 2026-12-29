@@ -420,6 +420,11 @@ test('OV-02 live wiring: correctLabel() refreshes comparison strip with DS-02 ex
       ['context', 'gap'],
     );
 
+    // Switch to paragraph granularity so block-level inspector correction control renders
+    const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+    granSelect.value = 'paragraph';
+    granSelect.dispatchEvent(new env.win.Event('change', { bubbles: true }));
+
     // Trigger inspector on block 2 (currently 'gap') and submit expert correction -> 'finding'
     const posBlock2 = blockStartPos(view.state.doc, 2) + 1;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, posBlock2)));

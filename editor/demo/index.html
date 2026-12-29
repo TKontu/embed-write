@@ -37,7 +37,7 @@
   </header>
 
   <main id="stage" class="layout">
-    <div class="margin-col margin-left" aria-hidden="true"></div>
+    <aside id="margin-roles" class="margin-col margin-left" aria-label="Sentence roles and discourse marks"></aside>
     <div class="paper-shell">
       <section id="editor" class="editor" aria-label="Editor"></section>
     </div>
@@ -50,8 +50,8 @@
       <button type="button" class="ib popover-close" data-close-popover="legend-panel-popover" aria-label="Close legend">Close</button>
     </div>
     <div id="legend-panel"></div>
-    <div id="order-panel" class="order-panel" aria-label="Zone order"></div>
   </aside>
+  <div id="order-panel" class="order-panel" aria-label="Zone order" hidden></div>
 
   <div id="filters-popover" class="floating-popover" role="dialog" aria-label="Filters" hidden>
     <div class="popover-head">
@@ -65,8 +65,8 @@
       <label class="picker">Granularity
         <select id="granularity-select" aria-label="Label granularity">
           <option value="section">Section</option>
-          <option value="paragraph" selected>Paragraph</option>
-          <option value="sentence">Sentence</option>
+          <option value="paragraph">Paragraph</option>
+          <option value="sentence" selected>Sentence</option>
         </select>
       </label>
       <div class="filters-actions">

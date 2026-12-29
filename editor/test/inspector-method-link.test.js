@@ -97,6 +97,9 @@ test('the demo page\'s side column', async (t) => {
     assert.equal(aside.scrollTop, 120);
   });
   await t.test('pointing alone leaves it', () => {
+    const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+    granSelect.value = 'paragraph';
+    granSelect.dispatchEvent(new w.Event('change', { bubbles: true }));
     select(10);
     aside.scrollTop = 120;
     const block = view.dom.children[21];

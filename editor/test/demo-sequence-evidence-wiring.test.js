@@ -195,6 +195,13 @@ async function bootDemo(caseTag, opts = {}) {
   }
   await wait(80);
   assert.ok(mod.demoState.editor, `demo editor should mount (${caseTag})`);
+  // D-218 defaults granularity to sentence; switch to paragraph for block-level IN-02 inspector wiring tests
+  const granSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById('granularity-select'));
+  if (granSelect && !opts.placement) {
+    granSelect.value = 'paragraph';
+    granSelect.dispatchEvent(new win.Event('change', { bubbles: true }));
+    await wait(20);
+  }
 
   return {
     win,

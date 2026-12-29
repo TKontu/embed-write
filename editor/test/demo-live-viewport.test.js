@@ -210,7 +210,10 @@ test('liveAnalysisPlugin scopes non-move decorations on scroll via rAF with 0 do
   const view = editor.view;
   const mdBefore = editor.getMarkdown();
 
-  // Switch overlay to redundancy -> in jsdom (zero-size rect), viewport is null so all blocks decorate (fallback).
+  // Switch to paragraph granularity (D-218 defaults to sentence) and redundancy overlay -> in jsdom (zero-size rect), viewport is null so all blocks decorate (fallback).
+  const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+  granSelect.value = 'paragraph';
+  granSelect.dispatchEvent(new win.Event('change', { bubbles: true }));
   const overlaySelect = /** @type {HTMLSelectElement} */ (document.getElementById('overlay-select'));
   overlaySelect.value = 'redundancy';
   overlaySelect.dispatchEvent(new win.Event('change', { bubbles: true }));

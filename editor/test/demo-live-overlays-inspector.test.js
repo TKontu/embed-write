@@ -403,17 +403,22 @@ test('live overlays strictly obey Overlay selector, Granularity selector, and Ov
     return origDispatch(tr);
   };
 
-  // Default (moves, paragraph, on): ONLY move marks, zero register/support/redundancy marks
+  // Switch to paragraph granularity (D-218 defaults to sentence) to verify paragraph-level overlays
+  const overlaySelect = /** @type {HTMLSelectElement} */ (document.getElementById('overlay-select'));
+  const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+  const overlayBtn = /** @type {HTMLButtonElement} */ (document.getElementById('overlay-btn'));
+  assert.equal(granSelect.value, 'sentence', 'D-218 defaults granularity to sentence');
+  granSelect.value = 'paragraph';
+  granSelect.dispatchEvent(new win.Event('change', { bubbles: true }));
+
+  // Paragraph mode (moves, paragraph, on): ONLY move marks, zero register/support/redundancy marks
   const defaultMarks = readSignalMarks();
-  assert.equal(defaultMarks.length, 1, 'default (moves, paragraph, on) should show only the 1 move mark');
+  assert.equal(defaultMarks.length, 1, 'moves + paragraph + on should show only the 1 move mark');
   assert.equal(defaultMarks[0].overlay, 'moves');
   assert.equal(defaultMarks[0].kind, 'context');
   assert.equal(defaultMarks[0].level, 'paragraph');
 
   // Switch Overlay -> register (paragraph): ONLY register paragraph marks
-  const overlaySelect = /** @type {HTMLSelectElement} */ (document.getElementById('overlay-select'));
-  const granSelect = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
-  const overlayBtn = /** @type {HTMLButtonElement} */ (document.getElementById('overlay-btn'));
 
   overlaySelect.value = 'register';
   overlaySelect.dispatchEvent(new win.Event('change', { bubbles: true }));
@@ -553,6 +558,11 @@ test('live support (IN-03) and register (IN-04) signals populate inspector on li
   const view = editor.view;
   const mdBefore = editor.getMarkdown();
 
+  // Switch to paragraph granularity so block-level live move/support/register inspector renders
+  const granSelect2 = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+  granSelect2.value = 'paragraph';
+  granSelect2.dispatchEvent(new win.Event('change', { bubbles: true }));
+
   // Select block 1 (has live move + live support candidate + live register)
   const { Selection } = await import('@milkdown/prose/state');
   const sel1 = Selection.near(view.state.doc.resolve(blockStartPos(view.state.doc, 1) + 1));
@@ -610,6 +620,9 @@ test('I6 offline/static guard: when /api/analysis/status is disabled or absent, 
   });
 
   assert.equal(getBatchCalls(), 0, 'no /api/analysis/batch request in static mode');
+  const granSelect3 = /** @type {HTMLSelectElement} */ (document.getElementById('granularity-select'));
+  granSelect3.value = 'paragraph';
+  granSelect3.dispatchEvent(new window.Event('change', { bubbles: true }));
   const view = demoState.editor.view;
   const { Selection } = await import('@milkdown/prose/state');
   view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(blockStartPos(view.state.doc, 1) + 1))));

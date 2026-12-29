@@ -80,11 +80,12 @@ test('the demo page', async (t) => {
   for (let i = 0; i < 300 && !(demoState.editor && /Loaded/.test(document.getElementById('status').textContent)); i += 1) {
     await new Promise((r) => setTimeout(r, 10));
   }
-  const aside = document.querySelector('aside.legend');
-  await t.test('the inspector\'s mount is the side column\'s first child', () => {
-    assert.equal(aside.firstElementChild.className, 'inspector-mount');
+  const issuesBody = document.querySelector('#drawer-issues .drawer-body');
+  await t.test('the inspector\'s mount is inside the Issues drawer, keeping the Legend popover clean (D-218)', () => {
+    assert.ok(issuesBody?.querySelector('.inspector-mount'), 'inspector-mount should live inside #drawer-issues');
+    assert.equal(document.querySelector('#legend-panel-popover .inspector-mount'), null, 'Legend popover must stay clean');
   });
-  await t.test('the method texts stay right after the legend panel', () => {
-    assert.equal(document.getElementById('legend-panel').nextElementSibling.className, 'method-texts');
+  await t.test('the method texts stay beside the inspector mount inside Issues drawer', () => {
+    assert.equal(document.querySelector('.inspector-mount')?.nextElementSibling?.className, 'method-texts');
   });
 });
