@@ -173,7 +173,7 @@ const state = {
   acceptMachine: (ids) => dispatchProvenanceMeta({ accept: ids }),
   rejectMachine: (ids) => dispatchProvenanceMeta({ reject: ids }),
   get suppressedPairs() {
-    if (STATIC || placementActive || !liveAnalysisEnabled || !suppressionApiEnabled) return [];
+    if (!canUseSuppressions()) return [];
     return [...suppressedPairKeys]
       .sort()
       .map((key) => {
@@ -1778,12 +1778,34 @@ function setPairedHighlight(editor, pair) {
 }
 
 /**
+ * RD-03: check whether localStorage fallback is available when `/api/suppressions` is not configured.
+ * @returns {boolean}
+ */
+function hasLocalSuppressionFallback() {
+  try {
+    return typeof globalThis.localStorage?.getItem === 'function'
+      && typeof globalThis.localStorage?.setItem === 'function';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * RD-03: suppressions are active in live mode when backed by `/api/suppressions` or localStorage fallback.
+ * @returns {boolean}
+ */
+function canUseSuppressions() {
+  return !STATIC && !placementActive && liveAnalysisEnabled
+    && (suppressionApiEnabled || hasLocalSuppressionFallback());
+}
+
+/**
  * RD-03: update the quiet, non-directive suppressed-pairs counter (hidden when 0 or disabled).
  */
 function updateSuppressedPairsStatus() {
   const el = ui.suppressedPairsStatus;
   if (!el) return;
-  const count = !STATIC && !placementActive && liveAnalysisEnabled && suppressionApiEnabled ? suppressedPairKeys.size : 0;
+  const count = canUseSuppressions() ? suppressedPairKeys.size : 0;
   if (count <= 0) {
     el.textContent = '';
     el.hidden = true;
@@ -1852,6 +1874,31 @@ function persistLocalSuppressionFallback(docKey, pair) {
 }
 
 /**
+ * @param {string | null} docKey
+ * @param {{ first: string, second: string }} pair
+ */
+function removeLocalSuppressionFallback(docKey, pair) {
+  if (!docKey) return;
+  const dropKey = makePairKey(pair.first, pair.second);
+  if (!dropKey) return;
+  try {
+    const storageKey = `stw:intentional:${docKey}`;
+    const raw = globalThis.localStorage?.getItem(storageKey);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const kept = [];
+    for (const p of parsed) {
+      if (Array.isArray(p) && p.length === 2) {
+        const k = makePairKey(p[0], p[1]);
+        if (k && k !== dropKey) kept.push([p[0], p[1]]);
+      }
+    }
+    globalThis.localStorage?.setItem(storageKey, JSON.stringify(kept));
+  } catch { /* storage unavailable */ }
+}
+
+/**
  * RD-03: load per-document suppressed pairs from `GET /api/suppressions?doc=<docKey>`.
  * Clears any previous document's suppressions before loading; falls back cleanly on 404.
  * @param {string} docKey
@@ -1903,10 +1950,16 @@ async function loadSuppressions(docKey, docLoadToken) {
  */
 async function handleSuppressPair({ first, second }) {
   const docKey = state.sample;
-  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey || !suppressionApiEnabled) return;
+  if (!docKey || !canUseSuppressions()) return;
   const key = makePairKey(first, second);
   if (!key) return;
   suppressedPairKeys.add(key);
+  if (!suppressionApiEnabled) {
+    persistLocalSuppressionFallback(docKey, { first, second });
+    updateSuppressedPairsStatus();
+    refreshVisibleLiveSignals();
+    return;
+  }
   updateSuppressedPairsStatus();
   refreshVisibleLiveSignals();
   try {
@@ -1938,9 +1991,16 @@ async function handleSuppressPair({ first, second }) {
  */
 async function unsuppressRedundancyPair({ first, second }) {
   const docKey = state.sample;
-  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey || !suppressionApiEnabled) return;
+  if (!docKey || !canUseSuppressions()) return;
   const key = makePairKey(first, second);
   if (!key) return;
+  if (!suppressionApiEnabled) {
+    suppressedPairKeys.delete(key);
+    removeLocalSuppressionFallback(docKey, { first, second });
+    updateSuppressedPairsStatus();
+    refreshVisibleLiveSignals();
+    return;
+  }
   const docLoadToken = loadToken;
   try {
     const res = await pageRequest(`/api/suppressions?doc=${encodeURIComponent(docKey)}`, {
@@ -1984,7 +2044,7 @@ function renderPairedSignalsPanel(pairs, editor) {
     mount.hidden = true;
     return;
   }
-  const canSuppress = suppressionApiEnabled && !STATIC && !placementActive;
+  const canSuppress = canUseSuppressions();
   renderPairedPanel(mount, pairs, {
     document,
     onHighlight: (pair) => setPairedHighlight(editor, pair),
@@ -2087,7 +2147,7 @@ function renderSourceCoveragePanel(signals, editor) {
     return;
   }
 
-  const canSuppress = suppressionApiEnabled && !STATIC && !placementActive;
+  const canSuppress = canUseSuppressions();
   /** @type {typeof allItems} */
   const activeItems = [];
   /** @type {typeof allItems} */
