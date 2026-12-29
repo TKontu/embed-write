@@ -984,24 +984,53 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 }
 
 .proposal-mount {
-  grid-column: 1 / -1;
-  min-width: 0;
-  max-width: 100%;
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--ink, currentColor) 32%, transparent);
   box-sizing: border-box;
 }
 
 .proposal {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--line, currentColor);
-  border-left: 3px solid currentColor;
-  border-radius: 6px;
-  background: var(--panel-bg, color-mix(in srgb, currentColor 4%, transparent));
+  gap: 0.55rem;
+  width: min(39rem, calc(100vw - 2rem));
   min-width: 0;
   max-width: 100%;
+  max-height: 82vh;
+  overflow: auto;
+  padding: 0.9rem 1.05rem;
+  border: 1px solid var(--chrome-line, var(--line, currentColor));
+  border-radius: 10px;
+  background: var(--surface, var(--panel-bg));
+  box-shadow: var(--shadow, none);
   box-sizing: border-box;
+}
+
+.proposal-modal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--rule, var(--line, currentColor));
+}
+
+.proposal-modal-title {
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink, currentColor);
+}
+
+.proposal-modal-subtitle {
+  font-size: 0.74rem;
+  color: var(--ink-3, var(--panel-muted, currentColor));
 }
 
 .proposal .diff {
@@ -1396,6 +1425,7 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 .source-coverage-suppress-btn,
 .source-coverage-restore-btn,
 .export-context-copy-btn,
+.export-context-download-btn,
 .export-context-close-btn {
   font: inherit;
   font-size: 0.72rem;
@@ -1405,6 +1435,13 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
   background: color-mix(in srgb, currentColor 6%, transparent);
   color: inherit;
   cursor: pointer;
+}
+
+.export-context-status {
+  margin: 0 0 0.35rem;
+  font-size: 0.74rem;
+  color: var(--ink-2, currentColor);
+  overflow-wrap: anywhere;
 }
 
 .source-coverage-jump-btn {

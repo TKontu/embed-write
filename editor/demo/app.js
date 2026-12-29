@@ -6,7 +6,7 @@ import { isMoveOverlayOn, moveOverlayPlugin, selectedMoveGranularity, selectedMo
 import { DEFAULT_GRANULARITY, DEFAULT_OFF_SHORTCUT, DEFAULT_OVERLAY, DEFAULT_WEAK_BELOW, GRANULARITIES, OVERLAYS, signalDecorations } from '../src/decorations.js';
 import { buildDescriptiveObservations, buildLiveBlockMoves, buildLiveRegisterFlags, buildLiveSupportFlags,
   buildPairedObservations, computeVisibleDocViewport, createLiveAnalysisClient, filterLiveNonMoveSignals,
-  filterSuppressedRedundancy, makePairKey, renderPairedPanel, selectParagraphGuidingNote, viewportsEqual } from './live-analysis.js';
+  filterSuppressedRedundancy, formatPercent, makePairKey, renderPairedPanel, selectParagraphGuidingNote, viewportsEqual } from './live-analysis.js';
 import { mountCollapsibleDebugPanel } from '../src/debug-panel.js';
 import { mountCollapsibleSettingsPanel } from '../src/settings-panel.js';
 import { mountGenreSelector } from '../src/genre-selector.js';
@@ -173,7 +173,7 @@ const state = {
   acceptMachine: (ids) => dispatchProvenanceMeta({ accept: ids }),
   rejectMachine: (ids) => dispatchProvenanceMeta({ reject: ids }),
   get suppressedPairs() {
-    if (STATIC || placementActive || !liveAnalysisEnabled || !suppressionApiEnabled) return [];
+    if (!canUseSuppressions()) return [];
     return [...suppressedPairKeys]
       .sort()
       .map((key) => {
@@ -210,21 +210,20 @@ function extractWritingModeBlocks(doc) {
   const blocks = [];
   let currentSectionId = 'doc';
   let currentSectionHeading = '';
-  doc.descendants((node) => {
-    const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+  doc.descendants((node, pos) => {
+    const rawId = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
     if (node.type?.name === 'heading') {
-      if (id) currentSectionId = id;
+      if (rawId) currentSectionId = rawId;
       currentSectionHeading = typeof node.textContent === 'string' ? node.textContent.trim() : '';
     }
     if (node.isTextblock) {
-      if (id) {
-        blocks.push({
-          nodeId: id,
-          text: typeof node.textContent === 'string' ? node.textContent : '',
-          sectionId: currentSectionId,
-          sectionHeading: currentSectionHeading,
-        });
-      }
+      const id = rawId || `__block_${pos}`;
+      blocks.push({
+        nodeId: id,
+        text: typeof node.textContent === 'string' ? node.textContent : '',
+        sectionId: currentSectionId,
+        sectionHeading: currentSectionHeading,
+      });
       return false;
     }
     return true;
@@ -241,10 +240,9 @@ function extractWritingModeCaret(editorState) {
   for (let d = $from.depth; d >= 1; d -= 1) {
     const node = $from.node(d);
     if (node.isTextblock) {
-      const id = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
-      if (id) {
-        return { nodeId: id, offset: $from.parentOffset };
-      }
+      const rawId = typeof node.attrs?.id === 'string' ? node.attrs.id.trim() : '';
+      const id = rawId || `__block_${$from.before(d)}`;
+      return { nodeId: id, offset: $from.parentOffset };
     }
   }
   return null;
@@ -344,9 +342,13 @@ function openParagraphNotePopover(note, nodeId, editor) {
   intentionalBtn.textContent = 'Mark intentional';
   intentionalBtn.addEventListener('click', () => {
     const key = makePairKey(note.suppressionPair.first, note.suppressionPair.second);
-    if (key) suppressedPairKeys.add(key);
     if (suppressionApiEnabled) {
       void handleSuppressPair(note.suppressionPair);
+    } else if (key) {
+      suppressedPairKeys.add(key);
+      persistLocalSuppressionFallback(state.sample, note.suppressionPair);
+      updateSuppressedPairsStatus();
+      refreshVisibleLiveSignals();
     }
     closeParagraphNotePopover();
     renderParagraphGuidingNotes(editor);
@@ -1776,12 +1778,34 @@ function setPairedHighlight(editor, pair) {
 }
 
 /**
+ * RD-03: check whether localStorage fallback is available when `/api/suppressions` is not configured.
+ * @returns {boolean}
+ */
+function hasLocalSuppressionFallback() {
+  try {
+    return typeof globalThis.localStorage?.getItem === 'function'
+      && typeof globalThis.localStorage?.setItem === 'function';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * RD-03: suppressions are active in live mode when backed by `/api/suppressions` or localStorage fallback.
+ * @returns {boolean}
+ */
+function canUseSuppressions() {
+  return !STATIC && !placementActive && liveAnalysisEnabled
+    && (suppressionApiEnabled || hasLocalSuppressionFallback());
+}
+
+/**
  * RD-03: update the quiet, non-directive suppressed-pairs counter (hidden when 0 or disabled).
  */
 function updateSuppressedPairsStatus() {
   const el = ui.suppressedPairsStatus;
   if (!el) return;
-  const count = !STATIC && !placementActive && liveAnalysisEnabled && suppressionApiEnabled ? suppressedPairKeys.size : 0;
+  const count = canUseSuppressions() ? suppressedPairKeys.size : 0;
   if (count <= 0) {
     el.textContent = '';
     el.hidden = true;
@@ -1792,8 +1816,91 @@ function updateSuppressedPairsStatus() {
 }
 
 /**
+ * RD-03: fallback persistence in localStorage ONLY when `/api/suppressions` is not configured (404).
+ * When `/api/suppressions` is enabled, the server JSONL store is authoritative.
+ * @param {string | null} docKey
+ * @returns {Set<string>}
+ */
+function readLocalSuppressionFallback(docKey) {
+  const out = new Set();
+  if (!docKey) return out;
+  try {
+    const raw = globalThis.localStorage?.getItem(`stw:intentional:${docKey}`);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const pair of parsed) {
+        if (Array.isArray(pair) && pair.length === 2) {
+          const key = makePairKey(pair[0], pair[1]);
+          if (key) out.add(key);
+        }
+      }
+    }
+  } catch { /* storage unavailable */ }
+  return out;
+}
+
+/**
+ * @param {string | null} docKey
+ * @param {{ first: string, second: string }} pair
+ */
+function persistLocalSuppressionFallback(docKey, pair) {
+  if (!docKey) return;
+  try {
+    const storageKey = `stw:intentional:${docKey}`;
+    const existing = [];
+    const seen = new Set();
+    const raw = globalThis.localStorage?.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const p of parsed) {
+          if (Array.isArray(p) && p.length === 2) {
+            const k = makePairKey(p[0], p[1]);
+            if (k && !seen.has(k)) {
+              seen.add(k);
+              existing.push([p[0], p[1]]);
+            }
+          }
+        }
+      }
+    }
+    const nextKey = makePairKey(pair.first, pair.second);
+    if (nextKey && !seen.has(nextKey)) {
+      existing.push([pair.first, pair.second]);
+    }
+    globalThis.localStorage?.setItem(storageKey, JSON.stringify(existing));
+  } catch { /* storage unavailable */ }
+}
+
+/**
+ * @param {string | null} docKey
+ * @param {{ first: string, second: string }} pair
+ */
+function removeLocalSuppressionFallback(docKey, pair) {
+  if (!docKey) return;
+  const dropKey = makePairKey(pair.first, pair.second);
+  if (!dropKey) return;
+  try {
+    const storageKey = `stw:intentional:${docKey}`;
+    const raw = globalThis.localStorage?.getItem(storageKey);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const kept = [];
+    for (const p of parsed) {
+      if (Array.isArray(p) && p.length === 2) {
+        const k = makePairKey(p[0], p[1]);
+        if (k && k !== dropKey) kept.push([p[0], p[1]]);
+      }
+    }
+    globalThis.localStorage?.setItem(storageKey, JSON.stringify(kept));
+  } catch { /* storage unavailable */ }
+}
+
+/**
  * RD-03: load per-document suppressed pairs from `GET /api/suppressions?doc=<docKey>`.
- * Clears any previous document's suppressions before loading; stays disabled silently on 404.
+ * Clears any previous document's suppressions before loading; falls back cleanly on 404.
  * @param {string} docKey
  * @param {number} docLoadToken
  */
@@ -1806,8 +1913,11 @@ async function loadSuppressions(docKey, docLoadToken) {
     if (!res.ok) {
       if (res.status === 404) {
         suppressionApiEnabled = false;
-        suppressedPairKeys = new Set();
+        suppressedPairKeys = readLocalSuppressionFallback(docKey);
         updateSuppressedPairsStatus();
+        if (rawLiveSignals.length > 0 || suppressedPairKeys.size > 0) {
+          refreshVisibleLiveSignals();
+        }
       }
       return;
     }
@@ -1840,10 +1950,16 @@ async function loadSuppressions(docKey, docLoadToken) {
  */
 async function handleSuppressPair({ first, second }) {
   const docKey = state.sample;
-  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey || !suppressionApiEnabled) return;
+  if (!docKey || !canUseSuppressions()) return;
   const key = makePairKey(first, second);
   if (!key) return;
   suppressedPairKeys.add(key);
+  if (!suppressionApiEnabled) {
+    persistLocalSuppressionFallback(docKey, { first, second });
+    updateSuppressedPairsStatus();
+    refreshVisibleLiveSignals();
+    return;
+  }
   updateSuppressedPairsStatus();
   refreshVisibleLiveSignals();
   try {
@@ -1875,9 +1991,16 @@ async function handleSuppressPair({ first, second }) {
  */
 async function unsuppressRedundancyPair({ first, second }) {
   const docKey = state.sample;
-  if (STATIC || placementActive || !liveAnalysisEnabled || !docKey || !suppressionApiEnabled) return;
+  if (!docKey || !canUseSuppressions()) return;
   const key = makePairKey(first, second);
   if (!key) return;
+  if (!suppressionApiEnabled) {
+    suppressedPairKeys.delete(key);
+    removeLocalSuppressionFallback(docKey, { first, second });
+    updateSuppressedPairsStatus();
+    refreshVisibleLiveSignals();
+    return;
+  }
   const docLoadToken = loadToken;
   try {
     const res = await pageRequest(`/api/suppressions?doc=${encodeURIComponent(docKey)}`, {
@@ -1921,7 +2044,7 @@ function renderPairedSignalsPanel(pairs, editor) {
     mount.hidden = true;
     return;
   }
-  const canSuppress = suppressionApiEnabled && !STATIC && !placementActive;
+  const canSuppress = canUseSuppressions();
   renderPairedPanel(mount, pairs, {
     document,
     onHighlight: (pair) => setPairedHighlight(editor, pair),
@@ -2024,7 +2147,7 @@ function renderSourceCoveragePanel(signals, editor) {
     return;
   }
 
-  const canSuppress = suppressionApiEnabled && !STATIC && !placementActive;
+  const canSuppress = canUseSuppressions();
   /** @type {typeof allItems} */
   const activeItems = [];
   /** @type {typeof allItems} */
@@ -2075,7 +2198,10 @@ function renderSourceCoveragePanel(signals, editor) {
         const metaParts = [item.factId];
         if (item.sourceId) metaParts.push(item.sourceId);
         if (item.heading) metaParts.push(item.heading);
-        if (item.bestSimilarity !== null) metaParts.push(`sim ${item.bestSimilarity.toFixed(2)}`);
+        if (item.bestSimilarity !== null) {
+          const pct = formatPercent(item.bestSimilarity);
+          if (pct) metaParts.push(`${pct} overlap`);
+        }
         metaParts.push(item.layer);
         meta.textContent = metaParts.join(' · ');
 
@@ -2265,13 +2391,32 @@ function buildExportContextSignals(signals) {
 }
 
 /**
- * D-211 M2b: call `POST /api/analysis/export-context` with current live signals and render
- * the returned `stw.signal/v2` JSON envelope cleanly (CSS-only, XSS-safe, non-directive).
+ * D-211 M2b / D-216 N3: call `POST /api/analysis/export-context` with current live signals and render
+ * the returned `stw.signal/v2` JSON envelope cleanly inside `#drawer-export` with Copy JSON,
+ * Download `.json`, and graceful offline status feedback (CSS-only, XSS-safe, non-directive).
  */
 async function handleExportLlmContext() {
   if (STATIC || placementActive || !liveAnalysisEnabled) return;
   const signals = buildExportContextSignals(liveSignals);
+  const panel = ui.exportContextPanel;
+  const renderOfflineStatus = (msg) => {
+    if (!panel) return;
+    const heading = document.createElement('h3');
+    heading.className = 'export-context-heading';
+    heading.textContent = 'Exported LLM context (stw.signal/v2)';
+    const statusLine = document.createElement('p');
+    statusLine.className = 'export-context-status';
+    statusLine.setAttribute('role', 'status');
+    statusLine.setAttribute('aria-live', 'polite');
+    statusLine.textContent = msg;
+    panel.replaceChildren(heading, statusLine);
+    panel.hidden = false;
+  };
+
   setStatus('Exporting LLM context…');
+  if (panel) {
+    renderOfflineStatus('Exporting LLM context…');
+  }
   try {
     const res = await pageRequest('/api/analysis/export-context', {
       method: 'POST',
@@ -2284,17 +2429,24 @@ async function handleExportLlmContext() {
         const errBody = await res.json();
         if (errBody && typeof errBody.error === 'string') detail = `${detail}: ${errBody.error}`;
       } catch { /* non-JSON error */ }
-      setStatus(`Could not export LLM context (${detail})`, true);
+      const msg = `Could not export LLM context (${detail})`;
+      setStatus(msg, true);
+      renderOfflineStatus(msg);
       return;
     }
     const envelope = await res.json();
     state.lastExportedContext = envelope;
     const formatted = JSON.stringify(envelope, null, 2);
-    const panel = ui.exportContextPanel;
     if (panel) {
       const heading = document.createElement('h3');
       heading.className = 'export-context-heading';
       heading.textContent = 'Exported LLM context (stw.signal/v2)';
+
+      const statusLine = document.createElement('p');
+      statusLine.className = 'export-context-status';
+      statusLine.setAttribute('role', 'status');
+      statusLine.setAttribute('aria-live', 'polite');
+      statusLine.textContent = 'Ready to copy or download.';
 
       const actions = document.createElement('div');
       actions.className = 'export-context-actions';
@@ -2305,10 +2457,49 @@ async function handleExportLlmContext() {
       copyBtn.textContent = 'Copy JSON';
       copyBtn.addEventListener('click', async () => {
         try {
-          await navigator.clipboard?.writeText(formatted);
-          setStatus('Copied LLM context JSON to clipboard');
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(formatted);
+            statusLine.textContent = 'Copied LLM context JSON to clipboard.';
+            setStatus('Copied LLM context JSON to clipboard');
+          } else {
+            statusLine.textContent = 'Clipboard unavailable — select or download the JSON below.';
+            setStatus('LLM context JSON is shown in the drawer');
+          }
         } catch {
-          setStatus('LLM context JSON is shown in the sidebar');
+          statusLine.textContent = 'Clipboard unavailable — select or download the JSON below.';
+          setStatus('LLM context JSON is shown in the drawer');
+        }
+      });
+
+      const downloadBtn = document.createElement('button');
+      downloadBtn.type = 'button';
+      downloadBtn.className = 'export-context-download-btn';
+      downloadBtn.dataset.exportDownload = '';
+      downloadBtn.textContent = 'Download .json';
+      downloadBtn.addEventListener('click', () => {
+        const baseName = String(state.sample || 'document').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/\.md$/i, '');
+        const fileName = `${baseName || 'document'}-context.json`;
+        try {
+          const blob = new Blob([formatted], { type: 'application/json' });
+          const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+            ? URL.createObjectURL(blob)
+            : '';
+          if (url) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            a.style.display = 'none';
+            document.body.append(a);
+            a.click();
+            a.remove();
+            setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 100);
+            statusLine.textContent = `Downloaded ${fileName}.`;
+            setStatus(`Downloaded ${fileName}`);
+          } else {
+            statusLine.textContent = 'Download unavailable in this environment.';
+          }
+        } catch {
+          statusLine.textContent = 'Download unavailable in this environment.';
         }
       });
 
@@ -2319,20 +2510,26 @@ async function handleExportLlmContext() {
       closeBtn.addEventListener('click', () => {
         panel.replaceChildren();
         panel.hidden = true;
+        if (ui.exportDrawer) {
+          ui.exportDrawer.hidden = true;
+          ui.exportContextBtn?.setAttribute('aria-expanded', 'false');
+        }
       });
 
-      actions.append(copyBtn, closeBtn);
+      actions.append(copyBtn, downloadBtn, closeBtn);
 
       const pre = document.createElement('pre');
       pre.className = 'export-context-json';
       pre.textContent = formatted;
 
-      panel.replaceChildren(heading, actions, pre);
+      panel.replaceChildren(heading, statusLine, actions, pre);
       panel.hidden = false;
     }
     setStatus('Exported LLM context (stw.signal/v2)');
   } catch (err) {
-    setStatus(`Could not export LLM context: ${err instanceof Error ? err.message : String(err)}`, true);
+    const msg = `Could not export LLM context (offline): ${err instanceof Error ? err.message : String(err)}`;
+    setStatus(msg, true);
+    renderOfflineStatus(msg);
   }
 }
 
@@ -3002,6 +3199,12 @@ async function probeLiveAnalysis() {
     if (data && data.enabled === true && !STATIC && !placementActive) {
       liveAnalysisEnabled = true;
       sourcesAttached = Boolean(data.sources_attached === true);
+      if (ui.sourcesDrawerBtn) {
+        ui.sourcesDrawerBtn.hidden = !sourcesAttached;
+      }
+      if (!sourcesAttached && ui.sourcesDrawer) {
+        ui.sourcesDrawer.hidden = true;
+      }
       if (ui.exportContextBtn) {
         ui.exportContextBtn.hidden = false;
       }
@@ -3018,6 +3221,8 @@ async function probeLiveAnalysis() {
       }
     } else {
       sourcesAttached = false;
+      if (ui.sourcesDrawerBtn) ui.sourcesDrawerBtn.hidden = true;
+      if (ui.sourcesDrawer) ui.sourcesDrawer.hidden = true;
       if (ui.exportContextBtn) ui.exportContextBtn.hidden = true;
       updateAnalysisFlagsNotice(null);
     }
@@ -3061,14 +3266,27 @@ function dismissActiveProposal() {
   }
 }
 
-/** Ensure the full-width proposal mount sits right above the editor (outside ui.root so textarea input does not trigger source-view autosave). */
+/** Ensure the calm Mod+Shift+P proposal modal backdrop mounts outside ui.root with 0 px paper reflow. */
 function ensureProposalMount() {
   if (proposalMount && proposalMount.isConnected) return proposalMount;
   proposalMount = document.createElement('div');
   proposalMount.className = 'proposal-mount';
-  proposalMount.setAttribute('role', 'region');
+  proposalMount.setAttribute('role', 'dialog');
+  proposalMount.setAttribute('aria-modal', 'true');
   proposalMount.setAttribute('aria-label', 'Rewrite proposal');
   proposalMount.hidden = true;
+  proposalMount.addEventListener('click', (event) => {
+    if (event.target !== proposalMount) return;
+    const rejectBtn = /** @type {HTMLButtonElement | null} */ (
+      activeProposalPanel?.querySelector('button[data-action="reject"]') ?? null
+    );
+    if (rejectBtn) {
+      rejectBtn.click();
+    } else {
+      dismissActiveProposal();
+      setStatus('Proposal cancelled');
+    }
+  });
   ui.root.before(proposalMount);
   return proposalMount;
 }
@@ -3402,7 +3620,7 @@ function normalizeProposalCandidates(raw) {
  * @param {import('../src/proposal.js').VerificationPanelData | null | undefined} fallbackPanel
  * @param {number} sessionToken
  */
-function handleProposalAction(action, editor, generationRunId, fallbackPanel, sessionToken) {
+function handleProposalAction(action, editor, generationRunId, fallbackPanel, sessionToken, proposalId = generationRunId) {
   activeProposalPanel = null;
   if (proposalMount) {
     proposalMount.replaceChildren();
@@ -3414,6 +3632,11 @@ function handleProposalAction(action, editor, generationRunId, fallbackPanel, se
     : (action.action === 'edit' ? 'Proposal edited and accepted' : 'Proposal rejected');
   setStatus(label);
   const panelValues = extractProposalPanelValues(action.panel !== undefined ? action.panel : fallbackPanel);
+  const provenanceValues = {
+    ...panelValues,
+    proposal_id: proposalId || generationRunId,
+    outcome: action.action,
+  };
   if (!STATIC && !placementActive && !editor.view?.isDestroyed) {
     let nodeId = '';
     try {
@@ -3432,7 +3655,7 @@ function handleProposalAction(action, editor, generationRunId, fallbackPanel, se
       proposalContextByNode.set(nodeId, {
         original_text: action.original,
         candidate: action.candidate,
-        panel_values: { ...panelValues },
+        panel_values: { ...provenanceValues },
       });
     }
     if (editLogEnabled !== 'disabled') {
@@ -3445,7 +3668,7 @@ function handleProposalAction(action, editor, generationRunId, fallbackPanel, se
         candidate: action.candidate,
         final_text: action.final ?? action.original,
         action: action.action,
-        panel_values: { ...panelValues },
+        panel_values: provenanceValues,
         generation_run_id: generationRunId,
         timestamp: new Date().toISOString(),
       }, editor, sessionToken);
@@ -3621,6 +3844,9 @@ async function handleProposalRequest(req, editor, docLoadToken) {
     const generationRunId = typeof data.generation_run_id === 'string' && data.generation_run_id.trim()
       ? data.generation_run_id.trim()
       : 'proposal-local';
+    const proposalId = typeof data.proposal_id === 'string' && data.proposal_id.trim()
+      ? data.proposal_id.trim()
+      : generationRunId;
     const rawHiddenCount = Number.isInteger(data.hidden_count) && data.hidden_count > 0
       ? data.hidden_count
       : (Number.isInteger(data.hiddenCount) && data.hiddenCount > 0 ? data.hiddenCount : undefined);
@@ -3646,9 +3872,19 @@ async function handleProposalRequest(req, editor, docLoadToken) {
       },
       {
         doc: document,
-        onAction: (action) => handleProposalAction(action, editor, generationRunId, fallbackPanel, sessionToken),
+        onAction: (action) => handleProposalAction(action, editor, generationRunId, fallbackPanel, sessionToken, proposalId),
       },
     );
+    const modalHead = document.createElement('div');
+    modalHead.className = 'proposal-modal-head';
+    const modalTitle = document.createElement('strong');
+    modalTitle.className = 'proposal-modal-title';
+    modalTitle.textContent = 'Original → Proposed Rewrite';
+    const modalSubtitle = document.createElement('span');
+    modalSubtitle.className = 'proposal-modal-subtitle';
+    modalSubtitle.textContent = 'Selected passage only · Escape to cancel';
+    modalHead.append(modalTitle, modalSubtitle);
+    panel.prepend(modalHead);
     const mount = ensureProposalMount();
     mount.replaceChildren(panel);
     mount.hidden = false;
@@ -4059,9 +4295,9 @@ async function load(name) {
     void loadSuppressions(name, token);
     writingMode?.dispose();
     writingMode = createWritingModeController({
-      dispatchBatch: async () => {
+      dispatchBatch: async ({ signal }) => {
         if (!liveAnalysisClient || state.editor !== editor) return null;
-        return liveAnalysisClient.analyzeNow(editor.view.state.doc);
+        return liveAnalysisClient.analyzeNow(editor.view.state.doc, { signal });
       },
       onStateChange: () => {
         if (state.editor === editor) renderParagraphGuidingNotes(editor);
@@ -5297,8 +5533,9 @@ async function init() {
       });
     }
     ui.exportContextBtn?.addEventListener('click', () => {
+      const willOpen = ui.exportDrawer ? ui.exportDrawer.hidden : true;
       if (ui.exportDrawer) toggleCalmPopover(ui.exportContextBtn, ui.exportDrawer);
-      void handleExportLlmContext();
+      if (willOpen) void handleExportLlmContext();
     });
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);

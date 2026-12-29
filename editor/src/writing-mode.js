@@ -146,6 +146,21 @@ export function endsWithCompletedSentenceBoundary(text, offset) {
 }
 
 /**
+ * Return true if `text` (ignoring trailing whitespace) ends with non-abbreviation terminal
+ * punctuation (e.g. `Hello world.` right before ProseMirror splits the paragraph on Enter).
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function endsWithTerminalPunctuation(text) {
+  if (typeof text !== 'string') return false;
+  const trimmed = text.trimEnd();
+  if (!trimmed) return false;
+  const m = /([.?!])(["')\]]*)$/.exec(trimmed);
+  if (!m) return false;
+  return !isIgnoredPeriod(trimmed, m.index, m[1]);
+}
+
+/**
  * @typedef {{ nodeId: string, text: string, sectionId?: string, sectionHeading?: string }} BlockInput
  * @typedef {{ nodeId: string, offset: number }} CaretInput
  * @typedef {{ index: number, start: number, end: number, text: string, state: 'COMPOSING' | 'EDITING_MUTED' | 'SCORED', completed: boolean, cachedOverlay: unknown }} SentenceStateEntry
@@ -480,6 +495,8 @@ export function createWritingModeController(opts = {}) {
     onInput({ blocks, caret = null, kind = 'typing' }) {
       if (disposed) return;
       clearCursorExitTimer();
+      const prevCaretNodeId = activeCaret?.nodeId ?? null;
+      const prevBlockCount = latestBlocks.length;
       syncBlockStates(blocks, caret, kind === 'typing');
 
       if (kind === 'paste' || kind === 'undo') {
@@ -488,9 +505,23 @@ export function createWritingModeController(opts = {}) {
       }
 
       if (caret) {
-        const block = latestBlocks.find((b) => b.nodeId === caret.nodeId);
+        const caretIdx = latestBlocks.findIndex((b) => b.nodeId === caret.nodeId);
+        const block = caretIdx >= 0 ? latestBlocks[caretIdx] : null;
         if (block && endsWithCompletedSentenceBoundary(block.text, caret.offset)) {
           scheduleSealed(latestBlocks, WRITING_MODE_TRIGGERS.PUNCTUATION_SPACE, timings.punctuationSpaceMs);
+          return;
+        }
+        // ProseMirror Enter-split immediately after terminal punctuation (e.g. "Hello world." -> Enter -> new empty paragraph):
+        // detect the completed previous paragraph and trigger the sealed punctuation-space dispatch.
+        if (
+          caret.offset === 0
+          && caretIdx > 0
+          && (latestBlocks.length > prevBlockCount || (prevCaretNodeId !== null && prevCaretNodeId !== caret.nodeId))
+        ) {
+          const prevBlock = latestBlocks[caretIdx - 1];
+          if (prevBlock && endsWithTerminalPunctuation(prevBlock.text)) {
+            scheduleSealed(latestBlocks, WRITING_MODE_TRIGGERS.PUNCTUATION_SPACE, timings.punctuationSpaceMs);
+          }
         }
       }
     },

@@ -1227,8 +1227,8 @@ test('PR #2003 nit #2: explicit null action.panel does NOT fall back to activePr
     assert.equal(postedEditLogs[0].candidate, 'Candidate two without panel.');
     assert.deepEqual(
       postedEditLogs[0].panel_values,
-      {},
-      'explicit null action.panel must NOT fall back to fallbackPanel',
+      { proposal_id: 'run-pr2003-nit2', outcome: 'accept' },
+      'explicit null action.panel must NOT fall back to fallbackPanel (only I7 proposal_id/outcome provenance)',
     );
   } finally {
     ctx.cleanup();
