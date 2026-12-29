@@ -1131,6 +1131,16 @@ var analysisStateField = import_state.StateField.define({
         };
       }
     }
+    if (next.openPopoverNodeId !== null) {
+      if (tr.docChanged) {
+        next = { ...next, openPopoverNodeId: null };
+      } else if (tr.selection) {
+        const activeParagraphId = tr.state.field(sentenceStateField, false)?.activeParagraphId ?? null;
+        if (activeParagraphId === next.openPopoverNodeId) {
+          next = { ...next, openPopoverNodeId: null };
+        }
+      }
+    }
     return next;
   }
 });
@@ -1318,6 +1328,7 @@ function createWorkbenchCM6Extension(options) {
       constructor(view) {
         this.view = view;
         this.latestSourcesAttached = false;
+        this.openPopoverNodeId = null;
         this.handleTogglePill = (note, anchor) => {
           if (!this.popoverEl) return;
           const current = this.view.state.field(analysisStateField).openPopoverNodeId;
@@ -1325,19 +1336,12 @@ function createWorkbenchCM6Extension(options) {
             this.closePopover();
             return;
           }
+          this.openPopoverNodeId = note.nodeId;
           this.view.dispatch({ effects: setOpenPopoverEffect.of(note.nodeId) });
           renderPeerContextPopover(this.popoverEl, note, {
             onMarkIntentional: (pair) => {
-              this.closePopover();
+              this.hidePopoverDom();
               this.view.dispatch({ effects: markIntentionalEffect.of(pair) });
-              const analysis = this.view.state.field(analysisStateField);
-              const { textById } = toBlocksAndCaret(this.view.state);
-              options.onAnalysisUpdate?.({
-                signals: analysis.signals,
-                sourcesAttached: analysis.sourcesAttached,
-                textById,
-                suppressedPairKeys: analysis.suppressedPairKeys
-              });
             },
             onClose: () => this.closePopover()
           });
@@ -1408,22 +1412,46 @@ function createWorkbenchCM6Extension(options) {
           }
         }
       }
-      closePopover() {
+      hidePopoverDom() {
         if (this.popoverEl) {
           this.popoverEl.hidden = true;
           this.popoverEl.replaceChildren();
         }
+        this.openPopoverNodeId = null;
+      }
+      closePopover() {
+        this.hidePopoverDom();
         const current = this.view.state.field(analysisStateField, false)?.openPopoverNodeId ?? null;
         if (current !== null) {
           this.view.dispatch({ effects: setOpenPopoverEffect.of(null) });
         }
       }
       update(update) {
-        const effectsChanged = update.transactions.some(
+        const hasMarkIntentional = update.transactions.some(
+          (tr) => tr.effects.some((e) => e.is(markIntentionalEffect))
+        );
+        const effectsChanged = hasMarkIntentional || update.transactions.some(
           (tr) => tr.effects.some(
-            (e) => e.is(setAnalysisResultsEffect) || e.is(setOverlayConfigEffect) || e.is(markIntentionalEffect) || e.is(setOpenPopoverEffect)
+            (e) => e.is(setAnalysisResultsEffect) || e.is(setOverlayConfigEffect) || e.is(setOpenPopoverEffect)
           )
         );
+        if (this.popoverEl && !this.popoverEl.hidden && this.openPopoverNodeId !== null) {
+          const activeParagraphId = update.state.field(sentenceStateField, false)?.activeParagraphId ?? null;
+          const fieldOpenPopover = update.state.field(analysisStateField, false)?.openPopoverNodeId ?? null;
+          if (update.docChanged || activeParagraphId === this.openPopoverNodeId || fieldOpenPopover === null) {
+            this.hidePopoverDom();
+          }
+        }
+        if (hasMarkIntentional) {
+          const analysis = update.state.field(analysisStateField);
+          const { textById } = toBlocksAndCaret(update.state);
+          options.onAnalysisUpdate?.({
+            signals: analysis.signals,
+            sourcesAttached: analysis.sourcesAttached,
+            textById,
+            suppressedPairKeys: analysis.suppressedPairKeys
+          });
+        }
         if (update.docChanged) {
           const { blocks, caret } = toBlocksAndCaret(update.state);
           const isPaste = update.transactions.some((tr) => tr.isUserEvent("input.paste"));
@@ -1834,8 +1862,7 @@ var WorkbenchSideView = class extends import_obsidian2.ItemView {
 };
 
 // src/main.ts
-function getActiveCM6View(plugin) {
-  const mdView = plugin.app.workspace.getActiveViewOfType(import_obsidian3.MarkdownView);
+function extractCM6View(mdView) {
   if (!mdView) return null;
   const cm = mdView.editor?.cm;
   return cm ?? null;
@@ -1844,6 +1871,7 @@ var SemanticTextWorkbenchPlugin = class extends import_obsidian3.Plugin {
   constructor() {
     super(...arguments);
     this.settings = { ...DEFAULT_SETTINGS };
+    this.lastActiveMarkdownView = null;
     this.lastSideData = {
       signals: [],
       sourcesAttached: false,
@@ -1883,11 +1911,19 @@ var SemanticTextWorkbenchPlugin = class extends import_obsidian3.Plugin {
     });
     this.cm6Handle = handle;
     this.registerEditorExtension(extension);
+    this.lastActiveMarkdownView = this.app.workspace.getActiveViewOfType(import_obsidian3.MarkdownView);
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf && leaf.view instanceof import_obsidian3.MarkdownView) {
+          this.lastActiveMarkdownView = leaf.view;
+        }
+      })
+    );
     this.registerView(
       WORKBENCH_VIEW_TYPE,
       (leaf) => new WorkbenchSideView(leaf, {
         onMarkIntentional: (pair) => {
-          const cm = getActiveCM6View(this);
+          const cm = this.getTargetCM6View();
           if (cm) {
             this.cm6Handle.markIntentional(cm, pair);
           }
@@ -1919,7 +1955,7 @@ var SemanticTextWorkbenchPlugin = class extends import_obsidian3.Plugin {
       id: "force-analyze-note",
       name: "Analyze active note now",
       callback: async () => {
-        const cm = getActiveCM6View(this);
+        const cm = this.getTargetCM6View();
         if (!cm) {
           new import_obsidian3.Notice("Open a Markdown note to run Semantic Text Workbench analysis.");
           return;
@@ -1929,7 +1965,36 @@ var SemanticTextWorkbenchPlugin = class extends import_obsidian3.Plugin {
     });
   }
   onunload() {
+    this.lastActiveMarkdownView = null;
     this.app.workspace.detachLeavesOfType(WORKBENCH_VIEW_TYPE);
+  }
+  getTargetCM6View() {
+    const active = this.app.workspace.getActiveViewOfType(import_obsidian3.MarkdownView);
+    if (active) {
+      this.lastActiveMarkdownView = active;
+      const cm = extractCM6View(active);
+      if (cm) return cm;
+    }
+    const markdownLeaves = this.app.workspace.getLeavesOfType("markdown");
+    if (this.lastActiveMarkdownView) {
+      const stillOpen = markdownLeaves.some((leaf) => leaf.view === this.lastActiveMarkdownView);
+      if (stillOpen) {
+        const cm = extractCM6View(this.lastActiveMarkdownView);
+        if (cm) return cm;
+      } else {
+        this.lastActiveMarkdownView = null;
+      }
+    }
+    for (const leaf of markdownLeaves) {
+      if (leaf.view instanceof import_obsidian3.MarkdownView) {
+        const cm = extractCM6View(leaf.view);
+        if (cm) {
+          this.lastActiveMarkdownView = leaf.view;
+          return cm;
+        }
+      }
+    }
+    return null;
   }
   async loadSettings() {
     const raw = await this.loadData();
@@ -1952,13 +2017,20 @@ var SemanticTextWorkbenchPlugin = class extends import_obsidian3.Plugin {
       this.client.setBackendUrl(this.settings.backendUrl);
     } catch {
     }
-    const cm = getActiveCM6View(this);
-    if (cm) {
-      this.cm6Handle.setConfig(cm, {
-        overlaysEnabled: this.settings.overlaysEnabled,
-        showRoleTints: this.settings.showRoleTints,
-        showMarginNotes: this.settings.showMarginNotes
-      });
+    const cfg = {
+      overlaysEnabled: this.settings.overlaysEnabled,
+      showRoleTints: this.settings.showRoleTints,
+      showMarginNotes: this.settings.showMarginNotes
+    };
+    const seen = /* @__PURE__ */ new Set();
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof import_obsidian3.MarkdownView) {
+        const cm = extractCM6View(leaf.view);
+        if (cm && !seen.has(cm)) {
+          seen.add(cm);
+          this.cm6Handle.setConfig(cm, cfg);
+        }
+      }
     }
   }
   refreshSideViews() {

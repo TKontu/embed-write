@@ -372,11 +372,14 @@ describe('Headless Chromium CM6 Harness (light & dark parity, D-216/D-213/D-197/
           const issuesBtn = document.querySelector('.stw-side-tab[data-tab="issues"]');
           if (issuesBtn) issuesBtn.click();
 
-          // Move caret inside paragraph p1 and verify its margin pill hides
+          // Move caret inside paragraph p1 and verify both its margin pill and open popover hide
           const docText = window.__STW_HARNESS__.view.state.doc.toString();
           const p1Offset = docText.indexOf('Thermal conductivity');
           window.__STW_HARNESS__.setCaret(p1Offset + 5);
           const p1PillWhileCaretInside = document.querySelectorAll('.stw-para-note-pill[data-node-id="p1"]').length;
+          const popoverOpenWhileCaretInside = Boolean(
+            document.querySelector('.stw-para-note-popover:not([hidden])'),
+          );
 
           return {
             pillCount: pills.length,
@@ -389,6 +392,7 @@ describe('Headless Chromium CM6 Harness (light & dark parity, D-216/D-213/D-197/
             legendItems,
             sourcesTabPresent,
             p1PillWhileCaretInside,
+            popoverOpenWhileCaretInside,
             roleTintCount: document.querySelectorAll('.stw-role-tint').length,
           };
         })()`);
@@ -396,6 +400,10 @@ describe('Headless Chromium CM6 Harness (light & dark parity, D-216/D-213/D-197/
         expect(audit.pillCount, `[${theme}] expected >= 1 margin pill when caret outside p1`).toBeGreaterThanOrEqual(1);
         expect(audit.maxPillsPerPara, `[${theme}] <= 1 pill per paragraph`).toBeLessThanOrEqual(1);
         expect(audit.p1PillWhileCaretInside, `[${theme}] pill must hide when caret enters p1`).toBe(0);
+        expect(
+          audit.popoverOpenWhileCaretInside,
+          `[${theme}] open peer-context popover must close when caret enters p1`,
+        ).toBe(false);
         expect(audit.delInPopover, `[${theme}] zero <del> in peer popover (D-213)`).toBe(0);
         expect(audit.delInSidebar, `[${theme}] zero <del> in sidebar peer comparison (D-213)`).toBe(0);
         expect(audit.sourcesTabPresent, `[${theme}] Sources tab silent when no sources attached`).toBe(false);
@@ -450,6 +458,22 @@ describe('Headless Chromium CM6 Harness (light & dark parity, D-216/D-213/D-197/
       await cdp.send('Input.insertText', { text: '. ' });
       await sleep(300);
       expect(server.batchRequests.length).toBe(batchCountBeforeTyping + 1);
+
+      // RD-03: Clicking ".stw-btn-intentional" in the sidebar must immediately remove the
+      // suppressed issue card without waiting for a new /v1/batch response.
+      const batchCountBeforeIntentional = server.batchRequests.length;
+      const intentionalAudit = await cdp.eval(`(() => {
+        const beforeCards = document.querySelectorAll('#side-host .stw-issue-card').length;
+        const btn = document.querySelector('#side-host .stw-btn-intentional');
+        if (!btn) return { beforeCards, clicked: false, afterCards: beforeCards };
+        btn.click();
+        const afterCards = document.querySelectorAll('#side-host .stw-issue-card').length;
+        return { beforeCards, clicked: true, afterCards };
+      })()`);
+      expect(intentionalAudit.beforeCards).toBeGreaterThanOrEqual(1);
+      expect(intentionalAudit.clicked).toBe(true);
+      expect(intentionalAudit.afterCards).toBe(intentionalAudit.beforeCards - 1);
+      expect(server.batchRequests.length).toBe(batchCountBeforeIntentional);
 
       expect(consoleErrors).toEqual([]);
       expect(pageErrors).toEqual([]);

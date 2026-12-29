@@ -3,9 +3,11 @@ import { EditorState } from '@codemirror/state';
 import {
   analysisStateField,
   buildWorkbenchDecorations,
+  markIntentionalEffect,
   parseMarkdownParagraphs,
   sentenceStateField,
   setAnalysisResultsEffect,
+  setOpenPopoverEffect,
 } from '../src/cm6-extension';
 import { createWritingModeController } from '../src/writing-mode';
 
@@ -232,5 +234,45 @@ describe('CM6 typing-stream invariants (0 mid-sentence fetches, 0 active-sentenc
     } finally {
       controller.dispose();
     }
+  });
+
+  it('clears openPopoverNodeId when caret enters the open popover paragraph or document changes', () => {
+    const doc = [
+      'First paragraph is complete.',
+      '',
+      'Second paragraph is complete.',
+    ].join('\n');
+
+    let state = EditorState.create({
+      doc,
+      selection: { anchor: doc.length },
+      extensions: [sentenceStateField, analysisStateField],
+    });
+
+    // Open popover for p1 while caret is in p2
+    state = state.update({ effects: setOpenPopoverEffect.of('p1') }).state;
+    expect(state.field(analysisStateField).openPopoverNodeId).toBe('p1');
+
+    // Moving caret within p2 keeps p1 popover open
+    state = state.update({ selection: { anchor: doc.indexOf('Second') + 2 } }).state;
+    expect(state.field(analysisStateField).openPopoverNodeId).toBe('p1');
+
+    // Moving caret into p1 closes p1 popover
+    state = state.update({ selection: { anchor: 5 } }).state;
+    expect(state.field(analysisStateField).openPopoverNodeId).toBeNull();
+
+    // Open popover for p2 while caret is in p1, then edit document -> closes popover
+    state = state.update({ effects: setOpenPopoverEffect.of('p2') }).state;
+    expect(state.field(analysisStateField).openPopoverNodeId).toBe('p2');
+    state = state.update({ changes: { from: 0, to: 0, insert: 'A' } }).state;
+    expect(state.field(analysisStateField).openPopoverNodeId).toBeNull();
+
+    // markIntentionalEffect also clears openPopoverNodeId and records suppressed pair
+    state = state.update({ effects: setOpenPopoverEffect.of('p2') }).state;
+    state = state.update({
+      effects: markIntentionalEffect.of({ first: 'p1', second: 'p2' }),
+    }).state;
+    expect(state.field(analysisStateField).openPopoverNodeId).toBeNull();
+    expect(state.field(analysisStateField).suppressedPairKeys.size).toBe(1);
   });
 });

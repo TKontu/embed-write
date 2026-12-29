@@ -397,6 +397,17 @@ export const analysisStateField = StateField.define<AnalysisFieldState>({
         };
       }
     }
+    if (next.openPopoverNodeId !== null) {
+      if (tr.docChanged) {
+        next = { ...next, openPopoverNodeId: null };
+      } else if (tr.selection) {
+        const activeParagraphId =
+          tr.state.field(sentenceStateField, false)?.activeParagraphId ?? null;
+        if (activeParagraphId === next.openPopoverNodeId) {
+          next = { ...next, openPopoverNodeId: null };
+        }
+      }
+    }
     return next;
   },
 });
@@ -676,6 +687,7 @@ export function createWorkbenchCM6Extension(options: BatchSyncPluginOptions): {
       private readonly popoverEl: HTMLElement | null;
       private readonly onBlurListener: () => void;
       private latestSourcesAttached = false;
+      private openPopoverNodeId: string | null = null;
 
       constructor(private readonly view: EditorView) {
         this.popoverEl = typeof document !== 'undefined' ? document.createElement('div') : null;
@@ -751,19 +763,12 @@ export function createWorkbenchCM6Extension(options: BatchSyncPluginOptions): {
           this.closePopover();
           return;
         }
+        this.openPopoverNodeId = note.nodeId;
         this.view.dispatch({ effects: setOpenPopoverEffect.of(note.nodeId) });
         renderPeerContextPopover(this.popoverEl, note, {
           onMarkIntentional: (pair) => {
-            this.closePopover();
+            this.hidePopoverDom();
             this.view.dispatch({ effects: markIntentionalEffect.of(pair) });
-            const analysis = this.view.state.field(analysisStateField);
-            const { textById } = toBlocksAndCaret(this.view.state);
-            options.onAnalysisUpdate?.({
-              signals: analysis.signals,
-              sourcesAttached: analysis.sourcesAttached,
-              textById,
-              suppressedPairKeys: analysis.suppressedPairKeys,
-            });
           },
           onClose: () => this.closePopover(),
         });
@@ -779,11 +784,16 @@ export function createWorkbenchCM6Extension(options: BatchSyncPluginOptions): {
         }
       };
 
-      private closePopover(): void {
+      private hidePopoverDom(): void {
         if (this.popoverEl) {
           this.popoverEl.hidden = true;
           this.popoverEl.replaceChildren();
         }
+        this.openPopoverNodeId = null;
+      }
+
+      private closePopover(): void {
+        this.hidePopoverDom();
         const current = this.view.state.field(analysisStateField, false)?.openPopoverNodeId ?? null;
         if (current !== null) {
           this.view.dispatch({ effects: setOpenPopoverEffect.of(null) });
@@ -791,15 +801,44 @@ export function createWorkbenchCM6Extension(options: BatchSyncPluginOptions): {
       }
 
       update(update: ViewUpdate): void {
-        const effectsChanged = update.transactions.some((tr) =>
-          tr.effects.some(
-            (e) =>
-              e.is(setAnalysisResultsEffect) ||
-              e.is(setOverlayConfigEffect) ||
-              e.is(markIntentionalEffect) ||
-              e.is(setOpenPopoverEffect),
-          ),
+        const hasMarkIntentional = update.transactions.some((tr) =>
+          tr.effects.some((e) => e.is(markIntentionalEffect)),
         );
+        const effectsChanged =
+          hasMarkIntentional ||
+          update.transactions.some((tr) =>
+            tr.effects.some(
+              (e) =>
+                e.is(setAnalysisResultsEffect) ||
+                e.is(setOverlayConfigEffect) ||
+                e.is(setOpenPopoverEffect),
+            ),
+          );
+
+        if (this.popoverEl && !this.popoverEl.hidden && this.openPopoverNodeId !== null) {
+          const activeParagraphId =
+            update.state.field(sentenceStateField, false)?.activeParagraphId ?? null;
+          const fieldOpenPopover =
+            update.state.field(analysisStateField, false)?.openPopoverNodeId ?? null;
+          if (
+            update.docChanged ||
+            activeParagraphId === this.openPopoverNodeId ||
+            fieldOpenPopover === null
+          ) {
+            this.hidePopoverDom();
+          }
+        }
+
+        if (hasMarkIntentional) {
+          const analysis = update.state.field(analysisStateField);
+          const { textById } = toBlocksAndCaret(update.state);
+          options.onAnalysisUpdate?.({
+            signals: analysis.signals,
+            sourcesAttached: analysis.sourcesAttached,
+            textById,
+            suppressedPairKeys: analysis.suppressedPairKeys,
+          });
+        }
 
         if (update.docChanged) {
           const { blocks, caret } = toBlocksAndCaret(update.state);

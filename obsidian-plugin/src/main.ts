@@ -25,8 +25,7 @@ import {
   type SideViewData,
 } from './side-view';
 
-function getActiveCM6View(plugin: Plugin): EditorView | null {
-  const mdView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+function extractCM6View(mdView: MarkdownView | null | undefined): EditorView | null {
   if (!mdView) return null;
   const cm = (mdView.editor as unknown as { cm?: EditorView })?.cm;
   return cm ?? null;
@@ -36,6 +35,7 @@ export default class SemanticTextWorkbenchPlugin extends Plugin {
   settings: WorkbenchSettings = { ...DEFAULT_SETTINGS };
   private client!: LoopbackAnalysisClient;
   private cm6Handle!: BatchSyncHandle;
+  private lastActiveMarkdownView: MarkdownView | null = null;
   private lastSideData: SideViewData = {
     signals: [],
     sourcesAttached: false,
@@ -79,12 +79,21 @@ export default class SemanticTextWorkbenchPlugin extends Plugin {
 
     this.registerEditorExtension(extension);
 
+    this.lastActiveMarkdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', (leaf) => {
+        if (leaf && leaf.view instanceof MarkdownView) {
+          this.lastActiveMarkdownView = leaf.view;
+        }
+      }),
+    );
+
     this.registerView(
       WORKBENCH_VIEW_TYPE,
       (leaf) =>
         new WorkbenchSideView(leaf, {
           onMarkIntentional: (pair) => {
-            const cm = getActiveCM6View(this);
+            const cm = this.getTargetCM6View();
             if (cm) {
               this.cm6Handle.markIntentional(cm, pair);
             }
@@ -125,7 +134,7 @@ export default class SemanticTextWorkbenchPlugin extends Plugin {
       id: 'force-analyze-note',
       name: 'Analyze active note now',
       callback: async () => {
-        const cm = getActiveCM6View(this);
+        const cm = this.getTargetCM6View();
         if (!cm) {
           new Notice('Open a Markdown note to run Semantic Text Workbench analysis.');
           return;
@@ -136,7 +145,40 @@ export default class SemanticTextWorkbenchPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.lastActiveMarkdownView = null;
     this.app.workspace.detachLeavesOfType(WORKBENCH_VIEW_TYPE);
+  }
+
+  getTargetCM6View(): EditorView | null {
+    const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (active) {
+      this.lastActiveMarkdownView = active;
+      const cm = extractCM6View(active);
+      if (cm) return cm;
+    }
+
+    const markdownLeaves = this.app.workspace.getLeavesOfType('markdown');
+    if (this.lastActiveMarkdownView) {
+      const stillOpen = markdownLeaves.some((leaf) => leaf.view === this.lastActiveMarkdownView);
+      if (stillOpen) {
+        const cm = extractCM6View(this.lastActiveMarkdownView);
+        if (cm) return cm;
+      } else {
+        this.lastActiveMarkdownView = null;
+      }
+    }
+
+    for (const leaf of markdownLeaves) {
+      if (leaf.view instanceof MarkdownView) {
+        const cm = extractCM6View(leaf.view);
+        if (cm) {
+          this.lastActiveMarkdownView = leaf.view;
+          return cm;
+        }
+      }
+    }
+
+    return null;
   }
 
   async loadSettings(): Promise<void> {
@@ -163,13 +205,20 @@ export default class SemanticTextWorkbenchPlugin extends Plugin {
     } catch {
       // Guarded in settings tab; keep previous valid loopback URL
     }
-    const cm = getActiveCM6View(this);
-    if (cm) {
-      this.cm6Handle.setConfig(cm, {
-        overlaysEnabled: this.settings.overlaysEnabled,
-        showRoleTints: this.settings.showRoleTints,
-        showMarginNotes: this.settings.showMarginNotes,
-      });
+    const cfg = {
+      overlaysEnabled: this.settings.overlaysEnabled,
+      showRoleTints: this.settings.showRoleTints,
+      showMarginNotes: this.settings.showMarginNotes,
+    };
+    const seen = new Set<EditorView>();
+    for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+      if (leaf.view instanceof MarkdownView) {
+        const cm = extractCM6View(leaf.view);
+        if (cm && !seen.has(cm)) {
+          seen.add(cm);
+          this.cm6Handle.setConfig(cm, cfg);
+        }
+      }
     }
   }
 
