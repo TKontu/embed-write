@@ -101,19 +101,10 @@ test('the static page has no Save button and refuses any write', async () => {
   assert.deepEqual(requests, []);
 });
 
-test('above the text one line only; the old limits text is folded behind "How good are these?"', () => {
+test('D-216: legacy #placement-limits banner is deleted from the calm web shell', () => {
   assert.equal(BANNER_LINE, 'Machine suggestions from sentence vectors; no person has judged them; many will be wrong.');
   assert.equal(BANNER_MORE, 'How good are these?');
-  const banner = document.getElementById('placement-limits');
-  assert.ok(banner && !banner.hidden);
-  assert.equal(banner.querySelector('.placement-banner-line').textContent, BANNER_LINE);
-  const fold = banner.querySelector('details');
-  assert.ok(fold, 'a details control');
-  assert.equal(fold.open, false, 'closed by default');
-  const summary = fold.querySelector('summary');
-  assert.equal(summary.textContent, BANNER_MORE);
-  assert.equal(fold.querySelector('.placement-banner-more').textContent, LIMITS, 'the old text, exactly');
-  assert.equal(banner.textContent, BANNER_LINE + BANNER_MORE + LIMITS, 'nothing else');
+  assert.equal(document.getElementById('placement-limits'), null);
 });
 
 test('DE-19: --order inlines the order sidecar; one built for another text is refused', async () => {

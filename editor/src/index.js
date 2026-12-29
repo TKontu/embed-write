@@ -303,3 +303,13 @@ export {
   renderDocumentIoBar,
   mountDocumentIoBar,
 } from './document-io-bar.js';
+// D-216 Milestone N1: framework-free completed-sentence-only writing-mode engine (wired into editor/demo/live-analysis.js & app.js).
+export {
+  SENTENCE_STATES,
+  WRITING_MODE_TRIGGERS,
+  DEFAULT_TIMINGS,
+  splitCompletedSentences,
+  countWords,
+  endsWithCompletedSentenceBoundary,
+  createWritingModeController,
+} from './writing-mode.js';

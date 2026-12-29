@@ -126,8 +126,7 @@ test('the legends list every zone and dimension, the threshold, the labels and t
   assert.equal(scores.querySelector('h3').textContent, 'LLM-built scores, no person has judged them');
   for (const li of scores.querySelectorAll('li')) assert.match(li.textContent, /≥ 0\.5/);
   assert.match(scores.textContent, /None is stored in EP-52 for any of the four: 0\.5 used/);
-  assert.equal(document.querySelector('.placement-banner-line')?.textContent,
-    'Machine suggestions from sentence vectors; no person has judged them; many will be wrong.');
+  assert.equal(document.getElementById('placement-limits'), null, 'D-216 deletes legacy #placement-limits banner');
 });
 
 test('a suggestion sentence is highlighted and its ◆ coloured', () => {
@@ -151,43 +150,17 @@ test('the score legend prints (log-odds) beside each 0.5 cut', () => {
   assert.doesNotMatch(scores.textContent, /0\.62/, 'no new figure');
 });
 
-// DE-13 (2): DE-11's one-line banner stays in view after the load-time scroll: it sticks under the
-// header, and the legend strip sticks under the banner (jsdom has no layout: heights are stubbed).
-test('the one-line banner sticks under the header, the legend strip under the banner', async () => {
-  assert.match(css, /\.placement-limits \{[^}]*position: sticky/);
-  const banner = document.getElementById('placement-limits');
+// D-216: legacy #placement-limits banner is deleted; the legend strip sticks directly below the header bar.
+test('the legend strip sticks directly below the header bar (D-216 removes #placement-limits)', async () => {
+  assert.equal(document.getElementById('placement-limits'), null);
   const bar = document.querySelector('.bar');
   const legends = document.querySelector('.char-legends');
   const rect = (h) => () => ({ top: 0, bottom: h, left: 0, right: 0, height: h, width: 0, x: 0, y: 0 });
-  bar.getBoundingClientRect = rect(40); banner.getBoundingClientRect = rect(30); legends.getBoundingClientRect = rect(50);
+  bar.getBoundingClientRect = rect(40);
+  legends.getBoundingClientRect = rect(50);
   w.dispatchEvent(new w.Event('resize')); await tick();
-  assert.equal(banner.hidden, false);
-  assert.equal(banner.style.top, '40px');
-  assert.equal(legends.style.top, '70px');
-  assert.equal(document.documentElement.style.getPropertyValue('--placement-banner-bottom'), '70px', 'the side panel sticks below the banner');
-  assert.match(css, /\.legend\.placement-side \{ top: calc\(var\(--placement-banner-bottom/);
+  assert.equal(legends.style.top, '40px');
+  assert.equal(document.documentElement.style.getPropertyValue('--placement-banner-bottom'), '40px');
   const { legendsBottom } = await import('../demo/app.js');
-  assert.equal(legendsBottom(), 120);
-});
-
-// DE-14 (3): opening or closing "How good are these?" changes the banner's height; the legend strip
-// is re-placed under it at once (not only on load and resize), so the fold never overlaps it.
-test('the legend strip is re-placed when the limits fold opens or closes', async () => {
-  const banner = document.getElementById('placement-limits');
-  const bar = document.querySelector('.bar');
-  const legends = document.querySelector('.char-legends');
-  const fold = document.querySelector('#placement-limits details');
-  const rect = (h) => () => ({ top: 0, bottom: h, left: 0, right: 0, height: h, width: 0, x: 0, y: 0 });
-  bar.getBoundingClientRect = rect(40); banner.getBoundingClientRect = rect(30); legends.getBoundingClientRect = rect(50);
-  w.dispatchEvent(new w.Event('resize')); await tick();
-  assert.equal(legends.style.top, '70px');
-  banner.getBoundingClientRect = rect(130);
-  fold.open = true;
-  fold.dispatchEvent(new w.Event('toggle')); await tick();
-  assert.equal(legends.style.top, '170px', 'opened: the strip sits under the opened fold');
-  assert.equal(document.documentElement.style.getPropertyValue('--placement-banner-bottom'), '170px');
-  banner.getBoundingClientRect = rect(30);
-  fold.open = false;
-  fold.dispatchEvent(new w.Event('toggle')); await tick();
-  assert.equal(legends.style.top, '70px', 'closed: back under the one-line banner');
+  assert.equal(legendsBottom(), 90);
 });

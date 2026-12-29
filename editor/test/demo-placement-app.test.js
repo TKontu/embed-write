@@ -56,11 +56,8 @@ for (let i = 0; i < 300 && !(demoState.editor && document.querySelector('.placem
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test('the limits line sits above the editor with the sidecar\'s text', () => {
-  const line = document.getElementById('placement-limits');
-  assert.ok(line && !line.hidden);
-  assert.ok(line.textContent.includes(LIMITS));
-  assert.ok(line.compareDocumentPosition(document.getElementById('editor')) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+test('D-216 deletes legacy #placement-limits banner; status reports machine suggestions', () => {
+  assert.equal(document.getElementById('placement-limits'), null);
   assert.match(document.getElementById('status').textContent, /2 machine suggestions shown/);
 });
 

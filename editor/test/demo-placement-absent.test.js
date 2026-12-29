@@ -34,13 +34,11 @@ for (let i = 0; i < 300 && !(demoState.editor && /Loaded/.test(document.getEleme
 const visible = (el) => { for (let e = el; e; e = e.parentElement) if (e.hidden) return false; return true; };
 
 test('without a sidecar the legend, the controls and the provisional-label status line are shown, no list', () => {
-  for (const id of ['overlay-btn', 'granularity-select', 'overlay-select', 'legend-panel']) {
-    assert.ok(visible(document.getElementById(id)), `${id} shown`);
-  }
-  for (const sel of ['.legend > h2', '.legend > .provisional', '.inspector-mount']) {
-    assert.ok(visible(document.querySelector(sel)), `${sel} shown`);
+  assert.ok(visible(document.getElementById('overlay-btn')), 'overlay-btn shown');
+  for (const id of ['granularity-select', 'overlay-select', 'legend-panel']) {
+    assert.ok(document.getElementById(id), `${id} present in calm popovers`);
   }
   assert.match(document.getElementById('status').textContent, /provisional label/);
   assert.equal(document.querySelector('.placement-list'), null);
-  assert.ok(document.getElementById('placement-limits').hidden);
+  assert.equal(document.getElementById('placement-limits'), null, 'D-216 deletes #placement-limits');
 });

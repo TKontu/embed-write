@@ -290,14 +290,8 @@ test('live move signals populate OV-01 minimap (collapsed by default per OV-04),
     assert.ok(issueItems.some((i) => i.kind === 'missing-move' && i.text === 'Missing move: Finding'));
     assert.ok(!issueItems.some((i) => i.text === 'Missing move: Context'));
     assert.ok(!issueItems.some((i) => i.text === 'Missing move: Method'));
-    const unlabeledBtn = document.querySelector('.issues button[data-block="2"]');
-    assert.ok(unlabeledBtn, 'OV-03 should include unlabeled passage button for block 2');
-
-    // Clicking unlabeled-passage button selects block 2 without mutating doc
-    unlabeledBtn.click();
-    const selBlock = editor.view.state.doc.resolve(editor.view.state.selection.from).index(0);
-    assert.equal(selBlock, 2, 'clicking unlabeled passage navigates to block 2');
-    assert.equal(editor.getMarkdown(), beforeMd, 'navigation must not mutate document');
+    assert.equal(document.querySelector('.issues button[data-block="2"]'), null, 'D-216 suppresses Unlabeled passage spam');
+    assert.equal(editor.getMarkdown(), beforeMd, 'overview rendering must not mutate document');
 
     // IN-01: hover block 0 (provisional context) and block 1 (confirmed method)
     const block0Dom = /** @type {HTMLElement} */ (editor.view.nodeDOM(blockStartPos(editor.view.state.doc, 0)));

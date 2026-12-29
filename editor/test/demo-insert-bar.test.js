@@ -34,9 +34,17 @@ w.prompt = globalThis.prompt = () => { prompted += 1; return 'wrong.png'; };
 
 const { demoState } = await import('../demo/app.js');
 for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
+// D-216 deleted mountInsertBar from app.js by default; mount it explicitly here to keep testing insert-bar.js.
+assert.equal(document.getElementById('insert-bar'), null, 'D-216: insert-bar is not mounted by default in app.js');
+const { mountInsertBar } = await import('../demo/insert-bar.js');
+const { Plugin, TextSelection } = await import('@milkdown/prose/state');
+const insertBar = mountInsertBar(/** @type {HTMLElement} */ (document.querySelector('main.layout')), () => demoState.editor);
+demoState.editor.view.updateState(demoState.editor.view.state.reconfigure({
+  plugins: [...demoState.editor.view.state.plugins, new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })],
+}));
+insertBar.refresh();
 const { insertTable, addRowAfter, addColumnAfter, deleteRow, deleteColumn, insertFigure, insertFootnote, undo, footnoteLabelAt, deleteFootnote, footnoteReferencesFor, footnoteDefinitionFor } = await import('../src/index.js');
 const { serializeMarkdown } = await import('docmodel');
-const { TextSelection } = await import('@milkdown/prose/state');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const view = () => demoState.editor.view;

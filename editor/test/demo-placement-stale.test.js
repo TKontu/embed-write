@@ -48,13 +48,9 @@ await wait(() => demoState.editor && /Loaded stale\.md/.test(document.getElement
 function nothingDrawn() {
   assert.equal(document.querySelectorAll('#editor .placement-mark').length, 0);
   assert.equal(document.querySelectorAll('#editor .placement-suggestion').length, 0);
-  assert.ok(document.getElementById('placement-limits').hidden);
+  assert.equal(document.getElementById('placement-limits'), null, 'D-216 deletes #placement-limits');
+  assert.equal(document.getElementById('doc-warning'), null, 'D-216 deletes #doc-warning');
   assert.doesNotMatch(document.getElementById('status').textContent, /machine suggestion/);
-  const warning = document.getElementById('doc-warning');
-  assert.ok(!warning.hidden);
-  assert.match(warning.textContent, /placement file was built for a different text of this report/);
-  assert.match(warning.textContent, /no machine suggestion is drawn/);
-  for (const bad of ['misplaced', 'error', 'should', 'http']) assert.doesNotMatch(warning.textContent.toLowerCase(), new RegExp(bad));
 }
 
 test('a placement file for another text of the report: nothing drawn, plain warning', () => {

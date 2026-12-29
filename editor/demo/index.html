@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Semantic Text Workbench — thin demo</title>
+  <title>Semantic Text Workbench</title>
   <link rel="stylesheet" href="/@nm/e/prosemirror-view/style/prosemirror.css">
   <link rel="stylesheet" href="/@nm/e/prosemirror-tables/style/tables.css">
   <link rel="stylesheet" href="/@nm/e/prosemirror-gapcursor/style/gapcursor.css">
@@ -14,50 +14,117 @@
   <!--IMPORTMAP-->
 </head>
 <body>
-  <header class="bar">
-    <label class="picker">Sample
-      <select id="samples" aria-label="Sample report"></select>
-    </label>
-    <button id="save-btn" type="button">Save</button>
-    <button id="source-btn" type="button" title="Toggle source view (Ctrl+Shift+M / Cmd+Shift+M)" aria-keyshortcuts="Control+Shift+M Meta+Shift+M">Source view</button>
-    <button id="overlay-btn" type="button" aria-pressed="false" aria-keyshortcuts="Control+Shift+O Meta+Shift+O">Overlay off</button>
-    <label class="picker">Granularity
-      <select id="granularity-select" aria-label="Label granularity">
-        <option value="section">Section</option>
-        <option value="paragraph" selected>Paragraph</option>
-        <option value="sentence">Sentence</option>
-      </select>
-    </label>
-    <label class="picker">Overlay
-      <select id="overlay-select" aria-label="Overlay"></select>
-    </label>
-    <button id="export-context-btn" type="button" hidden>Export LLM context</button>
-    <span id="status" role="status"></span>
+  <header id="bar" class="bar">
+    <div class="bar-left">
+      <select id="samples" class="doc-title-select" aria-label="Document"></select>
+      <span id="status-dot" class="status-dot" data-state="idle" title="Ready" aria-hidden="true"></span>
+      <button id="save-btn" class="ib ib-save" type="button" title="Save (Ctrl+S / Cmd+S)">Save</button>
+      <span id="status" class="sr-only" role="status" aria-live="polite"></span>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Overlay mode">
+        <button id="overlay-btn" type="button" aria-pressed="true" aria-keyshortcuts="Control+Shift+O Meta+Shift+O">Overlays</button>
+        <button id="clean-btn" type="button" aria-pressed="false" aria-keyshortcuts="Control+Shift+O Meta+Shift+O">Clean</button>
+      </div>
+      <button id="legend-toggle-btn" class="ib" type="button" aria-expanded="false" aria-controls="legend-panel-popover">Legend</button>
+      <button id="filters-toggle-btn" class="ib" type="button" aria-expanded="false" aria-controls="filters-popover">Filters</button>
+      <button id="issues-drawer-btn" class="ib" type="button" aria-expanded="false" aria-controls="drawer-issues">Issues<span id="issues-badge" class="badge" hidden>0</span></button>
+      <button id="sources-drawer-btn" class="ib" type="button" aria-expanded="false" aria-controls="drawer-sources" hidden>Sources<span id="sources-badge" class="badge" hidden>0</span></button>
+      <button id="settings-drawer-btn" class="ib" type="button" aria-expanded="false" aria-controls="drawer-settings">Settings</button>
+      <button id="export-context-btn" class="ib" type="button" hidden>Export</button>
+      <button id="theme-toggle-btn" class="ib" type="button" aria-pressed="false" title="Toggle dark theme">Dark</button>
+    </div>
   </header>
-  <p id="doc-warning" class="doc-warning" role="alert" hidden></p>
-  <div id="placement-limits" class="placement-limits" role="note" hidden></div>
-  <p id="analysis-flags-notice" class="analysis-flags-notice" role="status" aria-live="polite" hidden></p>
-  <div id="document-io-bar-host" class="document-io-bar-host" hidden></div>
-  <main class="layout">
-    <div id="minimap" class="minimap-mount"></div>
-    <section id="editor" class="editor" aria-label="Editor"></section>
-    <aside class="legend" aria-label="Provisional move legend">
-      <h2>Legend</h2>
-      <p class="provisional">Provisional labels: synthetic</p>
-      <p class="note">Placeholder move names for the demo, not the expert's inventory.</p>
-      <div id="legend-panel"></div>
-      <section id="selection-hook-panel" class="selection-hook-panel" aria-label="Selected passage" hidden></section>
-      <div id="paired-signals-panel" class="paired-signals-panel" aria-label="Paired passages" hidden></div>
-      <p id="suppressed-pairs-status" class="suppressed-pairs-status" role="status" aria-live="polite" hidden></p>
-      <section id="source-coverage-panel" class="source-coverage-panel" aria-label="Source coverage" hidden></section>
-      <section id="export-context-panel" class="export-context-panel" aria-label="Exported LLM context" hidden></section>
-      <div id="descriptive-signals-panel" class="descriptive-signals-panel" aria-label="Descriptive observations" hidden></div>
-      <div id="order-panel" class="order-panel" aria-label="Zone order"></div>
-      <div id="debug-panel-host" class="debug-panel-host" aria-label="Local debug panel" hidden></div>
-      <div id="settings-panel-host" class="settings-panel-host" aria-label="Local settings" hidden></div>
-      <div id="genre-selector-host" class="genre-selector-host" aria-label="Document genre" hidden></div>
-    </aside>
+
+  <main id="stage" class="layout">
+    <div class="margin-col margin-left" aria-hidden="true"></div>
+    <div class="paper-shell">
+      <section id="editor" class="editor" aria-label="Editor"></section>
+    </div>
+    <aside id="margin-notes" class="margin-col margin-right" aria-label="Paragraph guiding notes"></aside>
   </main>
+
+  <aside id="legend-panel-popover" class="floating-popover legend" aria-label="Legend" hidden>
+    <div class="popover-head">
+      <strong>Legend</strong>
+      <button type="button" class="ib popover-close" data-close-popover="legend-panel-popover" aria-label="Close legend">Close</button>
+    </div>
+    <div id="legend-panel"></div>
+    <div id="order-panel" class="order-panel" aria-label="Zone order"></div>
+  </aside>
+
+  <div id="filters-popover" class="floating-popover" role="dialog" aria-label="Filters" hidden>
+    <div class="popover-head">
+      <strong>Filters &amp; View</strong>
+      <button type="button" class="ib popover-close" data-close-popover="filters-popover" aria-label="Close filters">Close</button>
+    </div>
+    <div class="filters-grid">
+      <label class="picker">Overlay
+        <select id="overlay-select" aria-label="Overlay"></select>
+      </label>
+      <label class="picker">Granularity
+        <select id="granularity-select" aria-label="Label granularity">
+          <option value="section">Section</option>
+          <option value="paragraph" selected>Paragraph</option>
+          <option value="sentence">Sentence</option>
+        </select>
+      </label>
+      <div class="filters-actions">
+        <button id="source-btn" class="ib" type="button" title="Toggle source view (Ctrl+Shift+M / Cmd+Shift+M)" aria-keyshortcuts="Control+Shift+M Meta+Shift+M">Source view</button>
+      </div>
+      <div id="genre-selector-host" class="genre-selector-host" aria-label="Document genre" hidden></div>
+    </div>
+  </div>
+
+  <div id="drawer-host" class="drawer-host">
+    <section id="drawer-issues" class="drawer-panel" aria-label="Issues" hidden>
+      <div class="popover-head">
+        <strong>Issues</strong>
+        <button type="button" class="ib popover-close" data-close-popover="drawer-issues" aria-label="Close issues">Close</button>
+      </div>
+      <div class="drawer-body">
+        <section id="selection-hook-panel" class="selection-hook-panel" aria-label="Selected passage" hidden></section>
+        <div id="paired-signals-panel" class="paired-signals-panel" aria-label="Paired passages" hidden></div>
+        <p id="suppressed-pairs-status" class="suppressed-pairs-status" role="status" aria-live="polite" hidden></p>
+        <div id="descriptive-signals-panel" class="descriptive-signals-panel" aria-label="Descriptive observations" hidden></div>
+      </div>
+    </section>
+
+    <section id="drawer-sources" class="drawer-panel" aria-label="Sources" hidden>
+      <div class="popover-head">
+        <strong>Sources</strong>
+        <button type="button" class="ib popover-close" data-close-popover="drawer-sources" aria-label="Close sources">Close</button>
+      </div>
+      <div class="drawer-body">
+        <section id="source-coverage-panel" class="source-coverage-panel" aria-label="Source coverage" hidden></section>
+      </div>
+    </section>
+
+    <section id="drawer-settings" class="drawer-panel" aria-label="Settings" hidden>
+      <div class="popover-head">
+        <strong>Settings</strong>
+        <button type="button" class="ib popover-close" data-close-popover="drawer-settings" aria-label="Close settings">Close</button>
+      </div>
+      <div class="drawer-body">
+        <div id="minimap" class="minimap-mount"></div>
+        <div id="settings-panel-host" class="settings-panel-host" aria-label="Local settings" hidden></div>
+        <div id="debug-panel-host" class="debug-panel-host" aria-label="Local debug panel" hidden></div>
+      </div>
+    </section>
+
+    <section id="drawer-export" class="drawer-panel" aria-label="Exported LLM context" hidden>
+      <div class="popover-head">
+        <strong>Export Context</strong>
+        <button type="button" class="ib popover-close" data-close-popover="drawer-export" aria-label="Close export">Close</button>
+      </div>
+      <div class="drawer-body">
+        <section id="export-context-panel" class="export-context-panel" aria-label="Exported LLM context" hidden></section>
+      </div>
+    </section>
+  </div>
+
+  <div id="para-note-popover" class="para-note-popover" role="dialog" aria-label="Paragraph note" hidden></div>
+
   <div id="link-dialog" class="link-dialog" role="dialog" aria-modal="true" aria-labelledby="link-title" hidden>
     <form id="link-form">
       <p id="link-title"><span id="link-verb">Link</span> <q id="link-text"></q><span id="link-tail"> to</span></p>
@@ -67,6 +134,7 @@
       <button id="link-cancel" type="button">Cancel</button>
     </form>
   </div>
+
   <script type="module" src="/@app/demo/app.js"></script>
 </body>
 </html>
