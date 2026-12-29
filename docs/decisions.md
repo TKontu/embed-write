@@ -3098,3 +3098,15 @@ Mark-Dropped: states_a_limitation
      - Audit and close `[x]` on completed `D-211` M1–M4 checkboxes in `docs/todo-*.md` (strictly where merged evidence exists), refresh `LP-18` (`embed-write-log`), and verify full offline gate + CI readiness for operator `v1.0` tagging.
   3. **Pure Apache-2.0 `v2.0` teachers (deferred until server setup):** Hold `v2.0` retraining (`Granite 4.2 30B` / `Seed-OSS-36B-Instruct` / `GLM-4.7-Flash` + compact integer-coded JSON schema) until the operator adds the chosen Apache-2.0/MIT model to `llama-swap`.
 - **Overturn:** the operator only.
+
+## D-215 — Add explicit opt-in `--ui-host` / `--allow-lan-host` flags for `reviewserver` LAN previews of the Stage-1 Workbench while preserving `I9` loopback-only default (2026-12-29, operator ruling via loop-manager; under I9, D-200, D-212)
+
+- **Operator's words:** "Why cannot we host UI on reviewserver?" / "Yes, execute"
+- **Decided:**
+  1. **Preserve `I9` loopback-only default:** `service/live_analysis_server.py` remains strictly loopback-only (`127.0.0.1`). When no opt-in LAN flags are passed, `service/workbench_launcher.py` and `editor/demo/server.js` continue to bind `127.0.0.1` and reject non-loopback `Host` headers unchanged.
+  2. **Explicit opt-in LAN preview flags (UI server only):**
+     - Add `--allow-lan-host <hostname>` (repeatable or single exact hostname, e.g. `embed-write-v1.review.lan.tuomovendelin.fi`) and `--ui-host <host>` (allowing `0.0.0.0` **only** when `--allow-lan-host` is also explicitly passed) to `editor/demo/server.js` and pass-through in `service/workbench_launcher.py`.
+     - In `editor/demo/server.js`'s DNS-rebinding guard (`checkHost`), allow the configured exact `allow-lan-host` hostname (with or without `:port` / reverse-proxy `Origin` matching `https://<hostname>` or `http://<hostname>`) **only** when explicitly opted in; continue rejecting all other `Host` / `Origin` values with `403`.
+     - Add focused unit tests in `editor/test/` and `tests/test_workbench_launcher.py` proving default loopback-only rejection is unchanged, `--ui-host 0.0.0.0` without `--allow-lan-host` is refused, and explicit `--ui-host 0.0.0.0 --allow-lan-host <host>` allows that exact `Host`/`Origin` behind `reviewserver` while rejecting arbitrary hosts.
+  3. **Fast cohesive single lane (`D-212`, pure CPU):** Implement, run editor tests + full offline gate, merge via `merge_guard.py`, so loop-manager can immediately host `https://embed-write-v1.review.lan.tuomovendelin.fi/` for operator `v1.0` review.
+- **Overturn:** the operator only.
