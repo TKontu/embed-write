@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document review</title>
+<!--
+  Document review page template. See README.md next to this file.
+  To make a page: copy this file and replace the JSON in <script id="review-data">,
+  or delete that block's content and put review.json next to the page.
+  Everything below the data block is the template; do not fork it per project.
+-->
+<style>
+/* Same fonts as the 3D review templates (model-review-a). Offline the system fallbacks are used. */
+@import url("https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5/index.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource-variable/source-serif-4@5/index.css");
+:root{
+  --bg:#eef0f3; --paper:#fffefb; --ink:#1d1f22; --ink-2:#4a4f57; --ink-3:#6b717a; --rule:#d9d6cf;
+  --chrome:#ffffff; --chrome-line:#dde2e8; --hover:#f1f4f8; --focus:#0b5cad; --shadow:0 1px 2px rgba(0,0,0,.08),0 4px 16px rgba(0,0,0,.06);
+  /* Okabe-Ito based, colour-blind safe; each kind also has its own underline style and glyph */
+  --issue:#c0461b;    --issue-bg:rgba(213,94,0,.13);
+  --question:#0a6aa6; --question-bg:rgba(0,114,178,.12);
+  --decision:#00806a; --decision-bg:rgba(0,158,115,.13);
+  --note:#8a6d00;     --note-bg:rgba(230,159,0,.16);
+  --meta:#5d6470;     --meta-bg:transparent;
+  --serif:'Source Serif 4 Variable','Source Serif 4','Iowan Old Style',Charter,'Bitstream Charter',Georgia,serif;
+  --sans:'Inter Variable',Inter,'Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
+  color-scheme:light dark;
+}
+:root[data-theme=dark]{
+  --bg:#0e1114; --paper:#222428; --ink:#e7e5e0; --ink-2:#b9bcc2; --ink-3:#9298a1; --rule:#3a3d43;
+  --chrome:#161a1f; --chrome-line:#262c33; --hover:#1d2228; --focus:#7db8ef; --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.3);
+  --issue:#f08a5d;    --issue-bg:rgba(240,138,93,.18);
+  --question:#6cb6e6; --question-bg:rgba(86,180,233,.17);
+  --decision:#4cc9a6; --decision-bg:rgba(0,158,115,.22);
+  --note:#e3c15a;     --note-bg:rgba(240,228,66,.14);
+  --meta:#a3a9b2; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+button,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:3px}
+@media (min-width:761px){#export .ico{display:none}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------- header (compact chrome) ---------- */
+#bar{position:sticky;top:0;z-index:20;background:var(--chrome);border-bottom:1px solid var(--chrome-line);color:var(--ink)}
+#bar .in{position:relative;height:52px;padding:0 12px 0 16px;display:flex;align-items:center;gap:12px}
+.ttl{flex:1;min-width:0;display:flex;align-items:baseline;gap:12px}
+#bar h1{font:650 15px/1.3 var(--sans);letter-spacing:-.005em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+#bar .sub{margin:0;font-size:13px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 0}
+.acts{display:flex;align-items:center;gap:4px;flex:none}
+.ib{border:0;background:transparent;border-radius:6px;padding:6px 8px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:var(--ink);min-height:32px}
+.ib:hover,.ib[aria-expanded=true]{background:var(--hover)}
+.ib svg{width:18px;height:18px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ink-3);opacity:.55}
+.dot.ok{background:var(--decision);opacity:1}.dot.warn{background:var(--issue);opacity:1}
+.mc{font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+#menu{position:absolute;right:12px;top:48px;width:300px;background:var(--paper);border:1px solid var(--chrome-line);border-radius:8px;
+  box-shadow:0 8px 28px rgba(0,0,0,.14);padding:6px;font-size:13px;z-index:30}
+#menu[hidden]{display:none}
+.mh{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:8px 8px 4px}
+.mrow{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;border-radius:6px;padding:6px 8px;cursor:pointer;text-align:left;min-height:32px}
+.mrow:hover{background:var(--hover)}
+.mrow .lab{flex:1}.mrow .n{color:var(--ink-3);font-variant-numeric:tabular-nums}
+.mrow[aria-pressed=false] .lab,.mrow[aria-pressed=false] .n{opacity:.45;text-decoration:line-through}
+.mrow[aria-pressed=false] .g{opacity:.35}
+.mcounts{padding:4px 8px;color:var(--ink-2)}.mcounts b{color:var(--ink);font-weight:600}
+.mnav{display:flex;gap:4px;padding:0 4px}.mnav .mrow{justify-content:center;border:1px solid var(--chrome-line)}
+.msep{border:0;border-top:1px solid var(--chrome-line);margin:6px 2px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:2px 8px 6px;color:var(--ink-2);font-size:12px}
+kbd{font:11px var(--mono);border:1px solid var(--chrome-line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--bg)}
+.sync{font-size:12px;color:var(--ink-3);padding:4px 8px 6px;display:flex;align-items:center;gap:6px}
+.btn{border:1px solid var(--chrome-line);background:var(--paper);border-radius:6px;padding:4px 9px;cursor:pointer;line-height:1.3;min-height:30px}
+.btn:hover{border-color:var(--ink-3)}
+
+/* ---------- glyph badges: shape + letter, never colour alone ---------- */
+.g{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:4px;font:700 11px/1 var(--sans);color:var(--paper);flex:none}
+.k-issue .g,.g.k-issue{background:var(--issue)}
+.k-question .g,.g.k-question{background:var(--question);border-radius:50%}
+.k-decision .g,.g.k-decision{background:var(--decision);border-radius:2px;transform:rotate(45deg) scale(.82)}
+.k-decision .g>span,.g.k-decision>span{transform:rotate(-45deg)}
+.k-note .g,.g.k-note{background:var(--note)}
+.g.meta,.meta .g{background:transparent;color:var(--meta);border:1px solid var(--meta);font-weight:600}
+
+/* ---------- stage: left margin | paper | right margin ---------- */
+#stage{position:relative;max-width:1320px;margin:28px auto 64px;padding:0 16px;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,720px) minmax(0,1fr);column-gap:28px}
+#left,#right{position:relative;min-width:0}
+#left{grid-column:1}#paper{grid-column:2}#right{grid-column:3}
+#paper{background:var(--paper);box-shadow:var(--shadow);border-radius:2px;padding:72px 80px 88px;min-height:1000px}
+#lines{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:3}
+#lines path{fill:none;stroke-width:1.25}
+
+/* ---------- document typography ---------- */
+.doc{font:18.5px/1.6 var(--serif);font-optical-sizing:auto;font-weight:400;color:var(--ink);font-kerning:normal;font-variant-numeric:oldstyle-nums proportional-nums;hyphens:auto;-webkit-hyphens:auto}
+.doc .dtitle{font:650 30px/1.18 var(--serif);margin:0 0 8px;letter-spacing:-.012em}
+.doc .dsub{font:italic 17px/1.45 var(--serif);color:var(--ink-2);margin:0 0 6px}
+.doc .dmeta{font:13px/1.5 var(--sans);color:var(--ink-3);margin:0 0 36px;padding-bottom:18px;border-bottom:1px solid var(--rule)}
+.doc h2{font:640 20px/1.3 var(--serif);letter-spacing:-.005em;margin:34px 0 10px}
+.doc h3{font:600 italic 18px/1.4 var(--serif);margin:24px 0 6px}
+.doc p{margin:0 0 14px;text-align:left}
+.doc p.abstract{font-size:16.5px;color:var(--ink-2);margin:0 28px 24px}
+.doc p.abstract::before{content:"Abstract. ";font-weight:600;font-variant:small-caps;color:var(--ink)}
+.doc blockquote{margin:0 0 14px;padding-left:18px;border-left:2px solid var(--rule);color:var(--ink-2)}
+.doc .li{position:relative;padding-left:24px;margin:0 0 6px}
+.doc .li::before{content:"–";position:absolute;left:6px;color:var(--ink-3)}
+.doc .code{font:14px/1.55 var(--mono);white-space:pre-wrap;background:rgba(127,127,127,.08);padding:10px 14px;border-radius:3px;overflow-wrap:anywhere}
+.doc .caption{font:14px/1.5 var(--sans);color:var(--ink-2);margin:-4px 0 18px}
+
+/* ---------- highlights ---------- */
+.hl{cursor:pointer;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone;
+  text-decoration-thickness:1.5px;text-underline-offset:3px;text-decoration-skip-ink:none;transition:background .12s}
+.hl.k-issue{background:var(--issue-bg);text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:var(--issue)}
+.hl.k-question{background:var(--question-bg);text-decoration-line:underline;text-decoration-style:dashed;text-decoration-color:var(--question)}
+.hl.k-decision{background:var(--decision-bg);text-decoration-line:underline;text-decoration-style:double;text-decoration-color:var(--decision)}
+.hl.k-note{background:var(--note-bg);text-decoration-line:underline;text-decoration-style:solid;text-decoration-color:var(--note)}
+.hl.meta{text-decoration-line:underline;text-decoration-style:dotted;text-decoration-color:var(--meta);text-decoration-thickness:1.5px}
+.hl.dim{background:transparent;text-decoration-color:transparent}
+.hl.on{box-shadow:0 0 0 1.5px var(--focus);background-image:linear-gradient(rgba(11,92,173,.10),rgba(11,92,173,.10))}
+.hl.done:not(.on){background:transparent}
+.hl:focus-visible{outline-offset:1px}
+
+/* ---------- bubbles ---------- */
+.bub{position:absolute;left:0;right:0;background:var(--paper);border:1px solid var(--rule);border-radius:8px;
+  padding:9px 11px 10px;font-size:13.5px;line-height:1.45;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.05);
+  transition:top .18s ease,box-shadow .15s,transform .18s,opacity .15s;cursor:pointer}
+#left .bub{background:transparent;border-color:transparent;box-shadow:none;padding:6px 4px 6px 10px;border-left:2px solid var(--rule);border-radius:0}
+#left .bub.on{background:var(--paper);border-color:var(--rule);border-left:2px solid var(--focus);border-radius:0 6px 6px 0;box-shadow:var(--shadow)}
+.bub.on{box-shadow:var(--shadow),0 0 0 1.5px var(--focus);z-index:5}
+#right .bub.on{transform:translateX(-10px)}
+.bub.peer:not(.on){box-shadow:0 0 0 1px var(--ink-3)}
+.bub.hidden{display:none}
+.bh{display:flex;align-items:center;gap:7px;margin:0 0 3px}
+.bh .t{font-weight:600;flex:1;min-width:0}
+.bh .kind{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3)}
+.st{font-size:11px;border-radius:999px;padding:1px 7px;white-space:nowrap;border:1px solid currentColor}
+.st.open{color:var(--issue)} .st.decided{color:var(--decision)}
+.st.decided::before{content:"✓ "}
+.bb{margin:0;color:var(--ink-2)}
+.bb code,.mono{font-family:var(--mono);font-size:12.5px}
+.meta .bb{font-size:12.5px}
+.kv{margin:4px 0 0;display:grid;grid-template-columns:auto 1fr;gap:1px 8px;font-size:12px;color:var(--ink-2)}
+.kv dt{color:var(--ink-3)} .kv dd{margin:0;overflow-wrap:anywhere;font-family:var(--mono);font-size:11.5px}
+.quote{font:italic 13px/1.4 var(--serif);color:var(--ink-3);margin:0 0 5px;display:none}
+.ans{margin-top:8px;display:none}
+.bub.on .ans,.bub.answered .ans,.sheet .ans{display:block}
+.opts{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 6px}
+.opt{border:1px solid var(--chrome-line);background:var(--paper);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:13px;min-height:30px}
+.opt[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.opt[aria-pressed=true]::before{content:"✓ "}
+.note{width:100%;min-height:52px;resize:vertical;border:1px solid var(--chrome-line);border-radius:6px;padding:6px 8px;
+  background:var(--bg);font-size:13px;line-height:1.4}
+.answered .ans .note:placeholder-shown{display:none}
+.bub.on .ans .note{display:block}
+.bub.answered:not(.on) .opts .opt[aria-pressed=false]{display:none}
+
+/* ---------- endnotes (print) and mobile sheet ---------- */
+#notes{display:none}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--paper);border-top:1px solid var(--chrome-line);
+  border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);max-height:62vh;display:flex;flex-direction:column;
+  transform:translateY(105%);transition:transform .2s ease;visibility:hidden}
+#sheet.open{transform:none;visibility:visible}
+#sheet .sh{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--rule);font-size:13px;color:var(--ink-2)}
+#sheet .sh .grab{position:absolute;left:50%;top:5px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--rule)}
+#sheet .sh span{flex:1}
+#sheet .sb{overflow:auto;padding:10px 12px 18px;-webkit-overflow-scrolling:touch}
+#sheet .bub{position:static;margin:0 0 10px;transform:none}
+#sheet .bub.meta{border:1px dashed var(--rule);background:transparent}
+#sheet .quote{display:block}
+
+/* mid width: one margin on the right carries both sides */
+@media (max-width:1240px){
+  #stage{grid-template-columns:minmax(0,700px) minmax(240px,300px);justify-content:center}
+  #left{display:none}#paper{grid-column:1}#right{grid-column:2}
+  #paper{padding:60px 60px 80px}
+  #right .bub.meta{background:transparent;border-style:dashed}
+}
+/* phone: margins collapse into a bottom sheet */
+@media (max-width:760px){
+  #stage{display:block;margin:0 auto 40px;padding:0}
+  #right,#lines{display:none}
+  #paper{padding:28px 20px 48px;border-radius:0;box-shadow:none;min-height:0}
+  .doc{font-size:17.5px;line-height:1.6}
+  .doc .dtitle{font-size:24px}
+  .doc p.abstract{margin:0 0 20px}
+  #bar .in{padding:0 6px 0 14px;height:48px}
+  #bar .sub{display:none}
+  #menu{position:fixed;left:0;right:0;top:auto;bottom:0;width:auto;border-radius:14px 14px 0 0;max-height:75vh;overflow:auto;
+    padding:14px 10px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18);font-size:14.5px}
+  #menu::before{content:"";position:absolute;left:50%;top:5px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--rule)}
+  .mrow{min-height:42px}
+  .keys-sec{display:none}
+  .hidewide{display:none}
+}
+@media (min-width:761px){#sheet{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* print: paper only, annotations become numbered endnotes */
+@media print{
+  @page{size:A4;margin:22mm 20mm}
+  body{background:#fff;color:#000}
+  #bar,#left,#right,#lines,#sheet{display:none!important}
+  #stage{display:block;margin:0;padding:0;max-width:none}
+  #paper{box-shadow:none;padding:0;min-height:0}
+  .doc{font-size:11pt;line-height:1.5}
+  .hl{background:none!important;box-shadow:none!important}
+  .hl[data-n]::after{content:attr(data-n);font:7pt var(--sans);vertical-align:super;margin-left:1px}
+  #notes{display:block;margin-top:24pt;border-top:.5pt solid #000;padding-top:8pt;font:9pt/1.4 var(--serif)}
+  #notes ol{padding-left:18pt;margin:0} #notes li{margin:0 0 4pt;break-inside:avoid}
+}
+</style>
+<script>try{var t=localStorage.getItem("doc-review:theme")||"auto";document.documentElement.dataset.theme=t==="auto"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t;}catch(e){}</script>
+</head>
+<body>
+<header id="bar"><div class="in">
+  <div class="ttl"><h1 id="title">Document review</h1><p class="sub" id="sub"></p></div>
+  <div class="acts">
+    <button class="ib" id="theme" type="button" aria-label="Theme: auto" title="Theme: auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
+    <button class="ib" id="menu-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu"><span class="dot" id="sdot" aria-hidden="true"></span>Review <span class="mc" id="mcount"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="width:14px;height:14px"><path d="M6 9l6 6 6-6"/></svg></button>
+  </div>
+  <div id="menu" role="dialog" aria-label="Review tools" hidden>
+    <div class="mcounts" id="counts" aria-live="polite"></div>
+    <div class="mnav"><button class="mrow" id="prev" type="button" aria-label="Previous item">↑ Previous</button><button class="mrow" id="next" type="button" aria-label="Next item">Next ↓</button></div>
+    <hr class="msep"><div class="mh">Show</div>
+    <div id="filters" role="group" aria-label="Show kinds"></div>
+    <hr class="msep">
+    <button class="mrow" id="export" type="button" title="Download the answers as JSON"><span class="lab">Export answers (JSON)</span></button>
+    <div class="sync" role="status"><span class="dot" id="sdot2"></span><span id="sync"></span></div>
+    <div class="keys-sec"><hr class="msep"><div class="mh">Keys</div>
+    <div class="keys"><span><kbd>j</kbd> <kbd>↓</kbd></span><span>Next item</span><span><kbd>k</kbd> <kbd>↑</kbd></span><span>Previous item</span>
+      <span><kbd>Enter</kbd></span><span>Open the focused highlight</span><span><kbd>Esc</kbd></span><span>Close / deselect</span><span><kbd>m</kbd></span><span>This menu</span></div></div>
+  </div>
+</div></header>
+
+<main id="stage">
+  <aside id="left" aria-label="Sources and metadata"></aside>
+  <article id="paper"><div class="doc" id="doc"></div><section id="notes" aria-label="Notes"></section></article>
+  <aside id="right" aria-label="Questions and decisions"></aside>
+  <svg id="lines" aria-hidden="true"></svg>
+</main>
+
+<div id="sheet" role="dialog" aria-modal="false" aria-label="Annotations">
+  <div class="sh"><div class="grab"></div><span id="sheet-h"></span>
+    <button class="btn" id="sprev" type="button" aria-label="Previous item">↑</button>
+    <button class="btn" id="snext" type="button" aria-label="Next item">↓</button>
+    <button class="btn" id="sclose" type="button" aria-label="Close">Close</button></div>
+  <div class="sb" id="sheet-b"></div>
+</div>
+
+<!-- ======================= DATA (replace this block) ======================= -->
+<script type="application/json" id="review-data">
+{
+  "schema": "doc-review/1",
+  "id": "example-cdc-design-note-v3",
+  "title": "Replacing the nightly batch sync with change-data capture",
+  "subtitle": "Design note for review, third draft",
+  "meta": {"Status": "Draft for review", "Revision": "v3", "Date": "2026-12-10", "Pages": "3"},
+  "options": ["Accept", "Reject", "Revise"],
+  "blocks": [
+    {"id": "abs", "type": "abstract", "text": "The inventory service copies its order tables to the reporting warehouse once a night. Reports are therefore up to 26 hours stale, and the copy job now runs for 3 h 40 min, which leaves little slack before the morning load. This note proposes to replace the batch copy with log-based change-data capture (CDC) that streams row changes within seconds. We describe the design, the measurements behind it and the questions that remain open before rollout."},
+    {"id": "h1", "type": "h2", "text": "1. Background"},
+    {"id": "p1", "type": "p", "text": "The current job runs at 01:00 and performs a full scan of eleven tables. Between March and November its median duration grew from 1 h 55 min to 3 h 40 min, roughly in step with the order volume. On four nights in November it overran the 05:00 cut-off, and the finance dashboards opened with the previous day's figures."},
+    {"id": "p2", "type": "p", "text": "A full scan also loads the primary database at the worst moment: the nightly vacuum and the backup run in the same window. During the job, p99 query latency for the storefront rose from 38 ms to 210 ms. Most of the rows it copies have not changed since the previous night; in a sample week only 4.2 % of the rows in the order-line table were touched."},
+    {"id": "h2", "type": "h2", "text": "2. Proposed design"},
+    {"id": "p3", "type": "p", "text": "We read the database's write-ahead log through a logical replication slot and publish each committed change as an event to a partitioned topic, one partition per table and primary-key hash. A sink process applies the events to the warehouse in micro-batches of at most 5 seconds or 10 000 rows, whichever comes first."},
+    {"id": "p4", "type": "p", "text": "Ordering is guaranteed per primary key, not across tables. Reports that join orders to order lines may therefore see an order line briefly before its order. We consider this acceptable because every report already filters on a settled flag that is written last."},
+    {"id": "p5", "type": "p", "text": "The initial load uses a consistent snapshot taken at the slot's creation point, after which the stream continues from that log position. No downtime is required, and the existing batch job keeps running in parallel until the comparison in section 4 passes."},
+    {"id": "h3", "type": "h3", "text": "2.1 Schema changes"},
+    {"id": "p6", "type": "p", "text": "Adding a nullable column is propagated automatically. Renaming or dropping a column stops the sink, which then waits for an operator to update the mapping. We expect about two such changes per quarter, based on the migration history of the last two years."},
+    {"id": "h4", "type": "h2", "text": "3. Measurements"},
+    {"id": "p7", "type": "p", "text": "We ran the pipeline for 14 days against a staging replica fed with production traffic. End-to-end lag from commit to visibility in the warehouse had a median of 2.1 s and a p99 of 9.8 s. The longest lag, 4 min 12 s, occurred during a bulk price update of 1.3 million rows."},
+    {"id": "p8", "type": "p", "text": "Write-ahead log retention on the primary grew by at most 1.6 GB while the sink was paused for maintenance. Additional CPU on the primary was below 2 % at peak. The warehouse cost rises by an estimated 9 % because micro-batches defeat some of the compression that large nightly loads achieve."},
+    {"id": "h5", "type": "h2", "text": "4. Rollout and verification"},
+    {"id": "p9", "type": "p", "text": "For two weeks both paths write to separate schemas, and a nightly job compares row counts and per-column checksums. The switch happens only after seven consecutive clean nights. If the stream fails afterwards, the batch job can be re-enabled within an hour, since its code and schedule stay in place for one quarter."},
+    {"id": "p10", "type": "p", "text": "A replication slot that is not consumed keeps log segments on the primary indefinitely. We therefore drop the slot automatically when retained log exceeds 50 GB, and accept that the warehouse then needs a fresh snapshot."},
+    {"id": "h6", "type": "h2", "text": "5. Open questions"},
+    {"id": "p11", "type": "li", "text": "Whether deletes should be propagated as hard deletes or as tombstone rows, given that two audit reports count cancelled orders."},
+    {"id": "p12", "type": "li", "text": "Who is on call for the sink once the platform team hands it over."},
+    {"id": "p13", "type": "p", "text": "We ask the reviewers to decide on the questions above and on the slot-drop threshold, and to accept or revise the rollout plan."}
+  ],
+  "annotations": [
+    {"id": "m1", "side": "left", "kind": "source", "block": "p1", "quote": "from 1 h 55 min to 3 h 40 min",
+     "title": "Job durations", "body": "Scheduler run history, Mar–Nov, median per calendar month.",
+     "fields": {"Query": "jobs/batch_sync/runs", "n": "274 runs"}},
+    {"id": "a1", "side": "right", "kind": "question", "block": "p1", "quote": "On four nights in November it overran the 05:00 cut-off",
+     "title": "Is the cut-off still 05:00?", "body": "Finance moved its first refresh to 06:30 in October. If so, two of the four overruns did not affect anyone, and the urgency argument is weaker.",
+     "status": "open", "options": ["Still 05:00", "Now 06:30", "Unknown"]},
+    {"id": "m2", "side": "left", "kind": "measure", "block": "p2", "quote": "rose from 38 ms to 210 ms",
+     "title": "Latency, storefront p99", "body": "APM, 7 nights vs 7 daytime-equivalent windows.",
+     "fields": {"Dashboard": "storefront-latency", "Window": "01:00–05:00"}},
+    {"id": "a2", "side": "right", "kind": "issue", "block": "p2", "quote": "in a sample week only 4.2 % of the rows in the order-line table were touched",
+     "title": "One table, one week", "body": "The 4.2 % figure is for order lines only. The customer table is rewritten by the loyalty job every night and may change far more rows. State the figure for all eleven tables, or drop the generalisation.",
+     "status": "open"},
+    {"id": "m3", "side": "left", "kind": "citation", "block": "p3", "quote": "logical replication slot",
+     "title": "Logical decoding", "body": "Database manual, chapter on logical replication: slots, output plugins and retention behaviour.",
+     "fields": {"Ref": "[2]"}},
+    {"id": "a3", "side": "right", "kind": "decision", "block": "p3", "quote": "micro-batches of at most 5 seconds or 10 000 rows",
+     "title": "Batch bounds", "body": "5 s / 10 000 rows was chosen to keep warehouse commit overhead under 5 %. Accept as the starting configuration?",
+     "status": "decided"},
+    {"id": "a4", "side": "right", "kind": "issue", "block": "p4", "quote": "every report already filters on a settled flag that is written last",
+     "title": "Not every report", "body": "The returns dashboard and the ad-hoc SQL notebooks do not filter on the settled flag. Either list the exceptions or make the sink hold order lines until their order exists.",
+     "status": "open"},
+    {"id": "m4", "side": "left", "kind": "id", "block": "p5", "quote": "consistent snapshot",
+     "title": "Tracking", "body": "Snapshot procedure is specified in the runbook draft.",
+     "fields": {"Ticket": "DATA-1182", "Runbook": "cdc-initial-load"}},
+    {"id": "a5", "side": "right", "kind": "note", "block": "p6", "quote": "about two such changes per quarter",
+     "title": "History may undercount", "body": "Migrations squashed in the 2025 cleanup are not in the history; the real rate may be higher. Not blocking.",
+     "status": "open", "options": ["Noted", "Needs follow-up"]},
+    {"id": "m5", "side": "left", "kind": "measure", "block": "p7", "quote": "a median of 2.1 s and a p99 of 9.8 s",
+     "title": "Lag, 14-day staging run", "body": "Commit timestamp to warehouse visibility, sampled every 10 s.",
+     "fields": {"Samples": "120 960", "Run": "stg-cdc-2026-11"}},
+    {"id": "a6", "side": "right", "kind": "question", "block": "p7", "quote": "4 min 12 s",
+     "title": "Bulk updates in production", "body": "Price updates of this size happen weekly. Is a four-minute lag during them acceptable for the finance dashboards, or should bulk jobs be throttled?",
+     "status": "open", "options": ["Acceptable", "Throttle bulk jobs", "Discuss"]},
+    {"id": "a7", "side": "right", "kind": "issue", "block": "p8", "quote": "an estimated 9 %",
+     "title": "Estimate without a basis", "body": "How was the 9 % derived? Give the compression ratio observed in staging and the monthly figure in currency, so that the cost can be weighed against the lag reduction.",
+     "status": "open"},
+    {"id": "a8", "side": "right", "kind": "decision", "block": "p9", "quote": "only after seven consecutive clean nights",
+     "title": "Switch criterion", "body": "Seven clean nights of matching counts and checksums before switching the reports over.",
+     "status": "open"},
+    {"id": "a9", "side": "right", "kind": "decision", "block": "p10", "quote": "when retained log exceeds 50 GB",
+     "title": "Slot-drop threshold", "body": "50 GB is about 30 hours of log at current write volume, while the primary's disk has 400 GB free. A lower threshold protects the primary sooner but forces re-snapshots more often.",
+     "status": "open", "options": ["Accept 50 GB", "Lower to 25 GB", "Revise"]},
+    {"id": "m6", "side": "left", "kind": "source", "block": "p11", "quote": "two audit reports count cancelled orders",
+     "title": "Reports affected", "body": "Found by searching report definitions for the status column.",
+     "fields": {"Reports": "AUD-07, AUD-12"}},
+    {"id": "a10", "side": "right", "kind": "question", "block": "p11", "quote": "hard deletes or as tombstone rows",
+     "title": "Delete semantics", "body": "Tombstones keep the audit counts correct but every report must then exclude them. Hard deletes are simpler but change the audit figures retroactively.",
+     "status": "open", "options": ["Tombstones", "Hard deletes", "Discuss"]},
+    {"id": "a11", "side": "right", "kind": "question", "block": "p12", "quote": "Who is on call for the sink",
+     "title": "Ownership", "body": "Without a named owner this should block the rollout. Name a team before the switch.",
+     "status": "open", "options": ["Platform", "Data engineering", "Discuss"]}
+  ]
+}
+</script>
+<!-- ======================= END DATA ======================= -->
+
+<script>
+(function(){
+"use strict";
+/* ---------------- constants ---------------- */
+var KINDS={ /* right-margin kinds: highlight style + glyph. Left-margin kinds share the "meta" look. */
+  issue:{label:"Issue",glyph:"!"}, question:{label:"Question",glyph:"?"},
+  decision:{label:"Decision",glyph:"✓"}, note:{label:"Note",glyph:"¶"},
+  source:{label:"Source",glyph:"S",meta:true}, measure:{label:"Measure",glyph:"#",meta:true},
+  citation:{label:"Citation",glyph:"[ ]",meta:true}, id:{label:"ID",glyph:"ID",meta:true},
+  meta:{label:"Info",glyph:"i",meta:true}
+};
+var GAP=8, WIDE=1241, PHONE=761;
+var $=function(id){return document.getElementById(id);};
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function kindOf(a){return KINDS[a.kind]?a.kind:(a.side==="left"?"meta":"note");}
+function isMeta(a){return a.side==="left"||!!KINDS[kindOf(a)].meta;}
+function cls(a){return isMeta(a)?"meta k-"+kindOf(a):"k-"+kindOf(a);}
+
+/* ---------------- load data ---------------- */
+function load(){
+  var raw=$("review-data").textContent.trim();
+  if(raw)return Promise.resolve(JSON.parse(raw));
+  return fetch("review.json",{cache:"no-store"}).then(function(r){return r.json();});
+}
+load().then(start).catch(function(e){
+  $("doc").textContent="Could not load the review data: "+e.message;
+});
+
+function start(D){
+var ann=(D.annotations||[]).map(function(a,i){a._i=i;a.side=a.side==="left"?"left":"right";return a;});
+var byId={};ann.forEach(function(a){byId[a.id]=a;});
+var STORE="doc-review:"+D.id;
+var state={doc_id:D.id,schema:"doc-review-answers/1",answers:{}};
+try{var s=JSON.parse(localStorage.getItem(STORE)||"null");if(s&&s.answers)state.answers=s.answers;}catch(e){}
+var hidden={};          /* kind -> true when filtered out */
+var active=null, hover=null;
+var hlsOf={}, bubOf={}, sheetBubOf={};
+
+document.title=D.title+" · review";
+$("title").textContent=D.title;
+$("sub").textContent=[D.subtitle].concat(D.meta?Object.keys(D.meta).filter(function(k){return k!=="Status";}).map(function(k){var v=String(D.meta[k]);return /^[0-9.]+$/.test(v)?v+" "+k.toLowerCase():v;}):[]).filter(Boolean).join(" · ");
+
+/* ---------------- render the document ---------------- */
+var doc=$("doc");
+doc.append(el("h1","dtitle",D.title));
+if(D.subtitle)doc.append(el("p","dsub",D.subtitle));
+if(D.meta){var mp=el("p","dmeta");mp.textContent=Object.keys(D.meta).map(function(k){return k+": "+D.meta[k];}).join("  ·  ");doc.append(mp);}
+
+/* resolve each annotation to [start,end) in its block */
+var anchors={};
+ann.forEach(function(a){
+  var b=(D.blocks||[]).filter(function(x){return x.id===a.block;})[0];
+  if(!b){console.warn("annotation "+a.id+": no block "+a.block);return;}
+  var s=a.start,e=a.end;
+  if(a.quote!=null){var from=0,n=a.occurrence||1;s=-1;
+    while(n-->0){s=b.text.indexOf(a.quote,from);if(s<0)break;from=s+1;}
+    if(s<0){console.warn("annotation "+a.id+": quote not found");s=0;e=0;}else e=s+a.quote.length;}
+  if(s==null){s=0;e=b.text.length;}
+  (anchors[b.id]=anchors[b.id]||[]).push({a:a,s:s,e:e});
+});
+var TAG={h2:"h2",h3:"h3",quote:"blockquote",abstract:"p",li:"div",code:"div",caption:"p"};
+(D.blocks||[]).forEach(function(b){
+  var node=el(TAG[b.type]||"p",b.type==="abstract"?"abstract":b.type==="li"?"li":b.type==="code"?"code":b.type==="caption"?"caption":"");
+  node.id="blk-"+b.id;
+  var list=anchors[b.id]||[];
+  /* split the text at every anchor boundary; each piece knows which annotations cover it */
+  var cuts=[0,b.text.length];list.forEach(function(x){cuts.push(x.s,x.e);});
+  cuts=cuts.filter(function(v,i,arr){return arr.indexOf(v)===i;}).sort(function(p,q){return p-q;});
+  for(var i=0;i<cuts.length-1;i++){
+    var p=cuts[i],q=cuts[i+1],t=b.text.slice(p,q);
+    var cover=list.filter(function(x){return x.s<=p&&x.e>=q&&x.e>x.s;}).map(function(x){return x.a;});
+    if(!cover.length){node.append(document.createTextNode(t));continue;}
+    var main=cover.filter(function(a){return !isMeta(a);})[0]||cover[0];
+    var sp=el("span","hl "+cls(main),t);
+    sp.dataset.ids=cover.map(function(a){return a.id;}).join(" ");
+    cover.forEach(function(a){(hlsOf[a.id]=hlsOf[a.id]||[]).push(sp);});
+    node.append(sp);
+  }
+  doc.append(node);
+});
+/* the first span of each highlight is the keyboard target */
+ann.forEach(function(a){var f=(hlsOf[a.id]||[])[0];if(f&&!f.hasAttribute("tabindex")){
+  f.tabIndex=0;f.setAttribute("role","button");
+  f.setAttribute("aria-label",(KINDS[kindOf(a)].label)+": "+a.title);}});
+
+/* reading order = order in the text */
+var blockIdx={};(D.blocks||[]).forEach(function(b,i){blockIdx[b.id]=i;});
+var order=ann.filter(function(a){return hlsOf[a.id];}).sort(function(x,y){
+  var bx=blockIdx[x.block]-blockIdx[y.block];if(bx)return bx;
+  var sx=anchors[x.block].filter(function(r){return r.a===x;})[0].s,sy=anchors[y.block].filter(function(r){return r.a===y;})[0].s;
+  return sx-sy||(x.side==="left"?-1:1);});
+var num={};order.forEach(function(a,i){num[a.id]=i+1;var f=hlsOf[a.id][hlsOf[a.id].length-1];
+  f.dataset.n=(f.dataset.n?f.dataset.n+",":"")+(i+1);});
+
+/* ---------------- bubbles ---------------- */
+function statusOf(a){var ans=state.answers[a.id];return (ans&&ans.choice)||a.status==="decided"?"decided":"open";}
+function bubble(a){
+  var k=kindOf(a),b=el("div","bub "+cls(a));b.dataset.id=a.id;b.tabIndex=-1;
+  b.setAttribute("role","group");b.setAttribute("aria-label",KINDS[k].label+": "+a.title);
+  var h=el("div","bh"),g=el("span","g "+cls(a));g.append(el("span","",KINDS[k].glyph));g.setAttribute("aria-hidden","true");
+  h.append(g,el("span","t",a.title));
+  if(!isMeta(a)){var st=el("span","st");st.dataset.role="status";h.append(st);}
+  else h.append(el("span","kind",KINDS[k].label));
+  b.append(h);
+  var qt=(anchors[a.block]||[]).filter(function(r){return r.a===a;})[0];
+  if(qt){var qtext=D.blocks[blockIdx[a.block]].text.slice(qt.s,qt.e);b.append(el("p","quote","“"+(qtext.length>90?qtext.slice(0,88)+"…":qtext)+"”"));}
+  if(a.body)b.append(el("p","bb",a.body));
+  if(a.fields){var dl=el("dl","kv");Object.keys(a.fields).forEach(function(f){dl.append(el("dt","",f),el("dd","",String(a.fields[f])));});b.append(dl);}
+  if(!isMeta(a)){
+    var ans=el("div","ans"),opts=a.options||D.options||[];
+    if(opts.length){var row=el("div","opts");row.setAttribute("role","group");row.setAttribute("aria-label","Choice");
+      opts.forEach(function(o){var bt=el("button","opt",o);bt.type="button";bt.dataset.v=o;
+        bt.onclick=function(ev){ev.stopPropagation();var cur=state.answers[a.id]||{};
+          setAnswer(a.id,{choice:cur.choice===o?null:o});};row.append(bt);});ans.append(row);}
+    var ta=el("textarea","note");ta.placeholder="Note (optional)";ta.setAttribute("aria-label","Note on "+a.title);ta.rows=2;
+    ta.oninput=function(){setAnswer(a.id,{note:ta.value},true);};
+    ta.onclick=function(ev){ev.stopPropagation();};
+    ans.append(ta);b.append(ans);
+  }
+  b.onclick=function(){select(a.id,"bubble");};
+  b.onmouseenter=function(){setHover(a.id);};b.onmouseleave=function(){setHover(null);};
+  b.addEventListener("focusin",function(){if(active!==a.id)select(a.id,"bubble",true);});
+  return b;
+}
+order.forEach(function(a){var b=bubble(a);bubOf[a.id]=b;$(a.side==="left"?"left":"right").append(b);});
+
+function paintBubble(b,a){
+  var ans=state.answers[a.id]||{},st=b.querySelector("[data-role=status]");
+  if(st){var s=statusOf(a);st.className="st "+s;st.textContent=s==="decided"?"Decided":"Open";}
+  b.querySelectorAll(".opt").forEach(function(o){o.setAttribute("aria-pressed",String(ans.choice===o.dataset.v));});
+  var ta=b.querySelector(".note");if(ta&&document.activeElement!==ta)ta.value=ans.note||"";
+  b.classList.toggle("answered",!!(ans.choice||ans.note));
+}
+function paint(){
+  ann.forEach(function(a){
+    if(bubOf[a.id])paintBubble(bubOf[a.id],a);if(sheetBubOf[a.id])paintBubble(sheetBubOf[a.id],a);
+    var off=hidden[kindOf(a)];
+    if(bubOf[a.id])bubOf[a.id].classList.toggle("hidden",!!off);
+  });
+  /* highlight visibility: a span is dimmed when all its annotations are filtered out */
+  document.querySelectorAll(".hl").forEach(function(sp){
+    var ids=sp.dataset.ids.split(" "),vis=ids.filter(function(i){return !hidden[kindOf(byId[i])];});
+    sp.classList.toggle("dim",!vis.length);
+    var rightIds=ids.filter(function(i){return !isMeta(byId[i]);});
+    sp.classList.toggle("done",rightIds.length>0&&rightIds.every(function(i){return statusOf(byId[i])==="decided";}));
+  });
+  var q=ann.filter(function(a){return !isMeta(a);}),open=q.filter(function(a){return statusOf(a)==="open";}).length;
+  var c=$("counts");c.replaceChildren(el("b","",String(open))," open · ",el("b","",String(q.length-open))," decided");
+  var meta=ann.length-q.length;if(meta)c.append(" · "+meta+" sources");
+  $("mcount").textContent=open+" open";
+  notes();
+}
+
+/* ---------------- filters ---------------- */
+var present=[];ann.forEach(function(a){var k=isMeta(a)?"meta":kindOf(a);if(present.indexOf(k)<0)present.push(k);});
+["issue","question","decision","note","meta"].filter(function(k){return present.indexOf(k)>=0;}).forEach(function(k){
+  var c=el("button","mrow "+(k==="meta"?"meta":"k-"+k));c.type="button";c.setAttribute("aria-pressed","true");
+  var g=el("span","g "+(k==="meta"?"meta":"k-"+k));g.append(el("span","",KINDS[k].glyph));g.setAttribute("aria-hidden","true");
+  var cnt=ann.filter(function(a){return k==="meta"?isMeta(a):(!isMeta(a)&&kindOf(a)===k);}).length;
+  c.append(g,el("span","lab",k==="meta"?"Sources and metadata":KINDS[k].label+"s"),el("span","n",String(cnt)));
+  c.title=(k==="meta"?"Sources and metadata":KINDS[k].label+"s")+": show or hide";
+  c.onclick=function(){var on=c.getAttribute("aria-pressed")!=="true";c.setAttribute("aria-pressed",String(on));
+    var ks=k==="meta"?Object.keys(KINDS).filter(function(x){return KINDS[x].meta;}):[k];
+    ks.forEach(function(x){hidden[x]=!on;});
+    if(active&&hidden[kindOf(byId[active])])select(null);paint();layout();};
+  $("filters").append(c);
+});
+
+/* ---------------- selection and linking ---------------- */
+function peers(id){ /* annotations that share any highlighted text with id */
+  var set={};(hlsOf[id]||[]).forEach(function(sp){sp.dataset.ids.split(" ").forEach(function(x){set[x]=1;});});return Object.keys(set);}
+function select(id,from,quiet){
+  document.querySelectorAll(".hl.on,.bub.on,.bub.peer").forEach(function(n){n.classList.remove("on","peer");});
+  active=id;
+  if(id){
+    (hlsOf[id]||[]).forEach(function(s){s.classList.add("on");});
+    if(bubOf[id])bubOf[id].classList.add("on");
+    peers(id).forEach(function(p){if(p!==id&&bubOf[p])bubOf[p].classList.add("peer");});
+    if(phone()&&from!=="sheet")openSheet(id);
+  }
+  layout();
+  if(id&&!quiet){
+    var tgt=from==="bubble"?hlsOf[id][0]:(phone()?hlsOf[id][0]:bubOf[id]);
+    if(from==="nav"&&!phone())tgt=hlsOf[id][0];
+    ensureVisible(tgt);
+  }
+}
+function setHover(id){hover=id;drawLines();}
+function ensureVisible(n){if(!n)return;var r=n.getBoundingClientRect(),top=$("bar").offsetHeight+8,
+  bottom=innerHeight-(phone()&&$("sheet").classList.contains("open")?$("sheet").offsetHeight:0)-8;
+  if(r.top<top||r.bottom>bottom)window.scrollBy({top:r.top-top-Math.max(0,(bottom-top)/3),behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});}
+document.addEventListener("click",function(ev){
+  var sp=ev.target.closest&&ev.target.closest(".hl");
+  if(sp&&!sp.classList.contains("dim")){var ids=sp.dataset.ids.split(" ").filter(function(i){return !hidden[kindOf(byId[i])];});
+    /* prefer a right-margin item; clicking again cycles through items on the same text */
+    ids.sort(function(x,y){return isMeta(byId[x])-isMeta(byId[y]);});
+    var i=ids.indexOf(active);select(ids[(i+1)%ids.length],"hl");return;}
+  if(!ev.target.closest("#bar"))closeMenu();
+  if(!ev.target.closest(".bub,#bar,#sheet"))select(null);
+});
+document.addEventListener("mouseover",function(ev){var sp=ev.target.closest&&ev.target.closest(".hl");
+  if(sp){var ids=sp.dataset.ids.split(" ");ids.forEach(function(i){bubOf[i]&&bubOf[i].classList.add("peer");});setHover(ids[0]);}});
+document.addEventListener("mouseout",function(ev){var sp=ev.target.closest&&ev.target.closest(".hl");
+  if(sp){sp.dataset.ids.split(" ").forEach(function(i){if(bubOf[i]&&active&&peers(active).indexOf(i)>=0&&i!==active)return;bubOf[i]&&bubOf[i].classList.remove("peer");});setHover(null);}});
+document.addEventListener("keydown",function(ev){
+  var t=ev.target,typing=t.tagName==="TEXTAREA"||t.tagName==="INPUT";
+  if(t.classList&&t.classList.contains("hl")&&(ev.key==="Enter"||ev.key===" ")){ev.preventDefault();t.click();
+    if(!phone()&&active&&bubOf[active]){var f=bubOf[active].querySelector(".opt,.note");if(f)f.focus({preventScroll:true});}return;}
+  if(typing){if(ev.key==="Escape")t.blur();return;}
+  if(ev.ctrlKey||ev.metaKey||ev.altKey)return;
+  if(ev.key==="j"||ev.key==="n"||ev.key==="ArrowDown"&&menuOpen()){ev.preventDefault();step(1);}else if(ev.key==="k"||ev.key==="p"||ev.key==="ArrowUp"&&menuOpen()){ev.preventDefault();step(-1);}
+  else if(ev.key==="m"){toggleMenu();}
+  else if(ev.key==="Escape"&&menuOpen()){closeMenu();$("menu-btn").focus();}
+  else if(ev.key==="Escape"){if(active){var h=hlsOf[active][0];select(null);closeSheet();h.focus({preventScroll:true});}}
+});
+function navigable(){return order.filter(function(a){return !hidden[kindOf(a)];});}
+function step(d){var list=navigable();if(!list.length)return;
+  var i=list.findIndex(function(a){return a.id===active;});
+  i=i<0?(d>0?0:list.length-1):(i+d+list.length)%list.length;
+  select(list[i].id,"nav");hlsOf[list[i].id][0].focus({preventScroll:true});}
+$("prev").onclick=function(){if(phone())closeMenu();step(-1);};$("next").onclick=function(){if(phone())closeMenu();step(1);};
+function menuOpen(){return !$("menu").hidden;}
+function closeMenu(){$("menu").hidden=true;$("menu-btn").setAttribute("aria-expanded","false");}
+function toggleMenu(){var o=!menuOpen();$("menu").hidden=!o;$("menu-btn").setAttribute("aria-expanded",String(o));
+  if(o){if(phone())closeSheet();var f=$("menu").querySelector("button");f&&f.focus({preventScroll:true});}}
+$("menu-btn").onclick=function(ev){ev.stopPropagation();toggleMenu();};
+/* theme: auto -> light -> dark, remembered like the 3D pages */
+var mq=matchMedia("(prefers-color-scheme: dark)"),themePref=localStorage.getItem("doc-review:theme")||"auto";
+function applyTheme(){var t=themePref==="auto"?(mq.matches?"dark":"light"):themePref;document.documentElement.dataset.theme=t;
+  $("theme").title=$("theme").ariaLabel="Theme: "+themePref;$("theme").setAttribute("aria-label","Theme: "+themePref);drawLines();}
+$("theme").onclick=function(){themePref={auto:"light",light:"dark",dark:"auto"}[themePref];try{localStorage.setItem("doc-review:theme",themePref);}catch(e){}applyTheme();};
+mq.addEventListener&&mq.addEventListener("change",applyTheme);
+
+/* ---------------- layout: Google-Docs style stacking ---------------- */
+function phone(){return innerWidth<PHONE;}
+function wide(){return innerWidth>=WIDE;}
+function column(a){return wide()?a.side:"right";}
+function layout(){
+  if(phone()){drawLines();return;}
+  /* at mid width the left items move into the right column */
+  order.forEach(function(a){var b=bubOf[a.id],want=$(column(a));if(b.parentNode!==want)want.append(b);});
+  ["left","right"].forEach(function(side){
+    var col=$(side);if(getComputedStyle(col).display==="none")return;
+    var base=col.getBoundingClientRect().top;
+    var items=order.filter(function(a){return column(a)===side&&!hidden[kindOf(a)];});
+    var want=items.map(function(a){return hlsOf[a.id][0].getBoundingClientRect().top-base-4;});
+    var h=items.map(function(a){return bubOf[a.id].offsetHeight;}),top=new Array(items.length);
+    var ai=items.findIndex(function(a){return a.id===active;});
+    if(ai<0){var y=-1e9;for(var i=0;i<items.length;i++){top[i]=Math.max(want[i],y);y=top[i]+h[i]+GAP;}}
+    else{ /* the active bubble sits level with its text; others give way above and below */
+      top[ai]=want[ai];
+      var yb=top[ai]+h[ai]+GAP;for(i=ai+1;i<items.length;i++){top[i]=Math.max(want[i],yb);yb=top[i]+h[i]+GAP;}
+      var ya=top[ai]-GAP;for(i=ai-1;i>=0;i--){top[i]=Math.min(want[i],ya-h[i]);ya=top[i]-GAP;}
+      if(top[0]<0){var sh=-top[0];for(i=0;i<items.length;i++){ /* never above the column: push down, keep order */
+        if(i===0)top[0]=0;else top[i]=Math.max(top[i],top[i-1]+h[i-1]+GAP);}}
+    }
+    items.forEach(function(a,i){bubOf[a.id].style.top=Math.max(0,top[i])+"px";});
+    var end=items.length?Math.max(0,top[items.length-1])+h[items.length-1]:0;
+    col.style.minHeight=end+"px";
+  });
+  drawLines();
+}
+var NS="http://www.w3.org/2000/svg";
+function drawLines(){
+  var svg=$("lines");svg.replaceChildren();if(phone())return;
+  var st=$("stage").getBoundingClientRect(),pr=$("paper").getBoundingClientRect();
+  var ids=[];if(active)ids=peers(active);if(hover&&ids.indexOf(hover)<0)ids.push(hover);
+  ids.forEach(function(id){
+    var a=byId[id],b=bubOf[id];if(!b||hidden[kindOf(a)]||!hlsOf[id])return;
+    var rs=hlsOf[id],br=b.getBoundingClientRect(),left=b.parentNode.id==="left";
+    var hr=left?rs[0].getClientRects()[0]:rs[rs.length-1].getClientRects()[rs[rs.length-1].getClientRects().length-1];
+    if(!hr)return;
+    var y1=hr.top+hr.height/2-st.top,x1=(left?hr.left-2:hr.right+2)-st.left;
+    var xe=(left?pr.left+18:pr.right-18)-st.left;
+    var x2=(left?br.right:br.left)-st.left,y2=br.top+14-st.top;
+    var p=document.createElementNS(NS,"path");
+    p.setAttribute("d","M"+x1+" "+y1+" L"+xe+" "+y1+" C"+((xe+x2)/2)+" "+y1+" "+((xe+x2)/2)+" "+y2+" "+x2+" "+y2);
+    var col=getComputedStyle(document.documentElement).getPropertyValue(isMeta(a)?"--meta":"--"+kindOf(a)).trim()||"#888";
+    p.setAttribute("stroke",id===active?getComputedStyle(document.documentElement).getPropertyValue("--focus").trim():col);
+    if(id!==active)p.setAttribute("stroke-dasharray","3 3");
+    svg.append(p);
+  });
+}
+var rt;addEventListener("resize",function(){clearTimeout(rt);rt=setTimeout(function(){if(!phone())closeSheet();layout();},80);});
+
+/* ---------------- phone: bottom sheet ---------------- */
+function openSheet(id){
+  closeMenu();
+  var body=$("sheet-b");body.replaceChildren();sheetBubOf={};
+  var list=peers(id).map(function(x){return byId[x];}).filter(function(a){return !hidden[kindOf(a)];});
+  list.sort(function(x,y){return (x.id===id?-1:0)-(y.id===id?-1:0)||isMeta(x)-isMeta(y);});
+  list.forEach(function(a){var b=bubble(a);b.classList.add("on");b.onclick=null;
+    b.addEventListener("focusin",function(){},true);sheetBubOf[a.id]=b;body.append(b);});
+  var nav=navigable(),i=nav.findIndex(function(a){return a.id===id;});
+  $("sheet-h").textContent="Item "+(i+1)+" of "+nav.length;
+  $("sheet").classList.add("open");paint();
+  document.body.style.paddingBottom=$("sheet").offsetHeight+"px";
+  ensureVisible(hlsOf[id][0]);
+}
+function closeSheet(){$("sheet").classList.remove("open");document.body.style.paddingBottom="";}
+$("sclose").onclick=function(){var h=active&&hlsOf[active][0];closeSheet();select(null);if(h)h.focus({preventScroll:true});};
+$("sprev").onclick=function(){step(-1);};$("snext").onclick=function(){step(1);};
+
+/* ---------------- answers: localStorage, export, optional server ---------------- */
+var server=null; /* set to the page id once GET /api/answers/<id> has proved that a review server is there */
+function setAnswer(id,patch,typing){
+  var cur=state.answers[id]||{};Object.keys(patch).forEach(function(k){cur[k]=patch[k];});
+  if(!cur.choice)delete cur.choice;if(!cur.note)delete cur.note;cur.at=new Date().toISOString();
+  if(cur.choice||cur.note)state.answers[id]=cur;else delete state.answers[id];
+  persist();if(!typing){paint();layout();}else{paint();}
+}
+function persist(){
+  try{localStorage.setItem(STORE,JSON.stringify(state));sync(server?"Saving…":"Saved in this browser");}
+  catch(e){sync("Not saved: storage unavailable");}
+  if(server)push();
+}
+function sync(t){$("sync").textContent=t;var cl="dot"+(/Not saved|unreachable/.test(t)?" warn":/Saved|Connected/.test(t)?" ok":"");$("sdot").className=cl;$("sdot2").className=cl;$("menu-btn").title="Review tools. "+t;}
+function exportJSON(){
+  var out={schema:"doc-review-answers/1",doc_id:D.id,exported_at:new Date().toISOString(),answers:{}};
+  ann.forEach(function(a){if(isMeta(a))return;var s=state.answers[a.id]||{};
+    out.answers[a.id]={title:a.title,kind:kindOf(a),status:statusOf(a),choice:s.choice||null,note:s.note||"",at:s.at||null};});
+  return out;
+}
+$("export").onclick=function(){
+  var blob=new Blob([JSON.stringify(exportJSON(),null,2)],{type:"application/json"});
+  var u=URL.createObjectURL(blob),l=el("a");l.href=u;l.download=D.id+"-answers.json";document.body.append(l);l.click();l.remove();
+  setTimeout(function(){URL.revokeObjectURL(u);},1000);
+};
+var pt=null,busy=false,again=false;
+function push(){clearTimeout(pt);pt=setTimeout(function(){
+  if(busy){again=true;return;}busy=true;
+  fetch("/api/submit/"+encodeURIComponent(server),{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(Object.assign({page_id:server},exportJSON()))})
+  .then(function(r){if(!r.ok)throw 0;sync("Saved to server "+new Date().toTimeString().slice(0,5));})
+  .catch(function(){sync("Saved in this browser (server unreachable)");})
+  .then(function(){busy=false;if(again){again=false;push();}});},900);}
+function detectServer(){
+  if(!/^https?:$/.test(location.protocol)||typeof fetch!=="function")return;
+  var m=/^\/p\/([A-Za-z0-9._-]+)\/?$/.exec(location.pathname),pid=m?m[1]:D.id;
+  fetch("/api/answers/"+encodeURIComponent(pid),{cache:"no-store"}).then(function(r){
+    if(r.status===204){server=pid;sync("Connected to review server");return;}
+    if(!r.ok||!/json/.test(r.headers.get("Content-Type")||""))return;
+    return r.json().then(function(j){server=pid;
+      if(j&&j.doc_id===D.id&&j.answers){var n=0;Object.keys(j.answers).forEach(function(k){var v=j.answers[k];
+        var mine=state.answers[k];if(!mine||(v.at&&mine.at&&v.at>mine.at)){if(v.choice||v.note){state.answers[k]={choice:v.choice||undefined,note:v.note||undefined,at:v.at};n++;}}});
+        try{localStorage.setItem(STORE,JSON.stringify(state));}catch(e){}
+        paint();layout();}
+      sync("Connected to review server");});
+  }).catch(function(){});
+}
+
+/* ---------------- print endnotes ---------------- */
+function notes(){
+  var sec=$("notes");sec.replaceChildren();var ol=el("ol");
+  order.forEach(function(a){var li=el("li"),s=state.answers[a.id]||{};
+    li.append(el("b","",KINDS[kindOf(a)].label+": "+a.title+(/[.?!]$/.test(a.title)?" ":". ")),document.createTextNode(a.body||""));
+    if(a.fields)li.append(document.createTextNode(" ("+Object.keys(a.fields).map(function(k){return k+": "+a.fields[k];}).join("; ")+")"));
+    if(!isMeta(a))li.append(document.createTextNode(" [" +statusOf(a)+(s.choice?": "+s.choice:"")+"]"+(s.note?" Reviewer: "+s.note:"")));
+    ol.append(li);});
+  sec.append(el("h2","","Notes"),ol);
+}
+
+applyTheme();paint();layout();sync("Saved in this browser");
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(layout);
+addEventListener("load",layout);
+detectServer();
+window.__review={select:select,state:state,layout:layout};
+}
+})();
+</script>
+</body>
+</html>
