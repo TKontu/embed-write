@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
-import { createDemoServer, startServer } from '../demo/server.js';
+import { createDemoServer, defaultStage1Settings, startServer } from '../demo/server.js';
 
 const REPO_DIR = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const SHARED_VENV_PYTHON = '/work/embed-write/.venv/bin/python';
@@ -81,6 +81,8 @@ test('GET /api/settings returns Stage-1 defaults and real signal_gates/passed_ga
     assert.equal(body.settings.models.remote_endpoint, null);
     assert.equal(body.settings.remote_model_opt_in, false);
     assert.deepEqual(body.settings.remote_allowed_hosts, []);
+    assert.equal(defaultStage1Settings().overlay_defaults.granularity, 'sentence');
+    assert.equal(body.settings.overlay_defaults.granularity, 'sentence');
     for (const [kind, enabled] of Object.entries(body.settings.overlay_defaults.signals)) {
       assert.equal(enabled, false, `signal ${kind} must default to false (I6)`);
     }
@@ -169,7 +171,7 @@ test('PUT /api/settings enforces validation (JSON, exact keys, I6, I8, I9), refu
     const validUpdate = structuredClone(initial.settings);
     validUpdate.theme = 'dark';
     validUpdate.performance_tier = 'thorough';
-    validUpdate.overlay_defaults.granularity = 'sentence';
+    validUpdate.overlay_defaults.granularity = 'paragraph';
     validUpdate.overlay_defaults.signals.redundancy = true; // G-04 is passed
     const putOk = await fetch(`${run.url}api/settings`, {
       method: 'PUT',
