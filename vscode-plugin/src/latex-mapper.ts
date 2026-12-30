@@ -398,7 +398,7 @@ export function mapLatexDocument(src: string): MappedDocument {
           } else if (src[j] === '%') {
             // Comment-only line does not break a paragraph by itself unless already >= 2 newlines
             const nl = src.indexOf('\n', j);
-            j = nl === -1 || nl >= rangeEnd ? rangeEnd : nl;
+            j = nl === -1 || nl >= rangeEnd ? rangeEnd : nl + 1;
           } else {
             break;
           }

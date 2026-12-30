@@ -1,14 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as vscode from 'vscode';
 import {
   FORBIDDEN_D197_RE,
   FORBIDDEN_I8_RE,
   hasRawFloat,
   type StwSignal,
 } from '../../editor/src/ux-core.js';
-import { LoopbackAnalysisClient } from '../src/client';
-import { prepareSelectionProposal } from '../src/proposals';
+import { LoopbackAnalysisClient, LoopbackGuardError } from '../src/client';
+import {
+  prepareSelectionProposal,
+  ProposalDiffContentProvider,
+  runProposeRewriteCommand,
+} from '../src/proposals';
 import {
   buildLlmContextExport,
+  createNonce,
   renderSidebarHtml,
   SuppressionStore,
   type SidebarData,
@@ -165,6 +171,14 @@ describe('sidebar-view (D-213, D-208, D-197, I8, I9, RD-03)', () => {
     expect(FORBIDDEN_I8_RE.test(serialized)).toBe(false);
     expect(hasRawFloat(serialized)).toBe(false);
   });
+
+  it('generates distinct 32-char lowercase hex CSP nonces via node:crypto', () => {
+    const nonces = Array.from({ length: 16 }, () => createNonce());
+    for (const nonce of nonces) {
+      expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+    }
+    expect(new Set(nonces).size).toBe(nonces.length);
+  });
 });
 
 describe('selection-only Mod+Shift+P proposals (I3/I5/I6/I9)', () => {
@@ -231,6 +245,104 @@ describe('selection-only Mod+Shift+P proposals (I3/I5/I6/I9)', () => {
       expect(res.applied).toBe(false);
       expect(res.originalText).toBe('We test 3 baselines.');
       expect(res.candidate.text).toBe('We evaluate three baselines on the held-out split.');
+    }
+  });
+
+  it('supports optional loopback proposalsPath while rejecting unsafe path overrides (I9)', async () => {
+    const urls: string[] = [];
+    const client = new LoopbackAnalysisClient(
+      'http://127.0.0.1:8765',
+      async (req) => {
+        urls.push(req.url);
+        return {
+          status: 200,
+          json: { candidates: [{ id: 'c1', text: 'Rewritten text.' }] },
+        };
+      },
+      { proposalsPath: '/api/proposals' },
+    );
+
+    await client.requestProposals({
+      node_id: 'p-0',
+      selected_text: 'Draft text.',
+      context_text: 'Draft text.',
+      language_id: 'latex',
+    });
+    expect(urls).toEqual(['http://127.0.0.1:8765/api/proposals']);
+
+    expect(
+      () => new LoopbackAnalysisClient('http://127.0.0.1:8765', undefined, { proposalsPath: '//evil.example/p' }),
+    ).toThrow(LoopbackGuardError);
+    expect(
+      () => new LoopbackAnalysisClient('http://127.0.0.1:8765', undefined, { proposalsPath: '@evil.example/p' }),
+    ).toThrow(LoopbackGuardError);
+  });
+
+  it('preserves the originally captured targetSelection even if editor.selection mutates during vscode.diff', async () => {
+    const docText = '\\begin{document}\nWe test 3 baselines. Other sentence.\n\\end{document}';
+    const origStart = new vscode.Position(1, 0);
+    const origEnd = new vscode.Position(1, 20);
+    const originalSelection = new vscode.Selection(origStart, origEnd);
+    const mutatedSelection = new vscode.Selection(new vscode.Position(1, 21), new vscode.Position(1, 36));
+
+    const replaced: Array<{ range: unknown; text: string }> = [];
+    const mockEditor = {
+      selection: originalSelection,
+      document: {
+        languageId: 'latex',
+        getText: (range?: vscode.Range) => {
+          if (!range) return docText;
+          if (range === originalSelection) return 'We test 3 baselines.';
+          return 'Other sentence.';
+        },
+        offsetAt: () => docText.indexOf('We test 3 baselines.'),
+      },
+      edit: async (cb: (builder: { replace: (range: unknown, text: string) => void }) => void) => {
+        cb({
+          replace: (range, text) => {
+            replaced.push({ range, text });
+          },
+        });
+        return true;
+      },
+    };
+
+    const client = new LoopbackAnalysisClient('http://127.0.0.1:8765', async () => ({
+      status: 200,
+      json: {
+        candidates: [{ id: 'c1', text: 'We evaluate three baselines.' }],
+      },
+    }));
+    const diffProvider = new ProposalDiffContentProvider();
+
+    const diffSpy = vi.spyOn(vscode.commands, 'executeCommand').mockImplementation(async (cmd) => {
+      if (cmd === 'vscode.diff') {
+        // Simulate focus/selection change while the diff preview is open
+        mockEditor.selection = mutatedSelection;
+      }
+      return undefined;
+    });
+    const msgSpy = vi
+      .spyOn(vscode.window, 'showInformationMessage')
+      .mockResolvedValue('Apply Proposal' as never);
+
+    try {
+      const outcome = await runProposeRewriteCommand({
+        editor: mockEditor as unknown as vscode.TextEditor,
+        proposalsEnabled: true,
+        client,
+        diffProvider,
+      });
+
+      expect(outcome.status).toBe('applied');
+      expect(mockEditor.selection).toBe(mutatedSelection);
+      expect(replaced).toHaveLength(1);
+      expect(replaced[0].range).toBe(originalSelection);
+      expect(replaced[0].text).toBe('We evaluate three baselines.');
+    } finally {
+      diffSpy.mockRestore();
+      msgSpy.mockRestore();
+      diffProvider.dispose();
     }
   });
 });

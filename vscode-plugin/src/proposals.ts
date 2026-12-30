@@ -121,14 +121,15 @@ export async function runProposeRewriteCommand(params: {
     return { status: 'no_selection' };
   }
 
-  const selectedText = editor.document.getText(editor.selection);
+  const targetSelection = editor.selection;
+  const selectedText = editor.document.getText(targetSelection);
   if (!selectedText.trim()) {
     return { status: 'no_selection' };
   }
 
   const fullText = editor.document.getText();
   const mapped = mapDocumentText(fullText, lang);
-  const startOffset = editor.document.offsetAt(editor.selection.start);
+  const startOffset = editor.document.offsetAt(targetSelection.start);
   const caret = mapSourceOffsetToCaret(mapped.paragraphs, startOffset);
   const nodeId = caret?.nodeId ?? 'p-0';
   const contextText = mapped.textById.get(nodeId) ?? selectedText;
@@ -175,7 +176,7 @@ export async function runProposeRewriteCommand(params: {
 
   if (choice === 'Apply Proposal') {
     const ok = await editor.edit((editBuilder) => {
-      editBuilder.replace(editor.selection, outcome.candidate.text);
+      editBuilder.replace(targetSelection, outcome.candidate.text);
     });
     if (ok) {
       return {
