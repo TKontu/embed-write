@@ -156,6 +156,81 @@ test('filterSuppressedRedundancy drops only suppressed redundancy pairs regardle
   assert.deepEqual(filterSuppressedRedundancy(all, new Set()), all);
 });
 
+test('D-219: filterSuppressedRedundancy suppresses sentence-suffixed <blockId>::s<idx> signals matching parent-block suppressions', () => {
+  const redSentenceV2 = {
+    node_id: 'p-1::s0',
+    level: 'sentence',
+    kind: 'redundancy',
+    value: {
+      pair: {
+        anchor_a: { node_id: 'p-1::s0', sentence_text: 'Synthetic alpha.' },
+        anchor_b: { node_id: 'p-3::s2', sentence_text: 'Synthetic alpha restated.' },
+      },
+      observation: 'repeated_passage',
+    },
+    confidence: 0.92,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const redSentenceLegacy = {
+    node_id: 'p-3::s1',
+    level: 'sentence',
+    kind: 'redundancy',
+    value: {
+      other_node_id: 'p-1::s0',
+      observation: 'repeated_passage',
+    },
+    confidence: 0.9,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const redSentenceMeta = {
+    node_id: 'p-5::s0',
+    level: 'sentence',
+    kind: 'redundancy',
+    meta: { peer_node_id: 'p-6::s1' },
+    value: { observation: 'repeated_passage' },
+    confidence: 0.88,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const redSentenceUnsuppressed = {
+    node_id: 'p-2::s0',
+    level: 'sentence',
+    kind: 'redundancy',
+    value: {
+      pair: {
+        anchor_a: { node_id: 'p-2::s0', sentence_text: 'Other sentence.' },
+        anchor_b: { node_id: 'p-4::s1', sentence_text: 'Other sentence repeated.' },
+      },
+      observation: 'repeated_passage',
+    },
+    confidence: 0.86,
+    method_ref: 'redundancy/cosine',
+    layer: 'provisional',
+  };
+  const moveSentence = {
+    node_id: 'p-1::s0',
+    level: 'sentence',
+    kind: 'move',
+    value: 'finding',
+    confidence: 0.85,
+    method_ref: 'moves/clf',
+    layer: 'provisional',
+  };
+
+  const all = [
+    redSentenceV2,
+    redSentenceLegacy,
+    redSentenceMeta,
+    redSentenceUnsuppressed,
+    moveSentence,
+  ];
+  const suppressedParentPairs = new Set([makePairKey('p-1', 'p-3'), makePairKey('p-5', 'p-6')]);
+  const kept = filterSuppressedRedundancy(all, suppressedParentPairs);
+  assert.deepEqual(kept, [redSentenceUnsuppressed, moveSentence]);
+});
+
 test('renderPairedPanel renders "Mark intentional" button only for redundancy pairs when onSuppressPair is provided, D-197/I8 clean', () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="mount" hidden></div></body></html>');
   const { document } = dom.window;

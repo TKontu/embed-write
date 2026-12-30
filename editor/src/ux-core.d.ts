@@ -127,6 +127,8 @@ export interface SourceCoverageEntry {
 
 export declare function makePairKey(first: unknown, second: unknown): string;
 
+export declare function stripSentenceSuffix(id: unknown): string;
+
 export declare function flattenBatchSignals(response: BatchResponse | null | undefined): StwSignal[];
 
 export declare function extractParagraphRole(nodeId: string, signals: readonly StwSignal[]): RoleSpec | null;

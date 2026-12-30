@@ -1449,8 +1449,9 @@ function editLogContextFor(nodeId, editorState) {
   let sectionType = 'unknown';
   let moveLabel = 'unknown';
 
+  const baseNodeId = stripSentenceSuffix(nodeId);
   for (const sig of liveSignals) {
-    if (!sig || sig.node_id !== nodeId) continue;
+    if (!sig || !baseNodeId || stripSentenceSuffix(sig.node_id) !== baseNodeId) continue;
     const rawVal = typeof sig.value === 'string'
       ? sig.value.trim()
       : (sig.value && typeof sig.value === 'object' && typeof /** @type {any} */ (sig.value).label === 'string'
@@ -3753,8 +3754,9 @@ function buildProposalSignalsContext(nodeId) {
   }
   /** @type {Array<Record<string, unknown>>} */
   const matched = [];
+  const baseNodeId = stripSentenceSuffix(nodeId);
   for (const sig of liveSignals) {
-    if (!sig || sig.node_id !== nodeId) continue;
+    if (!sig || !baseNodeId || stripSentenceSuffix(sig.node_id) !== baseNodeId) continue;
     matched.push(/** @type {Record<string, unknown>} */ (stripForbiddenSignalKeys({
       kind: sig.kind,
       value: sig.value ?? null,

@@ -37,6 +37,13 @@ test('D-217 #1: writing-mode.js and ux-core.js have zero DOM / Node built-in / f
   // Companion .d.ts declarations exist for strict TypeScript adapters
   assert.equal(existsSync(resolve(editorSrcDir, 'writing-mode.d.ts')), true, 'writing-mode.d.ts must exist');
   assert.equal(existsSync(resolve(editorSrcDir, 'ux-core.d.ts')), true, 'ux-core.d.ts must exist');
+  const uxCoreDts = readFileSync(resolve(editorSrcDir, 'ux-core.d.ts'), 'utf8');
+  assert.match(
+    uxCoreDts,
+    /export\s+declare\s+function\s+stripSentenceSuffix\s*\(\s*id\s*:\s*unknown\s*\)\s*:\s*string\s*;/,
+    'ux-core.d.ts must declare stripSentenceSuffix matching ux-core.js',
+  );
+  assert.equal(uxCore.stripSentenceSuffix('p1::s2'), 'p1');
 });
 
 test('D-217 #1: ux-core.js satisfies I9 loopback guard, D-208 palette/marks, D-197/I8, D-216 zero-raw-float & stw.signal/v2', () => {

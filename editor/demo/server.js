@@ -79,7 +79,7 @@ export function defaultStage1Settings() {
     },
     overlay_defaults: {
       enabled: true,
-      granularity: 'paragraph',
+      granularity: 'sentence',
       signals,
     },
     theme: 'system',

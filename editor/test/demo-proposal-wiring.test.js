@@ -98,6 +98,7 @@ function makeTempSamplesDir(prefix) {
  *   proposalsEnabled?: boolean,
  *   editLogEnabled?: boolean,
  *   proposalResponse?: (body: any, callIndex: number) => Promise<Response> | Response,
+ *   liveSignalsForBatch?: (body: any) => any[],
  *   baseUrl?: string,
  * }} [opts]
  */
@@ -146,6 +147,17 @@ async function bootDemo(caseTag, opts = {}) {
       if (pathname === '/api/samples') return jsonRes({ samples: Object.keys(samples) });
       if (pathname === '/api/proposals/status') {
         return jsonRes({ enabled: proposalsEnabled });
+      }
+      if (pathname === '/api/analysis/status') {
+        return jsonRes({ enabled: Boolean(opts.liveSignalsForBatch) });
+      }
+      if (pathname === '/api/analysis/debug') {
+        return jsonRes({ caches: [], latency: [], disagreement: [], gates: {} });
+      }
+      if (pathname === '/api/analysis/batch' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const results = opts.liveSignalsForBatch ? opts.liveSignalsForBatch(body) : [];
+        return jsonRes({ results });
       }
       if (pathname === '/api/proposals' && method === 'POST') {
         const body = JSON.parse(String(init?.body ?? '{}'));
@@ -1415,5 +1427,71 @@ test('GE-02 I6 default-OFF: proposalExemplarsPath without enableProposals stays 
   } finally {
     await srv.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('D-219: editLogContextFor and buildProposalSignalsContext match <blockId>::s<idx> live signals to parent nodeId', async () => {
+  let batchServed = false;
+  const ctx = await bootDemo('d219-sentence-signals-context', {
+    proposalsEnabled: true,
+    editLogEnabled: true,
+    liveSignalsForBatch: (body) => {
+      batchServed = true;
+      const items = Array.isArray(body) ? body : (Array.isArray(body?.items) ? body.items : []);
+      return items.map((item) => {
+        const rawId = String(item.node_id ?? '');
+        const sentId = /::s\d+$/.test(rawId) ? rawId : `${rawId}::s0`;
+        return {
+          node_id: sentId,
+          signals: [
+            { node_id: sentId, level: 'sentence', kind: 'move', value: 'finding', confidence: 0.91, method_ref: 'moves/clf', layer: 'provisional' },
+            { node_id: sentId, level: 'sentence', kind: 'section_type', value: 'results', confidence: 0.89, method_ref: 'section/clf', layer: 'provisional' },
+          ],
+        };
+      });
+    },
+  });
+  try {
+    for (let i = 0; i < 100 && !batchServed; i += 1) {
+      await wait(20);
+    }
+    assert.equal(batchServed, true, 'live analysis batch must have been fetched');
+    await wait(50);
+
+    const view = ctx.demoState.editor.view;
+    const range = findTextRange(view.state.doc, 'Initial synthetic paragraph');
+    assert.ok(range, 'target paragraph range must exist');
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)));
+
+    pressModShiftP(view);
+    for (let i = 0; i < 100 && ctx.proposalRequests.length === 0; i += 1) {
+      await wait(20);
+    }
+    assert.equal(ctx.proposalRequests.length, 1, 'Mod+Shift+P must trigger one POST /api/proposals');
+    const req = ctx.proposalRequests[0];
+    assert.ok(req.signals_context && Array.isArray(req.signals_context.signals), 'proposal request must include signals_context from sentence-level live signals');
+    const kinds = req.signals_context.signals.map((s) => s.kind);
+    assert.ok(kinds.includes('move'), 'signals_context must include sentence-level move signal');
+    assert.ok(kinds.includes('section_type'), 'signals_context must include sentence-level section_type signal');
+
+    // Accept the proposal to trigger EL-01 edit-log emission via editLogContextFor
+    let acceptBtn = null;
+    for (let i = 0; i < 100; i += 1) {
+      acceptBtn = ctx.demoState.activeProposalPanel?.querySelector('button[data-action="accept"]') ?? null;
+      if (acceptBtn) break;
+      await wait(20);
+    }
+    assert.ok(acceptBtn, 'proposal accept button must appear');
+    /** @type {HTMLButtonElement} */ (acceptBtn).click();
+    await ctx.demoState.flushEditLog();
+    for (let i = 0; i < 50 && ctx.postedEditLogs.length === 0; i += 1) {
+      await wait(20);
+    }
+    assert.ok(ctx.postedEditLogs.length >= 1, 'accepting proposal must emit an EL-01 edit-log entry');
+    const entry = ctx.postedEditLogs[0];
+    assert.equal(entry.move, 'finding', 'editLogContextFor must extract move from sentence-level live signal');
+    assert.equal(entry.section_type, 'results', 'editLogContextFor must extract section_type from sentence-level live signal');
+  } finally {
+    ctx.cleanup();
   }
 });

@@ -1737,7 +1737,7 @@ function redundancyPairKeyOf(sig) {
     ? /** @type {Record<string, unknown>} */ (pairObj.anchor_b)
     : null;
   if (anchorA && anchorB) {
-    return makePairKey(anchorA.node_id, anchorB.node_id);
+    return makePairKey(stripSentenceSuffix(anchorA.node_id), stripSentenceSuffix(anchorB.node_id));
   }
   const meta = sig.meta && typeof sig.meta === 'object' && !Array.isArray(sig.meta)
     ? /** @type {Record<string, unknown>} */ (sig.meta)
@@ -1747,7 +1747,7 @@ function redundancyPairKeyOf(sig) {
     ?? val?.peer_node_id
     ?? meta?.peer_node_id
     ?? meta?.paired_node_id;
-  return makePairKey(sig.node_id, peer);
+  return makePairKey(stripSentenceSuffix(sig.node_id), stripSentenceSuffix(peer));
 }
 
 /**
@@ -1768,9 +1768,19 @@ export function filterSuppressedRedundancy(signals, suppressedPairs) {
   const keys = new Set();
   for (const item of suppressedPairs) {
     if (typeof item === 'string') {
-      if (item) keys.add(item);
+      if (item) {
+        keys.add(item);
+        const sep = item.indexOf('\0');
+        if (sep > 0) {
+          const normalized = makePairKey(
+            stripSentenceSuffix(item.slice(0, sep)),
+            stripSentenceSuffix(item.slice(sep + 1)),
+          );
+          if (normalized) keys.add(normalized);
+        }
+      }
     } else if (Array.isArray(item) && item.length === 2) {
-      const k = makePairKey(item[0], item[1]);
+      const k = makePairKey(stripSentenceSuffix(item[0]), stripSentenceSuffix(item[1]));
       if (k) keys.add(k);
     }
   }
