@@ -58,6 +58,19 @@ cp obsidian-plugin/manifest.json obsidian-plugin/main.js obsidian-plugin/styles.
 
 2. **Enable & connect:** Open Obsidian **Settings → Community plugins**, enable **Semantic Text Workbench**, and set the loopback backend URL (`http://127.0.0.1:<port>`, strictly loopback-only per `I9`) to a running local `service.workbench_launcher` or `service.live_analysis_server serve` instance. Press `Mod+Shift+O` to toggle overlays on or off.
 
+### VS Code (LaTeX Workshop) Plugin
+
+Use the offline VS Code extension (`vscode-plugin/`) for calm, completed-sentence-only overlays, exact `.tex`/`.md` source-offset mapping (skipping preambles, `%` comments, and equations/tables/figures while preserving `\cite` cues), and the sidebar (`Issues`, `Sources`, `Legend`, `Export`) alongside LaTeX Workshop:
+
+1. **Build or load locally:**
+
+```bash
+cd vscode-plugin && npm ci && npm run build
+code --extensionDevelopmentPath="$(pwd)" /path/to/paper-workspace
+```
+
+2. **Connect & use:** Configure `semanticTextWorkbench.backendUrl` (`http://127.0.0.1:8765`, strictly loopback-only per `I9`) to point at your running local `service.workbench_launcher` or `service.live_analysis_server serve` instance. Press `Mod+Shift+O` to toggle calm overlays, open the **Semantic Text Workbench** activity-bar view for `Issues`/`Sources`/`Legend`/`Export`, and (when `semanticTextWorkbench.proposalsEnabled` is opted in) press `Mod+Shift+P` on a non-empty selection for a non-mutating diff preview.
+
 ### On-request rewrite proposals (`Mod+Shift+P`)
 
 When proposals are explicitly enabled (default-OFF behind opt-in flag `I6` until `G-02`/`G-08` `[H]` gate verdicts pass), pressing `Mod+Shift+P` on a non-empty selection streams candidates over SSE (`POST /api/proposals/stream`) into a non-mutating preview (`Cancel` / `Escape` aborts cleanly), followed by a word-level diff, a 6-axis `VF-07` verification panel (move preserved, meaning preserved, support preserved, register fit, grammar, length delta — never combined into a single quality score per `I8`), and local `EL-02` (`I7`) provenance logging on accept, reject, or subsequent manual edits.
@@ -68,6 +81,7 @@ When proposals are explicitly enabled (default-OFF behind opt-in flag `I6` until
 python3 scripts/run_gate.py --jobs 8
 cd editor && npm test
 cd obsidian-plugin && npm test
+cd vscode-plugin && npm test
 ```
 
 ### Current status & honest scope
