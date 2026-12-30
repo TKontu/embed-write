@@ -10,13 +10,13 @@
 //    zero internal IDs).
 // 4. Inter sans-serif typography on .ProseMirror prose (never serif/Times) and 0 dashed borders
 //    and 0 dashed outlines on .ProseMirror p, h1, h2, and .signal spans.
-// 5. Generates screenshots at /work/embed-write/output/d218-checks/{default,legend-open}.png.
+// 5. Generates screenshots at output/d218-checks/{default,legend-open}.png (or $D218_SCREENSHOT_DIR).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cdp, findChrome, launchChrome, removeDir, sleep, stopChrome } from '../demo/cdp.js';
 import { startDemoServer } from '../demo/server.js';
@@ -24,10 +24,35 @@ import { computeNodeHash, extractBatchItems, selectParagraphGuidingNote } from '
 import { extractAllIssues } from '../src/ux-core.js';
 
 const DATA_DIR = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
-const SCREENSHOT_DIR = '/work/embed-write/output/d218-checks';
+const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+
+/**
+ * Resolve the screenshot output directory inside the active checkout unless overridden.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+function resolveScreenshotDir(env = process.env) {
+  return env.D218_SCREENSHOT_DIR || join(REPO_ROOT, 'output', 'd218-checks');
+}
+
+const SCREENSHOT_DIR = resolveScreenshotDir();
 const RAW_FLOAT_RE = /\b0\.\d{3,}/;
 const FORBIDDEN_COPY_RE = /\b(?:Unlabeled passage|synthetic samples|fillers?|cuttable|must[- ]fix|should[- ](?:cut|trim|delete|remove|rewrite))\b/i;
 const INTERNAL_ID_RE = /\b(?:D-\d{3}|I[1-9]|G-0[1-9]|RD-0\d|LG-0\d)\b/;
+
+test('D-218 SCREENSHOT_DIR resolves inside active checkout and honors D218_SCREENSHOT_DIR override', () => {
+  const defaultDir = resolveScreenshotDir({});
+  assert.equal(defaultDir, join(REPO_ROOT, 'output', 'd218-checks'));
+  const rel = relative(REPO_ROOT, defaultDir);
+  assert.ok(!rel.startsWith('..') && !isAbsolute(rel), `default SCREENSHOT_DIR must stay inside active checkout (${REPO_ROOT}), got ${defaultDir}`);
+  assert.equal(rel, join('output', 'd218-checks'));
+
+  const expectedActive = process.env.D218_SCREENSHOT_DIR || defaultDir;
+  assert.equal(SCREENSHOT_DIR, expectedActive);
+
+  const customDir = join(tmpdir(), 'd218-custom-override');
+  assert.equal(resolveScreenshotDir({ D218_SCREENSHOT_DIR: customDir }), customDir);
+  assert.equal(resolveScreenshotDir({ D218_SCREENSHOT_DIR: '' }), defaultDir);
+});
 
 /**
  * Start a loopback mock analysis server that scores each submitted `/v1/batch` item 1-to-1
