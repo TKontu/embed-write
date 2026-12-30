@@ -1,0 +1,107 @@
+{
+  "name": "semantic-text-workbench-vscode",
+  "displayName": "Semantic Text Workbench",
+  "description": "Offline-first calm writing-mode overlays and rhetorical-role guidance for LaTeX (.tex) and Markdown (.md) in VS Code (D-217 thin adapter).",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "semantic-text-workbench",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:latex",
+    "onLanguage:markdown"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "semanticTextWorkbench",
+          "title": "Semantic Text Workbench",
+          "icon": "$(book)"
+        }
+      ]
+    },
+    "views": {
+      "semanticTextWorkbench": [
+        {
+          "type": "webview",
+          "id": "semanticTextWorkbench.sidebar",
+          "name": "Workbench"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "semanticTextWorkbench.toggleOverlays",
+        "title": "Semantic Text Workbench: Toggle Calm Overlays"
+      },
+      {
+        "command": "semanticTextWorkbench.analyzeNow",
+        "title": "Semantic Text Workbench: Analyze Active Document Now"
+      },
+      {
+        "command": "semanticTextWorkbench.openSidebar",
+        "title": "Semantic Text Workbench: Focus Workbench Sidebar"
+      },
+      {
+        "command": "semanticTextWorkbench.exportContext",
+        "title": "Semantic Text Workbench: Export LLM Context JSON"
+      },
+      {
+        "command": "semanticTextWorkbench.proposeRewrite",
+        "title": "Semantic Text Workbench: Propose Rewrite for Selection"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "semanticTextWorkbench.proposeRewrite",
+        "key": "ctrl+shift+p",
+        "mac": "cmd+shift+p",
+        "when": "editorTextFocus && editorHasSelection && (editorLangId == latex || editorLangId == markdown)"
+      },
+      {
+        "command": "semanticTextWorkbench.toggleOverlays",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "editorTextFocus && (editorLangId == latex || editorLangId == markdown)"
+      }
+    ],
+    "configuration": {
+      "title": "Semantic Text Workbench",
+      "properties": {
+        "semanticTextWorkbench.backendUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "description": "Local loopback backend URL (strictly 127.0.0.1, localhost, or [::1] per invariant I9)."
+        },
+        "semanticTextWorkbench.overlaysEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable calm completed-sentence-only rhetorical role tints and paragraph guiding notes."
+        },
+        "semanticTextWorkbench.proposalsEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in flag for selection-only rewrite proposals (Mod+Shift+P). Off by default per invariant I6."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node esbuild.config.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
