@@ -52,6 +52,58 @@ describe('latex-mapper (.tex)', () => {
       .toBe('Recall stayed above 90\\% overall.');
   });
 
+  it('keeps a % comment-only line between prose lines in ONE paragraph (LF and CRLF) with exact source offsets', () => {
+    const texLf = '\\begin{document}\nLine 1.\n% comment-only line\nLine 2.\n\\end{document}';
+    const mappedLf = mapLatexDocument(texLf);
+    expect(mappedLf.paragraphs).toHaveLength(1);
+    expect(mappedLf.paragraphs[0].text).toBe('Line 1. Line 2.');
+    expect(mappedLf.paragraphs[0].sentences).toHaveLength(2);
+    expect(
+      texLf.slice(
+        mappedLf.paragraphs[0].sentences[0].sourceStart,
+        mappedLf.paragraphs[0].sentences[0].sourceEnd,
+      ),
+    ).toBe('Line 1.');
+    expect(
+      texLf.slice(
+        mappedLf.paragraphs[0].sentences[1].sourceStart,
+        mappedLf.paragraphs[0].sentences[1].sourceEnd,
+      ),
+    ).toBe('Line 2.');
+
+    const texCrlf = '\\begin{document}\r\nLine 1.\r\n% comment-only line\r\nLine 2.\r\n\\end{document}';
+    const mappedCrlf = mapLatexDocument(texCrlf);
+    expect(mappedCrlf.paragraphs).toHaveLength(1);
+    expect(mappedCrlf.paragraphs[0].text).toBe('Line 1. Line 2.');
+    expect(mappedCrlf.paragraphs[0].sentences).toHaveLength(2);
+    expect(
+      texCrlf.slice(
+        mappedCrlf.paragraphs[0].sentences[0].sourceStart,
+        mappedCrlf.paragraphs[0].sentences[0].sourceEnd,
+      ),
+    ).toBe('Line 1.');
+    expect(
+      texCrlf.slice(
+        mappedCrlf.paragraphs[0].sentences[1].sourceStart,
+        mappedCrlf.paragraphs[0].sentences[1].sourceEnd,
+      ),
+    ).toBe('Line 2.');
+  });
+
+  it('splits into TWO paragraphs when a genuine blank line appears before or after a % comment-only line', () => {
+    const blankBefore = '\\begin{document}\nLine 1.\n\n% comment-only line\nLine 2.\n\\end{document}';
+    const mappedBefore = mapLatexDocument(blankBefore);
+    expect(mappedBefore.paragraphs.map((p) => p.text)).toEqual(['Line 1.', 'Line 2.']);
+
+    const blankAfter = '\\begin{document}\nLine 1.\n% comment-only line\n\nLine 2.\n\\end{document}';
+    const mappedAfter = mapLatexDocument(blankAfter);
+    expect(mappedAfter.paragraphs.map((p) => p.text)).toEqual(['Line 1.', 'Line 2.']);
+
+    const blankAfterCrlf = '\\begin{document}\r\nLine 1.\r\n% comment-only line\r\n\r\nLine 2.\r\n\\end{document}';
+    const mappedAfterCrlf = mapLatexDocument(blankAfterCrlf);
+    expect(mappedAfterCrlf.paragraphs.map((p) => p.text)).toEqual(['Line 1.', 'Line 2.']);
+  });
+
   it('skips all 9 non-prose environments (unstarred and starred) plus display math', () => {
     const envs = [
       'equation',

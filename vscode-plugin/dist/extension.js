@@ -544,6 +544,16 @@ function extractSourceItems(signals, sourcesAttached) {
 }
 
 // src/client.ts
+var DEFAULT_PROPOSALS_PATH = "/v1/proposals";
+function normalizeLoopbackPath(rawPath, fallback) {
+  if (rawPath === void 0) return fallback;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return fallback;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /[\s@\\]/.test(trimmed)) {
+    throw new LoopbackGuardError(`Invalid loopback endpoint path: "${rawPath}"`);
+  }
+  return trimmed;
+}
 function createFetchTransport(fetchImpl = globalThis.fetch) {
   return async (req) => {
     const res = await fetchImpl(req.url, {
@@ -565,10 +575,11 @@ function createFetchTransport(fetchImpl = globalThis.fetch) {
   };
 }
 var LoopbackAnalysisClient = class {
-  constructor(backendUrl = DEFAULT_BACKEND_URL, transport = createFetchTransport()) {
+  constructor(backendUrl = DEFAULT_BACKEND_URL, transport = createFetchTransport(), options) {
     this.latestReqSeq = 0;
     this.backendUrl = assertLoopbackUrl(backendUrl);
     this.transport = transport;
+    this.proposalsPath = normalizeLoopbackPath(options?.proposalsPath, DEFAULT_PROPOSALS_PATH);
   }
   getBackendUrl() {
     return this.backendUrl;
@@ -632,10 +643,15 @@ var LoopbackAnalysisClient = class {
       sourcesAttached: normalized.sources_attached === true
     };
   }
-  async requestProposals(payload, signal) {
+  async requestProposals(payload, signal, proposalsPath) {
     const base = assertLoopbackUrl(this.backendUrl);
+    const path = normalizeLoopbackPath(proposalsPath, this.proposalsPath);
+    const targetUrl = `${base}${path}`;
+    if (new URL(targetUrl).origin !== new URL(base).origin) {
+      throw new LoopbackGuardError(`Proposal endpoint escaped loopback origin: "${path}"`);
+    }
     const res = await this.transport({
-      url: `${base}/v1/proposals`,
+      url: targetUrl,
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
@@ -1397,7 +1413,7 @@ function mapLatexDocument(src) {
             j += 1;
           } else if (src[j] === "%") {
             const nl = src.indexOf("\n", j);
-            j = nl === -1 || nl >= rangeEnd ? rangeEnd : nl;
+            j = nl === -1 || nl >= rangeEnd ? rangeEnd : nl + 1;
           } else {
             break;
           }
@@ -1968,13 +1984,14 @@ async function runProposeRewriteCommand(params) {
   if (lang !== "latex" && lang !== "markdown") {
     return { status: "no_selection" };
   }
-  const selectedText = editor.document.getText(editor.selection);
+  const targetSelection = editor.selection;
+  const selectedText = editor.document.getText(targetSelection);
   if (!selectedText.trim()) {
     return { status: "no_selection" };
   }
   const fullText = editor.document.getText();
   const mapped = mapDocumentText(fullText, lang);
-  const startOffset = editor.document.offsetAt(editor.selection.start);
+  const startOffset = editor.document.offsetAt(targetSelection.start);
   const caret = mapSourceOffsetToCaret(mapped.paragraphs, startOffset);
   const nodeId = caret?.nodeId ?? "p-0";
   const contextText = mapped.textById.get(nodeId) ?? selectedText;
@@ -2013,7 +2030,7 @@ async function runProposeRewriteCommand(params) {
   );
   if (choice === "Apply Proposal") {
     const ok = await editor.edit((editBuilder) => {
-      editBuilder.replace(editor.selection, outcome.candidate.text);
+      editBuilder.replace(targetSelection, outcome.candidate.text);
     });
     if (ok) {
       return {
@@ -2033,6 +2050,7 @@ async function runProposeRewriteCommand(params) {
 }
 
 // src/sidebar-view.ts
+var import_node_crypto = require("node:crypto");
 var SIDEBAR_VIEW_ID = "semanticTextWorkbench.sidebar";
 var SUPPRESSION_STORAGE_KEY = "semanticTextWorkbench.suppressedPairs.v1";
 var SuppressionStore = class {
@@ -2322,12 +2340,7 @@ function renderSidebarHtml(data, nonce) {
 </html>`;
 }
 function createNonce() {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  let out = "";
-  for (let i = 0; i < 24; i += 1) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
+  return (0, import_node_crypto.randomBytes)(16).toString("hex");
 }
 var WorkbenchSidebarProvider = class {
   constructor(handlers) {

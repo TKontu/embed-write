@@ -6,6 +6,7 @@
 // - Export (clean stw.signal/v2 LLM context JSON, zero I8 aggregate scores)
 // Strict CSP: zero external network requests, fonts, or CDNs (I9).
 
+import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   extractAllIssues,
@@ -414,13 +415,8 @@ export function renderSidebarHtml(data: SidebarData, nonce: string): string {
 </html>`;
 }
 
-function createNonce(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let out = '';
-  for (let i = 0; i < 24; i += 1) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
+export function createNonce(): string {
+  return randomBytes(16).toString('hex');
 }
 
 export interface SidebarProviderHandlers {

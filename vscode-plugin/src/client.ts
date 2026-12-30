@@ -52,6 +52,25 @@ export interface ProposalResponse {
   candidates: ProposalCandidate[];
 }
 
+// Default loopback proposal path. Note: `editor/demo/server.js` exposes `/api/proposals` when
+// `--enable-proposals` is enabled, while `service/live_analysis_server.py` does not yet expose
+// `/v1/proposals` behind `I6`.
+export const DEFAULT_PROPOSALS_PATH = '/v1/proposals';
+
+export interface LoopbackClientOptions {
+  proposalsPath?: string;
+}
+
+function normalizeLoopbackPath(rawPath: string | undefined, fallback: string): string {
+  if (rawPath === undefined) return fallback;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return fallback;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || /[\s@\\]/.test(trimmed)) {
+    throw new LoopbackGuardError(`Invalid loopback endpoint path: "${rawPath}"`);
+  }
+  return trimmed;
+}
+
 /**
  * Default Node/VS Code fetch transport (strictly called after assertLoopbackUrl).
  */
@@ -83,11 +102,17 @@ export function createFetchTransport(fetchImpl: typeof fetch = globalThis.fetch)
 export class LoopbackAnalysisClient {
   private backendUrl: string;
   private readonly transport: HttpTransport;
+  private readonly proposalsPath: string;
   private latestReqSeq = 0;
 
-  constructor(backendUrl: string = DEFAULT_BACKEND_URL, transport: HttpTransport = createFetchTransport()) {
+  constructor(
+    backendUrl: string = DEFAULT_BACKEND_URL,
+    transport: HttpTransport = createFetchTransport(),
+    options?: LoopbackClientOptions,
+  ) {
     this.backendUrl = assertLoopbackUrl(backendUrl);
     this.transport = transport;
+    this.proposalsPath = normalizeLoopbackPath(options?.proposalsPath, DEFAULT_PROPOSALS_PATH);
   }
 
   getBackendUrl(): string {
@@ -167,10 +192,16 @@ export class LoopbackAnalysisClient {
   async requestProposals(
     payload: ProposalRequestPayload,
     signal?: AbortSignal,
+    proposalsPath?: string,
   ): Promise<ProposalResponse> {
     const base = assertLoopbackUrl(this.backendUrl);
+    const path = normalizeLoopbackPath(proposalsPath, this.proposalsPath);
+    const targetUrl = `${base}${path}`;
+    if (new URL(targetUrl).origin !== new URL(base).origin) {
+      throw new LoopbackGuardError(`Proposal endpoint escaped loopback origin: "${path}"`);
+    }
     const res = await this.transport({
-      url: `${base}/v1/proposals`,
+      url: targetUrl,
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
