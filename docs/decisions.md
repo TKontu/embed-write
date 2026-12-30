@@ -3168,3 +3168,18 @@ Mark-Dropped: states_a_limitation
   5. **Hardened `D-213` Chromium verification (both default view AND open `Legend`):**
      - Assert in headless Chromium (`1440×900` light/dark): default granularity is `sentence`, computed `fontFamily` on `.ProseMirror p` includes `Inter` / sans-serif (never serif/Times), `0` dashed borders on `.ProseMirror p`/`h1`/`h2`, visible sentence-level role tint spans & left-margin role/mark pills, concrete right-margin paragraph guidance text, and clean open `Legend` screenshot (`output/d218-checks/{default,legend-open}.png`) for loop-manager inspection before relaunching `embed-write-v1`.
 - **Overturn:** the operator only.
+
+## D-219 — Final `v1.0` default-granularity fix (`server.js:82`) + `v1.1` VS Code LaTeX Workshop plugin (`vscode-plugin/`) as thin `D-217` adapter (2026-12-30, operator ruling via loop-manager; under I8, I9, D-212, D-216, D-217, D-218)
+
+- **Operator's words:** "As recommended 1" (approving: fix `editor/demo/server.js:82` `'sentence'` default + `PR #2053` minor cleanups so `v1.0` is ready to tag, then build `v1.1` VS Code LaTeX Workshop plugin on the `D-217` shared UX core).
+- **Decided (execute as two cohesive `D-212` pure-CPU lanes within `<= 3` `D-200` cap):**
+  1. **Lane 1 (`v1.0` final polish — immediate P0):**
+     - Change `overlay_defaults.granularity` in `editor/demo/server.js:82` from `'paragraph'` to `'sentence'` so fresh `GET /api/settings` matches `D-218` out of the box (update affected unit tests accordingly).
+     - Close the 3 non-blocking `PR #2053` minor residuals: `stripSentenceSuffix` in `redundancyPairKeyOf` (`editor/demo/live-analysis.js:1730-1750`), `buildProposalSignalsContext` / `editLogContextFor` (`editor/demo/app.js`), and `stripSentenceSuffix` export in `editor/src/ux-core.d.ts`.
+     - Verify editor tests + full offline gate, merge via `merge_guard.py`, and confirm `v1.0` is clean to tag.
+  2. **Lane 2 (`v1.1` VS Code LaTeX Workshop plugin — `vscode-plugin/`, thin `D-217` adapter):**
+     - Build a minimal, 100% offline (`I9`) TypeScript + `esbuild` VS Code extension (`vscode-plugin/`) supporting **`.tex` (LaTeX Workshop)** and **`.md`** files by importing our **`D-217` shared UX core** directly and talking strictly to loopback `http://127.0.0.1:<port>/v1/batch` (`stw.signal/v2`, strict `127.0.0.1` guard).
+     - **LaTeX-aware prose extractor & exact offset mapper (`vscode-plugin/src/latex-mapper.ts`):** Skips preambles (before `\begin{document}`), `%` comments, and non-prose environments (`equation`, `align`, `gather`, `table`, `figure`, `tikzpicture`, `lstlisting`, `verbatim`, `minted`); unwraps inline formatting (`\textbf`, `\emph`, `\textit`, `\texttt`) while preserving citation cues (`\cite`/`\citep`/`\citet`) so `cites_source` works accurately, mapping clean sentence spans back to exact `.tex` source ranges (`0 px` reflow).
+     - **Calm writing-mode parity (`D-216`/`D-218`):** `TextEditorDecorationType` translucent Paul Tol tints on completed sentences only (`0` mid-sentence flicker under cursor), quiet gutter/hover markers (`<= 1` concrete paragraph recommendation per completed paragraph), calm sidebar Webview (`Issues` with `D-213` peer comparison, `Sources`, `D-208` `Legend`, `Export` LLM context JSON), `"Mark intentional"` (`RD-03`), and opt-in `Mod+Shift+P` selection-only diff proposal command.
+     - **Verification:** Offline unit tests for `latex-mapper` (equations, comments, `\cite`, nested braces, `Fig.~\ref{...}`, `e.g.`, `et al.`, exact source-offset round-trip), typing-stream zero-mid-sentence-churn tests, strict `127.0.0.1` `I9` guard tests, `D-217` shared-core build/parity check, and VS Code install section in `README.md`.
+- **Overturn:** the operator only.
